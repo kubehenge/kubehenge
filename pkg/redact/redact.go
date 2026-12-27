@@ -76,12 +76,45 @@ var shaped = []struct {
 	{regexp.MustCompile(`(\b[\w.-]+:)[^\s@"']+(@tcp\()`), "${1}" + Mark + "${2}"},
 	// A webhook's address is its secret.
 	{regexp.MustCompile(`((?:hooks\.slack\.com/services|discord(?:app)?\.com/api/webhooks)/|api\.telegram\.org/bot)[^\s"'?\\]+`), "${1}" + Mark},
-	// A signature or key in a query, also where JSON escapes the ampersand.
-	{regexp.MustCompile(`(?i)((?:[?&]|\\[u]0026)(?:sig|signature|x-amz-signature|key)=)[^&\s"'\\]+`), "${1}" + Mark},
+	// A signature, key or token in a query, also where JSON escapes the ampersand.
+	{regexp.MustCompile(`(?i)((?:[?&]|\\[u]0026)(?:[\w.-]*[_.-])?(?:sig|signature|key|apikey|token|secret|password|passwd|pwd|auth|credential)=)[^&\s"'\\]+`), "${1}" + Mark},
+	// curl's user and password.
+	{regexp.MustCompile(`(\bcurl\b.*?\s(?:-u\s*|--user[=\s]+)["']?[^\s:"']+:)[^\s"']+`), "${1}" + Mark},
+	// A password piped into a login.
+	{regexp.MustCompile(`(\b(?:echo|printf)\s+(?:-[neE]+\s+|'%s'\s+|"%s"\s+)?)(?:"[^"]*"|'[^']*'|[^\s|"']+)(\s*\|.*--password-stdin)`), "${1}" + Mark + "${2}"},
+	// netrc's password, on its entry's line or on its own.
+	{regexp.MustCompile(`(\b(?:login|machine)\s+\S+\s+password\s+)\S+`), "${1}" + Mark},
+	{regexp.MustCompile(`^(\s*password\s+)[^\s:=]+\s*$`), "${1}" + Mark},
+	// containerd's registry login, in base64.
+	{regexp.MustCompile(`(\bauth\s*=\s*\\?["'])[A-Za-z0-9+/=]{8,}`), "${1}" + Mark},
+	// A leading slash is a shell's working directory.
+	{regexp.MustCompile(`(?i)((?:^|[\s"'{,;])pwd\s*:\s*["']?)[^\s"'/$,}\[][^\s"',}]*`), "${1}" + Mark},
 	// Tokens known by their shape: JWTs, GitHub, GitLab, AWS, Slack, API keys, k3s and age.
 	{regexp.MustCompile(`\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]*`), Mark},
 	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_\w{22,}|glpat-[\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|sk-[\w-]{20,})`), Mark},
 	{regexp.MustCompile(`\bK10[0-9a-f]{64}::[\w.:-]+|\bAGE-SECRET-KEY-1[0-9A-Z]{58}`), Mark},
+}
+
+// What a setting under a secret's key holds that is no secret: a switch or a duration.
+var harmless = regexp.MustCompile(`(?i)^(?:true|false|enabled|disabled|none|(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+)$`)
+
+// The user part of an address, where no password follows it.
+var userOnly = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/:@"'?#\[]+)@`)
+
+// Field is a setting's value as it may be shown, by the key it stands under.
+func Field(key, value string) string {
+	name := strings.ToLower(key)
+	if value != "" && secretKey(key) && !harmless.MatchString(value) && !strings.HasSuffix(name, "ttl") && !strings.HasSuffix(name, "expiration") {
+		return Mark
+	}
+	return Text(userOnly.ReplaceAllStringFunc(value, func(m string) string {
+		parts := userOnly.FindStringSubmatch(m)
+		// git's fixed user is no token.
+		if parts[2] == "git" {
+			return m
+		}
+		return parts[1] + Mark + "@"
+	}))
 }
 
 // Line takes the secrets out of one line of a log.
@@ -184,8 +217,8 @@ const shortestToken = 20
 // maxKeyLines is how far a private key without an end is taken out. A PEM key is shorter.
 const maxKeyLines = 256
 
-// keyLeftOut stands where a private key's lines were.
-const keyLeftOut = "[private key left out]"
+// KeyLeftOut stands where a private key's lines were.
+const KeyLeftOut = "[private key left out]"
 
 // Lines redacts a log one line after another, and takes a private key's lines out with them.
 type Lines struct {
@@ -209,7 +242,7 @@ func (k *Lines) Add(line string) {
 		if !privateKeyEnd.MatchString(line) {
 			k.left, k.full = maxKeyLines, false
 		}
-		k.Out = append(k.Out, keyLeftOut)
+		k.Out = append(k.Out, KeyLeftOut)
 	case privateKeyEnd.MatchString(line) && !privateKey.MatchString(line):
 		k.takeBack()
 	default:
@@ -244,7 +277,7 @@ func (k *Lines) takeBack() {
 	for body := keyLast; kept > 0 && body.MatchString(k.Out[kept-1]); body = keyBody {
 		kept--
 	}
-	k.Out = append(k.Out[:kept], keyLeftOut)
+	k.Out = append(k.Out[:kept], KeyLeftOut)
 }
 
 // Text takes the secrets out of every line of a text, and a private key's lines with them.

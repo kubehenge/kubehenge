@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -119,11 +120,22 @@ func (s *Server) ClientName(id string) string {
 		return ""
 	}
 	for _, redirect := range reg.Redirects {
-		if name := knownClients[redirect]; name != "" {
+		if name := knownClient(redirect); name != "" {
 			return name
 		}
 	}
 	return reg.Name
+}
+
+// ChatGPT also signs in with one address per connector (developers.openai.com/apps-sdk/build/auth).
+var chatGPTConnector = regexp.MustCompile(`^https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]+$`)
+
+// knownClient names the client that runs elsewhere at this address, or nothing.
+func knownClient(raw string) string {
+	if chatGPTConnector.MatchString(raw) {
+		return "ChatGPT"
+	}
+	return knownClients[raw]
 }
 
 // redirectURL parses an address a code may go to at all: http on loopback, vscode.dev's /redirect,
@@ -137,7 +149,7 @@ func redirectURL(raw string) (*url.URL, bool) {
 	case schemeHTTP:
 		return u, loopback(u.Hostname())
 	case "https":
-		return u, knownClients[raw] != "" || (u.Host == "vscode.dev" || u.Host == "insiders.vscode.dev") && u.EscapedPath() == "/redirect"
+		return u, knownClient(raw) != "" || (u.Host == "vscode.dev" || u.Host == "insiders.vscode.dev") && u.EscapedPath() == "/redirect"
 	default:
 		return nil, false
 	}

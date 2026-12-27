@@ -532,6 +532,8 @@ type podLogView struct {
 	Lines    []string `json:"lines"`
 	// More tells that a search found lines before these.
 	More bool `json:"more,omitempty"`
+	// Searched is how many lines a search that found none read.
+	Searched *int `json:"searched,omitempty"`
 }
 
 // podLogs hands out the last lines of a pod's container's log. Logs carry secrets often enough,
@@ -588,30 +590,30 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	// last to stop, and keeps that run. Previous names the run before by the status the kubelet last
 	// wrote, which lags behind its removal of all but the newest exited container, so a crash-looping
 	// container's read would fail with "unable to retrieve container logs" now and then.
-	lines, more, err := readPodLog(ctx, logs, ns, name, container, false, q)
+	found, err := readPodLog(ctx, logs, ns, name, container, false, q)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "the log could not be read: "+problem(err))
 		return
 	}
 	// A restart the kubelet has just begun makes the newest run one that has written nothing yet,
 	// so the run before it, the one that stopped, tells why.
-	if len(lines) == 0 && cs.RestartCount > 0 {
-		if before, older, err := readPodLog(ctx, logs, ns, name, container, true, q); err == nil && len(before) > 0 {
-			lines, more, previous = before, older, true
+	if len(found.Lines) == 0 && cs.RestartCount > 0 {
+		if before, err := readPodLog(ctx, logs, ns, name, container, true, q); err == nil && len(before.Lines) > 0 {
+			found, previous = before, true
 		}
 	}
 	s.Log.InfoContext(ctx, "read pod logs", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "pod", ns+"/"+name, "container", container)
-	writeJSON(w, http.StatusOK, podLogView{Container: container, Previous: previous, Lines: lines, More: more})
+	writeJSON(w, http.StatusOK, podLogView{Container: container, Previous: previous, Lines: found.Lines, More: found.More, Searched: found.Searched})
 }
 
 // readPodLog reads the last lines of one run of a container's log: the newest, or the one before it.
 // A search reads the whole run for them.
-func readPodLog(ctx context.Context, logs *Workload, ns, name, container string, previous bool, q logSearch) ([]string, bool, error) {
+func readPodLog(ctx context.Context, logs *Workload, ns, name, container string, previous bool, q logSearch) (veleroLogView, error) {
 	if lines, ok := logs.planted[ns+"/"+name]; ok {
 		if q.asked() {
 			return q.lines(strings.NewReader(strings.Join(lines, "\n")), podLogLines)
 		}
-		return lines, false, nil
+		return veleroLogView{Lines: lines}, nil
 	}
 	options := &corev1.PodLogOptions{Container: container, Previous: previous}
 	switch {
@@ -622,20 +624,19 @@ func readPodLog(ctx context.Context, logs *Workload, ns, name, container string,
 	}
 	stream, err := logs.Kube.CoreV1().Pods(ns).GetLogs(name, options).Stream(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("the log: %w", err)
+		return veleroLogView{}, fmt.Errorf("the log: %w", err)
 	}
 	defer func() { _ = stream.Close() }()
-	var lines []string
-	var more bool
+	var found veleroLogView
 	if q.asked() {
-		lines, more, err = q.lines(stream, podLogLines)
+		found, err = q.lines(stream, podLogLines)
 	} else {
-		lines, err = readLines(io.LimitReader(stream, podLogBytes))
+		found.Lines, err = readLines(io.LimitReader(stream, podLogBytes))
 	}
 	if errors.Is(err, context.Canceled) {
 		err = nil
 	}
-	return lines, more, err
+	return found, err
 }
 
 // readLines reads a log's lines, the last podLogLines of them, however long each is.

@@ -123,7 +123,7 @@ func TestTextTakesPrivateKeysOut(t *testing.T) {
 		"one line": `before "` + begin + `\n` + body + `\n` + end + `"`,
 	} {
 		got := Text(in)
-		if strings.Contains(got, "planted") || strings.Contains(got, "abc=") || !strings.Contains(got, Mark) && !strings.Contains(got, keyLeftOut) {
+		if strings.Contains(got, "planted") || strings.Contains(got, "abc=") || !strings.Contains(got, Mark) && !strings.Contains(got, KeyLeftOut) {
 			t.Errorf("%s: %q", name, got)
 		}
 		if strings.HasSuffix(in, "after") && !strings.HasSuffix(got, "after") {
@@ -139,11 +139,11 @@ func TestAnOpenKeyEndsAtTheFirstLineThatIsNotPartOfIt(t *testing.T) {
 	const body = "MIIEplantedplantedplanted0123456789"
 	after := "failed to load the certificate\nretrying\nstarted"
 	for in, want := range map[string]string{
-		"failed: " + begin + "\n" + after:                       keyLeftOut + "\n" + after,
-		begin + "\n" + body + "\nabc=\n" + after:                keyLeftOut + "\n" + after,
-		begin + "\n  \"" + body + "\",\n" + after:               keyLeftOut + "\n" + after,
-		begin + "\nProc-Type: 4,ENCRYPTED\n\n" + body:           keyLeftOut,
-		"t=1 " + begin + "\nt=2 " + body + "\nt=3 ab==\nt=4 ok": keyLeftOut + "\nt=4 ok",
+		"failed: " + begin + "\n" + after:                       KeyLeftOut + "\n" + after,
+		begin + "\n" + body + "\nabc=\n" + after:                KeyLeftOut + "\n" + after,
+		begin + "\n  \"" + body + "\",\n" + after:               KeyLeftOut + "\n" + after,
+		begin + "\nProc-Type: 4,ENCRYPTED\n\n" + body:           KeyLeftOut,
+		"t=1 " + begin + "\nt=2 " + body + "\nt=3 ab==\nt=4 ok": KeyLeftOut + "\nt=4 ok",
 	} {
 		if got := Text(in); got != want {
 			t.Errorf("Text(%q) = %q, want %q", in, got, want)
@@ -183,7 +183,7 @@ func TestLinesBoundAnUnterminatedKey(t *testing.T) {
 		k.Add("MIIEplantedplanted")
 	}
 	k.Add("after")
-	if got := strings.Join(k.Out, ","); got != keyLeftOut+",after" {
+	if got := strings.Join(k.Out, ","); got != KeyLeftOut+",after" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -242,6 +242,38 @@ func TestSecretsGoAndOrdinaryLinesStay(t *testing.T) {
 	for _, tc := range taken {
 		if got := Text(tc.in); got != tc.want {
 			t.Errorf("Text(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestSecretsInCommandsAndFilesAreTakenOut(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		// Put together here so that no scanner takes a test value for a real one.
+		"curl -u " + "admin:planted https://x", "curl -fsS --user=" + "admin:planted https://x",
+		"echo planted | docker login -u u --password-stdin reg", "printf '%s' \"planted\" | helm registry login --password-stdin reg",
+		"machine m login u password planted", "  password planted", `auth = "cGxhbnRlZDpwbGFudGVk"`, "pwd: planted",
+		"https://m.example/write?token=planted", "https://am.example/?api_key=planted&x=1",
+	} {
+		if got := Text(line); strings.Contains(got, "planted") || strings.Contains(got, "cGxhbnRlZ") || !strings.Contains(got, Mark) {
+			t.Errorf("Text(%q) = %q", line, got)
+		}
+	}
+	for _, line := range []string{"pwd: /var/lib", "sort -u a:b", "enter your password", "PWD=$(pwd)", "?page=2&sortkey=a"} {
+		if got := Text(line); got != line {
+			t.Errorf("Text(%q) = %q", line, got)
+		}
+	}
+	for _, c := range [][3]string{
+		{"service-account-max-token-expiration", "24h", "24h"},
+		{"secret-sync", "enabled", "enabled"},
+		{"oidc-client-secret", "planted", Mark},
+		{"url", "https://" + "planted@host/w", "https://" + Mark + "@host/w"},
+		{"url", "https://u:" + "planted@host/w", "https://u:" + Mark + "@host/w"},
+		{"repository", "ssh://git@host/r", "ssh://git@host/r"},
+	} {
+		if got := Field(c[0], c[1]); got != c[2] {
+			t.Errorf("Field(%q, %q) = %q", c[0], c[1], got)
 		}
 	}
 }
