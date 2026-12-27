@@ -1,10 +1,32 @@
 package templates
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// Without Sigstore's answer the checks read the trusted root this package ships.
+func TestTrustedRootFallsBackToTheShippedOne(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	root, unfetched, err := trustedRoot(context.Background(), &Sources{}, filepath.Join(dir, "no-cosign"), dir)
+	if err != nil || unfetched == nil {
+		t.Fatalf("err %v, unfetched %v", err, unfetched)
+	}
+	got, err := os.ReadFile(root)
+	if err != nil || !strings.Contains(string(got), "rekor.sigstore.dev") {
+		t.Errorf("trusted root %q: %v", got, err)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err = trustedRoot(cancelled, &Sources{}, filepath.Join(dir, "no-cosign"), dir); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled build: %v", err)
+	}
+}
 
 // A failed fetch of the release metadata names the fetch and its address ahead of the TLS error.
 func TestTUFErrorNamesTheFetch(t *testing.T) {

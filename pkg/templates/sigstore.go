@@ -31,8 +31,8 @@ const (
 	releaseIdentity    = "krel-trust@k8s-releng-prod.iam.gserviceaccount.com"
 	releaseIssuer      = "https://accounts.google.com"
 	sigstoreTUF        = "https://tuf-repo-cdn.sigstore.dev"
-	sigstoreAttempts   = 5
-	sigstoreFetchLimit = 60 * time.Second
+	sigstoreAttempts   = 2
+	sigstoreFetchLimit = 20 * time.Second
 	sigstoreWait       = 5 * time.Second
 )
 
@@ -60,7 +60,7 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 	if err = s.fetchCosign(ctx, cosign); err != nil {
 		return err
 	}
-	root, err := sigstoreRoot(ctx, s, cosign, dir)
+	root, unfetched, err := trustedRoot(ctx, s, cosign, dir)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,11 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		}
 		cmd.Env = env
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("%s has no signature of Kubernetes' release: %w: %s", ref, err, strings.TrimSpace(string(out)))
+			err = fmt.Errorf("%s has no signature of Kubernetes' release: %w: %s", ref, err, strings.TrimSpace(string(out)))
+			if unfetched != nil {
+				err = fmt.Errorf("%w. Checked with the trusted root Kubehenge ships, as %w", err, unfetched)
+			}
+			return err
 		}
 	}
 	return nil
@@ -134,6 +138,27 @@ func (s *Sources) fetchCosign(ctx context.Context, name string) error {
 		return nil
 	})
 	return err
+}
+
+// trustedRoot is the file every check reads Sigstore's trusted root from. It is fetched first, for
+// the newest keys, and the shipped one serves a site that cannot reach Sigstore: unfetched says why.
+func trustedRoot(ctx context.Context, s *Sources, cosign, dir string) (root string, unfetched, err error) {
+	root, unfetched = sigstoreRoot(ctx, s, cosign, dir)
+	if unfetched == nil {
+		return root, nil, nil
+	}
+	if ctx.Err() != nil {
+		return "", nil, ctx.Err() //nolint:wrapcheck // the build was cancelled
+	}
+	shipped, err := recipeFiles.ReadFile("node/sigstore-trusted-root.json")
+	if err != nil {
+		return "", nil, fmt.Errorf("reading the shipped trusted root: %w", err)
+	}
+	root = filepath.Join(dir, "trusted_root.json")
+	if err = os.WriteFile(root, shipped, privateFile); err != nil { //nolint:gosec // below the runner's own folder
+		return "", nil, fmt.Errorf("writing the trusted root: %w", err)
+	}
+	return root, unfetched, nil
 }
 
 // sigstoreRoot fetches Sigstore's trusted root once, before any image is checked, so that every
