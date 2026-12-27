@@ -483,7 +483,7 @@ extendedKeyUsage = serverAuth"
     until_true 60 "the API to serve the leaf" api_serves "${work}/api/chain.crt"
     dry_run false 'CN=kubehenge-e2e-api-leaf'
     dry_run false 'Give the CA that signed it with --proxmox-ca'
-    dry_run false 'no certificate of CN=kubehenge-e2e-api-intermediate' --proxmox-ca "${work}/api/root.crt"
+    dry_run false 'Add the certificate of CN=kubehenge-e2e-api-intermediate to the file' --proxmox-ca "${work}/api/root.crt"
     dry_run true "API CA ${work}/api/chain.crt" --proxmox-ca "${work}/api/chain.crt"
     cp "${work}/api/root.crt" "${trusted}-root.crt"
     cp "${work}/api/intermediate.crt" "${trusted}-intermediate.crt"
