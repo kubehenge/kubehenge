@@ -111,7 +111,7 @@ func checkSecurityGroups(groups, existing []string) field.ErrorList {
 // side the Proxmox VE API. The firewall alone is never held to that check: a VM's firewall leaves
 // the nodes' own untouched. So a change Cluster API's defaulting makes, such as adding the firewall
 // variable to an older cluster, passes it.
-func (v *ClusterValidator) validateFirewall(ctx context.Context, old, c *clusterv1.Cluster) (field.ErrorList, admission.Warnings) {
+func (v *ClusterValidator) validateFirewall(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster) (field.ErrorList, admission.Warnings) {
 	groupsChanged := old == nil || variableChanged(old, c, SecurityGroupsVariable)
 	if !groupsChanged && !variableChanged(old, c, FirewallVariable) {
 		return nil, nil
@@ -131,6 +131,8 @@ func (v *ClusterValidator) validateFirewall(ctx context.Context, old, c *cluster
 	if v.Hooks.SecurityGroups != nil {
 		if existing, readable := v.Hooks.SecurityGroups.SecurityGroups(ctx); readable {
 			errs = checkSecurityGroups(groups, existing)
+		} else {
+			_ = reads.admit(ctx, &pveReadError{errors.New("reading the Proxmox VE security groups")})
 		}
 	}
 	if !groupsChanged {

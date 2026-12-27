@@ -148,6 +148,8 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 	return out
 }
 
+const uncheckedChange = "Proxmox VE did not answer, so this change was not fully checked against it"
+
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
@@ -159,7 +161,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	defer cancel()
 	reads := v.Hooks.reads()
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
-	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, old, c)
+	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, reads, old, c)
 	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
@@ -196,6 +198,22 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, validateAutoscaling(old, c, v.Hooks.ManagementAPI)...)
 	errs = append(errs, validateHostOutageGrace(c)...)
 	errs = append(errs, validateEtcd(old, c, class, v.Hooks.now())...)
+	errs = append(errs, v.validateAddressesAndTalos(ctx, old, c)...)
+	errs = append(errs, v.validateGrants(old, c, class)...)
+	if len(errs) == 0 {
+		errs = pinned()
+	}
+	// The creation hook judges a new cluster again, but nothing judges a change.
+	if old != nil && reads.skipped {
+		warnings = append(warnings, uncheckedChange)
+	}
+	return warnings, invalid(c, errs)
+}
+
+// validateAddressesAndTalos holds a cluster to its node addresses, Talos release and BGP settings.
+func (v *ClusterValidator) validateAddressesAndTalos(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+	var errs field.ErrorList
+	topology := field.NewPath("spec", "topology")
 	if err := checkNodeAddresses(old, c); err != nil {
 		errs = append(errs, field.Forbidden(topology.Child("variables").Key(networkVariable), err.Error()))
 	}
@@ -210,11 +228,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 			errs = append(errs, field.Forbidden(topology.Child("variables").Key(networkVariable), err.Error()))
 		}
 	}
-	errs = append(errs, v.validateGrants(old, c, class)...)
-	if len(errs) == 0 {
-		errs = pinned()
-	}
-	return warnings, invalid(c, errs)
+	return errs
 }
 
 // invalid is Invalid, not the plain denial a validator's error becomes, so that the interface shows
@@ -277,7 +291,7 @@ func (v *ClusterValidator) validateNodeOS(ctx context.Context, reads *pveReads, 
 	if old != nil && !variableChanged(old, c, NodeOSVariable) && !variableChanged(old, c, allowedNodesVariable) {
 		return nil
 	}
-	if err := admitOnReadFailure(ctx, v.Hooks.checkNodeOS(ctx, reads, c)); err != nil {
+	if err := reads.admit(ctx, v.Hooks.checkNodeOS(ctx, reads, c)); err != nil {
 		return field.ErrorList{field.Forbidden(field.NewPath("spec", "topology", "variables").Key(NodeOSVariable), err.Error())}
 	}
 	return nil
@@ -311,7 +325,7 @@ func (v *ClusterValidator) validatePlacement(ctx context.Context, reads *pveRead
 	if old != nil && !slices.ContainsFunc([]string{"storage", StorageClassesVariable, allowedNodesVariable, NodeOSVariable, networkVariable}, func(name string) bool { return variableChanged(old, c, name) }) {
 		return errs
 	}
-	if err := admitOnReadFailure(ctx, v.Hooks.checkPlacement(ctx, reads, c)); err != nil {
+	if err := reads.admit(ctx, v.Hooks.checkPlacement(ctx, reads, c)); err != nil {
 		errs = append(errs, field.Forbidden(variables.Key(allowedNodesVariable), err.Error()))
 	}
 	return errs
@@ -323,7 +337,7 @@ func (v *ClusterValidator) validateNUMA(ctx context.Context, reads *pveReads, ol
 	if old != nil && !machinesChanged(old, c) {
 		return nil
 	}
-	if err := admitOnReadFailure(ctx, v.Hooks.checkNUMA(ctx, reads, c, class)); err != nil {
+	if err := reads.admit(ctx, v.Hooks.checkNUMA(ctx, reads, c, class)); err != nil {
 		return field.ErrorList{field.Forbidden(field.NewPath("spec", "topology"), err.Error())}
 	}
 	return nil
