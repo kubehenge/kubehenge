@@ -172,8 +172,8 @@ RELEASE_LDFLAGS = $(LDFLAGS) -X github.com/kubehenge/kubehenge/pkg/release.Versi
 # names none, and the module needs controller_image.
 CONTROLLER_IMAGE ?=
 # renovate: datasource=github-release-attachments depName=kubernetes-sigs/headlamp
-HEADLAMP_TAG := v0.46.0
-HEADLAMP_SHA256 := 1747c5de63963be925ded64dc2a5308144d260e43452855169bc771f03846434
+HEADLAMP_TAG := v0.47.0
+HEADLAMP_SHA256 := 76b4ca798be7eb2540a03c83c0d6aab0e2961a5a9a3b6f6dea7ec92aac9b66d7
 HEADLAMP_VERSION := $(HEADLAMP_TAG:v%=%)
 HEADLAMP_TARBALL := dist/cache/Headlamp-$(HEADLAMP_VERSION)-linux-x64.tar.gz
 UNITS := kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service kubehenge-headlamp-env.path kubehenge-headlamp-env.service

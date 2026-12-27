@@ -107,10 +107,8 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	// The mark has the controller give each credential its Cluster as owner, or delete it if none comes.
 	mark := rand.Text()
 	for _, sec := range restore {
+		provisioner.MarkRestored(sec, spec.Name)
 		if sec.Type == provisioner.CredentialType {
-			if sec.Labels == nil {
-				sec.Labels = map[string]string{}
-			}
 			sec.Labels[provisioner.CreateRequestKey] = mark
 		}
 	}
@@ -274,6 +272,7 @@ func restorable(c *clusterv1.Cluster, opened []*corev1.Secret, damaged map[strin
 			have.Data = sec.Data
 			sec = have
 		}
+		provisioner.MarkRestored(sec, c.Name)
 		restore = append(restore, sec)
 	}
 	return restore, skipped

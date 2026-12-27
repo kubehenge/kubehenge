@@ -159,10 +159,12 @@ func checkSecretPolicy(t *testing.T, h *harness, admin client.Client) {
 		}
 	}
 	login := func(labels map[string]string) *corev1.Secret {
-		return &corev1.Secret{
+		s := &corev1.Secret{
 			Namespace: interfaceNamespace, Name: "registry-login", Labels: labels,
 			Type: corev1.SecretTypeBasicAuth, Data: map[string][]byte{corev1.BasicAuthUsernameKey: []byte("u")},
 		}
+		provisioner.MarkRestored(s, "web")
+		return s
 	}
 	// The API server takes a moment to enforce a policy it has just stored.
 	var err error
@@ -188,6 +190,7 @@ func checkSecretPolicy(t *testing.T, h *harness, admin client.Client) {
 			t.Fatal(err)
 		}
 		keys.Data[provisioner.BackupKeysKeyRepository] = []byte("other")
+		provisioner.MarkRestored(keys, name)
 		err := kube.Update(ctx, keys)
 		switch {
 		case name == "whole":

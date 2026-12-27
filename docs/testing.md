@@ -383,7 +383,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 
 ### Behind TLS inspection and proxies
 
-Four options put the guests behind mitmproxy (`test/e2e/ci/egress.sh`). The appliance and the workload tests take one each, after a `+`. The runner's rules touch only the guests' bridge, and they go when the test ends.
+Four options put the guests behind mitmproxy (`test/e2e/ci/egress.sh`). The appliance and the workload tests take one each, after a `+`. The runner's rules touch only the guests' bridge, and they go when the test ends. mitmproxy streams bodies over 1 MiB, so that image layers do not fill the runner's memory.
 
 - `+tls-inspection`: nft redirects the guests' port 443 to mitmproxy in transparent mode, which re-signs each connection with an intermediate and sends it in the chain. The Site CA is the root alone, whose name the intermediate gives in another string encoding (`test/e2e/tlsca`). Plain HTTP and DNS go as before.
 - `+tls-inspection-recovery`: the appliance's own store holds a copy of the proxy's root that Go links its intermediate to. A Site CA of another root must be refused before any Apply, naming the root. The first setup then lacks the Site CA and must fail with the interface naming a certificate a node rejected. The same setup with the CA then finishes with no node touched.
@@ -405,7 +405,7 @@ Proxmox VE's own downloads do not pass through the proxy, and the Site CA does n
 
 ### Retries and lost runners
 
-A machine whose KVM lacks pause-loop exiting hands its test to a fresh one, up to three times. There, guests that outnumber its CPUs starve each other whatever their sizes. The checks that nothing restarts would only measure the machine. A test still on such a machine at the fourth try runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`).
+On a machine whose KVM lacks pause-loop exiting, guests that outnumber its CPUs can starve each other whatever their sizes. A test runs there with restarts reported, not failed (`KUBEHENGE_E2E_RESTARTS=report`). This covers the workload test's restart checks and every restart the log scan finds, repeated ones included. OOM kills, crashes, pods not ready and a rebooted node still fail.
 
 A try whose runner GitHub stops or loses never runs its last step. The next try then runs the test again on a fresh machine. A test that fails ends its lane at once, unless the guard's record shows the runner ran short of memory, either a minute under the memory floor or pressure past its limit. The next try then runs the test again, up to the fourth, which runs wherever it lands. The failed try stays a failed job with its own log, and GitHub shows the whole run as failed. The `e2e` job judges each lane by its last try, for a pull request and for a release.
 

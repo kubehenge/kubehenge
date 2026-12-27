@@ -61,9 +61,10 @@ func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool 
 
 func TestInterfaceCreatesButNeverChangesAClusterSpecSecret(t *testing.T) {
 	t.Parallel()
-	secret := func(name, kind string) map[string]any {
-		return map[string]any{"type": kind, "metadata": map[string]any{"name": name}, "data": map[string]any{"value": "dg=="}}
+	secret := func(name, kind string, labels map[string]any) map[string]any {
+		return map[string]any{"type": kind, "metadata": map[string]any{"name": name, "labels": labels}, "data": map[string]any{"value": "dg=="}}
 	}
+	restored := map[string]any{"kubehenge.dev/restored-for": "web"}
 	for _, c := range []struct {
 		operation, name, kind string
 		want                  bool
@@ -77,15 +78,23 @@ func TestInterfaceCreatesButNeverChangesAClusterSpecSecret(t *testing.T) {
 		{"CREATE", "web-credentials", "Opaque", false},
 		{"CREATE", "web-sa", "kubernetes.io/service-account-token", false},
 	} {
-		if got := secretAdmitted(t, c.operation, secret(c.name, c.kind)); got != c.want {
+		labels := restored
+		if c.operation == "DELETE" {
+			labels = map[string]any{}
+		}
+		if got := secretAdmitted(t, c.operation, secret(c.name, c.kind, labels)); got != c.want {
 			t.Errorf("%s %s of type %s admitted = %v, want %v", c.operation, c.name, c.kind, got, c.want)
 		}
+	}
+	if secretAdmitted(t, "CREATE", secret("web-backup-keys", "Opaque", map[string]any{})) {
+		t.Error("the interface creates a key that is not marked as restored")
 	}
 }
 
 func TestInterfaceRestoresNoSecretThatIsMadeAgain(t *testing.T) {
 	t.Parallel()
 	admitted := func(name string, labels map[string]any) bool {
+		labels["kubehenge.dev/restored-for"] = "web"
 		return secretAdmitted(t, "CREATE", map[string]any{"type": "Opaque", "metadata": map[string]any{"name": name, "labels": labels}})
 	}
 	labelled := map[string]any{"kubehenge.dev/cluster-name": "web"}
@@ -115,8 +124,9 @@ func TestInterfaceReplacesOnlyAKeyThatHoldsNothingOrIsUnreadable(t *testing.T) {
 	t.Parallel()
 	secret := func(name, value string, annotations map[string]any) map[string]any {
 		return map[string]any{
-			"type": "Opaque", "metadata": map[string]any{"name": name, "annotations": annotations},
-			"data": map[string]any{"encryption-config.yaml": value},
+			"type":     "Opaque",
+			"metadata": map[string]any{"name": name, "annotations": annotations, "labels": map[string]any{"kubehenge.dev/restored-for": "web"}},
+			"data":     map[string]any{"encryption-config.yaml": value},
 		}
 	}
 	unreadable := map[string]any{"kubehenge.dev/unreadable": "true"}
@@ -150,7 +160,8 @@ func TestInterfaceReplacesAKeyThatLacksAValueItsTypeNeeds(t *testing.T) {
 		{"web-backup-keys", backupKeys(key32), false},
 		{"web-backup-keys", backupKeys(key31), true},
 	} {
-		secret := map[string]any{"type": "Opaque", "metadata": map[string]any{"name": c.name}, "data": c.data}
+		metadata := map[string]any{"name": c.name, "labels": map[string]any{"kubehenge.dev/restored-for": "web"}}
+		secret := map[string]any{"type": "Opaque", "metadata": metadata, "data": c.data}
 		if got := secretAdmitted(t, "UPDATE", secret); got != c.want {
 			t.Errorf("UPDATE %s holding %v admitted = %v, want %v", c.name, c.data, got, c.want)
 		}
@@ -161,6 +172,7 @@ func TestInterfaceRestoresALabelledSecretOfAUsersOwnType(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"kubernetes.io/dockerconfigjson", "kubernetes.io/basic-auth", "kubernetes.io/ssh-auth"} {
 		secret := func(labels map[string]any) map[string]any {
+			labels["kubehenge.dev/restored-for"] = "web"
 			return map[string]any{"type": kind, "metadata": map[string]any{"name": "registry-login", "labels": labels}}
 		}
 		if !secretAdmitted(t, "CREATE", secret(map[string]any{"kubehenge.dev/cluster-name": "web"})) {
@@ -175,7 +187,8 @@ func TestInterfaceRestoresALabelledSecretOfAUsersOwnType(t *testing.T) {
 func TestInterfaceRestoresALabelledSecretWhateverItsNameEndsWith(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]bool{"db-backups": true, "shop.backup": true, "web-nodes": false, "web.log-siem": false} {
-		secret := map[string]any{"type": "Opaque", "metadata": map[string]any{"name": name, "labels": map[string]any{"kubehenge.dev/cluster-name": "web"}}}
+		labels := map[string]any{"kubehenge.dev/cluster-name": "web", "kubehenge.dev/restored-for": "web"}
+		secret := map[string]any{"type": "Opaque", "metadata": map[string]any{"name": name, "labels": labels}}
 		if got := secretAdmitted(t, "CREATE", secret); got != want {
 			t.Errorf("%s admitted = %v, want %v", name, got, want)
 		}
