@@ -2,7 +2,7 @@
 Description=Kubehenge, Kubernetes for Proxmox VE
 Documentation=https://github.com/kubehenge/kubehenge
 After=network-online.target
-Wants=network-online.target kubehenge-headlamp.socket
+Wants=network-online.target kubehenge-headlamp.socket kubehenge-headlamp-env.service
 
 [Service]
 Type=simple

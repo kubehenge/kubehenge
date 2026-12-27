@@ -199,7 +199,7 @@ dist: web gateway-api capi-operator-chart
 	tar -xzf $(HEADLAMP_TARBALL) -C dist/stage/share/kubehenge/headlamp --strip-components=2 \
 		$(foreach f,headlamp-server frontend LICENSE NOTICE .plugins/app-catalog .plugins/prometheus,Headlamp-$(HEADLAMP_VERSION)-linux-x64/resources/$(f))
 	mv dist/stage/share/kubehenge/headlamp/.plugins dist/stage/share/kubehenge/headlamp/static-plugins
-	cp $(addprefix appliance/,$(UNITS)) dist/stage/share/kubehenge/appliance/
+	cp $(addprefix appliance/,$(UNITS) apt-proxy.sh) dist/stage/share/kubehenge/appliance/
 	mkdir -p dist/stage/share/kubehenge/pve-entry
 	cp $(addprefix appliance/pve-entry/,install.sh kubehenge-entry.js README.md) dist/stage/share/kubehenge/pve-entry/
 	cp LICENSE dist/stage/share/kubehenge/

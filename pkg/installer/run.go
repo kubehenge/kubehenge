@@ -1170,7 +1170,8 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 		conf := fmt.Sprintf("Acquire::http::Proxy %q;\nAcquire::https::Proxy %q;\n", proxy, proxy)
 		_ = r.pushData(ctx, "apt-proxy.conf", []byte(conf), "/etc/apt/apt.conf.d/80kubehenge-proxy", "0600")
 	}
-	_, err := r.inCT(ctx, "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
+	// The lock of appliance/apt-proxy.sh, which an upgrade's restart can start beside this.
+	_, err := r.inCT(ctx, "flock", "/run/kubehenge-apt.lock", "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
 	if err != nil {
 		via := "Debian's mirrors"
 		if r.Proxy != "" {
