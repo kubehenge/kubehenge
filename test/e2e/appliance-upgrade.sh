@@ -3,8 +3,10 @@
 # of the appliance with the installer it was published with, set the management cluster up from that
 # release's interface, upgrade the appliance to the build under test with install.sh --upgrade, apply
 # the management cluster's upgrade from the interface, and check that no management cluster VM was
-# replaced and no network card re-created. Then remove the management cluster from the interface and
-# the appliance, and check that Proxmox VE is left as it was.
+# replaced and no network card re-created. Then export the appliance's state, remove the appliance,
+# install it again, import the export and apply once, and check that nothing running was replaced.
+# Last, remove the management cluster from the interface and the appliance, and check that Proxmox VE
+# is left as it was.
 #
 #   test/e2e/appliance-upgrade.sh <published install.sh> <published release> <release> <settings>
 #
@@ -195,6 +197,35 @@ worker_rolled() {
 template_gone() {
     expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
     jq -e --argjson v "$1" 'all(.templates[]; .vmid != $v)' "${work}/body" > /dev/null
+}
+
+# what_runs: the management cluster's VMs, both clusters' nodes with their boot and the cluster's
+# Machines. A line that changes was replaced or restarted.
+what_runs() {
+    management_vms
+    management_get /api/v1/nodes > "${work}/nodes.json"
+    scan_get_cluster /api/v1/nodes > "${work}/cluster-nodes.json"
+    management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name}" > "${work}/machines.json"
+    jq -r '.items[] | "node \(.metadata.name) \(.metadata.uid) boot \(.status.nodeInfo.bootID)"' "${work}/nodes.json" "${work}/cluster-nodes.json" > "${work}/running"
+    jq -r '.items[] | "machine \(.metadata.name) \(.metadata.uid)"' "${work}/machines.json" >> "${work}/running"
+    sort "${work}/running"
+}
+
+# remove_appliance: lifts the protection an apply sets on the appliance and destroys it.
+remove_appliance() {
+    pct config "${ctid}" | grep -qx 'protection: 1' || fail "the apply left the appliance unprotected"
+    pct stop "${ctid}"
+    pct set "${ctid}" --protection 0
+    # Once a destroy found the protection on again, with nothing in the API or the tasks to set it.
+    # These tell a lift that never took from one undone afterwards.
+    if ! pct config "${ctid}" | grep -qx 'protection: 0'; then
+        pct pending "${ctid}" >&2 || true
+        fail "pct set left the protection on"
+    fi
+    if ! pct destroy "${ctid}" --purge; then
+        pct pending "${ctid}" >&2 || true
+        fail "the protection came back after pct set lifted it"
+    fi
 }
 
 if pct status "${ctid}" > /dev/null 2>&1; then
@@ -418,6 +449,35 @@ scan_get_cluster() {
 scan_cluster cluster scan_get_cluster
 scan_report "$(basename "$0" .sh)"
 
+step "an export, imported into the appliance installed again, finds the management cluster, its cluster and the sign-in"
+what_runs > "${work}/running-before"
+export_passphrase=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+body=$(jq -n --arg p "${passphrase}" --arg e "${export_passphrase}" '{passphrase: $p, exportPassphrase: $e}')
+expect 200 "exporting the appliance's state" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/export" "${body}"
+base64 -w0 "${work}/body" > "${work}/export.b64"
+remove_appliance
+install_appliance "${install}" "${release}"
+runs "${new}"
+sign_in "${work}/admin.jar" "${admin}"
+admin_csrf=${csrf}
+jq -n --rawfile b "${work}/export.b64" --arg e "${export_passphrase}" '{bundle: $b, exportPassphrase: $e}' > "${work}/import.json"
+expect 200 "importing the export" request "${work}/admin.jar" -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" \
+    --data-binary "@${work}/import.json" "${ui}/api/appliance/import"
+setup_status
+body=$(jq -c --arg p "${passphrase}" '{passphrase: $p, settings: .settings}' "${work}/body")
+expect 202 "applying once after the import" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${body}"
+until_true 1800 "the apply after the import to end" job_ended
+job_was apply succeeded true
+# shellcheck disable=SC2016 # jq's variables, not the shell's.
+body_has "the imported management cluster is not recorded as applied by ${new}" \
+    --arg new "${new}" '(.upgrade.behind | not) and .upgrade.applied == $new'
+management_credentials
+until_true 600 "the interface to show ${cluster_name} with its worker again" workers_ready 1
+what_runs > "${work}/running-after"
+if ! diff "${work}/running-before" "${work}/running-after" >&2; then
+    fail "the import replaced or restarted something (< before the export, > after the apply)"
+fi
+
 step "remove the cluster and the template"
 body=$(jq -n --arg n "${cluster_name}" '{confirm: $n}')
 expect 202 "deleting the cluster" delete "${work}/admin.jar" "${admin_csrf}" "${ui}${cluster_path}" "${body}"
@@ -436,19 +496,7 @@ until_true 3600 "the removal to end" job_ended
 job_was remove succeeded false
 
 step "remove the appliance"
-pct config "${ctid}" | grep -qx 'protection: 1' || fail "the upgrade left the appliance unprotected"
-pct stop "${ctid}"
-pct set "${ctid}" --protection 0
-# Once a destroy found the protection on again, with nothing in the API or the tasks to set it.
-# These tell a lift that never took from one undone afterwards.
-if ! pct config "${ctid}" | grep -qx 'protection: 0'; then
-    pct pending "${ctid}" >&2 || true
-    fail "pct set left the protection on"
-fi
-if ! pct destroy "${ctid}" --purge; then
-    pct pending "${ctid}" >&2 || true
-    fail "the protection came back after pct set lifted it"
-fi
+remove_appliance
 delete_backups "${ctid}"
 
 step "Proxmox VE as it was"
