@@ -72,7 +72,7 @@ func (r *Reclaimer) reclaimAll(ctx context.Context) {
 			continue
 		}
 		if err := r.reclaim(ctx, c); err != nil && ctx.Err() == nil {
-			log.Error(err, "reclaiming released volumes", "cluster", client.ObjectKeyFromObject(c))
+			logFailure(log, err, "reclaiming released volumes", "cluster", client.ObjectKeyFromObject(c))
 		}
 	}
 }
