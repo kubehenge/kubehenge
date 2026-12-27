@@ -20,11 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-const (
-	backupAnswer    = "backup"
-	backupTakeFirst = "take_first"
-)
-
 // assistantRequest is a request as the interface shows it to a person.
 type assistantRequest struct {
 	assist.Request
@@ -134,9 +129,9 @@ func (o *approveOptions) approval(cmd *cobra.Command, q *assistantRequest) (map[
 	if cmd.Flags().Changed("back-up") {
 		switch {
 		case o.backUp:
-			body["answers"] = map[string]string{backupAnswer: backupTakeFirst}
-		case q.Answers[backupAnswer] == backupTakeFirst:
-			body["answers"] = map[string]string{backupAnswer: "none"}
+			body["answers"] = map[string]string{assist.AnswerBackup: assist.BackupTakeFirst}
+		case q.Answers[assist.AnswerBackup] == assist.BackupTakeFirst:
+			body["answers"] = map[string]string{assist.AnswerBackup: "none"}
 		}
 	}
 	in := bufio.NewReader(cmd.InOrStdin())
