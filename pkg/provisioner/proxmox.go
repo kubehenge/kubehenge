@@ -315,10 +315,10 @@ func (p *Proxmox) goneOwnerNode(ctx context.Context, node string, vmid int, caus
 // removedNodeFix is the error that names the fix for a VM on a removed node, or nil.
 func (p *Proxmox) removedNodeFix(ctx context.Context, kind, node string, vmid int, cause error) error {
 	removed, err := removedNodes(ctx, p.Client, map[int64]pveGuest{int64(vmid): {Node: node}})
-	if err != nil || !removed[node] {
-		return nil
+	if err == nil && removed[node] {
+		return fmt.Errorf("%s %d is on node %s, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/%s/qemu-server/%d.conf /etc/pve/nodes/<node>/qemu-server/: %w", kind, vmid, node, node, vmid, cause)
 	}
-	return fmt.Errorf("%s %d is on node %s, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/%s/qemu-server/%d.conf /etc/pve/nodes/<node>/qemu-server/: %w", kind, vmid, node, node, vmid, cause)
+	return nil
 }
 
 // removeVolumeOwner destroys a volume owner VM with every volume it owns. When the sweep could not
@@ -593,16 +593,21 @@ func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, 
 			unread[vm.vmid] = err
 			continue
 		}
-		for k, v := range config {
-			if !isDiskKey(k) {
-				continue
-			}
-			if storage, _, ok := strings.Cut(fmt.Sprint(v), ":"); ok && storage != "" {
-				used[storage] = true
-			}
-		}
+		addDiskStorages(used, config)
 	}
 	return slices.Sorted(maps.Keys(used)), unread, nil
+}
+
+// addDiskStorages adds the storages a VM configuration's disks name.
+func addDiskStorages(used map[string]bool, config map[string]any) {
+	for k, v := range config {
+		if !isDiskKey(k) {
+			continue
+		}
+		if storage, _, ok := strings.Cut(fmt.Sprint(v), ":"); ok && storage != "" {
+			used[storage] = true
+		}
+	}
 }
 
 // removeVolumesOn deletes the owner VM's volumes on one node's storage.

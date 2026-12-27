@@ -122,8 +122,8 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 		return nil, fmt.Errorf("listing the VMs: %w", err)
 	}
 	tags := map[int]string{}
-	for _, g := range guests {
-		tags[int(g.VMID)] = g.Tags
+	for i := range guests {
+		tags[int(guests[i].VMID)] = guests[i].Tags
 	}
 	var holders []holderVM
 	for _, m := range members {
@@ -146,10 +146,17 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 		}
 		holders = append(holders, h)
 	}
+	holders = p.withNewHolders(n.Pool, holders)
+	slices.SortFunc(holders, func(a, b holderVM) int { return a.vmid - b.vmid })
+	return holders, nil
+}
+
+// withNewHolders adds the pool's holders created too lately to be listed.
+func (p *Proxmox) withNewHolders(pool string, holders []holderVM) []holderVM {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	recent := p.newHolders[n.Pool][:0]
-	for _, h := range p.newHolders[n.Pool] {
+	recent := p.newHolders[pool][:0]
+	for _, h := range p.newHolders[pool] {
 		listed := slices.ContainsFunc(holders, func(l holderVM) bool { return l.vmid == h.vmid })
 		if !listed && time.Since(h.created) < holderListed {
 			recent = append(recent, h)
@@ -157,10 +164,9 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 		}
 	}
 	if p.newHolders != nil {
-		p.newHolders[n.Pool] = recent
+		p.newHolders[pool] = recent
 	}
-	slices.SortFunc(holders, func(a, b holderVM) int { return a.vmid - b.vmid })
-	return holders, nil
+	return holders
 }
 
 // describedAsHolder reports whether a tagged VM's description, which the holder got with its tags,
@@ -168,7 +174,7 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 func (p *Proxmox) describedAsHolder(ctx context.Context, n Names, m poolMember) (bool, error) {
 	var config map[string]any
 	if err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(m.Node), m.VMID), &config); err != nil {
-		return false, err
+		return false, err //nolint:wrapcheck // the callers name the VM
 	}
 	description, ok := config["description"].(string)
 	return ok && strings.Contains(description, holderDescription(n)), nil
