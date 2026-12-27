@@ -36,6 +36,7 @@ const (
 	warnSetup       = "setup-check"
 	warnCovered     = "covered"
 	warnOtherData   = "other-cluster-data"
+	warnNotRestored = "not-restored"
 )
 
 // preview is what an action would touch, read without changing anything.

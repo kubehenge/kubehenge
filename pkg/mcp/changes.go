@@ -153,8 +153,11 @@ func clusterChanges() map[string]change {
 				argControlPlanes: controlPlanes(), argWorkers: workerCount(), "workerAutoscaling": bounds(),
 				argVariables: variables(), "controlPlaneTimeouts": timeouts(), "workerTimeouts": timeouts(),
 				"pods": list(text()), "services": list(text()),
+				argSpec: described(text(), "An exported cluster spec, the whole YAML, in place of every other setting. "+
+					"Its metadata.name names the cluster. A person enters the offline key where one is needed"),
+				"withoutSecrets": described(boolean(), "With spec: leave out the Secrets that cannot be restored, once the person agrees"),
 			},
-			need: []string{"name", argClass, argVersion, argControlPlanes},
+			need: []string{"name", argClass, argVersion, argControlPlanes}, unless: argSpec,
 		},
 		"upgrade_cluster": {path: []string{argNamespace, argCluster, argVersion}, optional: []string{argVersion}},
 		"continue_upgrade": {
@@ -337,6 +340,7 @@ const (
 	argFile          = "file"
 	argScript        = "script"
 	argSettings      = "settings"
+	argSpec          = "spec"
 
 	toolChangeAccess = "change_access"
 	toolManagement   = "change_management_cluster"

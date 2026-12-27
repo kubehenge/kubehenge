@@ -56,7 +56,14 @@ type asking struct {
 func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	t.Helper()
 	h, key := previewHarness(t, nil)
-	a := &asking{harness: h, key: key, dir: t.TempDir()}
+	a := askingOn(t, h, state, actions...)
+	a.key = key
+	return a
+}
+
+func askingOn(t *testing.T, h *harness, state assist.State, actions ...string) *asking {
+	t.Helper()
+	a := &asking{harness: h, dir: t.TempDir()}
 	a.restart(t)
 	ban := &corev1.ConfigMap{Namespace: h.server.ClassNamespace, Name: assistantsConfigMap}
 	if err := h.kube.Create(t.Context(), ban); err != nil {

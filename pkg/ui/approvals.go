@@ -16,6 +16,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -174,6 +175,11 @@ func credentialsOf(action string, names []string, values map[string]string) (map
 			return nil, http.StatusUnprocessableEntity, "this takes no secret " + name
 		}
 	}
+	if key := values[cardIdentity]; key != "" {
+		if _, err := appliance.ParseSpecIdentities(strings.NewReader(key)); err != nil {
+			return nil, http.StatusUnprocessableEntity, notAnIdentity
+		}
+	}
 	out := map[string]map[string]string{}
 	for _, name := range names {
 		purpose, key, _ := strings.Cut(name, ".")
@@ -245,7 +251,7 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 func enterSecrets(rep *assist.Replay, entered map[string]string, credentials map[string]map[string]string) (bool, error) {
 	body := map[string]any{}
 	switch {
-	case rep.Route == "POST /api/setup" || rep.Route == routeCreateCluster:
+	case rep.Route == "POST /api/setup" || rep.Route == routeCreateCluster || rep.Route == routeCreateFromSpec:
 		return true, addSecrets(rep, entered, credentials)
 	case strings.Contains(rep.Route, "/credentials/{purpose}"):
 		// The credential as a whole is what a person entered.
@@ -283,6 +289,7 @@ func enterSecrets(rep *assist.Replay, entered map[string]string, credentials map
 const (
 	cardPassphrase = "passphrase"
 	cardProxyLogin = "proxy.password"
+	cardIdentity   = "identity"
 )
 
 func addSecrets(rep *assist.Replay, entered map[string]string, credentials map[string]map[string]string) error {
@@ -295,6 +302,9 @@ func addSecrets(rep *assist.Replay, entered map[string]string, credentials map[s
 	}
 	if passphrase := entered[cardPassphrase]; passphrase != "" {
 		body["passphrase"] = passphrase
+	}
+	if identity := entered[cardIdentity]; identity != "" {
+		body[cardIdentity] = identity
 	}
 	if proxy := objectOf(objectOf(body, "settings"), "proxy"); proxy != nil && entered[cardProxyLogin] != "" {
 		proxy["password"] = entered[cardProxyLogin]

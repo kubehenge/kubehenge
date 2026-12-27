@@ -13,9 +13,11 @@ import (
 	"slices"
 	"strings"
 
+	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -55,41 +57,25 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	if s.refuseCreate(w, r, u) {
 		return
 	}
-	var in struct {
-		Spec           string `json:"spec"`
-		WithoutSecrets bool   `json:"withoutSecrets"`
-		// Opened holds Secrets the client opened with an identity it keeps offline, so that the
-		// private key never reaches the appliance.
-		Opened []openedSecret `json:"opened"`
-	}
+	var in specUpload
 	if !readJSON(w, r, &in) {
 		return
 	}
-	spec, err := provisioner.ParseClusterSpec([]byte(in.Spec))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	plan, no := s.planSpec(&in)
+	if no == nil && len(plan.lost) > 0 && !in.WithoutSecrets {
+		no = &previewRefusal{Status: http.StatusUnprocessableEntity, Message: plan.cannotRestore()}
+	}
+	if no != nil {
+		writeError(w, no.Status, no.Message)
 		return
 	}
-	secrets, err := provisioner.ParseSpecSecrets([]byte(in.Spec))
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	for i := range secrets {
-		if !provisioner.SpecSecretBelongs(spec, &secrets[i]) {
-			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("secret %s/%s does not belong to cluster %s/%s", secrets[i].Namespace, secrets[i].Name, spec.Namespace, spec.Name))
-			return
-		}
-	}
-	restore, lost := s.openSpecSecrets(secrets, in.Opened)
+	spec, restore := plan.spec, plan.restore
 	for _, sec := range restore {
 		provisioner.MarkRestored(sec, spec.Name)
 	}
-	if len(lost) > 0 && !in.WithoutSecrets {
-		writeError(w, http.StatusUnprocessableEntity, "cannot restore "+strings.Join(lost, ", ")+". Send withoutSecrets to create the cluster without them")
-		return
-	}
-	body, err := json.Marshal(createRequestOf(spec))
+	req := createRequestOf(spec)
+	req.BackupKey = in.BackupKey
+	body, err := json.Marshal(req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -114,6 +100,65 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	got.relay(w)
 }
 
+// specUpload is what creating a cluster from an exported spec takes.
+type specUpload struct {
+	Spec           string `json:"spec"`
+	WithoutSecrets bool   `json:"withoutSecrets"`
+	// Opened holds Secrets the client opened with an identity it keeps offline, so that the
+	// private key never reaches the appliance.
+	Opened []openedSecret `json:"opened"`
+	// Identity is an offline age identity for this one request, never kept or logged.
+	Identity  string            `json:"identity"`
+	BackupKey map[string]string `json:"backupKey"`
+}
+
+// specPlan is a spec that was read, with its Secrets opened.
+type specPlan struct {
+	spec    *clusterv1.Cluster
+	secrets []provisioner.SpecSecret
+	restore []*corev1.Secret
+	lost    []string
+	// keyOpens says that an offline key may open every one of the lost Secrets.
+	keyOpens bool
+}
+
+func (p *specPlan) cannotRestore() string {
+	return "cannot restore " + strings.Join(p.lost, ", ") + ". Send withoutSecrets to create the cluster without them"
+}
+
+func (s *Server) planSpec(in *specUpload) (*specPlan, *previewRefusal) {
+	refused := func(why string) (*specPlan, *previewRefusal) {
+		return nil, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: why}
+	}
+	spec, err := provisioner.ParseClusterSpec([]byte(in.Spec))
+	if err != nil {
+		return refused(err.Error())
+	}
+	secrets, err := provisioner.ParseSpecSecrets([]byte(in.Spec))
+	if err != nil {
+		return refused(err.Error())
+	}
+	for i := range secrets {
+		if !provisioner.SpecSecretBelongs(spec, &secrets[i]) {
+			return refused(fmt.Sprintf("secret %s/%s does not belong to cluster %s/%s", secrets[i].Namespace, secrets[i].Name, spec.Namespace, spec.Name))
+		}
+	}
+	var ids []age.Identity
+	if in.Identity != "" {
+		if ids, err = appliance.ParseSpecIdentities(strings.NewReader(in.Identity)); err != nil {
+			// The parser's error may quote the key.
+			return refused(notAnIdentity)
+		}
+	}
+	p := &specPlan{spec: spec, secrets: secrets}
+	var keyless int
+	p.restore, p.lost, keyless = s.openSpecSecrets(secrets, in.Opened, ids...)
+	p.keyOpens = keyless == len(p.lost)
+	return p, nil
+}
+
+const notAnIdentity = "the offline key is not an age identity"
+
 // createWith runs the create handler on a request body of its own.
 func (s *Server) createWith(r *http.Request, u user, body []byte, query url.Values) *capturedResponse {
 	req := r.Clone(r.Context())
@@ -137,10 +182,9 @@ type openedSecret struct {
 }
 
 // openSpecSecrets opens the Secrets of a spec, and names each one it cannot, with the reason. A
-// Secret the client opened is taken as it is, and the appliance's key is tried for the rest.
-func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSecret) ([]*corev1.Secret, []string) {
-	var restore []*corev1.Secret
-	var lost []string
+// Secret the client opened is taken as it is, and ids and then the appliance's key are tried for
+// the rest. keyless counts those that failed only for want of their key.
+func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSecret, ids ...age.Identity) (restore []*corev1.Secret, lost []string, keyless int) {
 	for i := range in {
 		sp := &in[i]
 		name := fmt.Sprintf("Secret %s/%s", sp.Namespace, sp.Name)
@@ -154,12 +198,11 @@ func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSec
 			lost = append(lost, name+" (the file holds no values for it)")
 			continue
 		}
-		if s.Appliance == nil {
-			lost = append(lost, name+" ("+appliance.ErrNoSpecKey.Error()+")")
-			continue
-		}
-		plain, err := s.Appliance.OpenSpecSecret(sp.Sealed)
+		plain, err := s.openSealed(sp.Sealed, ids)
 		if err != nil {
+			if errors.Is(err, appliance.ErrWrongSpecKey) || errors.Is(err, appliance.ErrNoSpecKey) {
+				keyless++
+			}
 			lost = append(lost, name+" ("+err.Error()+")")
 			continue
 		}
@@ -172,7 +215,19 @@ func (s *Server) openSpecSecrets(in []provisioner.SpecSecret, opened []openedSec
 			Name: sp.Name, Namespace: sp.Namespace, Labels: sp.Labels, Annotations: sp.Annotations, Type: sp.Type, Data: data,
 		})
 	}
-	return restore, lost
+	return restore, lost, keyless
+}
+
+func (s *Server) openSealed(sealed string, ids []age.Identity) ([]byte, error) {
+	if len(ids) > 0 {
+		if plain, err := appliance.OpenSealedSecret(sealed, ids...); !errors.Is(err, appliance.ErrWrongSpecKey) {
+			return plain, err //nolint:wrapcheck // the reason as the answer names it
+		}
+	}
+	if s.Appliance == nil {
+		return nil, appliance.ErrNoSpecKey
+	}
+	return s.Appliance.OpenSpecSecret(sealed) //nolint:wrapcheck // the reason as the answer names it
 }
 
 // restoreSecrets makes the opened Secrets and returns those it made. A Secret that exists is left as

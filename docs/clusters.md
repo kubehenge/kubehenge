@@ -1676,6 +1676,8 @@ The **Backups** tab downloads it, as does `kubehenge cluster export <name>`. Bot
 
 A Secret it cannot open stops the command, which names it. `--without-secrets` goes on without it.
 
+An [AI assistant](assistants.md) can do the same from the exported file. Its request shows the card of any new cluster, with the Secrets it restores. Where only your offline key opens them, you enter its `AGE-SECRET-KEY` line on the card. The assistant never sees it.
+
 #### Recovery keys
 
 The appliance export carries the key and opens every stored Secret. Keep it like a password vault. A new appliance reads every stored spec from it.

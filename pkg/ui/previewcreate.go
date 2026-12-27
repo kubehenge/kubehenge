@@ -2,9 +2,12 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -93,6 +96,78 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	}
 	p, no = p.done()
 	return p, secrets, no
+}
+
+// previewSpec previews creating a cluster from an exported spec: the preview of creating it by
+// hand, with the Secrets it brings. It asks for the offline key where only that can open them.
+func (s *Server) previewSpec(ctx context.Context, u user, action string, body []byte) (*preview, []string, *previewRefusal) {
+	var in specUpload
+	if no := readSettings(body, &in); no != nil {
+		return nil, nil, no
+	}
+	if in.Identity != "" || len(in.Opened) > 0 || len(in.BackupKey) > 0 {
+		return nil, nil, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: errNeedsSecret.Error()}
+	}
+	if no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool { return !s.refuseCreate(w, r, u) }); no != nil {
+		return nil, nil, no
+	}
+	plan, no := s.planSpec(&in)
+	if no != nil {
+		return nil, nil, no
+	}
+	needsKey := len(plan.lost) > 0 && !in.WithoutSecrets
+	if needsKey && !plan.keyOpens {
+		return nil, nil, &previewRefusal{Status: http.StatusUnprocessableEntity, Message: plan.cannotRestore() + ". Ask the person before you do"}
+	}
+	create, err := json.Marshal(createRequestOf(plan.spec))
+	if err != nil {
+		return nil, nil, &previewRefusal{Status: http.StatusInternalServerError, Message: err.Error()}
+	}
+	p, secrets, no := s.previewCreate(ctx, u, action, create)
+	if no != nil {
+		return nil, nil, no
+	}
+	var restored []string
+	if in.WithoutSecrets {
+		for _, sec := range plan.restore {
+			restored = append(restored, sec.Name)
+		}
+		for _, lost := range plan.lost {
+			p.note(warnNotRestored, "Not restored: "+lost)
+		}
+	} else {
+		for i := range plan.secrets {
+			restored = append(restored, plan.secrets[i].Name)
+		}
+	}
+	if len(restored) > 0 {
+		p.change("restored Secrets", "", strings.Join(restored, ", "))
+	}
+	// The spec brings the backup target's key with it, so none is asked for.
+	if slices.Contains(restored, provisioner.CredentialName(plan.spec.Name, "backup")) {
+		secrets = nil
+	}
+	if needsKey {
+		secrets = append(secrets, cardIdentity)
+	}
+	return p, secrets, nil
+}
+
+// createdBySpec is the request a spec stands for, so that its card reads as one made by hand.
+func createdBySpec(body []byte) []byte {
+	var in specUpload
+	if json.Unmarshal(body, &in) != nil {
+		return body
+	}
+	c, err := provisioner.ParseClusterSpec([]byte(in.Spec))
+	if err != nil {
+		return body
+	}
+	create, err := json.Marshal(createRequestOf(c))
+	if err != nil {
+		return body
+	}
+	return create
 }
 
 // nodesOf is how many machines of which size.

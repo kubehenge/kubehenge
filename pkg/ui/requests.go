@@ -555,7 +555,7 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		return p, nil, no
 	}
 	key := client.ObjectKey{Namespace: rep.Values["namespace"], Name: rep.Values["name"]}
-	if u.kube == nil && (key.Namespace != "" || rep.Route == routeCreateCluster) {
+	if u.kube == nil && (key.Namespace != "" || rep.Route == routeCreateCluster || rep.Route == routeCreateFromSpec) {
 		return nil, nil, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
 	}
 	machine := rep.Values["machine"]
@@ -564,6 +564,8 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	switch rep.Route {
 	case routeCreateCluster:
 		return s.previewCreate(ctx, u, action, rep.Body)
+	case routeCreateFromSpec:
+		return s.previewSpec(ctx, u, action, rep.Body)
 	case "PATCH /api/clusters/{namespace}/{name}":
 		return s.previewChangeCluster(ctx, u, key, action, rep.Body)
 	case "DELETE /api/clusters/{namespace}/{name}/machines/{machine}":
@@ -835,6 +837,9 @@ func (s *Server) viewRequest(q *assist.Request) requestView {
 	s.outcomeOf(&shown)
 	v := requestView{Request: shown, Title: actionTitle(q.Action)}
 	if rep, err := replayOfRequest(q); err == nil {
+		if rep.Route == routeCreateFromSpec {
+			rep.Body = createdBySpec(rep.Body)
+		}
 		v.Confirm, v.Input = rep.Confirm, assist.InputOf(&rep)
 	}
 	v.Args = nil
