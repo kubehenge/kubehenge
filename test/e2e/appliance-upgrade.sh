@@ -281,16 +281,31 @@ body_has "the interface does not say the management cluster runs what ${old} app
     --arg old "${old}" --arg new "${new}" '.upgrade.behind and .upgrade.applied == $old and .upgrade.carried == $new'
 
 step "a personal API token is made, answers and is deleted"
+# token_refused: whether the interface refuses the token in $header.
+token_refused() {
+    request "${work}/token.jar" -H "${header}" "${ui}/api/session"
+    seen=$(cat "${work}/status")
+    [ "${seen}" = 401 ]
+}
 for privsep in true false; do
     name=e2e-${privsep}
     body='{"name": "'"${name}"'", "privsep": '"${privsep}"'}'
     expect 201 "making an API token" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/tokens" "${body}"
     header="Authorization: PVEAPIToken=$(jq -r '.id + "=" + .secret' "${work}/body")"
+    token_id=$(jq -r .id "${work}/body")
     expect 200 "the tokens" request "${work}/admin.jar" "${ui}/api/tokens"
     # shellcheck disable=SC2016 # jq's variables, not the shell's.
     body_has "the new token is not listed" --arg n "${name}" 'any(.tokens[]; .name == $n)'
     expect 200 "a call with the token" request "${work}/token.jar" -H "${header}" "${ui}/api/session"
-    expect 204 "deleting the token" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/tokens/${name}"
+    if [ "${privsep}" = true ]; then
+        # With privilege separation and no rights of its own it may not use what its user may.
+        expect 403 "the activity for a token without rights" request "${work}/token.jar" -H "${header}" "${ui}/api/activity"
+        pvesh delete "/access/users/${admin}/token/${token_id#*!}"
+        until_true 75 "the interface to refuse a token deleted in Proxmox VE" token_refused
+    else
+        expect 200 "the activity for a token with its user's rights" request "${work}/token.jar" -H "${header}" "${ui}/api/activity"
+        expect 204 "deleting the token" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/tokens/${name}"
+    fi
 done
 
 step "the running cluster grows by a worker after the appliance upgrade"

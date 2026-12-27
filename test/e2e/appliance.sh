@@ -1,16 +1,17 @@
 #!/bin/sh
-# End-to-end test of the appliance on a Proxmox VE node: install it from a release archive, sign in
-# with Proxmox VE users, set the management cluster up from the interface, place by an HA rule
-# offered to a cluster creator, reach the shared Headlamp behind the interface's sign-in, with the
-# plugins it ships and its Helm routes' limits, and log out of a cluster in it, snapshot the
-# management cluster's etcd into an S3 store on the node and restore it from the appliance, look
-# after both from the appliance's shell, switch automatic upgrades of the management cluster on and
-# off, upgrade the appliance under the running management cluster through its own updater and
-# through install.sh, each rolling back a release whose interface does not start first, and then
-# see the management cluster follow on its own, remove the management cluster from the interface and
-# then the appliance, and check that Proxmox VE is left as it was. With KUBEHENGE_E2E_DEAD_HOST set (a
-# second node joined, three management nodes on the first) it also moves one of them to the second,
-# then loses that node and replaces the management node on it.
+# End-to-end test of the appliance on a Proxmox VE node: stop an install with Ctrl+C, install it from
+# a release archive, sign in with Proxmox VE users, set the management cluster up from the interface,
+# place by an HA rule offered to a cluster creator, reach the shared Headlamp behind the interface's
+# sign-in, with the plugins it ships and its Helm routes' limits, and log out of a cluster in it,
+# snapshot the management cluster's etcd into an S3 store on the node and restore it from the
+# appliance, look after both from the appliance's shell, switch automatic upgrades of the management
+# cluster on and off, upgrade the appliance under the running management cluster through its own
+# updater and through install.sh, each rolling back a release whose interface does not start first,
+# and then see the management cluster follow on its own, remove the management cluster from the
+# interface, restore the appliance from a backup of its container and then remove it, and check that
+# Proxmox VE is left as it was. With KUBEHENGE_E2E_DEAD_HOST set (a second node joined, three
+# management nodes on the first) it also moves one of them to the second, then loses that node and
+# replaces the management node on it.
 #
 #   test/e2e/appliance.sh <release> <newer release> <newest release> <settings>
 #
@@ -342,6 +343,33 @@ chmod 0755 "${work}/kubehenge"
 "${work}/kubehenge" release sign "${release_key}" "${work}/index.json"
 s3 -T "${work}/index.json" -o /dev/null "${releases}/index.json"
 s3 -T "${work}/index.json.sig" -o /dev/null "${releases}/index.json.sig"
+
+step "Ctrl+C while Proxmox VE unpacks the appliance's template leaves no container"
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    echo "skipped: the plain appliance lane covers it, and nothing this lane adds changes it"
+else
+    install_appliance "${install}" "${release}" > "${work}/cancelled" 2>&1 &
+    installing=$!
+    # shellcheck disable=SC2016 # the inner shell's argument.
+    if ! timeout 600 sh -c 'until pgrep -f "$1" > /dev/null; do sleep 0.1; done' sh "^tar xpf .*/lxc/${ctid}/rootfs"; then
+        kill "${installing}" 2> /dev/null || true
+        cat "${work}/cancelled" >&2
+        fail "Proxmox VE never unpacked the appliance's template"
+    fi
+    # The terminal's Ctrl+C reaches the installer alone: its pct runs in a process group of its own.
+    pkill -INT -f "bin/kubehenge install --ctid ${ctid} " || fail "there is no installer to interrupt"
+    if wait "${installing}"; then
+        fail "install.sh succeeded although Ctrl+C stopped it"
+    fi
+    if ! grep -qx 'kubehenge: the command was stopped' "${work}/cancelled" ||
+        grep -q 'could not be removed' "${work}/cancelled"; then
+        cat "${work}/cancelled" >&2
+        fail "the installer did not stop cleanly on Ctrl+C"
+    fi
+    [ ! -e "/etc/pve/lxc/${ctid}.conf" ] || fail "Ctrl+C left container ${ctid}"
+    # Proxmox VE keeps the lock's file after every use, so what counts is that nothing holds it.
+    flock -n "/run/lock/lxc/pve-config-${ctid}.lock" true || fail "Ctrl+C left container ${ctid}'s configuration locked"
+fi
 
 step "install the appliance"
 install_appliance "${install}" "${release}"
@@ -1180,6 +1208,8 @@ seen=$(announcements 20 3 pct exec "${ctid}" -- systemctl restart kubehenge.serv
 seen=$(announcements 120 3 reboot_until_answering)
 [ "${seen}" -ge 3 ] || fail "the appliance sent ${seen} gratuitous ARP frames for ${ip} within 120 seconds of its container rebooting, not 3"
 
+key_before=$(pct exec "${ctid}" -- sha256sum /var/lib/kubehenge-keys/sessions.key)
+
 step "remove the appliance"
 pct config "${ctid}" | grep -qx 'protection: 1' || fail "the installer left the appliance unprotected"
 pct stop "${ctid}"
@@ -1187,6 +1217,35 @@ if pct destroy "${ctid}" --purge > /dev/null 2>&1; then
     fail "Proxmox VE destroyed the protected appliance"
 fi
 pct set "${ctid}" --protection 0
+
+step "the appliance restored from a backup of its container, which leaves its key volume out"
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    echo "skipped: the plain appliance lane covers it, and nothing this lane adds changes it"
+else
+    keys=/var/lib/kubehenge-keys
+    backup_storage=$(list '.[] | select(.active == 1) | .storage' "/nodes/${node}/storage" --enabled 1 --content backup | head -n 1)
+    vzdump "${ctid}" --storage "${backup_storage}" --mode stop --compress zstd > "${work}/vzdump.log" 2>&1 || {
+        cat "${work}/vzdump.log" >&2
+        fail "vzdump of the appliance failed"
+    }
+    backup=$(list '.[] | .volid' "/nodes/${node}/storage/${backup_storage}/content" --content backup --vmid "${ctid}" | sort | tail -n 1)
+    rootfs_storage=$(pct config "${ctid}" | sed -n 's/^rootfs: \([^:]*\):.*/\1/p')
+    pct restore "${ctid}" "${backup}" --force 1 --storage "${rootfs_storage}"
+    pct start "${ctid}"
+    until_true 120 "the restored appliance's interface to answer" answers
+    sign_in "${work}/admin.jar" "${admin}"
+    owners=$(pct exec "${ctid}" -- stat -c '%n %U:%G %a' "${keys}" "${keys}/sessions.key")
+    want="${keys} kubehenge:kubehenge 700
+${keys}/sessions.key kubehenge:kubehenge 600"
+    [ "${owners}" = "${want}" ] || fail "after the restore the key directory holds: ${owners}"
+    key_after=$(pct exec "${ctid}" -- sha256sum "${keys}/sessions.key")
+    [ "${key_after}" != "${key_before}" ] || fail "the backup kept the key of sessions, which it must leave out"
+    pct exec "${ctid}" -- systemctl restart kubehenge.service
+    until_true 90 "the restored appliance to answer after its service restarted" answers
+    expect 200 "the session kept under the new key" request "${work}/admin.jar" "${ui}/api/session"
+    pct stop "${ctid}"
+fi
+
 pct destroy "${ctid}" --purge
 delete_backups "${ctid}"
 
