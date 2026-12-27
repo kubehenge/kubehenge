@@ -122,11 +122,16 @@ func readSettingsFile(cmd *cobra.Command, file string) (*appliance.Settings, err
 	if err != nil {
 		return nil, fmt.Errorf("reading the settings: %w", err)
 	}
-	var s appliance.Settings
+	var s struct {
+		appliance.Settings
+
+		// Files saved on 0.7.0 hold this key, which has no effect.
+		ClusterDatastoreAllocate bool `json:"clusterDatastoreAllocate"`
+	}
 	if err = yaml.UnmarshalStrict(raw, &s); err != nil {
 		return nil, fmt.Errorf("the settings in %s: %w", file, err)
 	}
-	return &s, nil
+	return &s.Settings, nil
 }
 
 // settingsDiff lists, by field path, what a settings file changes in the saved settings.

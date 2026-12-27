@@ -2,7 +2,7 @@
 # Proxmox VE's packages on Debian 13 without Proxmox VE's kernel, systemd as PID 1, and VMs on the
 # host's /dev/kvm. test/e2e/ci/up.sh builds and starts it; it is never published.
 # An ARG, so that the last try of a build can name Google's mirror of Docker Hub (up.sh, e2e-image.yml).
-ARG BASE_IMAGE=debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
+ARG BASE_IMAGE=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 FROM ${BASE_IMAGE}
 
 ARG KEY_URL=https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
