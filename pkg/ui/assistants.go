@@ -140,6 +140,13 @@ func (s *Server) administrator(ctx context.Context, u user) (bool, error) {
 	return held.Has(setupPrivileges...), nil
 }
 
+// viewOnly tells whether the user holds nothing to change a cluster with. A failed read offers all, as
+// Proxmox VE still refuses what the user may not do.
+func (s *Server) viewOnly(ctx context.Context, u user) bool {
+	may, err := s.holdsInPool(ctx, u, privChange, privKubeconfig, privPower)
+	return err == nil && !may
+}
+
 // assistantsStopped says why no assistant can connect, or nothing when one can.
 func (s *Server) assistantsStopped(ctx context.Context) string {
 	switch {
@@ -187,11 +194,16 @@ type grantView struct {
 	SignedOut bool `json:"signedOut,omitempty"`
 }
 
-// shown is a grant without its tokens.
-func shown(g *assist.Grant, u user) grantView {
+// shown is a grant without its tokens, its client by the name it registered.
+func (s *Server) shown(g *assist.Grant, u user) grantView {
 	v := grantView{Grant: *g, Mine: g.Person == person(u)}
 	v.SignedOut = signedOut(g)
 	v.Tokens = nil
+	if s.oauth != nil && g.Made == assist.ByOAuth {
+		if name := s.oauth.ClientName(g.Client); name != "" {
+			v.Client = name
+		}
+	}
 	return v
 }
 
@@ -204,6 +216,7 @@ type assistantsView struct {
 	Fingerprint   string       `json:"fingerprint,omitempty"`
 	PrivateCA     bool         `json:"privateCA"`
 	Administrator bool         `json:"administrator"`
+	ViewOnly      bool         `json:"viewOnly,omitempty"`
 	ForbidAllowed bool         `json:"forbidAllowed"`
 	Lost          *assist.Lost `json:"lost,omitempty"`
 	Grants        []grantView  `json:"grants"`
@@ -225,6 +238,7 @@ func (s *Server) listAssistants(w http.ResponseWriter, r *http.Request, u user) 
 	if v.Address == "" {
 		v.Address = "https://" + r.Host
 	}
+	v.ViewOnly = !admin && s.viewOnly(ctx, u)
 	v.Why = s.assistantsStopped(ctx)
 	if v.Key = v.Why == ""; v.Key {
 		v.Why = s.oauthStopped()
@@ -249,7 +263,7 @@ func (s *Server) readAssistants(ctx context.Context, u user, v *assistantsView) 
 	restored, err := s.grants.SeeRestored(ctx, person(u))
 	v.Restored = restored && s.stands(ctx, err)
 	for i := range grants {
-		if g := shown(&grants[i], u); g.Mine || v.Administrator {
+		if g := s.shown(&grants[i], u); g.Mine || v.Administrator {
 			v.Grants = append(v.Grants, g)
 		}
 	}
@@ -330,10 +344,10 @@ func (s *Server) dropAssistants(ctx context.Context, ticket *pve.Ticket, j *appl
 	}
 	var tokens []string
 	for i := range grants {
-		token, err := s.grants.PVEToken(ctx, grants[i].ID)
+		token, unread := s.grants.PVEToken(ctx, grants[i].ID)
 		id, _, _ := strings.Cut(token, "=")
 		// A sign-in with an API token acts with that token, which is its owner's to keep.
-		if err == nil && strings.Contains(id, "!"+assistantTokenPrefix) {
+		if unread == nil && strings.Contains(id, "!"+assistantTokenPrefix) {
 			tokens = append(tokens, id)
 		}
 	}
@@ -449,7 +463,7 @@ func (s *Server) addAssistant(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	s.Log.InfoContext(r.Context(), "assistant connected", "user", u.ticket.Username, "assistant", g.Name)
-	writeJSON(w, http.StatusCreated, map[string]any{"grant": shown(&g, u), "key": key})
+	writeJSON(w, http.StatusCreated, map[string]any{"grant": s.shown(&g, u), "key": key})
 }
 
 // reachable is the grant of the request's id, for its owner or an administrator.
@@ -513,7 +527,7 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	s.Log.InfoContext(ctx, "assistant switches changed", "user", u.ticket.Username, "assistant", g.Name)
-	writeJSON(w, http.StatusOK, map[string]any{"grant": shown(g, u)})
+	writeJSON(w, http.StatusOK, map[string]any{"grant": s.shown(g, u)})
 }
 
 // keepSwitches stores what setAssistantSwitches checked. An empty part stays as it is.
@@ -610,7 +624,7 @@ func (s *Server) answerGrant(w http.ResponseWriter, r *http.Request, u user, id 
 	if more == nil {
 		more = map[string]any{}
 	}
-	more["grant"] = shown(g, u)
+	more["grant"] = s.shown(g, u)
 	s.Log.InfoContext(r.Context(), "assistant changed", "user", u.ticket.Username, "assistant", g.Name)
 	writeJSON(w, http.StatusOK, more)
 }

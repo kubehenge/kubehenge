@@ -312,6 +312,39 @@ func TestASignedOutAssistantIsReconnectedUnlessANewOneIsAsked(t *testing.T) {
 	}
 }
 
+func TestTheSameClientConnectingAgainReplacesItsAssistant(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	id := registerClient(h)
+	expect(t, h.tokenRequest(consentAs(h, b, id, "")), http.StatusOK)
+	first := listed(t, b).Grants[0]
+	h.clock = h.clock.Add(time.Minute)
+	expect(t, h.tokenRequest(consentAs(h, b, id, "")), http.StatusOK)
+	got := listed(t, b).Grants
+	if len(got) != 1 || got[0].ID == first.ID || got[0].Client != "Test" {
+		t.Fatalf("%+v", got)
+	}
+	expect(t, h.tokenRequest(consentTo(h, b)), http.StatusOK)
+	if got = listed(t, b).Grants; len(got) != 2 {
+		t.Fatalf("another registration left %d assistants", len(got))
+	}
+}
+
+func TestSomeoneWhoCanOnlyViewIsToldSo(t *testing.T) {
+	t.Parallel()
+	h, b := assisting(t)
+	if listed(t, b).ViewOnly {
+		t.Fatal("the administrator can only view")
+	}
+	h.accounts.passwords["view@pve"] = "secret"
+	h.accounts.grants["view@pve"] = map[string][]string{"/": {"VM.Audit"}}
+	viewer := h.browser()
+	viewer.signIn("view@pve")
+	if !listed(t, viewer).ViewOnly {
+		t.Fatal("a viewer is offered changes")
+	}
+}
+
 func TestAnOldAccessControlIsOnlyTold(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
@@ -359,6 +392,11 @@ func consentTo(h *harness, b *browser) url.Values {
 
 // consentWith also answers with more, fields of the consent written before the others.
 func consentWith(h *harness, b *browser, more string) url.Values {
+	h.t.Helper()
+	return consentAs(h, b, registerClient(h), more)
+}
+
+func registerClient(h *harness) string {
 	t := h.t
 	t.Helper()
 	registration := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://kubehenge.example/oauth/register",
@@ -371,13 +409,19 @@ func consentWith(h *harness, b *browser, more string) url.Values {
 	if !ok {
 		t.Fatal("no client_id:", rec.Body)
 	}
+	return id
+}
+
+func consentAs(h *harness, b *browser, id, more string) url.Values {
+	t := h.t
+	t.Helper()
 	sum := sha256.Sum256([]byte(oauthVerifier))
 	query := url.Values{
 		"client_id": {id}, "redirect_uri": {oauthRedirect}, "response_type": {"code"}, "state": {"xyz"},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
 		"resource": {"https://kubehenge.example/mcp"},
 	}
-	rec = b.do("GET", "/oauth/authorize?"+query.Encode(), "")
+	rec := b.do("GET", "/oauth/authorize?"+query.Encode(), "")
 	expect(t, rec, http.StatusFound)
 	to, err := url.Parse(rec.Header().Get("Location"))
 	if err != nil {

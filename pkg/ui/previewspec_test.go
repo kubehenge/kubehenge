@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +16,7 @@ import (
 
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,11 +27,11 @@ import (
 )
 
 // exported is the spec of a cluster web with one typed credential, which is then deleted.
-func exported(t *testing.T, also ...string) (*asking, *appliance.Appliance, string) {
+func exported(t *testing.T) (*asking, *appliance.Appliance, string) {
 	t.Helper()
 	h := newHarness(t)
 	app, _, _ := managementWithTarget(t, h)
-	a := askingOn(t, h, assist.Approval, append(also, createClusterAction)...)
+	a := askingOn(t, h, assist.Approval, createClusterAction, trustedAction)
 	expect(t, a.admin.do("POST", "/api/clusters", createBody), http.StatusCreated)
 	setUpBackups(t, a.admin)
 	path := "/api/clusters/default/web/credentials/gitops"
@@ -86,52 +87,73 @@ func TestAnAssistantsPlainSpecShowsTheCardOfACreateByHand(t *testing.T) {
 	}
 }
 
-func TestANewClustersValuesReadPlainly(t *testing.T) {
+func TestAnAssistantImportsASpecWithFewerBackups(t *testing.T) {
 	t.Parallel()
-	// The ranges are trusted settings.
-	a, _, spec := exported(t, "change_trusted_settings")
-	cluster, _, _ := strings.Cut(spec, "\n---")
-	ranged := strings.Replace(cluster, "\nspec:\n", "\nspec:\n  clusterNetwork:\n    pods:\n      cidrBlocks: [10.244.0.0/16]\n    services:\n      cidrBlocks: [10.96.0.0/12]\n", 1)
-	q, err := a.create(t, specBody(t, map[string]any{"spec": strings.Replace(ranged, "\n  name: web\n", "\n  name: web3\n", 1)}))
-	if err != nil {
+	a, _, spec := exported(t)
+	class := &clusterv1.ClusterClass{}
+	if err := a.kube.Get(t.Context(), client.ObjectKey{Namespace: a.server.ClassNamespace, Name: "kubehenge-rke2"}, class); err != nil {
 		t.Fatal(err)
+	}
+	class.Spec.Variables = append(class.Spec.Variables, clusterv1.ClusterClassVariable{Name: "backups", Schema: clusterv1.VariableSchema{OpenAPIV3Schema: clusterv1.JSONSchemaProps{
+		Type: "object",
+		Properties: map[string]clusterv1.JSONSchemaProps{
+			"enabled": {Type: "boolean"}, "volumes": {Type: "string"},
+			"retentionDays": {Type: "integer", Default: &apiextensionsv1.JSON{Raw: []byte("7")}},
+		},
+	}}})
+	if err := a.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	cluster, _, _ := strings.Cut(spec, "\n---")
+	fewer := strings.Replace(cluster, "\n    variables:\n",
+		"\n    variables:\n    - name: backups\n      value:\n        enabled: true\n        retentionDays: 3\n        volumes: annotated\n", 1)
+	q, err := a.create(t, specBody(t, map[string]any{"spec": fewer}))
+	if err != nil || q.State != assist.Waiting {
+		t.Fatalf("%+v %v", q, err)
 	}
 	var got preview
 	if err = json.Unmarshal(q.Preview, &got); err != nil {
 		t.Fatal(err)
 	}
-	read := map[string]string{}
-	for _, c := range got.Changes {
-		read[c.Name] = c.New
-		if strings.ContainsAny(c.New, `{["`) {
-			t.Errorf("%s reads %s", c.Name, c.New)
-		}
-	}
-	if read["pod range"] != "10.244.0.0/16" || read["service range"] != "10.96.0.0/12" || read["gateway"] == "" {
-		t.Errorf("the card reads %+v", read)
+	shown := fmt.Sprintf("%+v", got.Changes)
+	if !strings.Contains(shown, "backups.retentionDays") || !strings.Contains(shown, "annotated") {
+		t.Errorf("the card shows %s", shown)
 	}
 }
 
-func TestASecretThatExistsIsKeptNotRestored(t *testing.T) {
+func TestAnAssistantImportsASpecExportedDuringAnEtcdRestore(t *testing.T) {
 	t.Parallel()
 	a, _, spec := exported(t)
-	name := provisioner.CredentialName("web", "gitops")
-	if err := a.kube.Create(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name}}); err != nil {
-		t.Fatal(err)
-	}
-	q, err := a.create(t, specBody(t, map[string]any{"spec": spec}))
-	if err != nil {
-		t.Fatal(err)
+	cluster, _, _ := strings.Cut(spec, "\n---")
+	during := strings.Replace(cluster, "\n  annotations:\n", "\n  annotations:\n"+
+		"    "+provisioner.EtcdRestoreAnnotation+`: '{"snapshot":"web-1"}'`+"\n"+
+		"    "+provisioner.EtcdRestoreStatusAnnotation+`: '{"snapshot":"web-1","paused":true}'`+"\n", 1)
+	during = strings.Replace(during, "\nspec:\n", "\nspec:\n  paused: true\n  clusterNetwork:\n"+
+		"    pods:\n      cidrBlocks: [10.244.0.0/16]\n    services:\n      cidrBlocks: [10.96.0.0/12]\n", 1)
+
+	q, err := a.create(t, specBody(t, map[string]any{"spec": during}))
+	if err != nil || q.State != assist.Waiting {
+		t.Fatalf("%+v %v", q, err)
 	}
 	var got preview
 	if err = json.Unmarshal(q.Preview, &got); err != nil {
 		t.Fatal(err)
 	}
-	restored := slices.ContainsFunc(got.Changes, func(c previewChange) bool {
-		return c.Name == "restored Secrets" && strings.Contains(c.New, name)
-	})
-	if restored || !strings.Contains(string(q.Preview), `"kept":[{"kind":"Secret","name":"`+name+`"}]`) {
-		t.Errorf("the card reads %s", q.Preview)
+	for _, want := range []previewChange{
+		{Name: "pod range", New: "10.244.0.0/16"},
+		{Name: "service range", New: "10.96.0.0/12"},
+	} {
+		if !slices.Contains(got.Changes, want) {
+			t.Errorf("the card shows %+v, without %+v", got.Changes, want)
+		}
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+	made := &clusterv1.Cluster{}
+	if err = a.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "web"}, made); err != nil {
+		t.Fatal(a.state(t, q.ID), err)
+	}
+	if provisioner.RestoreInProgress(made) || made.Annotations[provisioner.EtcdRestoreStatusAnnotation] != "" || made.Spec.Paused != nil {
+		t.Errorf("made with the restore's marks: %v %v", made.Annotations, made.Spec.Paused)
 	}
 }
 
@@ -194,11 +216,12 @@ func TestAPersonEntersTheOfflineKeyOfAnAssistantsSpecOnTheCard(t *testing.T) {
 	}
 	a.server.finishing.Wait()
 	kept := log.String() + rec.Body.String()
-	err = filepath.WalkDir(a.dir, func(path string, d fs.DirEntry, err error) error {
+	files := os.DirFS(a.dir)
+	err = fs.WalkDir(files, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		raw, err := os.ReadFile(path)
+		raw, err := fs.ReadFile(files, path)
 		kept += string(raw)
 		return err
 	})
@@ -234,7 +257,7 @@ func TestAnAssistantsSpecOpensAnotherClustersSecretsOnlyForWhoMayManageIt(t *tes
 	h.server.storeSpecsOnce(t.Context(), map[string]string{})
 	spec := strings.ReplaceAll(string(store.data[storedWebSpec]), "name: web", "name: evil")
 	a := askingOn(t, h, assist.Approval, createClusterAction)
-	g, _, err := h.server.grants.Add(t.Context(), &assist.NewGrant{
+	g, _, err := h.server.grants.Add(t.Context(), &assist.NewGrant{ //nolint:gosec // the fake accounts' own
 		Person: "dev@pve", Name: "laptop", Made: assist.ByKey, PVEToken: "dev@pve!assistant=secret",
 		Switches: map[string]assist.State{createClusterAction: assist.Approval}, Ends: h.clock.Add(time.Hour),
 	})
@@ -267,5 +290,53 @@ func TestAnAssistantsSpecOpensAnotherClustersSecretsOnlyForWhoMayManageIt(t *tes
 	h.accounts.viaPool["dev@pve"]["/pool/kubehenge/default.evil2"] = made
 	if _, err = a.create(t, other); err == nil || !strings.Contains(err.Error(), why) {
 		t.Errorf("an assistant of who may not manage web asked: %v", err)
+	}
+}
+
+func TestANewClustersValuesReadPlainly(t *testing.T) {
+	t.Parallel()
+	a, _, spec := exported(t)
+	cluster, _, _ := strings.Cut(spec, "\n---")
+	ranged := strings.Replace(cluster, "\nspec:\n", "\nspec:\n  clusterNetwork:\n    pods:\n      cidrBlocks: [10.244.0.0/16]\n    services:\n      cidrBlocks: [10.96.0.0/12]\n", 1)
+	q, err := a.create(t, specBody(t, map[string]any{"spec": strings.Replace(ranged, "\n  name: web\n", "\n  name: web3\n", 1)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got preview
+	if err = json.Unmarshal(q.Preview, &got); err != nil {
+		t.Fatal(err)
+	}
+	read := map[string]string{}
+	for _, c := range got.Changes {
+		read[c.Name] = c.New
+		if strings.ContainsAny(c.New, `{["`) {
+			t.Errorf("%s reads %s", c.Name, c.New)
+		}
+	}
+	if read["pod range"] != "10.244.0.0/16" || read["service range"] != "10.96.0.0/12" || read["gateway"] == "" {
+		t.Errorf("the card reads %+v", read)
+	}
+}
+
+func TestASecretThatExistsIsKeptNotRestored(t *testing.T) {
+	t.Parallel()
+	a, _, spec := exported(t)
+	name := provisioner.CredentialName("web", "gitops")
+	if err := a.kube.Create(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name}}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := a.create(t, specBody(t, map[string]any{"spec": spec}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got preview
+	if err = json.Unmarshal(q.Preview, &got); err != nil {
+		t.Fatal(err)
+	}
+	restored := slices.ContainsFunc(got.Changes, func(c previewChange) bool {
+		return c.Name == "restored Secrets" && strings.Contains(c.New, name)
+	})
+	if restored || !strings.Contains(string(q.Preview), `"kept":[{"kind":"Secret","name":"`+name+`"}]`) {
+		t.Errorf("the card reads %s", q.Preview)
 	}
 }

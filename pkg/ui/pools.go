@@ -219,9 +219,10 @@ func poolOverrideChanged(md *clusterv1.MachineDeploymentTopology, name string, v
 
 // noPool refuses a pool the cluster does not have, and names those it has.
 func noPool(c *clusterv1.Cluster, name string) string {
-	var names []string
-	for _, md := range c.Spec.Topology.Workers.MachineDeployments {
-		names = append(names, md.Name)
+	mds := c.Spec.Topology.Workers.MachineDeployments
+	names := make([]string, 0, len(mds))
+	for i := range mds {
+		names = append(names, mds[i].Name)
 	}
 	return "the cluster has no worker pool " + name + ". Its pools: " + strings.Join(names, ", ")
 }

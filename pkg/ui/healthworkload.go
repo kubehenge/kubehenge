@@ -583,8 +583,9 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	}
 	if container == "" {
 		var names []string
-		for _, one := range slices.Concat(pod.Spec.InitContainers, pod.Spec.Containers) {
-			names = append(names, one.Name)
+		containers := slices.Concat(pod.Spec.InitContainers, pod.Spec.Containers)
+		for i := range containers {
+			names = append(names, containers[i].Name)
 		}
 		if len(names) != 1 {
 			writeError(w, http.StatusBadRequest, "name a container: "+strings.Join(names, ", "))

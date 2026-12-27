@@ -309,7 +309,7 @@ func TestClassifyTopology(t *testing.T) {
 func TestClassifiedActionsExist(t *testing.T) {
 	t.Parallel()
 	named := append(make([]string, 0, 8+len(marks)),
-		actionAdd, actionRemove, actionSettings, actionLossy, actionTrust, actionUpgrade, actionPause, actionCreate)
+		ActionAdd, ActionRemove, ActionSettings, ActionLossy, ActionTrust, ActionUpgrade, ActionPause, ActionCreate)
 	for _, m := range marks {
 		named = append(named, m.Action)
 	}

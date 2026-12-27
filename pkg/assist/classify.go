@@ -52,7 +52,7 @@ var queried = regexp.MustCompile(`://\S*[?#]`)
 func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors ...provisioner.RegistryMirror) []Change {
 	if class == nil {
 		return append(Classify(before, after, &clusterv1.ClusterClass{}, mirrors...),
-			Change{Action: actionTrust, Field: "class", Old: changedValue, New: changedValue})
+			Change{Action: ActionTrust, Field: "class", Old: changedValue, New: changedValue})
 	}
 	if before == nil {
 		return created(after, class, mirrors)
@@ -74,11 +74,15 @@ func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass, m
 	return c.changes
 }
 
-// created lists a creation: what it trusts or loses, against what every new cluster has to give.
+// created lists a creation: what it trusts and which backup settings it lowers, against what every new
+// cluster has to give. Nothing is lost on a cluster that is not there yet.
 func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) []Change {
-	out := []Change{{Action: actionCreate, Field: "cluster", Old: noValue, New: after.Name}}
+	out := []Change{{Action: ActionCreate, Field: "cluster", Old: noValue, New: after.Name}}
 	for _, change := range Classify(baseline(after, class, mirrors), after, class) {
-		if change.Action == actionTrust || change.Lost {
+		if change.Action == ActionTrust || change.Lost {
+			if change.Action == ActionLossy {
+				change.Action, change.Lost = ActionCreate, false
+			}
 			change.Credential = false
 			out = append(out, change)
 		}
@@ -305,7 +309,7 @@ func (c *classifier) diffKeyed(path, field string, s *clusterv1.JSONSchemaProps,
 		c.diff(path, field+"["+name+"]", s.Items, a[k], b[k], entry)
 	}
 	if slices.Contains(orderedLists, path) && !slices.Equal(common(order1, b), common(order2, a)) {
-		c.changes = append(c.changes, Change{Action: actionTrust, Field: field + " order", Old: changedValue, New: changedValue})
+		c.changes = append(c.changes, Change{Action: ActionTrust, Field: field + " order", Old: changedValue, New: changedValue})
 	}
 	return true
 }
@@ -358,7 +362,7 @@ func (c *classifier) leaf(path, field string, s *clusterv1.JSONSchemaProps, was,
 		r = setting
 	}
 	if !ok || !fits(s, was) || !fits(s, is) {
-		c.changes = append(c.changes, Change{Action: actionTrust, Field: field, Old: changedValue, New: changedValue})
+		c.changes = append(c.changes, Change{Action: ActionTrust, Field: field, Old: changedValue, New: changedValue})
 		return
 	}
 	change := r.judge(was, is)

@@ -364,11 +364,6 @@ func offlineIdentities(w http.ResponseWriter, identity string) ([]age.Identity, 
 	return ids, true
 }
 
-// wantsKey says that the Secret failed only for want of its recovery key.
-func (n unopenedSecret) wantsKey() bool {
-	return errors.Is(n.why, appliance.ErrWrongSpecKey) || errors.Is(n.why, appliance.ErrNoSpecKey)
-}
-
 var errOpeningTakes = errors.New("opening it takes the recovery key (--identity),")
 
 // readSpec reads the Cluster and the Secrets of a spec.
@@ -414,6 +409,11 @@ type unopenedSecret struct {
 
 func (n unopenedSecret) String() string {
 	return fmt.Sprintf("Secret %s/%s (%v)", n.namespace, n.name, n.why)
+}
+
+// wantsKey says that the Secret failed only for want of its recovery key.
+func (n unopenedSecret) wantsKey() bool {
+	return errors.Is(n.why, appliance.ErrWrongSpecKey) || errors.Is(n.why, appliance.ErrNoSpecKey)
 }
 
 // openSpecSecrets opens the Secrets of the spec of the cluster named, and names each one it cannot.

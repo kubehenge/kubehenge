@@ -29,10 +29,12 @@ func (p *preview) machineEffect(ch *changed, plan []plannedChange) {
 	count(before.ControlPlane.Replicas, after.ControlPlane.Replicas, controlPlane)
 	none := int32(0)
 	pools := map[string][2]*int32{}
-	for _, md := range before.Workers.MachineDeployments {
+	for i := range before.Workers.MachineDeployments {
+		md := &before.Workers.MachineDeployments[i]
 		pools[md.Name] = [2]*int32{md.Replicas, &none}
 	}
-	for _, md := range after.Workers.MachineDeployments {
+	for i := range after.Workers.MachineDeployments {
+		md := &after.Workers.MachineDeployments[i]
 		was := &none
 		if pair, ok := pools[md.Name]; ok {
 			was = pair[0]
