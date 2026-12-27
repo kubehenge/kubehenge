@@ -138,9 +138,14 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 			Iface string `json:"iface"`
 		}
 		if err := p.Client.Get(ctx, "/nodes/"+n.Node+"/network?type=any_bridge", &ifaces); err != nil {
-			log.Error(err, "reading a node's bridges", "node", n.Node)
+			if !Passing(err) {
+				log.Error(err, "reading a node's bridges", "node", n.Node)
+			} else if _, said := p.unanswered.LoadOrStore(n.Node, true); !said {
+				log.Info("the node does not answer, so until it does it is not left out for a bridge it lacks", "node", n.Node, "reason", err.Error())
+			}
 			continue
 		}
+		p.unanswered.Delete(n.Node)
 		bridges := make([]string, len(ifaces))
 		for i, iface := range ifaces {
 			bridges[i] = iface.Iface
