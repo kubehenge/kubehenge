@@ -109,6 +109,11 @@ run "csi_plugin_is_the_workload_clusters_pinned_release" {
   }
 
   assert {
+    condition     = !yamldecode(helm_release.proxmox_csi.values[0]).options.enableCapacity
+    error_message = "the management cluster's CSI plugin must track no storage capacity, which fails on a node without its zone label"
+  }
+
+  assert {
     condition     = yamldecode(helm_release.proxmox_csi.values[0]).storageClass == [{ name = "kubehenge-management", storage = "fast", reclaimPolicy = "Retain", fstype = "ext4" }]
     error_message = "the storage class must be on the management VMs' storage and keep released volumes"
   }

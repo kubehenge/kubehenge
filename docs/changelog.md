@@ -53,6 +53,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Fixed
 
+- **API tokens:** making an API token in the interface or with the CLI no longer fails with `privsep type check ('boolean') failed`.
 - **Deploy keys:** the web page no longer refuses **Rotate deploy key**, deleting a removed cluster's backup keys, or restoring the secrets with a cluster spec.
 - **Machine creation:** a machine's cloud-init ISO now goes to the **Cloud-init images** storage, which ends random 403 errors.
 - **Warnings:** the interface and the CLI show the warnings that `kubectl` shows when you create or change a cluster.
