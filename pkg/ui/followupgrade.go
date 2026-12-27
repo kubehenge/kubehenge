@@ -25,7 +25,10 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 	starts, stopped := s.sessionStartDue()
 	record, forget := a.RecordFollowed, a.ForgetFollowed
 	due := func() bool { return a.Followed() != a.Release }
+	// A session's start of a stopped run waits as the automatic run does.
+	wait := func() bool { return false }
 	if stopped {
+		wait = s.waitForManagementUpgrade
 		record = func(release string) error { return a.RecordSessionStarts(release, starts+1) }
 		forget = func() error { return a.RecordSessionStarts(a.Release, starts) }
 		due = func() bool { return a.SessionStarts(a.Release) == starts }
@@ -60,15 +63,13 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 		s.Log.ErrorContext(r.Context(), "recording the management cluster's upgrade", "error", err)
 		return
 	}
-	s.finishing.Go(func() { //nolint:contextcheck // the work outlives the request on purpose
-		s.startWhenClear(r, u, stopped, passphrase, forget)
-	})
+	s.finishing.Go(func() { s.startWhenClear(r, u, passphrase, wait, forget) })
 }
 
-// startWhenClear starts the recorded upgrade. A session's start of a stopped run first waits as the
-// automatic run does, and a wait is not a start, so the next request looks again.
-func (s *Server) startWhenClear(r *http.Request, u user, stopped bool, passphrase string, forget func() error) {
-	if stopped && s.waitForManagementUpgrade() {
+// startWhenClear starts the recorded upgrade unless it has to wait. A wait is not a start, so the
+// next request looks again.
+func (s *Server) startWhenClear(r *http.Request, u user, passphrase string, wait func() bool, forget func() error) {
+	if wait() {
 		s.undoFollowing(context.WithoutCancel(r.Context()), forget)
 		return
 	}
