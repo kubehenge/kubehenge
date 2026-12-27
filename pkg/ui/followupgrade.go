@@ -61,13 +61,18 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 		return
 	}
 	s.finishing.Go(func() { //nolint:contextcheck // the work outlives the request on purpose
-		// A wait is not a start: the next request looks again.
-		if stopped && s.waitForManagementUpgrade() {
-			s.undoFollowing(context.WithoutCancel(r.Context()), forget)
-			return
-		}
-		s.startFollowing(r, u, passphrase, forget)
+		s.startWhenClear(r, u, stopped, passphrase, forget)
 	})
+}
+
+// startWhenClear starts the recorded upgrade. A session's start of a stopped run first waits as the
+// automatic run does, and a wait is not a start, so the next request looks again.
+func (s *Server) startWhenClear(r *http.Request, u user, stopped bool, passphrase string, forget func() error) {
+	if stopped && s.waitForManagementUpgrade() {
+		s.undoFollowing(context.WithoutCancel(r.Context()), forget)
+		return
+	}
+	s.startFollowing(r, u, passphrase, forget)
 }
 
 func (s *Server) undoFollowing(ctx context.Context, forget func() error) {

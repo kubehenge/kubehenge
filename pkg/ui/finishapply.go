@@ -29,29 +29,46 @@ func (s *Server) finishApply(r *http.Request, u user) {
 		if a.Busy() {
 			return
 		}
-		if saved := a.SavedSettings(); haAllowed && saved != nil && a.ReleasesHA(saved) {
-			if err := s.releaseHA(ctx, u.ticket); err != nil {
-				s.Log.ErrorContext(ctx, "removing the clusters from Proxmox VE HA", "user", u.ticket.Username, "error", err)
-				return
-			}
-			if err := a.HAReleased(); err != nil {
-				s.Log.ErrorContext(ctx, "recording that HA is off", "error", err)
-				return
-			}
+		if haAllowed && !s.finishHA(ctx, u) {
+			return
 		}
 		switch {
 		case !upgradesAllowed:
 		case a.UpgradesPending():
 			s.finishUpgrades(ctx, u)
 		case s.upgradesKeyLost():
-			s.upgradesAfterApply(ctx, u.ticket, "")
-			if kept := a.UnattendedOn(); kept != nil && kept.KeyLost {
-				now := s.now()
-				s.renewFailed.Store(&now)
-			}
-			s.Upgrades.wake()
+			s.renewUpgrades(ctx, u)
 		}
 	})
+}
+
+// finishHA takes the clusters out of Proxmox VE HA where an apply still owes that. It tells
+// whether the later steps may follow.
+func (s *Server) finishHA(ctx context.Context, u user) bool {
+	a := s.Appliance
+	saved := a.SavedSettings()
+	if saved == nil || !a.ReleasesHA(saved) {
+		return true
+	}
+	if err := s.releaseHA(ctx, u.ticket); err != nil {
+		s.Log.ErrorContext(ctx, "removing the clusters from Proxmox VE HA", "user", u.ticket.Username, "error", err)
+		return false
+	}
+	if err := a.HAReleased(); err != nil {
+		s.Log.ErrorContext(ctx, "recording that HA is off", "error", err)
+		return false
+	}
+	return true
+}
+
+// renewUpgrades makes a new token for automatic upgrades whose key is lost, and records a failed try.
+func (s *Server) renewUpgrades(ctx context.Context, u user) {
+	s.upgradesAfterApply(ctx, u.ticket, "")
+	if kept := s.Appliance.UnattendedOn(); kept != nil && kept.KeyLost {
+		now := s.now()
+		s.renewFailed.Store(&now)
+	}
+	s.Upgrades.wake()
 }
 
 const renewRetry = time.Hour
