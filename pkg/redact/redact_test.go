@@ -123,11 +123,30 @@ func TestTextTakesPrivateKeysOut(t *testing.T) {
 		"one line": `before "` + begin + `\n` + body + `\n` + end + `"`,
 	} {
 		got := Text(in)
-		if strings.Contains(got, "planted") || strings.Contains(got, "abc=") || !strings.Contains(got, Mark) {
+		if strings.Contains(got, "planted") || strings.Contains(got, "abc=") || !strings.Contains(got, Mark) && !strings.Contains(got, keyLeftOut) {
 			t.Errorf("%s: %q", name, got)
 		}
 		if strings.HasSuffix(in, "after") && !strings.HasSuffix(got, "after") {
 			t.Errorf("%s: the line after the key is gone: %q", name, got)
+		}
+	}
+}
+
+func TestAnOpenKeyEndsAtTheFirstLineThatIsNotPartOfIt(t *testing.T) {
+	t.Parallel()
+	// Put together here so that no scanner takes a test value for a real one.
+	begin := "-----BEGIN " + "PRIVATE KEY-----"
+	const body = "MIIEplantedplantedplanted0123456789"
+	after := "failed to load the certificate\nretrying\nstarted"
+	for in, want := range map[string]string{
+		"failed: " + begin + "\n" + after:                       keyLeftOut + "\n" + after,
+		begin + "\n" + body + "\nabc=\n" + after:                keyLeftOut + "\n" + after,
+		begin + "\n  \"" + body + "\",\n" + after:               keyLeftOut + "\n" + after,
+		begin + "\nProc-Type: 4,ENCRYPTED\n\n" + body:           keyLeftOut,
+		"t=1 " + begin + "\nt=2 " + body + "\nt=3 ab==\nt=4 ok": keyLeftOut + "\nt=4 ok",
+	} {
+		if got := Text(in); got != want {
+			t.Errorf("Text(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -161,10 +180,10 @@ func TestLinesBoundAnUnterminatedKey(t *testing.T) {
 	var k Lines
 	k.Add("-----BEGIN " + "PRIVATE KEY-----")
 	for range maxKeyLines {
-		k.Add("MIIEplanted")
+		k.Add("MIIEplantedplanted")
 	}
 	k.Add("after")
-	if got := strings.Join(k.Out, ","); got != Mark+",after" {
+	if got := strings.Join(k.Out, ","); got != keyLeftOut+",after" {
 		t.Errorf("got %q", got)
 	}
 }

@@ -35,6 +35,12 @@ var (
 	// The last line of a key's body, which can be short, and the ones before it.
 	keyLast = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]+={0,2}\s*$`)
 	keyBody = regexp.MustCompile(`(?:^|\s)[A-Za-z0-9+/]{16,}={0,2}\s*$`)
+	// What else an open key's line can be: a body line, also as a list or a quoted text holds it,
+	// the short last one, a header, a blank line or PGP's checksum.
+	keyWrapped = regexp.MustCompile(`(?:^|[\s"'|:=>\]])[A-Za-z0-9+/]{16,}={0,2}(?:\\[rn])*["',]*\s*$`)
+	keyAlone   = regexp.MustCompile(`^\s*["']?[A-Za-z0-9+/]+={0,2}(?:\\[rn])*["',]*\s*$`)
+	keyShort   = regexp.MustCompile(`[\s"'|:>\]](?:[A-Za-z0-9+/]*[0-9+/][A-Za-z0-9+/]*={0,2}|[A-Za-z0-9+/]+={1,2})(?:\\[rn])*["',]*\s*$`)
+	keyHeader  = regexp.MustCompile(`^\s*$|(?:^|\s)(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID): |(?:^|\s)=[A-Za-z0-9+/]{4}\s*$`)
 	// kubeadm prints its certificate key on the line after the one that says so.
 	certificateKeyNext = regexp.MustCompile(`(?i)certificate key:\s*$`)
 	hexKey             = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
@@ -178,32 +184,32 @@ const shortestToken = 20
 // maxKeyLines is how far a private key without an end is taken out. A PEM key is shorter.
 const maxKeyLines = 256
 
+// keyLeftOut stands where a private key's lines were.
+const keyLeftOut = "[private key left out]"
+
 // Lines redacts a log one line after another, and takes a private key's lines out with them.
 type Lines struct {
 	Out []string
 	// left is how many more lines the open key may take.
 	left int
+	// full is set when the line before was a full line of the key's body.
+	full bool
 	// hexNext is set when the line before announced a certificate key.
 	hexNext bool
 }
 
 // Add redacts the next line.
 func (k *Lines) Add(line string) {
+	if k.left > 0 && k.takes(line) {
+		return
+	}
+	k.left = 0
 	switch {
-	case k.left > 0:
-		switch {
-		case privateKeyEnd.MatchString(line):
-			k.left = 0
-		case keyOpens.MatchString(line):
-			k.left = maxKeyLines
-		default:
-			k.left--
-		}
 	case keyOpens.MatchString(line):
 		if !privateKeyEnd.MatchString(line) {
-			k.left = maxKeyLines
+			k.left, k.full = maxKeyLines, false
 		}
-		k.Out = append(k.Out, Mark)
+		k.Out = append(k.Out, keyLeftOut)
 	case privateKeyEnd.MatchString(line) && !privateKey.MatchString(line):
 		k.takeBack()
 	default:
@@ -216,13 +222,29 @@ func (k *Lines) Add(line string) {
 	}
 }
 
+// takes tells whether the line belongs to the open key.
+func (k *Lines) takes(line string) bool {
+	full := keyWrapped.MatchString(line)
+	switch {
+	case privateKeyEnd.MatchString(line):
+		k.left = 0
+	case keyOpens.MatchString(line):
+		k.left, k.full = maxKeyLines, false
+	case full, keyAlone.MatchString(line), keyHeader.MatchString(line), k.full && keyShort.MatchString(line):
+		k.left, k.full = k.left-1, full
+	default:
+		return false
+	}
+	return true
+}
+
 // takeBack handles a key whose start was cut off: what stands before its end goes too.
 func (k *Lines) takeBack() {
 	kept := len(k.Out)
 	for body := keyLast; kept > 0 && body.MatchString(k.Out[kept-1]); body = keyBody {
 		kept--
 	}
-	k.Out = append(k.Out[:kept], Mark)
+	k.Out = append(k.Out[:kept], keyLeftOut)
 }
 
 // Text takes the secrets out of every line of a text, and a private key's lines with them.

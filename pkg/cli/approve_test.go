@@ -82,6 +82,19 @@ func TestApproveAsksForTheNameAndApprovesWithAnAPIToken(t *testing.T) {
 	}
 }
 
+func TestApproveSaysWhenNoReasonWasGivenAndWhyItWaits(t *testing.T) {
+	t.Parallel()
+	out, err := approve(t, deletion(map[string]any{"reason": "", "held": "Read only for assistants: default/web"}), "web\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"No reason given", "Read only for assistants: default/web"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("out\n%s\nmissing %s", out, want)
+		}
+	}
+}
+
 func TestApproveSendsNothingWithoutWhatTheApproverEnters(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

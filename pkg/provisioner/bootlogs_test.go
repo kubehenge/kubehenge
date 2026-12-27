@@ -365,7 +365,7 @@ func TestBootLogsHoldNoKeySplitOverLinesAndReads(t *testing.T) {
 	// Put together here so that no scanner takes a test value for a real one.
 	begin, end := "-----BEGIN "+"PRIVATE KEY-----", "-----END "+"PRIVATE KEY-----"
 	text := strings.Join([]string{"before:", begin, "MIIEplanted", "abc=", end, "after"}, "\n")
-	want := []string{"before:", redact.Mark, "after"}
+	want := []string{"before:", "[private key left out]", "after"}
 	tail, err := streamTail(iotest.OneByteReader(strings.NewReader(text)))
 	if err != nil {
 		t.Fatal(err)

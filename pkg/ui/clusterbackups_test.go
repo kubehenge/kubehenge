@@ -673,7 +673,7 @@ func TestVeleroLogOfAShortLog(t *testing.T) {
 	zw := gzip.NewWriter(&packed)
 	_, _ = zw.Write([]byte("one\ntwo"))
 	_ = zw.Close()
-	got, err := veleroLogOf(&packed, 3)
+	got, err := veleroLogOf(&packed, 3, logSearch{})
 	if err != nil || got.More || !slices.Equal(got.Lines, []string{"one", "two"}) {
 		t.Errorf("log %+v, %v", got, err)
 	}

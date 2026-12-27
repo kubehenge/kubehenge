@@ -236,8 +236,13 @@ func printRequest(cmd *cobra.Command, q *assistantRequest) error {
 		title += " on " + strings.Join(q.Clusters, ", ")
 	}
 	lines := []string{title, fmt.Sprintf("%s, for %s: %s", q.Assistant, q.Person, q.State)}
+	words := "No reason given"
 	if q.Reason != "" {
-		lines = append(lines, "The assistant's words: "+q.Reason)
+		words = "The assistant's words: " + q.Reason
+	}
+	lines = append(lines, words)
+	if q.Held != "" {
+		lines = append(lines, q.Held)
 	}
 	for _, name := range slices.Sorted(maps.Keys(q.Answers)) {
 		lines = append(lines, "Answer "+name+": "+q.Answers[name])
