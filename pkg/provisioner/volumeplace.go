@@ -391,7 +391,7 @@ func (p *Placer) readVolumes(ctx context.Context, c *clusterv1.Cluster, storages
 	select {
 	case r := <-done:
 		if r.err != nil && ctx.Err() == nil {
-			log.Error(r.err, "reading the cluster's persistent volumes")
+			logFailure(log, r.err, "reading the cluster's persistent volumes")
 		}
 		if r.err != nil || !r.found {
 			return nil, false
