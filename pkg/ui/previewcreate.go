@@ -88,6 +88,9 @@ func (s *Server) previewRequest(ctx context.Context, u user, action string, req 
 			p.note(warnGuardWeaker, change.Field+" is weaker")
 		}
 	}
+	if backupsOf(c).SharedCredential {
+		p.note(warnSharedKey, "The cluster's administrators can read this backup target's key.")
+	}
 	p.change("version", "", req.Version)
 	p.change("control planes", "", nodesOf(c, class, "controlPlaneMachine", strconv.Itoa(int(req.ControlPlaneReplicas)),
 		c.Spec.Topology.ControlPlane.Variables.Overrides...))

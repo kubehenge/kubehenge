@@ -356,6 +356,19 @@ func TestSecretsAreEnteredOnTheCardAndNotKept(t *testing.T) {
 	}
 }
 
+func TestAChangedManagementProxyNamesTheClustersItReplaces(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "change_management_cluster")
+	m := withManagementCluster(t, a.harness)
+	requireStatePassphrase(t, m)
+	settings := m.SavedSettings()
+	settings.Proxy = &appliance.Proxy{URL: "http://192.0.2.3:3128"}
+	q := a.ask(t, "change_management_cluster", &assist.Args{Body: marshalled(t, settings)})
+	if !strings.Contains(string(q.Preview), "Replaces nodes of 1 cluster") {
+		t.Fatalf("%s", q.Preview)
+	}
+}
+
 func TestTheManagementClustersSecretsAreTakenOnTheCard(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "change_management_cluster")

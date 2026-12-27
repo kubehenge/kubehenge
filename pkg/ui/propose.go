@@ -360,7 +360,7 @@ func (s *Server) proposeBackups(ctx context.Context, u user, p *proposal, zone s
 	if target != "" && p.variable("backups") != nil {
 		// As the wizard does for those who may: the cluster takes the target's key.
 		shared := false
-		if held, err := s.Accounts.Privileges(ctx, u.ticket, "/"); err == nil && stored[target] {
+		if held, err := s.Accounts.Privileges(ctx, u.ticket, "/"); err == nil && stored[target] && !u.ownKeys {
 			shared = !slices.ContainsFunc(setupPrivileges, func(p string) bool { return !held[p] })
 		}
 		why := onByDefault

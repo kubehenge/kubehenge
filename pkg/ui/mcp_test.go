@@ -354,8 +354,13 @@ func TestTheChangeAccessToolReachesTheServer(t *testing.T) {
 	if err != nil || changed.Switches[deleteClusterAction] != assist.Approval || changed.Loss != assist.LossAsk {
 		t.Fatalf("%+v %v", changed, err)
 	}
-	if view := approved(map[string]any{"api_token": map[string]any{"create": "ci"}}); view.Once == "" {
-		t.Fatalf("%+v", view)
+	view := approved(map[string]any{"api_token": map[string]any{"create": "ci"}})
+	if raw, err := json.Marshal(view); err != nil || view.Once == "" || !strings.Contains(string(raw), "Has all your rights") {
+		t.Fatalf("%s %v", raw, err)
+	}
+	narrow := approved(map[string]any{"api_token": map[string]any{"create": "narrow", "privsep": true}})
+	if raw, err := json.Marshal(narrow); err != nil || narrow.Once == "" || strings.Contains(string(raw), "Has all your rights") {
+		t.Fatalf("%s %v", raw, err)
 	}
 	approved(map[string]any{"namespace": a.key.Namespace, "cluster": a.key.Name, "read_only": true})
 	if a.cluster(t).Annotations[assist.ReadOnlyAnnotation] == "" {

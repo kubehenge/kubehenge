@@ -41,6 +41,8 @@ type Right struct {
 type TokenOrder struct {
 	Create string `json:"create,omitempty"`
 	Delete string `json:"delete,omitempty"`
+	// Privsep makes a token without its person's rights.
+	Privsep bool `json:"privsep,omitempty"`
 }
 
 // AccessOf reads what the call asks for.
@@ -96,7 +98,7 @@ func accessReplay(a *Args) (Replay, error) {
 		body = map[string]any{"readOnly": *access.ReadOnly}
 	case access.APIToken.Create != "" && access.APIToken.Delete == "":
 		method, pattern = http.MethodPost, tokensPattern
-		body = map[string]any{"name": access.APIToken.Create}
+		body = map[string]any{"name": access.APIToken.Create, "privsep": access.APIToken.Privsep}
 	case access.APIToken.Delete != "" && access.APIToken.Create == "":
 		method, pattern, values["name"] = http.MethodDelete, tokenPattern, access.APIToken.Delete
 	default:

@@ -843,7 +843,8 @@ func specDocuments(spec string) (string, []string) {
 	var head strings.Builder
 	for strings.HasPrefix(spec, "#") {
 		line, rest, _ := strings.Cut(spec, "\n")
-		head.WriteString(line + "\n")
+		head.WriteString(line)
+		head.WriteString("\n")
 		spec = rest
 	}
 	return head.String(), strings.Split(spec, "\n---\n")

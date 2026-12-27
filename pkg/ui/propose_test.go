@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -73,8 +75,9 @@ func TestProposalWithOneChoiceOfEachIsAcceptedByCreate(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters", string(request)), http.StatusCreated)
 }
 
-func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
-	t.Parallel()
+// offeringBackups is a harness whose RKE2 class proposes a cluster with backups to "store".
+func offeringBackups(t *testing.T) *harness {
+	t.Helper()
 	h := newHarness(t)
 	h.accounts.nodes = []pve.Node{{Node: "pve1", Online: true, MaxMemory: 256 << 30}}
 	h.accounts.bridgeList = []pve.Bridge{{Bridge: "vmbr0", Node: "pve1", CIDR: "10.0.0.5/24", Gateway: "10.0.0.1"}}
@@ -101,10 +104,52 @@ func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
 	if err := h.kube.Update(t.Context(), class); err != nil {
 		t.Fatal(err)
 	}
+	return h
+}
+
+func TestAnAssistantWithoutTrustedSettingsIsNotProposedTheStoredKey(t *testing.T) {
+	t.Parallel()
+	for _, trusted := range []assist.State{assist.Off, assist.Approval} {
+		h := offeringBackups(t)
+		key := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: h.server.Namespace, Name: provisioner.TargetKeySecretName("store"),
+				Labels: map[string]string{provisioner.BackupTargetLabel: "store"},
+			},
+			Data: map[string][]byte{"accessKeyID": []byte("AKID"), "secretAccessKey": []byte("secret")},
+		}
+		if err := h.kube.Create(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		actions := []string{createClusterAction}
+		if trusted != assist.Off {
+			actions = append(actions, trustedAction)
+		}
+		a := askingOn(t, h, assist.Approval, actions...)
+		status, raw, err := mcpEndpoint{h.server}.Read(t.Context(), &a.grant, http.MethodPost, "/api/clusters/proposal", []byte(proposeBody+"}"))
+		var v proposalView
+		if err != nil || status != http.StatusOK || json.Unmarshal(raw, &v) != nil {
+			t.Fatal(status, string(raw), err)
+		}
+		shared := strings.Contains(string(v.Cluster.Variables["backups"]), "sharedCredential")
+		q := a.ask(t, createClusterAction, &assist.Args{Body: marshalled(t, v.Cluster)})
+		if shared != (trusted != assist.Off) || shared != strings.Contains(string(q.Preview), "administrators can read this backup target") {
+			t.Errorf("trusted settings %s: shared %v, card %s", trusted, shared, q.Preview)
+		}
+	}
+}
+
+func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
+	t.Parallel()
+	h := offeringBackups(t)
 	b := h.browser()
 	b.signIn("dev@pve")
 	h.server.finishing.Wait()
 	v := propose(t, b, "")
+	class := &clusterv1.ClusterClass{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
 	for name, want := range map[string]string{"rancher": "false", "backups": "store", "etcdSnapshots": "store", "registryMirrors": "hub.example"} {
 		if !strings.Contains(string(v.Cluster.Variables[name]), want) {
 			t.Fatalf("%s = %s, want %s in it", name, v.Cluster.Variables[name], want)

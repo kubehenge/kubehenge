@@ -112,6 +112,7 @@ func (e mcpEndpoint) Read(ctx context.Context, g *assist.Grant, method, path str
 		serving, cancel = context.WithTimeout(ctx, unreadServe)
 		defer cancel()
 	}
+	u.ownKeys = g.State(trustedAction) == assist.Off
 	var a *answer
 	if err == nil || unread {
 		a, err = s.serve(serving, u, &assist.Replay{Method: method, Path: path, Body: body}, 0)

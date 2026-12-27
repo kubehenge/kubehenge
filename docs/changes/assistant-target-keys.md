@@ -6,3 +6,6 @@
 ### Fixed
 
 - **AI assistants:** renewing the upgrade token now names the old token that is left in Proxmox VE.
+- **AI assistants:** a new API token's request says when it has all your rights, and one without them can be asked for.
+- **AI assistants:** a change of the management proxy says how many clusters replace their nodes.
+- **AI assistants:** a proposed cluster takes no stored backup key while changing trusted settings is off.

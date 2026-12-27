@@ -183,7 +183,8 @@ func access() change {
 				"loss": oneOf(string(assist.LossNow), string(assist.LossWait), string(assist.LossAsk)),
 			}, "name"),
 			argReadOnly: described(boolean(), "With cluster: whether assistants only read it"),
-			argAPIToken: object(schema{"create": text(), "delete": text()}),
+			argAPIToken: object(schema{"create": text(), "delete": text(), "privsep": described(boolean(),
+				"With create: true makes a token without your person's rights. Otherwise it has all of them. When they said nothing about rights, ask them")}),
 		},
 	}
 }

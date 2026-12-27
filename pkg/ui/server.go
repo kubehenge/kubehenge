@@ -800,6 +800,9 @@ type user struct {
 	namespaces managedNamespaces
 	// approved marks the run of a request a person approved, whichever way they signed in.
 	approved bool
+	// ownKeys marks an assistant that may not change trusted settings, so a proposal to it takes no
+	// stored key.
+	ownKeys bool
 }
 
 // versionHeader carries the running release on answers to signed-in users.

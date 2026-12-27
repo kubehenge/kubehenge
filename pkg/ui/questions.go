@@ -688,6 +688,7 @@ func (s *Server) accessPreview(ctx context.Context, u user, rep *assist.Replay) 
 		Loss     assist.Loss             `json:"loss"`
 		ReadOnly bool                    `json:"readOnly"`
 		Name     string                  `json:"name"`
+		Privsep  bool                    `json:"privsep"`
 	}
 	if no := readSettings(rep.Body, &body); no != nil {
 		return nil, no
@@ -715,6 +716,9 @@ func (s *Server) accessPreview(ctx context.Context, u user, rep *assist.Replay) 
 		p.change("Read only for assistants", on[marks[cluster]], on[body.ReadOnly])
 	case rep.Method == http.MethodPost:
 		p.change("API token", "", body.Name)
+		if !body.Privsep {
+			p.note(warnAllRights, "Has all your rights")
+		}
 	default:
 		p.lose("API token", rep.Values["name"])
 	}

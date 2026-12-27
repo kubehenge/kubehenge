@@ -174,10 +174,40 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 		}
 	}
 	no = s.previewAllClusters(ctx, u, p)
+	if no == nil && was != nil {
+		no = s.noteProxyRoll(ctx, p, was.Proxy, settings.Proxy)
+	}
 	if no != nil {
 		return nil, no
 	}
 	return p.done()
+}
+
+// noteProxyRoll says how many clusters replace their nodes for another proxy address, user or password.
+func (s *Server) noteProxyRoll(ctx context.Context, p *preview, was, is *appliance.Proxy) *previewRefusal {
+	login := func(proxy *appliance.Proxy) appliance.Proxy {
+		if proxy == nil {
+			return appliance.Proxy{}
+		}
+		return appliance.Proxy{URL: proxy.URL, User: proxy.User, Password: proxy.Password}
+	}
+	old, next := login(was), login(is)
+	kube := s.currentKube()
+	if kube == nil || old.URL == next.URL && old.User == next.User && old.Password == next.Password {
+		return nil
+	}
+	var list clusterv1.ClusterList
+	if err := kube.List(ctx, &list); err != nil {
+		return s.failed(ctx, err)
+	}
+	switch n := provisioner.ProxyInheritors(list.Items, s.ClassNamespace); n {
+	case 0:
+	case 1:
+		p.note(warnRolls, "Replaces nodes of 1 cluster")
+	default:
+		p.note(warnRolls, fmt.Sprintf("Replaces nodes of %d clusters", n))
+	}
+	return nil
 }
 
 func weakerGuards(p *preview, was, is *appliance.Settings) {
