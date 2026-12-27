@@ -571,16 +571,24 @@ ready_again() {
 # KUBEHENGE_E2E_STORAGE when that is set.
 install_appliance() {
     installer=$1 archive=$2
-    sum=$(sha256sum "${archive}" | cut -d ' ' -f 1)
-    set -- --ctid "${ctid}" --ip "${address}" --gateway "${KUBEHENGE_E2E_GATEWAY}" --dns "${KUBEHENGE_E2E_DNS}" \
-        --bridge "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" --hostname kubehenge-e2e --release "${archive}" --sha256 "${sum}" --no-pve-entry
-    [ -z "${KUBEHENGE_E2E_STORAGE:-}" ] || set -- "$@" --storage "${KUBEHENGE_E2E_STORAGE}"
-    if ! sh "${installer}" "$@" < /dev/null > "${work}/install.log" 2>&1; then
+    # shellcheck disable=SC2310 # its status is install.sh's, which the if reports.
+    if ! with_install_flags "${archive}" sh "${installer}" < /dev/null > "${work}/install.log" 2>&1; then
         cat "${work}/install.log" >&2
         fail "install.sh failed"
     fi
     grep -qF "Kubehenge is running in container ${ctid}: ${ui}/" "${work}/install.log" ||
         fail "install.sh did not name the appliance's address"
+}
+
+# with_install_flags <release archive> <command...>: runs the command with the flags that install
+# the test's appliance from the archive after it.
+with_install_flags() {
+    sum=$(sha256sum "$1" | cut -d ' ' -f 1)
+    set -- "$@" --ctid "${ctid}" --ip "${address}" --gateway "${KUBEHENGE_E2E_GATEWAY}" --dns "${KUBEHENGE_E2E_DNS}" \
+        --bridge "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" --hostname kubehenge-e2e --release "$1" --sha256 "${sum}" --no-pve-entry
+    [ -z "${KUBEHENGE_E2E_STORAGE:-}" ] || set -- "$@" --storage "${KUBEHENGE_E2E_STORAGE}"
+    shift
+    "$@"
 }
 
 # upgrade <release>: install.sh --upgrade of the appliance, its exit status in $upgraded and its

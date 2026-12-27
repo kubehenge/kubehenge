@@ -1,6 +1,7 @@
 #!/bin/sh
-# End-to-end test of the appliance on a Proxmox VE node: stop an install with Ctrl+C, install it from
-# a release archive, sign in with Proxmox VE users, set the management cluster up from the interface,
+# End-to-end test of the appliance on a Proxmox VE node: stop an install with Ctrl+C, meet an API
+# certificate without its intermediate, close the terminal of an install, install it from a release
+# archive, sign in with Proxmox VE users, set the management cluster up from the interface,
 # place by an HA rule offered to a cluster creator, reach the shared Headlamp behind the interface's
 # sign-in, with the plugins it ships and its Helm routes' limits, and log out of a cluster in it,
 # snapshot the management cluster's etcd into an S3 store on the node and restore it from the
@@ -15,7 +16,8 @@
 #
 #   test/e2e/appliance.sh <release> <newer release> <newest release> <settings>
 #
-# Runs as root on the node, as appliance/install.sh does, and needs jq. The releases are archives
+# Runs as root on the node, as appliance/install.sh does, and needs jq and tmux. The releases are
+# archives
 # `make dist` built with three versions, in order, and with RELEASE_PUBLIC_KEYS the public half of the
 # Ed25519 key in KUBEHENGE_E2E_RELEASE_KEY, as `kubehenge release keygen` wrote it, which signs the
 # index the test serves the appliance's updater; <settings> is a JSON file of the management
@@ -57,6 +59,10 @@ password=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 passphrase=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
 work=$(mktemp -d)
 audit_waiting=
+api_replaced=
+# Where Proxmox VE's API takes a certificate of the administrator's own, and where this node's
+# trust store takes a CA.
+api_certificate=/etc/pve/local/pveproxy-ssl trusted=/usr/local/share/ca-certificates/kubehenge-e2e-api
 
 finish() {
     status=$?
@@ -71,6 +77,9 @@ finish() {
     fi
     [ "${status}" -eq 0 ] || seaweedfs_errors "${work}"
     [ "${status}" -eq 0 ] || stuck_state
+    # shellcheck disable=SC2310 # there is a server only when a step left one.
+    terminal kill-server > /dev/null 2>&1 || true
+    [ -z "${api_replaced}" ] || own_api_certificate
     if [ -n "${ha_vmid}" ]; then
         pvesh delete "/cluster/ha/rules/${ha_rule}" > /dev/null 2>&1 || true
         pvesh delete "/cluster/ha/resources/vm:${ha_vmid}" > /dev/null 2>&1 || true
@@ -267,6 +276,91 @@ rules_offered() {
             '.readable and .offered and .rules == [{rule: $r, nodes: [$n], allowed: [$n]}]' "${work}/body" > /dev/null
 }
 
+# terminal <tmux arguments...>: the terminal the full-screen installer runs in, with no status line
+# to take a row, and kept open once the installer ends so that its last screen can be read.
+terminal() {
+    printf 'set -g status off\nset -g remain-on-exit on\n' > "${work}/tmux.conf"
+    tmux -u -L kubehenge-e2e -f "${work}/tmux.conf" "$@"
+}
+
+# summary_shown: whether the installer in the terminal shows its summary, else answers the screen
+# it shows with Enter. The screen is left in $work/screen.
+summary_shown() {
+    terminal capture-pane -p -t installer > "${work}/screen"
+    seen=$(cat "${work}/screen")
+    if grep -q 'If it fails' "${work}/screen"; then
+        return 0
+    fi
+    if grep -q 'enter ' "${work}/screen"; then
+        terminal send-keys -t installer Enter
+    fi
+    return 1
+}
+
+# flat: its input on one line, a value the installer wrapped at a space or after a hyphen whole
+# again, and one it wrapped inside a word not.
+flat() {
+    tr '\n' ' ' | tr -s ' ' | sed 's/- /-/g'
+}
+
+# unpacking: waits until Proxmox VE unpacks the appliance's template.
+unpacking() {
+    # shellcheck disable=SC2016 # the inner shell's argument.
+    timeout 600 sh -c 'until pgrep -f "$1" > /dev/null; do sleep 0.1; done' sh "^tar xpf .*/lxc/${ctid}/rootfs"
+}
+
+installer_ended() {
+    ! pgrep -f "bin/kubehenge install --ctid ${ctid} " > /dev/null
+}
+
+# installer_dirs: the directories install.sh and the installer make for a run.
+installer_dirs() {
+    find "${TMPDIR:-/tmp}" -maxdepth 1 \( -name 'tmp.*' -o -name 'kubehenge-install-*' \) | sort
+}
+
+# nothing_left <what stopped the install>: no container, and no lock on its configuration.
+nothing_left() {
+    [ ! -e "/etc/pve/lxc/${ctid}.conf" ] || fail "$1 left container ${ctid}"
+    # Proxmox VE keeps the lock's file after every use, so what counts is that nothing holds it.
+    flock -n "/run/lock/lxc/pve-config-${ctid}.lock" true || fail "$1 left container ${ctid}'s configuration locked"
+}
+
+# api_serves <CA file>: whether Proxmox VE's API answers with a certificate the file vouches for.
+api_serves() {
+    curl -sS --cacert "$1" -o /dev/null "https://$(hostname):8006/" 2> /dev/null
+}
+
+# own_api_certificate: the API and the trust store as Proxmox VE left them.
+own_api_certificate() {
+    rm -f "${api_certificate}.pem" "${api_certificate}.key" "${trusted}"-*.crt
+    update-ca-certificates --fresh > /dev/null
+    systemctl restart pveproxy
+    api_replaced=
+}
+
+# signed <name> <CA's name> <extensions>: a key and a certificate of the CA's for it, in $work/api.
+signed() {
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=kubehenge-e2e-api-$1" \
+        -keyout "${work}/api/$1.key" -out "${work}/api/$1.csr" 2> /dev/null
+    printf '%s\n' "$3" > "${work}/api/$1.cnf"
+    openssl x509 -req -in "${work}/api/$1.csr" -CA "${work}/api/$2.crt" -CAkey "${work}/api/$2.key" \
+        -CAcreateserial -days 2 -extfile "${work}/api/$1.cnf" -out "${work}/api/$1.crt" 2> /dev/null
+}
+
+# dry_run <true|false> <what the output says> [flags...]: checks whether install.sh --dry-run
+# succeeds and that it says the text.
+dry_run() {
+    want=$1 text=$2 got=true
+    shift 2
+    # shellcheck disable=SC2310 # its status is what the check below compares.
+    with_install_flags "${release}" sh "${install}" --dry-run "$@" < /dev/null > "${work}/dry-run" 2>&1 || got=false
+    # shellcheck disable=SC2310 # flat joins lines, and grep's status is the answer.
+    if [ "${got}" != "${want}" ] || ! flat < "${work}/dry-run" | grep -qF -- "${text}"; then
+        cat "${work}/dry-run" >&2
+        fail "with a leaf-only API certificate, install.sh --dry-run $* did not end ${want} saying: ${text}"
+    fi
+}
+
 if pct status "${ctid}" > /dev/null 2>&1; then
     fail "container ${ctid} exists already"
 fi
@@ -350,8 +444,8 @@ if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEA
 else
     install_appliance "${install}" "${release}" > "${work}/cancelled" 2>&1 &
     installing=$!
-    # shellcheck disable=SC2016 # the inner shell's argument.
-    if ! timeout 600 sh -c 'until pgrep -f "$1" > /dev/null; do sleep 0.1; done' sh "^tar xpf .*/lxc/${ctid}/rootfs"; then
+    # shellcheck disable=SC2310 # a predicate, its status is the answer.
+    if ! unpacking; then
         kill "${installing}" 2> /dev/null || true
         cat "${work}/cancelled" >&2
         fail "Proxmox VE never unpacked the appliance's template"
@@ -366,9 +460,85 @@ else
         cat "${work}/cancelled" >&2
         fail "the installer did not stop cleanly on Ctrl+C"
     fi
-    [ ! -e "/etc/pve/lxc/${ctid}.conf" ] || fail "Ctrl+C left container ${ctid}"
-    # Proxmox VE keeps the lock's file after every use, so what counts is that nothing holds it.
-    flock -n "/run/lock/lxc/pve-config-${ctid}.lock" true || fail "Ctrl+C left container ${ctid}'s configuration locked"
+    nothing_left "Ctrl+C"
+
+    step "a node whose API sends its certificate without the intermediate is trusted, or told what is missing"
+    [ ! -e "${api_certificate}.pem" ] || fail "the node has an API certificate of its own already"
+    mkdir "${work}/api"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=kubehenge-e2e-api-root \
+        -keyout "${work}/api/root.key" -out "${work}/api/root.crt" 2> /dev/null
+    signed intermediate root 'basicConstraints = critical,CA:TRUE'
+    names="DNS:$(hostname),DNS:$(hostname -f)"
+    for own in $(hostname -I); do
+        names="${names},IP:${own}"
+    done
+    signed leaf intermediate "subjectAltName = ${names}
+extendedKeyUsage = serverAuth"
+    cat "${work}/api/intermediate.crt" "${work}/api/root.crt" > "${work}/api/chain.crt"
+    api_replaced=1
+    cp "${work}/api/leaf.key" "${api_certificate}.key"
+    cp "${work}/api/leaf.crt" "${api_certificate}.pem"
+    systemctl restart pveproxy
+    until_true 60 "the API to serve the leaf" api_serves "${work}/api/chain.crt"
+    dry_run false 'CN=kubehenge-e2e-api-leaf'
+    dry_run false 'Give the CA that signed it with --proxmox-ca'
+    dry_run false 'no certificate of CN=kubehenge-e2e-api-intermediate' --proxmox-ca "${work}/api/root.crt"
+    dry_run true "API CA ${work}/api/chain.crt" --proxmox-ca "${work}/api/chain.crt"
+    cp "${work}/api/root.crt" "${trusted}-root.crt"
+    cp "${work}/api/intermediate.crt" "${trusted}-intermediate.crt"
+    update-ca-certificates > /dev/null
+    # OpenSSL may complete the served chain once the store holds it, so either CA may be named.
+    dry_run true 'trust store: CN=kubehenge-e2e-api-'
+    own_api_certificate
+    until_true 60 "the API to serve the node's own certificate again" api_serves "${ca}"
+
+    step "a terminal of 80x24 shows the installer's summary whole"
+    # shellcheck disable=SC2310 # its failure is the message below.
+    with_install_flags "${release}" sh "${install}" --dry-run < /dev/null > "${work}/plan" 2>&1 || {
+        cat "${work}/plan" >&2
+        fail "install.sh --dry-run failed"
+    }
+    installer_dirs > "${work}/dirs-before"
+    with_install_flags "${release}" terminal new-session -d -s installer -x 80 -y 24 sh "${install}"
+    until_true 300 "the installer's summary" summary_shown
+    size=$(terminal display-message -p -t installer '#{pane_width}x#{pane_height}')
+    [ "${size}" = 80x24 ] || fail "the installer ran in a terminal of ${size}"
+    flat < "${work}/screen" > "${work}/flat"
+    # The plain plan's rows, but the last, which says what a question would settle.
+    {
+        sed -n '/^Dry run, nothing changed/,$p' "${work}/plan" | grep '^  ' | grep -v '^  If it fails'
+        echo 'If it fails you choose to keep or remove the container'
+        echo 'Summary · Install · Done'
+        echo '← Install →'
+        echo 'enter confirm ctrl+c quit'
+    } > "${work}/rows"
+    while read -r row; do
+        row=$(printf '%s' "${row}" | flat)
+        if ! grep -qF -- "${row}" "${work}/flat"; then
+            cat "${work}/screen" >&2
+            fail "the summary in 80x24 does not show this whole: ${row}"
+        fi
+    done < "${work}/rows"
+
+    step "closing the terminal while Proxmox VE unpacks the appliance's template leaves no container"
+    terminal send-keys -t installer Enter
+    # shellcheck disable=SC2310 # a predicate, its status is the answer.
+    if ! unpacking; then
+        terminal capture-pane -p -t installer >&2
+        fail "Proxmox VE never unpacked the appliance's template"
+    fi
+    # The terminal hangs up, as when an SSH client is killed.
+    terminal kill-session -t installer
+    until_true 180 "the installer to end once its terminal closed" installer_ended
+    nothing_left "closing the terminal"
+    installer_dirs > "${work}/dirs-after"
+    if ! diff "${work}/dirs-before" "${work}/dirs-after" >&2; then
+        fail "closing the terminal left the installer's directories (< before, > after)"
+    fi
+    logged=$(find /var/log -maxdepth 1 -name 'kubehenge-install-*.log' -newer "${work}/dirs-before" -exec grep -l 'run failed: ' {} +)
+    [ -n "${logged}" ] || fail "the installer's log does not say that the run stopped"
+    # The answers it kept for the next run.
+    rm -f /var/lib/kubehenge-install/answers.json
 fi
 
 step "install the appliance"
