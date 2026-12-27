@@ -160,6 +160,11 @@ func secretNames(field string) []string {
 	return names
 }
 
+// mayStayEmpty says whether a secret may be left out: a proxy may take a user name alone.
+func mayStayEmpty(name string, keyLater bool) bool {
+	return name == cardProxyLogin || keyLater && strings.HasPrefix(name, "backup.")
+}
+
 // credentialsOf sorts the entered secrets by purpose, or says what is wrong with them.
 func credentialsOf(action string, names []string, values map[string]string) (map[string]map[string]string, int, string) {
 	// As on the create page, a new cluster's backups may wait for their key.
@@ -174,8 +179,7 @@ func credentialsOf(action string, names []string, values map[string]string) (map
 		purpose, key, _ := strings.Cut(name, ".")
 		p, known := provisioner.CredentialPurposeNamed(purpose)
 		if values[name] == "" {
-			// A proxy may take a user name alone.
-			if name != cardProxyLogin && !(keyLater && purpose == "backup") && (!known || !slices.Contains(p.Optional, key)) {
+			if !mayStayEmpty(name, keyLater) && (!known || !slices.Contains(p.Optional, key)) {
 				return nil, http.StatusConflict, "enter " + name
 			}
 			continue
@@ -212,7 +216,7 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 	}
 	// A new cluster and the management cluster's settings take their secrets in the change itself.
 	switch rep.Route {
-	case "POST /api/setup", "POST /api/clusters":
+	case "POST /api/setup", routeCreateCluster:
 		return addSecrets(rep, entered, credentials)
 	}
 	for purpose, values := range credentials {

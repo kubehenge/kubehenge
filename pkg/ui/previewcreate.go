@@ -69,7 +69,7 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	}
 	p.change("workers", "", nodesOf(c, class, "workerMachine", workers))
 	for _, variable := range []string{
-		provisioner.TalosVersionVariable, "controlPlaneEndpoint", "network", "storage", provisioner.StorageClassesVariable,
+		provisioner.TalosVersionVariable, "controlPlaneEndpoint", settingNetwork, "storage", provisioner.StorageClassesVariable,
 	} {
 		if raw, ok := req.Variables[variable]; ok {
 			p.change(variable, "", string(raw))

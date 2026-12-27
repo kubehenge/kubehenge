@@ -522,14 +522,14 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 		return p, nil, no
 	}
 	key := client.ObjectKey{Namespace: rep.Values["namespace"], Name: rep.Values["name"]}
-	if u.kube == nil && (key.Namespace != "" || rep.Route == "POST /api/clusters") {
+	if u.kube == nil && (key.Namespace != "" || rep.Route == routeCreateCluster) {
 		return nil, nil, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the management cluster is not set up yet"}
 	}
 	machine := rep.Values["machine"]
 	var p *preview
 	var no *previewRefusal
 	switch rep.Route {
-	case "POST /api/clusters":
+	case routeCreateCluster:
 		return s.previewCreate(ctx, u, action, rep.Body)
 	case "PATCH /api/clusters/{namespace}/{name}":
 		return s.previewChangeCluster(ctx, u, key, action, rep.Body)
