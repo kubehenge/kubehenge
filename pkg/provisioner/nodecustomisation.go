@@ -311,7 +311,7 @@ func (v *ClusterValidator) validateNodeCustomisation(ctx context.Context, old, c
 }
 
 // BroughtSecretsAnnotation names, on a dry run alone, Secrets the client makes before the cluster.
-const BroughtSecretsAnnotation = "kubehenge.dev/brought-secrets"
+const BroughtSecretsAnnotation = "kubehenge.dev/brought-secrets" //nolint:gosec // an annotation's name, not a credential
 
 func broughtSecrets(ctx context.Context, c *clusterv1.Cluster) []string {
 	req, err := admission.RequestFromContext(ctx)

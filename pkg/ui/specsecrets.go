@@ -90,7 +90,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	for _, sec := range restore {
 		check.brought = append(check.brought, sec.Name)
 	}
-	dry := s.createWith(r, u, check, url.Values{"dryRun": {metav1.DryRunAll}})
+	dry := s.createWith(r, u, &check, url.Values{"dryRun": {metav1.DryRunAll}})
 	if dry.status >= http.StatusMultipleChoices {
 		dry.relay(w)
 		return
@@ -122,7 +122,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		writeError(w, http.StatusInternalServerError, "no cluster was created, because its Secrets were not restored: "+err.Error())
 		return
 	}
-	got := s.createWith(r, u, createRequestOf(spec), nil)
+	got := s.createWith(r, u, new(createRequestOf(spec)), nil)
 	switch skipped = append(skipped, refused...); {
 	case got.status != http.StatusCreated:
 		s.removeSecrets(r.Context(), made)
@@ -336,7 +336,7 @@ func readSpec(w http.ResponseWriter, raw string) (*clusterv1.Cluster, []provisio
 }
 
 // createWith runs the create on a request of its own.
-func (s *Server) createWith(r *http.Request, u user, create createRequest, query url.Values) *capturedResponse {
+func (s *Server) createWith(r *http.Request, u user, create *createRequest, query url.Values) *capturedResponse {
 	req := r.Clone(r.Context())
 	if len(query) > 0 {
 		q := req.URL.Query()
@@ -344,7 +344,7 @@ func (s *Server) createWith(r *http.Request, u user, create createRequest, query
 		req.URL.RawQuery = q.Encode()
 	}
 	got := &capturedResponse{header: http.Header{}}
-	s.create(got, req, u, &create)
+	s.create(got, req, u, create)
 	return got
 }
 
