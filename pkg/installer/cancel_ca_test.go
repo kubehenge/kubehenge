@@ -32,6 +32,17 @@ func TestFullchainGivenAsCAIsAccepted(t *testing.T) {
 	}
 }
 
+// A root does not vouch for a leaf whose intermediate the API leaves out, so the refusal names it.
+func TestCAFileWithoutTheIssuerNamesIt(t *testing.T) {
+	t.Parallel()
+	u := newHarness(t, opts{untrusted: true})
+	u.chain = u.chain[:1]
+	_, err := u.node.DecideCA(context.Background(), &Config{ProxmoxCA: filepath.Join(u.root, clusterCA)}, "https://pve1.example.com:8006")
+	if err == nil || !strings.Contains(err.Error(), "did not sign. Add the certificate of CN=Corporate Root to the file") {
+		t.Fatalf("a file without the issuer: %v", err)
+	}
+}
+
 // cancelledCreate runs a plain install cancelled during the create, with destroy failing as it does
 // when Proxmox VE already removed its own container.
 func cancelledCreate(t *testing.T, setup func(*harness)) string {

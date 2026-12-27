@@ -366,7 +366,7 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 		return apiFailure(connects, apiURL, port, caFile)
 	}
 	if cfg.ProxmoxCA != "" {
-		return givenCA(cfg, check, fail)
+		return givenCA(cfg, served, check, fail)
 	}
 	if !connects {
 		return nil, apiFailure(connects, apiURL, port, "")
@@ -390,20 +390,39 @@ func (n *Node) DecideCA(ctx context.Context, cfg *Config, apiURL string) (*CACho
 }
 
 // givenCA checks the CA file the user named against the API's certificate.
-func givenCA(cfg *Config, check func([]byte) (*x509.Certificate, bool), fail func(string) error) (*CAChoice, error) {
+func givenCA(cfg *Config, served []*x509.Certificate, check func([]byte) (*x509.Certificate, bool), fail func(string) error) (*CAChoice, error) {
 	given, err := os.ReadFile(cfg.ProxmoxCA)
 	if err != nil {
 		return nil, userErr("--proxmox-ca names no readable PEM file", "Give the CA that signed the API's certificate")
 	}
 	anchor, ok := check(caCerts(given))
 	if !ok {
-		return nil, fail(cfg.ProxmoxCA)
+		err = fail(cfg.ProxmoxCA)
+		if u, isUser := errors.AsType[*UserError](err); isUser && u.Fix == "" {
+			u.Fix = missingIssuer(served, given)
+		}
+		return nil, err
 	}
 	// A leaf pinned as the CA stops verifying when the node renews it.
 	if !anchor.IsCA {
 		return nil, userErr("--proxmox-ca holds this node's own certificate, not a CA", "Give the CA that signed it")
 	}
 	return &CAChoice{Kind: CAGiven, PEM: encodeCerts(anchor), Subject: subjectOf(anchor), Fingerprint: fingerprint(anchor)}, nil
+}
+
+// missingIssuer names the CA to add to the file, where the file holds none of the name that issued
+// the top of the served chain: a root alone does not do where the API leaves its intermediate out.
+func missingIssuer(served []*x509.Certificate, file []byte) string {
+	if len(served) == 0 {
+		return ""
+	}
+	top := served[len(served)-1]
+	for block, rest := pem.Decode(file); block != nil; block, rest = pem.Decode(rest) {
+		if c, err := x509.ParseCertificate(block.Bytes); err == nil && bytes.Equal(c.RawSubject, top.RawIssuer) {
+			return ""
+		}
+	}
+	return fmt.Sprintf("Add the certificate of %s to the file. It issued the API's certificate and the file does not hold it", top.Issuer.String())
 }
 
 func apiFailure(connects bool, apiURL, port, caFile string) error {
