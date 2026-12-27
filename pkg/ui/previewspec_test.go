@@ -17,7 +17,6 @@ import (
 	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -322,7 +321,7 @@ func TestASecretThatExistsIsKeptNotRestored(t *testing.T) {
 	t.Parallel()
 	a, _, spec := exported(t)
 	name := provisioner.CredentialName("web", "gitops")
-	if err := a.kube.Create(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: name}}); err != nil {
+	if err := a.kube.Create(t.Context(), &corev1.Secret{Namespace: "default", Name: name}); err != nil {
 		t.Fatal(err)
 	}
 	q, err := a.create(t, specBody(t, map[string]any{"spec": spec}))

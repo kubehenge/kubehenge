@@ -710,7 +710,7 @@ func (s *Server) accessPreview(ctx context.Context, u user, rep *assist.Replay) 
 		if marks == nil {
 			return nil, &previewRefusal{Status: http.StatusServiceUnavailable, Message: "the cluster cannot be read. Ask again in a minute"}
 		}
-		on := map[bool]string{true: "on", false: "off"}
+		on := map[bool]string{true: "on", false: switchedOff}
 		p.touch(kindCluster, cluster)
 		p.change("Read only for assistants", on[marks[cluster]], on[body.ReadOnly])
 	case rep.Method == http.MethodPost:

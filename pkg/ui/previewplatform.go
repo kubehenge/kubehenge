@@ -434,7 +434,7 @@ func (s *Server) previewStopManagementBackups(ctx context.Context, u user) (*pre
 			return !refuse(w, appliance.ErrNoEtcdBackups.Error())
 		}
 		p.readValue("Appliance part", "etcd backups", settings)
-		p.change("management cluster backups", settings.Target, "off")
+		p.change("management cluster backups", settings.Target, switchedOff)
 		return true
 	})
 	if no != nil {
@@ -467,5 +467,5 @@ func (s *Server) previewStopUnattended(ctx context.Context, u user) (*preview, *
 }
 
 func onOff(on bool) string {
-	return map[bool]string{true: "on", false: "off"}[on]
+	return map[bool]string{true: "on", false: switchedOff}[on]
 }

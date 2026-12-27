@@ -168,7 +168,7 @@ func plainValue(v any) string {
 		if x {
 			return "on"
 		}
-		return "off"
+		return switchedOff
 	case float64:
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	case []any:
