@@ -59,6 +59,26 @@ func ListVMsUncached(ctx context.Context, c Reader, out any) error {
 	return c.Get(ctx, VMListPath, out) //nolint:wrapcheck // the caller names the call
 }
 
+// VMDeleted tells whether err, a 403 on reading VM vmid, is for a VM that is gone: Proxmox VE
+// looks up such a VM's pool and refuses a token without rights on /.
+func VMDeleted(ctx context.Context, c Reader, vmid int, err error) bool {
+	if !errors.Is(err, proxmox.ErrNotAuthorized) {
+		return false
+	}
+	var vms []struct {
+		VMID int `json:"vmid"`
+	}
+	if ListVMsUncached(ctx, c, &vms) != nil {
+		return false
+	}
+	for _, vm := range vms {
+		if vm.VMID == vmid {
+			return false
+		}
+	}
+	return true
+}
+
 func (l *vmListCache) read(ctx context.Context, c *proxmox.Client) (json.RawMessage, error) {
 	l.mu.Lock()
 	kept, ok := l.byClient[c]

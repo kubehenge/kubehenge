@@ -585,7 +585,7 @@ func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, 
 		if err == nil {
 			err = p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(vm.node), vm.vmid), &config)
 		}
-		if isMissing(err) {
+		if p.vmGone(ctx, vm.vmid, err) {
 			continue
 		}
 		if _, owner := owners[vm.vmid]; owner && err != nil {
@@ -1461,6 +1461,11 @@ func isMissing(err error) bool {
 	// pve.Connect's client turns a 404 into its own APIError before go-proxmox reads it.
 	var answered *pve.APIError
 	return errors.As(err, &answered) && strings.HasPrefix(answered.Status, "404")
+}
+
+// vmGone tells whether reading VM vmid failed because the VM no longer exists.
+func (p *Proxmox) vmGone(ctx context.Context, vmid int, err error) bool {
+	return isMissing(err) || pve.VMDeleted(ctx, p.Client, vmid, err)
 }
 
 // Proxmox VE reports an existing object as a 500 with the reason in the status line, which
