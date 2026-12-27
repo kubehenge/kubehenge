@@ -3,13 +3,10 @@ package pve
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -58,15 +55,7 @@ func serveAPI(t *testing.T, mux *http.ServeMux) *Accounts {
 	t.Helper()
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
+	return newAccountsFor(t, srv)
 }
 
 // clusterResources is /cluster/resources as Proxmox VE filters it per user: alice holds
