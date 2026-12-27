@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -526,8 +527,24 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 		s.assistantError(w, r, err)
 		return
 	}
-	s.Log.InfoContext(ctx, "assistant switches changed", "user", u.ticket.Username, "assistant", g.Name)
+	said := []any{"user", u.ticket.Username, "assistant", g.Name, "rights", rightsOf(g.Switches)}
+	if req.Loss != "" {
+		said = append(said, "deletions", req.Loss)
+	}
+	s.Log.InfoContext(ctx, "assistant rights changed", said...)
 	writeJSON(w, http.StatusOK, map[string]any{"grant": s.shown(g, u)})
+}
+
+// rightsOf names the choice the switches match.
+func rightsOf(switches map[string]assist.State) string {
+	for _, c := range assist.Choices {
+		if !slices.ContainsFunc(assist.Actions, func(a assist.Action) bool {
+			return a.Switch && cmp.Or(switches[a.Name], assist.Off) != c.States[a.Category]
+		}) {
+			return c.Name
+		}
+	}
+	return "Custom"
 }
 
 // keepSwitches stores what setAssistantSwitches checked. An empty part stays as it is.
@@ -615,7 +632,7 @@ func owners(w http.ResponseWriter, u user, g *assist.Grant) bool {
 	return inBrowser(w, u)
 }
 
-func (s *Server) answerGrant(w http.ResponseWriter, r *http.Request, u user, id string, more map[string]any) {
+func (s *Server) answerGrant(w http.ResponseWriter, r *http.Request, u user, id, what string, more map[string]any) {
 	g, err := s.grants.Grant(r.Context(), id)
 	if err != nil {
 		s.assistantError(w, r, err)
@@ -625,7 +642,7 @@ func (s *Server) answerGrant(w http.ResponseWriter, r *http.Request, u user, id 
 		more = map[string]any{}
 	}
 	more["grant"] = s.shown(g, u)
-	s.Log.InfoContext(r.Context(), "assistant changed", "user", u.ticket.Username, "assistant", g.Name)
+	s.Log.InfoContext(r.Context(), what, "user", u.ticket.Username, "assistant", g.Name)
 	writeJSON(w, http.StatusOK, more)
 }
 
@@ -642,7 +659,9 @@ func (s *Server) setAssistantStopped(w http.ResponseWriter, r *http.Request, u u
 	}
 	ctx := r.Context()
 	var err error
+	what := "assistant started"
 	if req.Stopped {
+		what = "assistant stopped"
 		ids, stopErr := s.grants.Stop(ctx, g.ID)
 		err = s.ended(ctx, ids, stopErr)
 	} else if err = s.grants.Start(ctx, g.ID); s.stands(ctx, err) {
@@ -652,7 +671,7 @@ func (s *Server) setAssistantStopped(w http.ResponseWriter, r *http.Request, u u
 		s.assistantError(w, r, err)
 		return
 	}
-	s.answerGrant(w, r, u, g.ID, nil)
+	s.answerGrant(w, r, u, g.ID, what, nil)
 }
 
 func (s *Server) setAssistantEnds(w http.ResponseWriter, r *http.Request, u user) {
@@ -674,7 +693,7 @@ func (s *Server) setAssistantEnds(w http.ResponseWriter, r *http.Request, u user
 		s.assistantError(w, r, err)
 		return
 	}
-	s.answerGrant(w, r, u, g.ID, nil)
+	s.answerGrant(w, r, u, g.ID, "assistant end date changed", nil)
 }
 
 func (s *Server) newAssistantKey(w http.ResponseWriter, r *http.Request, u user) {
@@ -687,7 +706,7 @@ func (s *Server) newAssistantKey(w http.ResponseWriter, r *http.Request, u user)
 		s.assistantError(w, r, err)
 		return
 	}
-	s.answerGrant(w, r, u, g.ID, map[string]any{"key": key})
+	s.answerGrant(w, r, u, g.ID, "assistant key replaced", map[string]any{"key": key})
 }
 
 func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u user) {
