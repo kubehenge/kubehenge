@@ -71,7 +71,9 @@ type Hooks struct {
 	// they make no request to the API server that is waiting for their answer. Empty, they use Reader.
 	Classes        client.Reader
 	ClassNamespace string
-	Registrar      *Registrar
+	// CredentialNamespace is the interface's, which holds the targets' keys.
+	CredentialNamespace string
+	Registrar           *Registrar
 	// RancherKubernetes is what the Rancher release Kubehenge installs runs on.
 	RancherKubernetes KubernetesMinors
 	// Nodes is asked which Proxmox VE nodes are online for a cluster the Placer has not marked yet.

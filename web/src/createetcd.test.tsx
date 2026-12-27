@@ -72,15 +72,15 @@ describe("a new cluster's etcd snapshots", () => {
   it("pass Next in all three key cases, and wait only with no key at all", () => {
     const wait = "Needs a storage access key";
     const cases = [
-      { name: "shared key", patch: { noSharedKey: false }, waits: false, sent: undefined, pending: [] },
+      { name: "shared key", patch: { targetKeys: undefined }, waits: false, sent: undefined, pending: [] },
       {
         name: "own key",
-        patch: { noSharedKey: true, backupKey: { accessKeyID: "AK", secretAccessKey: "SK" } },
+        patch: { targetKeys: {}, backupKey: { accessKeyID: "AK", secretAccessKey: "SK" } },
         waits: false,
         sent: { accessKeyID: "AK", secretAccessKey: "SK" },
         pending: ["backup"],
       },
-      { name: "neither", patch: { noSharedKey: true }, waits: true, sent: undefined, pending: [] },
+      { name: "neither", patch: { targetKeys: {} }, waits: true, sent: undefined, pending: [] },
     ];
     for (const c of cases) {
       const form = filledForm(kubeadm, c.patch);
@@ -96,13 +96,23 @@ describe("a new cluster's etcd snapshots", () => {
   });
 
   it("say on the step and on Confirm that no snapshots are taken while no key exists", () => {
-    render(<Step cls={kubeadm} first={{ noSharedKey: true }} />);
+    render(<Step cls={kubeadm} first={{ targetKeys: {} }} />);
     expect(screen.getByText("Needs a storage access key")).toBeInTheDocument();
-    const form = filledForm(kubeadm, { noSharedKey: true });
+    const form = filledForm(kubeadm, { targetKeys: {} });
     expect(Object.fromEntries(summary(form, kubeadm))["etcd snapshots"]).toBe("Needs a storage access key");
   });
 
-  it("say nothing of waiting where a key for every cluster is stored", () => {
+  it("take the target's key for an administrator, with nothing typed", () => {
+    const admin = { backups: true, mayUseTargetKey: true, targetKeys: { store: true } };
+    render(<Step cls={kubeadm} first={admin} />);
+    expect(screen.getByRole("radio", { name: "Target's key" })).toBeChecked();
+    expect(screen.queryByLabelText("Access key ID")).not.toBeInTheDocument();
+    const form = filledForm(kubeadm, { ...admin, backupKey: key });
+    expect(request(form, kubeadm).variables["backups"]).toMatchObject({ sharedCredential: true });
+    expect(pendingCredentials(form, kubeadm)).toStrictEqual([]);
+  });
+
+  it("say nothing of waiting where the target has a key", () => {
     render(<Step cls={kubeadm} />);
     expect(screen.queryByText(/Kept on the management cluster/u)).not.toBeInTheDocument();
   });
@@ -124,7 +134,7 @@ describe("a new cluster's etcd snapshots", () => {
   });
 
   it("go to the backup volume where no target is offered, with no key and no wait", () => {
-    const form = filledForm(bare, { noSharedKey: true });
+    const form = filledForm(bare, { targetKeys: {} });
     expect({ chosen: etcdChosen(form, bare) }).toStrictEqual({ chosen: true });
     expect(fieldProblems("Add-ons", form, bare)).toStrictEqual({});
     expect(request(form, bare).variables["etcdSnapshots"]).toStrictEqual({
@@ -136,7 +146,7 @@ describe("a new cluster's etcd snapshots", () => {
     expect(Object.fromEntries(summary(form, bare))["etcd snapshots"]).toMatch(/to the backup volume/u);
     expect(pendingCredentials(form, bare)).toStrictEqual([]);
     // Half a key typed for a bucket before is neither asked for nor stored.
-    const halfKey = filledForm(bare, { noSharedKey: true, backupKey: { accessKeyID: "AK", secretAccessKey: "" } });
+    const halfKey = filledForm(bare, { targetKeys: {}, backupKey: { accessKeyID: "AK", secretAccessKey: "" } });
     expect(fieldProblems("Add-ons", halfKey, bare)).toStrictEqual({});
     expect(pendingCredentials(halfKey, bare)).toStrictEqual([]);
   });
@@ -307,7 +317,7 @@ describe("the add-ons step", () => {
     render(
       <Step
         cls={rke2}
-        first={{ backups: true, noSharedKey: true, etcdFields: { ...filledForm(rke2).etcdFields, upload: true } }}
+        first={{ backups: true, targetKeys: {}, etcdFields: { ...filledForm(rke2).etcdFields, upload: true } }}
       />,
     );
     expect(screen.getByText("Uses the key above")).toBeInTheDocument();
@@ -315,7 +325,7 @@ describe("the add-ons step", () => {
 
   it("moves the snapshots to the backup volume and back where the class offers a bucket", async () => {
     const user = userEvent.setup({ delay: null });
-    render(<Step cls={kubeadm} first={{ noSharedKey: true }} />);
+    render(<Step cls={kubeadm} first={{ targetKeys: {} }} />);
     const target = screen.getByLabelText("Target");
     expect(target).toHaveValue("store");
     expect(screen.getByText("Needs a storage access key")).toBeInTheDocument();
@@ -381,12 +391,12 @@ describe("the add-ons step", () => {
 
   it("makes the access key optional for etcd snapshots alone", () => {
     render(<Step cls={kubeadm} />);
-    expect(screen.getByText("Empty uses the key stored for every cluster")).toBeInTheDocument();
+    expect(screen.getByText("Empty uses the target's key")).toBeInTheDocument();
   });
 
   it("offers the backup volume where the class offers no target, for every distribution", () => {
     for (const d of ["rke2", "kubeadm", "k3s", "talos"]) {
-      const { unmount } = render(<Step cls={classOf(d, undefined)} first={{ noSharedKey: true }} />);
+      const { unmount } = render(<Step cls={classOf(d, undefined)} first={{ targetKeys: {} }} />);
       expect(screen.getByLabelText("Take etcd snapshots")).toBeInTheDocument();
       expect(screen.getByRole("option", { name: "Backup volume" })).toBeInTheDocument();
       expect(screen.queryByLabelText("Access key ID")).not.toBeInTheDocument();
@@ -399,7 +409,7 @@ describe("the add-ons step", () => {
     const { container, unmount } = render(<Step cls={bare} />);
     const shown = hintTexts(container);
     unmount();
-    for (const first of [{ noSharedKey: true }, { noSharedKey: false }]) {
+    for (const first of [{ targetKeys: {} }, { targetKeys: undefined }]) {
       const { container: c, unmount: done } = render(<Step cls={kubeadm} first={first} />);
       shown.push(...hintTexts(c));
       done();

@@ -1344,7 +1344,8 @@ func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class
 		return false
 	}
 	if !s.allowGitOps(w, r, u, s.workloadPoolPath(), req.Variables[gitopsVariable], nil) ||
-		!s.allowBackupSources(w, r, u, req.Namespace, req.Variables["backups"], nil) {
+		!s.allowBackupSources(w, r, u, req.Namespace, req.Variables["backups"], nil) ||
+		!s.allowTargetKeys(w, r, u, nil, clusterWith(req.Variables, "backups", "etcdSnapshots")) {
 		return false
 	}
 	raw, ok := req.Variables[oidcVariable]
@@ -1976,6 +1977,7 @@ func setWorkerReplicas(c *clusterv1.Cluster, name string, n int32) bool {
 // applyVariables sets the variables a change asks for. It checks the rights each needs. It answers
 // the request when one fails.
 func (s *Server) applyVariables(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, access poolAccess, vars map[string]json.RawMessage) bool {
+	before := c.DeepCopy()
 	for name, value := range vars {
 		if provisioner.VariableFixed(name) || !changeableVariables[name] {
 			writeError(w, http.StatusUnprocessableEntity, provisioner.FixedVariableRefusal(name))
@@ -1986,7 +1988,26 @@ func (s *Server) applyVariables(w http.ResponseWriter, r *http.Request, u user, 
 		}
 		setVariable(c, name, value)
 	}
-	return true
+	return s.allowTargetKeys(w, r, u, before, c)
+}
+
+// allowTargetKeys checks that a change which has a backup target's key put into a cluster comes
+// from someone who may store that key.
+func (s *Server) allowTargetKeys(w http.ResponseWriter, r *http.Request, u user, old, c *clusterv1.Cluster) bool {
+	// A variable that cannot be read is refused by the webhook.
+	targets, err := provisioner.NewTargetKeys(old, c)
+	return err != nil || len(targets) == 0 || s.require(w, r, u, "/", setupPrivileges...)
+}
+
+// clusterWith is a cluster holding only the named variables of vars.
+func clusterWith(vars map[string]json.RawMessage, names ...string) *clusterv1.Cluster {
+	c := &clusterv1.Cluster{}
+	for _, name := range names {
+		if v := vars[name]; v != nil {
+			setVariable(c, name, v)
+		}
+	}
+	return c
 }
 
 // allowVariable checks the rights a change of the cluster's variable name to value needs: those of

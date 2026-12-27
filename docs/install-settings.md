@@ -65,9 +65,17 @@ The store must take server-side encryption with keys the client sends (SSE-C). E
 
 ### Keys
 
-Velero signs in to a target with an S3 access key of the cluster's own. Before you create the cluster, make the key in the store and limit it to `<prefix>/<namespace>.<cluster>/` in the bucket, such as `clusters.web/` with no prefix. Whoever creates or looks after a cluster with `Sys.Modify` on its pool stores it on the cluster ([clusters.md](clusters.md#change-settings)).
+Each target can hold one S3 access key. Once the management cluster runs, **Add backup target** and **Edit** take it under **Administration**, **Backups**, and each target says **Key set** or **No key**. A key saved on its own takes effect at once. Make it in the store with the right to read, write, list and delete in the bucket or prefix. These take it unless they have a key of their own:
 
-The shared backup key, shown below the targets once the management cluster runs, holds one key. Kubehenge uses it for the etcd snapshots of every cluster without a key of its own. It reaches every cluster's folder and stays in the management cluster, never in a cluster.
+- the etcd snapshots Kubehenge takes of every cluster.
+- the management cluster's etcd backups.
+- Velero and the distribution's own upload, in a cluster that takes it. The wizard has this ticked for those with the [setup privileges](install.md#who-may-set-it-up).
+
+A cluster that takes the target's key holds it in Secrets its admins can read, so they reach every cluster's folder. To keep a cluster to its own folder, give it a key of its own, limited to `<prefix>/<namespace>.<cluster>/` ([clusters.md](clusters.md#change-settings)).
+
+A changed key reaches every place that takes it. Until it has, the target names the clusters still on the old one, and those whose snapshots fail. A removed key is replaced by no other key: snapshots stop, while clusters and the management cluster's etcd backups keep the old one.
+
+With kubectl or GitOps, the target's key is a Secret of type `kubehenge.dev/user-credential` in the interface's namespace, named `kubehenge-backup-target-<target>`. It holds `accessKeyID` and `secretAccessKey`. Label it `kubehenge.dev/user-credential: backup` and `kubehenge.dev/backup-target: <target>`. A cluster takes it with `backups.sharedCredential: true`, which needs the right to get that Secret. In the appliance's CLI: `kubehenge appliance target-key set <target> --from-file accessKeyID=FILE --from-file secretAccessKey=FILE`.
 
 ## Management cluster etcd backups
 
@@ -287,7 +295,7 @@ While the management cluster does not answer, an administrator's apply goes ahea
 
 The management cluster's etcd holds every cluster's objects. **Administration, Backups** snapshots it into one of the [backup targets](#backup-targets) every 6 hours unless set otherwise. It keeps the newest 28.
 
-**Set up** takes the target, the schedule and an S3 access key for the target. The first snapshot follows within a minute. **Take snapshot** takes one at once.
+**Set up** takes the target and the schedule. It uses the target's key, or an S3 access key of the backups' own. The appliance keeps the last key it read, so a restore works while the management cluster is down. The first snapshot follows within a minute. **Take snapshot** takes one at once.
 
 The appliance takes each snapshot itself through the nodes' Talos API, with a talosconfig that may take etcd snapshots and nothing else. It encrypts the snapshot before it leaves the appliance. The key that opens the snapshots is kept in the target, encrypted with the state's key ([details](#management-cluster-etcd-backups)).
 

@@ -125,7 +125,7 @@ optionally --token-file. Email takes --server, --from and --to, and optionally -
 			}
 			maps.DeleteFunc(values, func(_, v string) bool { return v == "" })
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				if _, err := s.call(ctx, http.MethodPut, "/api/credentials/"+purpose, map[string]any{"values": values}, nil); err != nil {
+				if _, err := s.call(ctx, http.MethodPut, "/api/credentials/"+purpose, map[string]any{valuesField: values}, nil); err != nil {
 					return err
 				}
 				return say(cmd, notificationTargets[purpose]+" is set")

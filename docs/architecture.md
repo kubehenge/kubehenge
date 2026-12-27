@@ -605,9 +605,9 @@ Before the chart installs, the controller writes the keys and the store's access
 
 #### Access keys
 
-Velero signs in to the store with the cluster's own credential, typed into the interface. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.
+Velero signs in to the store with the cluster's own credential, typed into the interface, or with `sharedCredential` the target's. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.
 
-The credential an administrator stored for every cluster reaches every cluster's folder. Only the controller uses it, for the etcd snapshots of clusters without a key of their own. It never goes into a cluster, whose admins could delete the other clusters' backups with it.
+A backup target's key, in the Secret `kubehenge-backup-target-<target>` in the interface's namespace, reaches every cluster's folder. The controller takes the etcd snapshots of clusters without a key of their own with it. It goes into a cluster only where `backups.sharedCredential` records it, which the webhook holds to those who may get the Secret. Its admins can then reach the other clusters' backups. The appliance keeps a copy for the management cluster's backups, and replaces it only with a newer one.
 
 #### Velero's rights
 

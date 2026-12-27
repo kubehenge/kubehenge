@@ -354,8 +354,11 @@ export interface Form {
   rancherRegister: boolean;
   /** Whether a cluster already runs Rancher, so that registering has something to register with. */
   rancherExists: boolean;
-  /** Whether the namespace is known to hold no access key for every cluster. Unknown counts as held. */
-  noSharedKey: boolean;
+  /** Whether the person may have a target's key put into the cluster, and whether they chose to. */
+  mayUseTargetKey: boolean;
+  useTargetKey: boolean;
+  /** The backup targets with a stored key. Unknown counts as stored. */
+  targetKeys: Record<string, boolean> | undefined;
   certificates: CertificatesForm;
   /** The labels of every namespace Kubehenge makes, one key=value per line. */
   namespaceLabels: string;
@@ -853,10 +856,17 @@ export function withRoom(form: Form, c: ClusterClass | undefined): Form {
 export const backupsChosen = (f: Form, c: ClusterClass | undefined): boolean =>
   f.backups && variable(c, "backups") !== undefined && classTargets(c).length > 0;
 
-const keyTyped = (f: Form): boolean => backupKeys.some((k) => filled(f.backupKey[k.key]));
+/** takesTargetKey says whether the cluster takes its targets' keys, so that nothing is typed. */
+export const takesTargetKey = (f: Form): boolean => f.mayUseTargetKey && f.useTargetKey;
 
-/** backupsWait says whether Velero's backups are on but have no access key of the cluster's own yet. */
-export const backupsWait = (f: Form, c: ClusterClass | undefined): boolean => backupsChosen(f, c) && !keyTyped(f);
+export const hasTargetKey = (f: Form, target: string): boolean =>
+  f.targetKeys === undefined || f.targetKeys[target] === true;
+
+const keyTyped = (f: Form): boolean => !takesTargetKey(f) && backupKeys.some((k) => filled(f.backupKey[k.key]));
+
+/** backupsWait says whether Velero's backups are on but have no access key yet. */
+export const backupsWait = (f: Form, c: ClusterClass | undefined): boolean =>
+  backupsChosen(f, c) && (takesTargetKey(f) ? !hasTargetKey(f, f.backupFields.target) : !keyTyped(f));
 
 /** etcdOffered says whether a class has etcd snapshots, to a backup target or else the backup volume. */
 export const etcdOffered = (c: ClusterClass | undefined): boolean => variable(c, "etcdSnapshots") !== undefined;
@@ -873,19 +883,20 @@ export const keyNeeded = (f: Form, c: ClusterClass | undefined): boolean => back
 
 /**
  * keyRequired says whether the access key must be entered to go on: only for an upload by the nodes
- * themselves. Velero's backups run in the cluster and need a key of its own, and etcd snapshots one
- * of its own or for every cluster, but both wait for it rather than stop the wizard (backupsWait,
- * snapshotsWait).
+ * themselves that does not take the target's key. Everything else waits for its key rather than stop
+ * the wizard (backupsWait, snapshotsWait).
  */
-export const keyRequired = (f: Form, c: ClusterClass | undefined): boolean =>
+export const keyRequired = (f: Form, c: ClusterClass | undefined): boolean => !takesTargetKey(f) && uploadChosen(f, c);
+
+const uploadChosen = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdChosen(f, c) && f.etcdFields.upload && c !== undefined && uploadsItself(c.distribution);
 
 /**
- * snapshotsWait says whether the etcd snapshots have no key yet: none stored for every cluster and
- * none entered. The controller takes none until a key for their target is stored.
+ * snapshotsWait says whether the etcd snapshots have no key yet: none on their target and none
+ * entered. The controller takes none until a key for their target is stored.
  */
 export const snapshotsWait = (f: Form, c: ClusterClass | undefined): boolean =>
-  etcdToTarget(f, c) && f.noSharedKey && !keyTyped(f);
+  etcdToTarget(f, c) && !hasTargetKey(f, f.etcdFields.target) && !keyTyped(f);
 
 /** snapshotsWaitText is what the snapshot step and Confirm say of snapshots that wait for a key. */
 export const snapshotsWaitText = (): string => keyWaitText;
@@ -1169,7 +1180,9 @@ export const newForm = (): Form => ({
   rancherHostname: "",
   rancherRegister: true,
   rancherExists: true,
-  noSharedKey: false,
+  mayUseTargetKey: false,
+  useTargetKey: true,
+  targetKeys: undefined,
   certificates: newCertificates(),
   namespaceLabels: "",
   dns01Token: "",
@@ -1377,8 +1390,12 @@ function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Reco
   } else if (!form.rancherRegister) {
     variables["rancher"] = { register: false };
   }
+  // Velero and the nodes' own uploads put a target's key into the cluster, which the cluster records.
+  const shared = takesTargetKey(form) && (backupsChosen(form, c) || uploadChosen(form, c));
   if (backupsChosen(form, c)) {
-    variables["backups"] = backupsVariable(form.backupFields);
+    variables["backups"] = backupsVariable(form.backupFields, undefined, shared);
+  } else if (shared) {
+    variables["backups"] = { enabled: false, sharedCredential: true };
   }
   if (etcdChosen(form, c)) {
     variables["etcdSnapshots"] = etcdVariable(form, c);
@@ -1967,9 +1984,13 @@ const customisationRows = (form: Form, defined: Set<string>): [string, string][]
 // backupRows sums up the backups and etcd snapshots, each with where its access key comes from.
 function backupRows(form: Form, c: ClusterClass, defined: Set<string>): [string, string][] {
   const rows: [string, string][] = [];
+  const takes = takesTargetKey(form);
   let key = form.storeBackupKey ? "own access key" : "access key to store later";
+  if (takes) {
+    key = "target's key";
+  }
   if (backupsWait(form, c)) {
-    key = "waits for the cluster's access key";
+    key = takes ? "waits for the target's key" : "waits for the cluster's access key";
   }
   if (defined.has("backups")) {
     rows.push([
@@ -1982,7 +2003,7 @@ function backupRows(form: Form, c: ClusterClass, defined: Set<string>): [string,
     const typed = keyTyped(form);
     let etcdKey = key;
     if (!keyRequired(form, c) && !typed) {
-      etcdKey = "key for every cluster";
+      etcdKey = "target's key";
     }
     let etcd = form.etcdSnapshots ? `${sum}, ${etcdKey}` : "Off";
     if (snapshotsWait(form, c)) {
