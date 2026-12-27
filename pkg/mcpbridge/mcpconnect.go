@@ -66,7 +66,7 @@ var (
 	errOtherPrint  = errors.New("the browser reached another certificate than this computer did. " +
 		"A reverse proxy in front of Kubehenge does that, and so does someone in between. The sign-in code was not sent")
 	errTooOld = errors.New("this appliance's release is too old for a sign-in in the browser. The sign-in code was not sent")
-	errEnded  = errors.New("the connection to Kubehenge has ended: it was stopped on the Assistants page or not used for too long")
+	errEnded  = errors.New("the connection to Kubehenge has ended: the assistant was removed, reached its end date or was signed out")
 )
 
 type openerKey struct{}
