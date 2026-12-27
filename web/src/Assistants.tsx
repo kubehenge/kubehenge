@@ -662,12 +662,19 @@ function KeyUse({ list, secret, onCopied }: { list: Listing; secret: string; onC
   const command = `kubehenge mcp ${list.address} --key-file ~/.kubehenge-key${pin}`;
   return (
     <>
-      <p>It shows once. Save it in a private file.</p>
+      <p>
+        It shows once. Save it in the private file <code>~/.kubehenge-key</code>.
+      </p>
       <code className="command">{secret}</code>
       <div className="fault-actions">
         <Copy text={secret} label="Copy key" onCopied={onCopied} />
       </div>
-      <p>Then add this as an MCP server.</p>
+      <p>
+        Then add this as an MCP server. Needs <code>kubehenge</code>:{" "}
+        <a href={releaseAddress(list.version)} target="_blank" rel="noreferrer">
+          Download
+        </a>
+      </p>
       <code className="command">{command}</code>
       <div className="fault-actions">
         <Copy text={command} label="Copy command" />
