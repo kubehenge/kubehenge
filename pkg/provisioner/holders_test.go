@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/luthermonson/go-proxmox"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // fakeHolders stands in for Proxmox VE with a cluster's pool of holder VMs, and the cluster's
@@ -27,6 +29,10 @@ type fakeHolders struct {
 	unlisted map[int]bool
 	// offline nodes do not report: their VMs are listed without a name and answer nothing.
 	offline map[string]bool
+	// unreadable VMs answer no read of their configuration.
+	unreadable map[int]bool
+	// members are the nodes the Proxmox VE cluster lists.
+	members []string
 	next    int
 	// created are the VMs created, as "<vmid>@<node>"; deleted those destroyed, with their query.
 	created, deleted []string
@@ -70,6 +76,14 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch {
+	case path[0] == "access":
+		reply(nil)
+	case r.URL.Path == "/api2/json"+pve.ClusterMembersPath:
+		var members []map[string]any
+		for _, node := range f.members {
+			members = append(members, map[string]any{"node": node})
+		}
+		reply(members)
 	case path[0] == "pools":
 		var members []map[string]any
 		for vmid, vm := range f.vms {
@@ -104,6 +118,10 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		vm, ok := f.vms[vmid]
 		if f.offline[path[1]] {
 			http.Error(w, "No route to host", http.StatusBadGateway)
+			return
+		}
+		if r.Method == http.MethodGet && f.unreadable[vmid] {
+			http.Error(w, "got timeout", http.StatusInternalServerError)
 			return
 		}
 		if !ok || vm.node != path[1] {
@@ -190,7 +208,7 @@ func TestRemoveEmptyVolumeHoldersLeavesThoseWithDisks(t *testing.T) {
 	f.vms[102].config["scsi0"] = "local:vm-102-disk-0,size=1G"
 	p := holdersProxmox(t, f)
 
-	if err := p.RemoveEmptyVolumeHolders(context.Background(), webNames); err != nil {
+	if _, err := p.RemoveEmptyVolumeHolders(context.Background(), webNames); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.deleted) != 1 || !strings.HasPrefix(f.deleted[0], "100 ") {
@@ -208,7 +226,7 @@ func TestRemoveVolumeHoldersDestroysTheirCopies(t *testing.T) {
 	f.holder(101, "pve2", 0, webNames)
 	p := holdersProxmox(t, f)
 
-	if err := p.removeVolumeHolders(context.Background(), webNames); err != nil {
+	if err := p.removeVolumeHolders(context.Background(), webNames, nil); err != nil {
 		t.Fatal(err)
 	}
 	slices.Sort(f.deleted)
@@ -338,7 +356,7 @@ func TestAHolderOnANodeThatIsDownIsStillAHolder(t *testing.T) {
 	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err == nil || len(f.created) != 0 {
 		t.Errorf("err %v, created %v, want no second holder", err, f.created)
 	}
-	if err := p.removeVolumeHolders(context.Background(), webNames); err == nil {
+	if err := p.removeVolumeHolders(context.Background(), webNames, nil); err == nil {
 		t.Error("the cluster's removal left the holder behind")
 	}
 }
@@ -355,7 +373,7 @@ func TestATaggedVMThatIsNotTheClustersHolderStays(t *testing.T) {
 	f.vms[100].config["name"] = "my-vm"
 	p := holdersProxmox(t, f)
 
-	if err := p.removeVolumeHolders(context.Background(), webNames); err != nil {
+	if err := p.removeVolumeHolders(context.Background(), webNames, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.deleted) != 0 {
