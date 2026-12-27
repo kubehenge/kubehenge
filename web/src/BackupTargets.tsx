@@ -172,7 +172,7 @@ function KeyInputs({
             </span>
           )}
         </Field>
-        {value === null && used && <p className="hint">Snapshots stop and Velero keeps the old key.</p>}
+        {value === null && used && <p className="hint">Velero and management backups keep it, but snapshots stop.</p>}
       </>
     );
   }

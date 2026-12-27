@@ -1,6 +1,7 @@
 ### Before you upgrade
 
-- "Key for etcd snapshots" is gone. Store each backup target's key again with **Edit** on the target, or etcd snapshots without a key of their own stop.
+- "Key for etcd snapshots", called "Cluster backup key" in 0.7.0, is gone. Store each backup target's key again with **Edit** on the target, or etcd snapshots without a key of their own stop.
+- Delete the Secret `kubehenge-backup` in Kubehenge's namespace. It still holds a live key.
 
 ### Changed
 

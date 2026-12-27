@@ -73,7 +73,7 @@ Each target can hold one S3 access key. Once the management cluster runs, **Add 
 
 A cluster that takes the target's key holds it in Secrets its admins can read, so they reach every cluster's folder. To keep a cluster to its own folder, give it a key of its own, limited to `<prefix>/<namespace>.<cluster>/` ([clusters.md](clusters.md#change-settings)).
 
-A changed key reaches every place that takes it. Until it has, the target names the clusters still on the old one, and those whose snapshots fail. A removed key is replaced by no other key: snapshots stop, and clusters keep the one they have.
+A changed key reaches every place that takes it. Until it has, the target names the clusters still on the old one, and those whose snapshots fail. A removed key is replaced by no other key: snapshots stop, while clusters and the management cluster's etcd backups keep the old one.
 
 With kubectl or GitOps, the target's key is a Secret of type `kubehenge.dev/user-credential` in the interface's namespace, named `kubehenge-backup-target-<target>`. It holds `accessKeyID` and `secretAccessKey`. Label it `kubehenge.dev/user-credential: backup` and `kubehenge.dev/backup-target: <target>`. A cluster takes it with `backups.sharedCredential: true`, which needs the right to get that Secret. In the appliance's CLI: `kubehenge appliance target-key set <target> --from-file accessKeyID=FILE --from-file secretAccessKey=FILE`.
 

@@ -247,6 +247,10 @@ func TestBackupCredential(t *testing.T) {
 			targetKeys(),
 		}, "OWN", ""},
 		{"the target's", `{"enabled":true}`, []client.Object{targetKeys()}, "AKID", ""},
+		{"the target's, taken over an own key", `{"enabled":true,"sharedCredential":true}`, []client.Object{
+			storeKeys("web.backup", "web", map[string]string{"accessKeyID": "OWN", "secretAccessKey": "s"}),
+			targetKeys(),
+		}, "AKID", ""},
 		{"none", `{"enabled":true}`, nil, "", "has no key"},
 		{"another cluster's", `{"enabled":true}`, []client.Object{storeKeys("db.backup", "db", backupKeysData)}, "", "has no key"},
 		{"without keys", `{"enabled":true}`, []client.Object{storeKeys("web.backup", "web", map[string]string{"token": "x"})}, "", "holds no"},

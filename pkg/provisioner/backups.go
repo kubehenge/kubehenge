@@ -632,16 +632,24 @@ func ClusterBackupCredentialName(cluster string) string {
 }
 
 // backupCredential finds the store's keys the controller itself writes a target with: the cluster's
-// own, else the target's, from the interface's namespace keys. The message says what is missing, or
+// own, else or with sharedCredential the target's, from the interface's namespace keys. The message says what is missing, or
 // is empty.
 func backupCredential(ctx context.Context, c client.Reader, keys string, cluster *clusterv1.Cluster, target string) (map[string][]byte, string, error) {
-	creds, missing, err := readBackupCredential(ctx, c, cluster.Namespace, ClusterBackupCredentialName(cluster.Name))
-	if err != nil || creds != nil || missing != "" {
-		return creds, missing, err
+	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
+	if err != nil {
+		return nil, "", err
 	}
-	creds, missing, err = readBackupCredential(ctx, c, keys, TargetKeySecretName(target))
+	none := noTargetKey
+	if !b.SharedCredential {
+		creds, missing, err := readBackupCredential(ctx, c, cluster.Namespace, ClusterBackupCredentialName(cluster.Name))
+		if err != nil || creds != nil || missing != "" {
+			return creds, missing, err
+		}
+		none = noBackupCredential
+	}
+	creds, missing, err := readBackupCredential(ctx, c, keys, TargetKeySecretName(target))
 	if err == nil && creds == nil && missing == "" {
-		missing = fmt.Sprintf(noBackupCredential, target)
+		missing = fmt.Sprintf(none, target)
 	}
 	return creds, missing, err
 }
