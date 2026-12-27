@@ -391,6 +391,10 @@ func holderWithRoom(ctx context.Context, c *pve, holders []vm, node string) (vm,
 		}
 		cfg, err := c.config(ctx, h.Node, h.VMID)
 		if err != nil {
+			// A holder gone since the listing answers 403 to this token too.
+			if all, lerr := c.vms(ctx); lerr == nil && !slices.ContainsFunc(all, func(v vm) bool { return v.VMID == h.VMID }) {
+				continue
+			}
 			return vm{}, nil, err
 		}
 		if cfg.unused() < maxUnused-1 {

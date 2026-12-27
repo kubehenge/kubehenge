@@ -336,6 +336,36 @@ func newHarness(t *testing.T, pve *fakePVE, objs ...client.Object) *harness {
 	return &harness{srv: srv, pve: pve, kube: kube, log: log, p: p}
 }
 
+func TestHolderWithRoomPassesAGoneHolderButNotAForbiddenOne(t *testing.T) {
+	t.Parallel()
+	for name, gone := range map[string]bool{"gone": true, "forbidden": false} {
+		f := newFakePVE()
+		if gone {
+			delete(f.nodes, 300)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/qemu/300/") {
+				writeErrors(w, http.StatusForbidden, map[string]string{"permission": "not authorized to access endpoint"})
+				return
+			}
+			f.ServeHTTP(w, r)
+		}))
+		t.Cleanup(srv.Close)
+		base, err := url.Parse(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &pve{base: base, transport: http.DefaultTransport, header: http.Header{}}
+		h, _, err := holderWithRoom(t.Context(), c, []vm{{VMID: 300, Node: "pve1"}, {VMID: 302, Node: "pve1"}}, "pve1")
+		if gone && (err != nil || h.VMID != 302) {
+			t.Errorf("%s: gave %d, %v; want holder 302", name, h.VMID, err)
+		}
+		if !gone && err == nil {
+			t.Errorf("%s: gave holder %d, want the refusal", name, h.VMID)
+		}
+	}
+}
+
 // answer is a Proxmox VE answer as the proxy gives it.
 type answer struct {
 	Data   json.RawMessage   `json:"data"`

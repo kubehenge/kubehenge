@@ -79,6 +79,9 @@ func (p *Proxmox) holderRoomOn(ctx context.Context, n Names, holders []holderVM,
 		}
 		var config map[string]any
 		if err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(node), h.vmid), &config); err != nil {
+			if p.vmGone(ctx, h.vmid, err) {
+				continue
+			}
 			return false, fmt.Errorf("reading holder VM %d: %w", h.vmid, err)
 		}
 		if err := p.describeHolder(ctx, node, h.vmid, n, config); err != nil {
@@ -220,7 +223,7 @@ func (p *Proxmox) RemoveEmptyVolumeHolders(ctx context.Context, n Names) error {
 	for _, h := range holders {
 		var config map[string]any
 		err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(h.node), h.vmid), &config)
-		if isMissing(err) {
+		if p.vmGone(ctx, h.vmid, err) {
 			continue
 		}
 		if err != nil {
