@@ -52,3 +52,28 @@ func TestReportSendsSecurityFaultsPrivately(t *testing.T) {
 		t.Errorf("SECURITY.md does not name %s", got)
 	}
 }
+
+func TestScrubbedKeepsWhatAMaintainerNeeds(t *testing.T) {
+	t.Parallel()
+	got := scrubbed(`Cluster web failed on Kubehenge v0.7.0, Talos v1.11.2.
+webhook "validation.cluster.cluster.x-k8s.io" denied it: failed to list *v1beta1.Machine
+Post "https://192.0.2.10:8006/api2/json/nodes/pve1/qemu?x=1": dial tcp 192.0.2.10:8006: no route to host
+image registry.k8s.io/pause:3.10@sha256:0f1e, lookup pve1.corp.example on 192.0.2.1:53, admin@pve`, []string{"web", "pve1"})
+	want := `Cluster <name> failed on Kubehenge v0.7.0, Talos v1.11.2.
+webhook "validation.cluster.cluster.x-k8s.io" denied it: failed to list *v1beta1.Machine
+Post "<address>/api2/json/nodes/<name>/qemu": dial tcp <address>:8006: no route to host
+image registry.k8s.io/pause:3.10@sha256:0f1e, lookup <address> on <address>:53, <name>`
+	if got != want {
+		t.Errorf("scrubbed = %q", got)
+	}
+}
+
+func TestLongReportKeepsItsStartAndLastLines(t *testing.T) {
+	t.Parallel()
+	text := "Kubehenge v0.7.0: cluster creation failed\n" + strings.Repeat("I1227 waiting for the machine\n", 1000) + "E1227 storage does not exist"
+	got := (&Problem{Kind: "bug", Text: text}).Report()
+	if len(got.URL) >= maxLink || !strings.HasPrefix(got.Text, "Kubehenge v0.7.0: cluster creation failed\n") ||
+		!strings.HasSuffix(got.Text, "\nE1227 storage does not exist") || strings.Count(got.Text, linesLeftOut) != 1 {
+		t.Errorf("%d %s", len(got.URL), got.Text)
+	}
+}

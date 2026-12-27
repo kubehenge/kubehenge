@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,6 +31,7 @@ const (
 	// maxLink is what a link to the issue form stays under.
 	maxLink = 8000
 
+	linesLeftOut   = "[older lines left out]"
 	removedName    = "<name>"
 	removedAddress = "<address>"
 )
@@ -43,6 +46,10 @@ var (
 	addressShape = regexp.MustCompile(`[0-9a-fA-F]*[:.][0-9a-fA-F:.]+`)
 	hostShape    = regexp.MustCompile(`\b(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}\b`)
 	fileEndings  = []string{"yaml", "yml", "json", "toml", "log", "conf", "md", "sh", "go", "service"}
+	// Domains of public projects, which say nothing about whose cluster it is.
+	publicDomains = []string{"k8s.io", "kubernetes.io", "x-k8s.io", "talos.dev", "cilium.io", "cattle.io", "kubehenge.dev", "ghcr.io", "docker.io", "quay.io"}
+	// A Kubernetes type in an error, such as v1beta1.Machine or corev1.Secret.
+	typeShape = regexp.MustCompile(`^(?:[a-z]*v\d+(?:(?:alpha|beta)\d+)?)\.[A-Z]\w*$`)
 )
 
 // Problem is what a report link is made from. Text is taken as it is, so it comes scrubbed.
@@ -64,13 +71,25 @@ func (p *Problem) Report() BugReport {
 		return BugReport{URL: securityURL, SecurityURL: securityURL, Text: p.Text, Hint: privateHint}
 	}
 	text := []rune(p.Text)
-	for {
-		link := p.link(string(text))
-		if len(link) < maxLink || len(text) == 0 {
-			return BugReport{URL: link, SecurityURL: securityURL, Text: string(text), Hint: reportHint}
-		}
-		text = text[:len(text)*9/10]
+	cut := sort.Search(len(text), func(cut int) bool { return len(p.link(shortened(text, len(text)-cut))) < maxLink })
+	fitted := shortened(text, len(text)-cut)
+	return BugReport{URL: p.link(fitted), SecurityURL: securityURL, Text: fitted, Hint: reportHint}
+}
+
+// shortened keeps about so many characters of a text: its start, which says what failed, and its
+// end, where the last log lines usually hold the cause. Whole lines go from between them.
+func shortened(text []rune, keep int) string {
+	if keep >= len(text) {
+		return string(text)
 	}
+	start, end := string(text[:keep/4]), string(text[len(text)-(keep-keep/4):])
+	if i := strings.LastIndexByte(start, '\n'); i > 0 {
+		start = start[:i]
+	}
+	if _, whole, found := strings.Cut(end, "\n"); found && whole != "" {
+		end = whole
+	}
+	return start + "\n" + linesLeftOut + "\n" + end
 }
 
 func (p *Problem) link(text string) string {
@@ -106,18 +125,30 @@ func only(shape *regexp.Regexp, value string) string {
 // scrubbed takes secrets, addresses and names out of a text.
 func scrubbed(text string, names []string) string {
 	text = redact.Text(text)
-	text = linkShape.ReplaceAllString(text, removedAddress)
-	text = userShape.ReplaceAllString(text, removedName)
+	text = linkShape.ReplaceAllStringFunc(text, scrubbedLink)
+	text = userShape.ReplaceAllStringFunc(text, func(found string) string {
+		// An image's digest.
+		if strings.HasSuffix(found, "@sha256") {
+			return found
+		}
+		return removedName
+	})
 	text = macShape.ReplaceAllString(text, removedAddress)
 	text = addressShape.ReplaceAllStringFunc(text, func(found string) string {
 		address := strings.TrimRight(found, ".:")
-		if _, err := netip.ParseAddr(address); err != nil {
-			return found
+		if _, err := netip.ParseAddr(address); err == nil {
+			return removedAddress + found[len(address):]
 		}
-		return removedAddress + found[len(address):]
+		if ap, err := netip.ParseAddrPort(address); err == nil {
+			return removedAddress + ":" + strconv.Itoa(int(ap.Port())) + found[len(address):]
+		}
+		return found
 	})
 	text = hostShape.ReplaceAllStringFunc(text, func(found string) string {
-		if slices.Contains(fileEndings, found[strings.LastIndex(found, ".")+1:]) {
+		public := slices.ContainsFunc(publicDomains, func(domain string) bool {
+			return found == domain || strings.HasSuffix(found, "."+domain)
+		})
+		if public || typeShape.MatchString(found) || slices.Contains(fileEndings, found[strings.LastIndex(found, ".")+1:]) {
 			return found
 		}
 		return removedAddress
@@ -129,6 +160,15 @@ func scrubbed(text string, names []string) string {
 		}
 	}
 	return text
+}
+
+// scrubbedLink takes a link out, but keeps which call of the Proxmox VE API it was.
+func scrubbedLink(link string) string {
+	if _, path, found := strings.Cut(link, "/api2/"); found {
+		path, _, _ = strings.Cut(path, "?")
+		return removedAddress + "/api2/" + path
+	}
+	return removedAddress
 }
 
 // names are those of the clusters, their namespaces and the Proxmox VE nodes, as far as the person
