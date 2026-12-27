@@ -109,6 +109,10 @@ scan_cluster() {
         "${scan_getter}" "${scan_path}" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
         cat "${scan_one}/log" >> "${scan_one}/all.log"
         grep -E "${scan_patterns}" "${scan_one}/log" | scan_lines "${scan_comp}" log || true
+        # The controller always logs as it starts, so an empty log means its lines are lost.
+        if [ "${scan_comp}" = management:kubehenge-system/kubehenge-controller/controller ] && [ ! -s "${scan_one}/log" ]; then
+            printf '%s\tempty\tthe log is empty\t1\t\n' "${scan_comp}" >> "${scan_dir}/findings"
+        fi
         if [ "${scan_restarted}" = true ]; then
             "${scan_getter}" "${scan_path}&previous=true" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
             cat "${scan_one}/log" >> "${scan_one}/all.log"
@@ -130,7 +134,7 @@ scan_crash='panic:|^panic|"level":"d?panic"|goroutine [0-9]+ \[|Traceback \(most
 # lane. A restart's count is that of the container restarted most often.
 scan_harms() {
     case $2 in
-        oom | notready) return 0 ;;
+        oom | notready | empty) return 0 ;;
         restart)
             [ "${KUBEHENGE_E2E_RESTARTS:-fail}" != report ] || return 1
             [ "$4" -le 1 ] || return 0

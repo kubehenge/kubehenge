@@ -64,7 +64,29 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 	plainFlagUsages(root)
 	refuseUnknownCommands(root)
 	refuseUnknownCommandsInHelp(root)
+	silenceControllerRuntime(root)
 	return root
+}
+
+// controller-runtime prints a notice 30 seconds in unless a logger is set, and takes only the first
+// one, so only the commands without --log-level get the silent one.
+func silenceControllerRuntime(cmd *cobra.Command) {
+	if cmd.Flags().Lookup(logLevelFlag) == nil {
+		nextE, next := cmd.PreRunE, cmd.PreRun
+		cmd.PreRunE = func(cmd *cobra.Command, args []string) error {
+			setControllerLogger(logr.Discard())
+			switch {
+			case nextE != nil:
+				return nextE(cmd, args)
+			case next != nil:
+				next(cmd, args)
+			}
+			return nil
+		}
+	}
+	for _, sub := range cmd.Commands() {
+		silenceControllerRuntime(sub)
+	}
 }
 
 // helpRefusalKey holds where Execute takes the refusal of a --help that names no command.
@@ -72,9 +94,6 @@ type helpRefusalKey struct{}
 
 // Execute runs root and returns what failed, a --help after an unknown command included.
 func Execute(ctx context.Context, root *cobra.Command) error {
-	// A command that never sets controller-runtime's logger would get its "SetLogger was never
-	// called" notice, with a stack trace, on stderr once the process is 30 seconds old.
-	setControllerLogger(logr.Discard())
 	var refused error
 	cmd, err := root.ExecuteContextC(context.WithValue(ctx, helpRefusalKey{}, &refused))
 	if err == nil {

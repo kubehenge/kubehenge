@@ -473,7 +473,7 @@ func classTarget(ctx context.Context, c client.Reader, classNamespace string, cl
 
 // holdBackups reports on the cluster why its backups are neither installed nor removed.
 func (r *Reconciler) holdBackups(ctx context.Context, cluster *clusterv1.Cluster, reason, message string) {
-	ctrl.LoggerFrom(ctx).Info("holding backups: " + message)
+	ctrl.LoggerFrom(ctx).V(1).Info("holding backups: " + message)
 	if r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, reason, "InstallBackups", "%s", message)
 	}

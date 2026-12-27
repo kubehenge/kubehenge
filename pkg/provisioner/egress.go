@@ -124,7 +124,7 @@ func (e Egress) resolve(cluster *clusterv1.Cluster, v *EgressProxy) (egressEnv, 
 func (r *Reconciler) resolveEgress(ctx context.Context, cluster *clusterv1.Cluster, v *EgressProxy) egressEnv {
 	env, skipped := r.Egress.resolve(cluster, v)
 	if skipped != "" {
-		ctrl.LoggerFrom(ctx).Info("proxy not passed on: " + skipped)
+		ctrl.LoggerFrom(ctx).V(1).Info("proxy not passed on: " + skipped)
 		if r.Events != nil {
 			r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "ProxyNotPassedOn", "ResolveEgress", "%s", skipped)
 		}

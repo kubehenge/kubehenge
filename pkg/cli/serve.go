@@ -177,6 +177,11 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err := o.parseTrustedProxies(); err != nil {
 		return err
 	}
+	logger, err := o.logs.zapLogger()
+	if err != nil {
+		return err
+	}
+	setControllerLogger(logger)
 	if o.demo {
 		return o.runDemo(ctx)
 	}
@@ -221,13 +226,6 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err = o.loadCertificate(time.Now()); err != nil {
 		return err
 	}
-	// Without a logger, controller-runtime drops its own messages and says so once.
-	logger, err := o.logs.zapLogger()
-	if err != nil {
-		return err
-	}
-	setControllerLogger(logger)
-
 	if o.a.Dir == "" {
 		cfg, cfgErr := ctrl.GetConfig()
 		if cfgErr != nil {
