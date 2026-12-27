@@ -13,7 +13,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -112,11 +111,9 @@ func TestAnAssistantWithoutTrustedSettingsIsNotProposedTheStoredKey(t *testing.T
 	for _, trusted := range []assist.State{assist.Off, assist.Approval} {
 		h := offeringBackups(t)
 		key := &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: h.server.Namespace, Name: provisioner.TargetKeySecretName("store"),
-				Labels: map[string]string{provisioner.BackupTargetLabel: "store"},
-			},
-			Data: map[string][]byte{"accessKeyID": []byte("AKID"), "secretAccessKey": []byte("secret")},
+			Namespace: h.server.Namespace, Name: provisioner.TargetKeySecretName("store"),
+			Labels: map[string]string{provisioner.BackupTargetLabel: "store"},
+			Data:   map[string][]byte{"accessKeyID": []byte("AKID"), "secretAccessKey": []byte("secret")},
 		}
 		if err := h.kube.Create(t.Context(), key); err != nil {
 			t.Fatal(err)

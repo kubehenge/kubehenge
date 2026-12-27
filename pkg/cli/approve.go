@@ -50,9 +50,9 @@ type requestPreview struct {
 
 // machines says what a change does to a cluster's machines, empty where the preview does not.
 func (p *requestPreview) machines() string {
-	which := map[string]string{"control-plane": "control planes", "workers": "workers", "all": "machines"}[p.Effect]
+	which := map[string]string{controlPlaneName: "control planes", workersName: workersName, "all": "machines"}[p.Effect]
 	switch {
-	case p.Effect == "none":
+	case p.Effect == noneName:
 		return "Replaces none"
 	case p.Effect == "scales":
 		return "Adds or removes"
@@ -149,7 +149,7 @@ func (o *approveOptions) approval(cmd *cobra.Command, q *assistantRequest) (map[
 		case o.backUp:
 			body["answers"] = map[string]string{assist.AnswerBackup: assist.BackupTakeFirst}
 		case q.Answers[assist.AnswerBackup] == assist.BackupTakeFirst:
-			body["answers"] = map[string]string{assist.AnswerBackup: "none"}
+			body["answers"] = map[string]string{assist.AnswerBackup: noneName}
 		}
 	}
 	in := bufio.NewReader(cmd.InOrStdin())

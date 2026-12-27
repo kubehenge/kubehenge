@@ -429,7 +429,7 @@ func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 		row(t, "Volume export", vol.Export.Name)
 	}
 	if vol.Copy != nil {
-		row(t, "Appliance copy", fmt.Sprintf("%s, %d of %d MiB", cmp.Or(vol.Copy.Snapshot, "none"), vol.Copy.Bytes/mib, vol.Copy.Cap/mib))
+		row(t, "Appliance copy", fmt.Sprintf("%s, %d of %d MiB", cmp.Or(vol.Copy.Snapshot, noneName), vol.Copy.Bytes/mib, vol.Copy.Cap/mib))
 	}
 }
 

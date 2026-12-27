@@ -114,7 +114,7 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 		Args: argsSay(cobra.ExactArgs(2), "give the cluster's name and the pool's"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var n *int32
-			if cmd.Flags().Changed("workers") {
+			if cmd.Flags().Changed(workersName) {
 				n = &workers
 			}
 			if !size.valid() {
@@ -137,7 +137,7 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 	set.Flags().StringArrayVar(&labels, "label", nil, "a node label as KEY=VALUE, such as team=a, repeated for more")
 	set.Flags().StringArrayVar(&taints, "taint", nil, "a node taint as KEY=VALUE:EFFECT or KEY:EFFECT, such as dedicated=db:NoSchedule, repeated for more")
 	set.Flags().BoolVar(&inherit, "inherit", false, "drop the pool's own labels and taints, so that it takes the cluster's")
-	set.Flags().Int32Var(&workers, "workers", 0, "the pool's workers")
+	set.Flags().Int32Var(&workers, workersName, 0, "the pool's workers")
 	size.register(set.Flags())
 	o.namespaceFlag(set.Flags())
 	o.changeFlags(set.Flags())

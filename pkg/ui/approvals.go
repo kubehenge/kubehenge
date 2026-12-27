@@ -76,7 +76,7 @@ func (s *Server) backupState(ctx context.Context, u user, c *clusterv1.Cluster, 
 	switch phase := backupOf(o).Phase; phase {
 	case veleroCompleted:
 		return true, ""
-	case "Failed", "PartiallyFailed", "FailedValidation", "Deleting":
+	case stateFailed, veleroPartiallyFailed, veleroInvalid, veleroDeleting:
 		return false, "the backup ended as " + phase
 	}
 	if made := o.GetCreationTimestamp(); !made.IsZero() && s.now().Sub(made.Time) > backupTimeout {

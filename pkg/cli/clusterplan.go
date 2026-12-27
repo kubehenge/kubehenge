@@ -23,13 +23,20 @@ type planAnswer struct {
 	Warnings []string        `json:"warnings"`
 }
 
+// Names the API uses for what a change replaces and for a machine's role.
+const (
+	noneName         = "none"
+	controlPlaneName = "control-plane"
+	workersName      = "workers"
+)
+
 // effectWords say what a planned change does to the machines, by the interface's effect names.
 var effectWords = map[string]string{
-	"none":          "replaces no machine",
-	"scales":        "adds or removes machines",
-	"control-plane": "replaces the control plane, one machine at a time",
-	"workers":       "replaces the workers, one machine at a time",
-	"all":           "replaces every machine, one at a time",
+	noneName:         "replaces no machine",
+	"scales":         "adds or removes machines",
+	controlPlaneName: "replaces the control plane, one machine at a time",
+	workersName:      "replaces the workers, one machine at a time",
+	"all":            "replaces every machine, one at a time",
 }
 
 // dryRunFlag adds --dry-run to a command that changes a cluster.

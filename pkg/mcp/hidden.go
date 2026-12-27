@@ -67,8 +67,7 @@ func hidden(value any, at string) string {
 		}
 	case []any:
 		for i, element := range v {
-			object, _ := element.(map[string]any)
-			if found := hidden(element, at+"["+elementName(object, i)+"]"); found != "" {
+			if found := hidden(element, at+"["+elementName(asType[map[string]any](element), i)+"]"); found != "" {
 				return found
 			}
 		}

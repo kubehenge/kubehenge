@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -293,11 +294,10 @@ func acmeSecrets(req *acme.Request, saved *acme.View) ([]string, *previewRefusal
 	return secrets, nil
 }
 
-func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
-	name := purposeOf(rep)
+// askedCredential is the credential a request names, and its Secret where one is stored.
+func (s *Server) askedCredential(ctx context.Context, u user, rep *assist.Replay) (*credentialTarget, *corev1.Secret, *previewRefusal) {
 	var t *credentialTarget
-	var version string
-	var set bool
+	var held *corev1.Secret
 	no := ask(ctx, rep.Values, func(w http.ResponseWriter, r *http.Request) bool {
 		switch {
 		case rep.Values["target"] != "":
@@ -319,13 +319,23 @@ func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Repl
 			s.credentialError(w, r, err)
 			return false
 		}
-		if set = has; has {
-			version = secret.ResourceVersion
+		if has {
+			held = secret
 		}
 		return true
 	})
+	return t, held, no
+}
+
+func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
+	name := purposeOf(rep)
+	t, held, no := s.askedCredential(ctx, u, rep)
 	if no != nil {
 		return nil, nil, no
+	}
+	version, was := "", ""
+	if held != nil {
+		version, was = held.ResourceVersion, "stored"
 	}
 	p := &preview{}
 	p.readValue("Credential", t.describe(), version)
@@ -341,10 +351,6 @@ func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Repl
 		for _, c := range users {
 			s.previewCluster(ctx, u, p, c)
 		}
-	}
-	was := ""
-	if set {
-		was = "stored"
 	}
 	var secrets []string
 	if rep.Method == http.MethodDelete {
@@ -490,19 +496,9 @@ func (s *Server) previewManagementBackups(ctx context.Context, u user, rep *assi
 	}
 	was, old := now.Settings, switchedOff
 	ownStored := now.KeysStored && !now.FollowsTarget
-	hasTarget := slices.Contains(now.TargetKeys, req.Target) || now.FollowsTarget && was != nil && was.Target == req.Target
-	useTarget := req.UseTargetKey != nil && *req.UseTargetKey
-	typed := req.UseTargetKey != nil && !*req.UseTargetKey
-	secrets, key := s.entered(), "the target's key"
-	switch {
-	case useTarget && !hasTarget:
-		return nil, nil, unprocessable("backup target " + req.Target + " has no stored key")
-	case useTarget:
-	case !typed && ownStored:
-		key = "the key kept"
-	case !typed && hasTarget:
-	default:
-		secrets, key = append(secrets, "accessKeyID", "secretAccessKey"), "a key of their own"
+	using, secrets, no := s.backupsKey(&req, &now)
+	if no != nil {
+		return nil, nil, no
 	}
 	var recipients []string
 	if was != nil {
@@ -511,15 +507,35 @@ func (s *Server) previewManagementBackups(ctx context.Context, u user, rep *assi
 			p.lose(kindSetting, "management cluster snapshots beyond the newest "+strconv.Itoa(req.Keep))
 		}
 	}
-	if useTarget && ownStored {
+	if req.UseTargetKey != nil && *req.UseTargetKey && ownStored {
 		p.lose("Credential", "key of the management cluster backups")
 	}
-	p.change("management cluster backups", old, fmt.Sprintf("%s every %d hours, keeping %d, with %s", req.Target, req.EveryHours, req.Keep, key))
+	p.change("management cluster backups", old, fmt.Sprintf("%s every %d hours, keeping %d, with %s", req.Target, req.EveryHours, req.Keep, using))
 	if !slices.Equal(recipients, req.SpecRecipients) {
 		p.change("extra recipients of stored specs", strings.Join(recipients, ", "), strings.Join(req.SpecRecipients, ", "))
 	}
 	p, no = p.done()
 	return p, secrets, no
+}
+
+// backupsKey says which key the backups would use, and names what a person enters.
+func (s *Server) backupsKey(req *backupsRequest, now *managementBackupsView) (string, []string, *previewRefusal) {
+	const targets = "the target's key"
+	hasTarget := slices.Contains(now.TargetKeys, req.Target) ||
+		now.FollowsTarget && now.Settings != nil && now.Settings.Target == req.Target
+	secrets := s.entered()
+	switch {
+	case req.UseTargetKey != nil && *req.UseTargetKey:
+		if !hasTarget {
+			return "", nil, unprocessable("backup target " + req.Target + " has no stored key")
+		}
+		return targets, secrets, nil
+	case req.UseTargetKey == nil && now.KeysStored && !now.FollowsTarget:
+		return "the key kept", secrets, nil
+	case req.UseTargetKey == nil && hasTarget:
+		return targets, secrets, nil
+	}
+	return "a key of their own", append(secrets, "accessKeyID", "secretAccessKey"), nil
 }
 
 // managementRequest is every field an assistant may send with a change of the management cluster.

@@ -53,12 +53,14 @@ const (
 	veleroBackupUID  = "velero.io/backup-uid"
 )
 
+// stateFailed is what Velero, a pod or a condition reports for something that failed.
+const stateFailed = "Failed"
+
 // Velero's phases of a backup or restore that the interface tells apart.
 const (
 	veleroCompleted       = "Completed"
 	veleroDeleting        = "Deleting"
 	veleroPartiallyFailed = "PartiallyFailed"
-	veleroFailed          = "Failed"
 	veleroInvalid         = "FailedValidation"
 	// veleroProcessed is where a DeleteBackupRequest or DownloadRequest ends.
 	veleroProcessed = "Processed"
@@ -66,7 +68,7 @@ const (
 
 // veleroFinished tells whether a backup or restore in phase has ended, well or not.
 func veleroFinished(phase string) bool {
-	return slices.Contains([]string{veleroCompleted, veleroPartiallyFailed, veleroFailed, veleroInvalid}, phase)
+	return slices.Contains([]string{veleroCompleted, veleroPartiallyFailed, stateFailed, veleroInvalid}, phase)
 }
 
 // unfinished names the first of a Velero list's backups or restores that has not ended, or "".

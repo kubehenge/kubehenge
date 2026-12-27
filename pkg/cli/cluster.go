@@ -108,7 +108,7 @@ warnings, and changes nothing.`,
 		},
 	}
 	scale.Flags().Int32Var(&controlPlanes, "control-planes", 0, "control-plane nodes: 1, 3, 5 or 7")
-	scale.Flags().StringArrayVar(&workers, "workers", nil, "a pool's workers as POOL=N, such as workers=3 for the default pool, repeated for more pools")
+	scale.Flags().StringArrayVar(&workers, workersName, nil, "a pool's workers as POOL=N, such as workers=3 for the default pool, repeated for more pools")
 	o.namespaceFlag(scale.Flags())
 	o.changeFlags(scale.Flags())
 
@@ -285,7 +285,7 @@ func (f *createFlags) request(cmd *cobra.Command, name string) map[string]any {
 			req[key] = set
 		}
 	}
-	if cmd.Flags().Changed("workers") {
+	if cmd.Flags().Changed(workersName) {
 		req["workerReplicas"] = f.workers
 	}
 	return req
@@ -329,7 +329,7 @@ func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createF
 
 // createFromFile creates the cluster a request file (-f) or an exported spec (--from) describes.
 func (o *clusterOptions) createFromFile(cmd *cobra.Command, f *createFlags) error {
-	if f.class != "" || f.version != "" || f.namespace != "" || cmd.Flags().Changed("workers") {
+	if f.class != "" || f.version != "" || f.namespace != "" || cmd.Flags().Changed(workersName) {
 		return errors.New("--class, --version, --namespace and --workers go with a NAME")
 	}
 	if slices.ContainsFunc(proposalFlags, cmd.Flags().Changed) {
@@ -403,7 +403,7 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 	o.waitFlags(create.Flags(), createWait)
 	create.Flags().StringVar(&f.class, "class", "", "with a NAME, the distribution: talos, kubeadm, rke2 or k3s")
 	create.Flags().StringVar(&f.version, versionFlag, "", "with a NAME, the Kubernetes version")
-	create.Flags().IntVar(&f.workers, "workers", 0, "with a NAME, the number of workers")
+	create.Flags().IntVar(&f.workers, workersName, 0, "with a NAME, the number of workers")
 	create.Flags().StringVar(&f.namespace, "namespace", "", "with a NAME, the namespace the cluster goes to: one the interface manages, or a new one, which is made")
 	create.Flags().StringVar(&f.bridge, "bridge", "", "with a NAME, the network bridge")
 	create.Flags().StringVar(&f.storage, "storage", "", "with a NAME, the storage for the VM disks")

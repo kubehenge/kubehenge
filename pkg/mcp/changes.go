@@ -13,6 +13,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/redact"
@@ -578,7 +579,7 @@ func (s *server) wholeBackups(ctx context.Context, g *assist.Grant, change map[s
 	if stopped := s.fetch(ctx, g, http.MethodGet, "/api/appliance/etcd-backups", nil, &now); stopped != nil {
 		return nil, stopped
 	}
-	body := schema{"everyHours": 6, "keep": 28}
+	body := schema{"everyHours": appliance.DefaultEtcdBackupHours, "keep": appliance.DefaultEtcdBackupKeep}
 	if len(now.Targets) == 1 {
 		body["target"] = now.Targets[0]
 	}

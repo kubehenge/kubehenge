@@ -468,7 +468,7 @@ func failedProblem(p *corev1.Pod, statuses []corev1.ContainerStatus, v *podView)
 	if replaced && metav1.GetControllerOf(p) != nil {
 		return false
 	}
-	v.Severity, v.Reason, v.Message = severityWarning, cmp.Or(p.Status.Reason, "Failed"), p.Status.Message
+	v.Severity, v.Reason, v.Message = severityWarning, cmp.Or(p.Status.Reason, stateFailed), p.Status.Message
 	for i := range statuses {
 		if t := statuses[i].State.Terminated; t != nil && t.FinishedAt.After(v.Since) {
 			v.Since = t.FinishedAt.Time

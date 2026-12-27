@@ -498,7 +498,7 @@ func veleroState(phase, failure string, errs int64) (string, string) {
 	switch phase {
 	case veleroCompleted:
 		return runSucceeded, ""
-	case "Failed", "FailedValidation", "PartiallyFailed":
+	case stateFailed, veleroInvalid, veleroPartiallyFailed:
 		if errs > 0 && failure == "" {
 			failure = fmt.Sprintf("%d errors, see Velero's log", errs)
 		}

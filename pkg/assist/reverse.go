@@ -27,16 +27,24 @@ var Reverses = func() map[string][]Reverse {
 	return all
 }()
 
+// previewed is what a preview says of its changes.
+type previewed struct {
+	Changes []previewedChange `json:"changes"`
+}
+
+type previewedChange struct {
+	Name string `json:"name"`
+	New  string `json:"new"`
+}
+
 // ReverseOf is the way back an action's preview takes, if it takes one.
 func ReverseOf(action string, preview json.RawMessage) (Reverse, bool) {
-	var p struct {
-		Changes []struct{ Name, New string }
-	}
+	var p previewed
 	if json.Unmarshal(preview, &p) != nil {
 		return Reverse{}, false
 	}
 	for _, r := range Reverses[action] {
-		if slices.ContainsFunc(p.Changes, func(c struct{ Name, New string }) bool {
+		if slices.ContainsFunc(p.Changes, func(c previewedChange) bool {
 			return (r.Change == "" || c.Name == r.Change) && c.New == r.New
 		}) {
 			return r, true
