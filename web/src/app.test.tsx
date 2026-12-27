@@ -795,6 +795,7 @@ describe("clusters", () => {
   });
 
   it("lets a skipped automatic upgrade go ahead from the Health page", async () => {
+    const year = new Date().getFullYear();
     window.history.replaceState(null, "", "/clusters/default/web/health");
     const calls = fakeServer({
       ...signedIn,
@@ -808,7 +809,7 @@ describe("clusters", () => {
               severity: "warning",
               section: "cluster-api",
               what: "Automatic upgrade waiting",
-              message: "The automatic upgrade to v1.37.1+rke2r1 waits, last requested 2026-10-12.",
+              message: `The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${year}-10-12.`,
               accept: "v1.37.1+rke2r1",
             },
           ],
@@ -820,7 +821,7 @@ describe("clusters", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const day = new Date("2026-10-12T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    const day = new Date(`${year}-10-12T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();

@@ -393,7 +393,7 @@ func (h *harness) holdAfterDestroy() {
 
 func (h *harness) session(cfg Config) *Session { //nolint:gocritic // tests pass a Config literal.
 	cfg.Tofu = h.tofu
-	return &Session{Node: h.node, Cfg: cfg}
+	return &Session{Node: h.node, Cfg: cfg, Now: atTestNow}
 }
 
 func (h *harness) runner(s *Session, emit func(Event)) *Runner {
