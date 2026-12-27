@@ -20,7 +20,7 @@ import {
 import { ApiError, httpUnauthorised, api, referenceMark } from "./api";
 import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
-import { keepCache } from "./poll-cache";
+import { keepCache, timesEmptied } from "./poll-cache";
 import { useStaging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
 import { useWriteSinceMount } from "./writes";
@@ -224,8 +224,8 @@ export function usePoll<T>(
   const [late, setLate] = useState(false);
 
   // take takes an answer as the one shown and keeps it, and tells whether it differs from before.
-  const take = useCallback((d: T | undefined): boolean => {
-    const into = keptRef.current;
+  const take = useCallback((d: T | undefined, keep = true): boolean => {
+    const into = keep ? keptRef.current : undefined;
     if (d !== undefined) {
       into?.cache.set(into.key, d);
     }
@@ -252,11 +252,12 @@ export function usePoll<T>(
   const reload = useCallback(async () => {
     const n = ++asked.current;
     pending.current++;
+    const emptied = timesEmptied();
     try {
       const d = await loadRef.current();
       if (n > shown.current) {
         shown.current = n;
-        if (take(d)) {
+        if (take(d, emptied === timesEmptied())) {
           setData(d);
         }
         setError(undefined);

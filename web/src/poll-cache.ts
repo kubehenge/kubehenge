@@ -8,8 +8,14 @@ export function keepCache<T>(cache: Map<string, T>): Map<string, T> {
   return cache;
 }
 
+let emptied = 0;
+
+/** timesEmptied tells a read whether the caches were emptied while it was out. */
+export const timesEmptied = (): number => emptied;
+
 /** clearPollCaches empties every cache of answers. */
 export function clearPollCaches(): void {
+  emptied++;
   for (const c of caches) {
     c.clear();
   }
