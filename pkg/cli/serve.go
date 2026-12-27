@@ -192,7 +192,7 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if o.demo {
 		return o.runDemo(ctx)
 	}
-	if err := o.checkServeFlags(); err != nil {
+	if err = o.checkServeFlags(); err != nil {
 		return err
 	}
 	if o.a.Dir != "" {

@@ -57,7 +57,7 @@ func runForLogger(t *testing.T, args ...string) string {
 		t.Fatal(err)
 	}
 	var stderr strings.Builder
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLoggerProcess$")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestLoggerProcess$") //nolint:gosec // the test binary itself
 	cmd.Env = append(os.Environ(), loggerArgs+"="+string(encoded), "KUBECONFIG="+kubeconfig, "KUBEHENGE_PROXMOX_URL=https://127.0.0.1:1", "KUBEHENGE_PROXMOX_TOKEN="+testToken)
 	cmd.Stderr = &stderr
 	if err = cmd.Run(); err != nil {
@@ -73,19 +73,20 @@ func TestServiceCommandsKeepTheirLogger(t *testing.T) {
 		t.Fatal(err)
 	}
 	const chart = "https://charts.example.test/chart:1.0.0" + chartDigest
-	controller := []string{
-		"controller", "--proxmox-ca=" + ca, "--class-namespace=kubehenge-system", "--rancher-kubernetes=34-37", "--flux-version=2.0.0",
-		"--kube-rbac-proxy-image=ghcr.io/example/proxy:v1" + chartDigest, "--kube-vip-image=ghcr.io/example/vip:v1" + chartDigest,
-		"--rancher-turtles-image=docker.io/example/turtles:v1" + chartDigest, "--rancher-cluster-api-image=registry.example.test/example/capi:v1" + chartDigest,
-		"--alloy-image=docker.io/example/alloy:v1" + chartDigest, "--velero-image=docker.io/example/velero:v1" + chartDigest,
-		"--velero-plugin-image=docker.io/example/plugin:v1" + chartDigest, "--calico-images=quay.io/calico/node:v3.33.0" + chartDigest,
-		"--autoscaler-images=registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1" + chartDigest,
-	}
-	for _, name := range []string{
+	charts := []string{
 		"ccm", "csi", "snapshot-controller", "cilium", "calico", "headlamp", "cert-manager", "rancher", "monitoring", "loki", "alloy", "velero",
 		"kyverno", "kyverno-policies", "istio", "istio-base", "istio-cni", "istio-ztunnel", "traefik", "metallb", "kube-vip",
 		"kube-vip-cloud-provider", "argocd", "flux-operator",
-	} {
+	}
+	controller := append(make([]string, 0, 15+len(charts)),
+		"controller", "--proxmox-ca="+ca, "--class-namespace=kubehenge-system", "--rancher-kubernetes=34-37", "--flux-version=2.0.0",
+		"--kube-rbac-proxy-image=ghcr.io/example/proxy:v1"+chartDigest, "--kube-vip-image=ghcr.io/example/vip:v1"+chartDigest,
+		"--rancher-turtles-image=docker.io/example/turtles:v1"+chartDigest, "--rancher-cluster-api-image=registry.example.test/example/capi:v1"+chartDigest,
+		"--alloy-image=docker.io/example/alloy:v1"+chartDigest, "--velero-image=docker.io/example/velero:v1"+chartDigest,
+		"--velero-plugin-image=docker.io/example/plugin:v1"+chartDigest, "--calico-images=quay.io/calico/node:v3.33.0"+chartDigest,
+		"--autoscaler-images=registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1"+chartDigest,
+	)
+	for _, name := range charts {
 		controller = append(controller, "--"+name+"-chart="+chart)
 	}
 	for name, args := range map[string][]string{
