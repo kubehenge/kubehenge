@@ -51,7 +51,7 @@ const LossDelay = 15 * time.Minute
 // Facts are what an action's preview found.
 type Facts struct {
 	// Loses is a cluster, machine, volume, backup or snapshot going, or a backup setting cut.
-	// Replacing one worker in a healthy pool does not count.
+	// Replacing one worker does not count.
 	Loses bool
 	// Warning is an upgrade finding a person has to accept, or empty.
 	Warning string
