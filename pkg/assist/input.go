@@ -46,6 +46,33 @@ func InputOf(r *Replay) []Input {
 	return out
 }
 
+// Changing leaves out the pools' machine values and the variables that changed names no change of.
+func Changing(inputs []Input, changed []string) []Input {
+	return slices.DeleteFunc(inputs, func(in Input) bool {
+		field, ok := settingField(in.Field)
+		return ok && !in.Hidden && !slices.ContainsFunc(changed, func(c string) bool { return within(c, field) || within(field, c) })
+	})
+}
+
+// settingField is an input's path as a change names it, without a list's places.
+func settingField(path string) (string, bool) {
+	path, _, _ = strings.Cut(path, "[")
+	if v, ok := strings.CutPrefix(path, "variables."); ok {
+		return v, true
+	}
+	if pool, ok := strings.CutPrefix(path, "pools."); ok {
+		if name, rest, found := strings.Cut(pool, "."); found && strings.HasPrefix(rest, "machine.") {
+			return "pools[" + name + "]." + rest, true
+		}
+	}
+	return "", false
+}
+
+func within(path, of string) bool {
+	rest, ok := strings.CutPrefix(path, of)
+	return ok && (rest == "" || rest[0] == '.' || rest[0] == '[')
+}
+
 // appendInput adds the value at path, whose nearest field is name.
 func appendInput(out []Input, path, name string, v any) []Input {
 	switch v := v.(type) {

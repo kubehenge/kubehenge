@@ -3,6 +3,7 @@ package assist
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -13,6 +14,37 @@ func inputsFor(t *testing.T, action string, args *Args) []Input {
 		t.Fatal(err)
 	}
 	return InputOf(&rep)
+}
+
+func TestChangingLeavesOutWhatTheClusterHas(t *testing.T) {
+	t.Parallel()
+	in := []Input{
+		{Field: "pools.md-0.machine.cores", Value: "4"},
+		{Field: "pools.md-0.machine.memoryMiB", Value: "32768"},
+		{Field: "pools.md-0.replicas", Value: "3"},
+		{Field: "variables.ntp.servers[0]", Value: "a"},
+		{Field: "variables.proxy.password", Hidden: true},
+		{Field: "variables.sizes.cores", Value: "2"},
+		{Field: "version", Value: "v1.37.2"},
+	}
+	got := Changing(slices.Clone(in), []string{"pools[md-0].machine.memoryMiB", "ntp.servers"})
+	if want := []Input{in[1], in[2], in[3], in[4], in[6]}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Changing = %v, want %v", got, want)
+	}
+}
+
+func TestADelayedChangeStandsAsWhatHappenedToIt(t *testing.T) {
+	t.Parallel()
+	for want, r := range map[string]Request{
+		"cancelled":                           {State: Refused, Loses: true, By: "admin@pve"},
+		"refused":                             {State: Refused, By: "admin@pve"},
+		"done":                                {State: Done, Loses: true, By: "admin@pve"},
+		"ran after 15 minutes, not cancelled": {State: Done, Loses: true},
+	} {
+		if got := r.Standing(); got != want {
+			t.Errorf("Standing = %q, want %q", got, want)
+		}
+	}
 }
 
 func TestInputListsEveryValueThatRuns(t *testing.T) {
