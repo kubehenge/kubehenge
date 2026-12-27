@@ -1114,7 +1114,7 @@ func (r *VMFirewall) condition(ctx context.Context, c *clusterv1.Cluster, pm *un
 	if equalConditions(before.Status.Conditions, m.Status.Conditions) {
 		return
 	}
-	if err := r.Client.Status().Patch(ctx, m, client.MergeFrom(before)); err != nil {
+	if err := r.Client.Status().Patch(ctx, m, client.MergeFrom(before)); client.IgnoreNotFound(err) != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "recording the VM firewall's state on the machine", "cluster", c.Name)
 	}
 }
