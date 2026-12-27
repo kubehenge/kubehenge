@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
@@ -419,6 +420,23 @@ func TestReplacingTheUpgradeTokenNamesTheOneLeft(t *testing.T) {
 	expect(t, rec, http.StatusOK)
 	if !strings.Contains(rec.Body.String(), `"left":"`+upgraderUser+`!apply-150"`) || len(h.accounts.deletedUpgraderTokens) != 0 {
 		t.Fatalf("answered %s, deleted %v", rec.Body, h.accounts.deletedUpgraderTokens)
+	}
+}
+
+func TestAnAssistantThatRenewsTheTokenIsToldTheOneLeft(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.clock = time.Now()
+	withUpgrades(t, h)
+	onContainer(h, 150)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	h.server.ApplianceMACs = nil
+	h.accounts.upgraderTokens = []string{"apply-150"}
+	asks := askingOn(t, h, assist.Allowed, "set_appliance_upgrades")
+	q := asks.ask(t, "set_appliance_upgrades", &assist.Args{Step: "management_token"})
+	if want := "Old token " + upgraderUser + "!apply-150 is left. Delete it in Proxmox VE."; q.State != assist.Done || q.Outcome != want {
+		t.Fatalf("%s %q", q.State, q.Outcome)
 	}
 }
 

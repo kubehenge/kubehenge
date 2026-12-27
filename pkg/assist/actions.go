@@ -383,7 +383,7 @@ var Actions = []Action{
 	{
 		Name: "change_management_cluster", Category: Platform, Switch: true, Effect: Changes,
 		Title:       "Change management cluster",
-		Description: "Sets up or changes the management cluster, takes it over, imports its state or replaces its keys.",
+		Description: "Sets up or changes the management cluster, takes it over, imports its state or replaces its keys, and sets up its etcd backups.",
 		Routes:      []string{postSetup, "POST /api/setup/check", "POST /api/setup/time-zone", "POST /api/setup/site-ca-roll", putEtcdBackups, "POST /api/setup/take-over", "POST /api/setup/reconnect", "POST /api/setup/cancel", "PUT /api/setup/state-passphrase", "POST /api/appliance/spec-key/rotation", "POST /api/appliance/import"},
 	},
 	{

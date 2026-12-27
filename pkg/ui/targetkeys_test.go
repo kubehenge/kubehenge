@@ -49,6 +49,30 @@ func TestAnAssistantAsksForATargetsKeyAndAPersonEntersIt(t *testing.T) {
 	}
 }
 
+func TestAnAssistantSetsUpManagementBackupsWithATargetsKey(t *testing.T) {
+	t.Parallel()
+	h, _ := onManagement(routeCall{})(t)
+	h.server.Appliance.TargetKey = h.server.TargetKey
+	a := askingOn(t, h, assist.Approval, "change_management_cluster")
+	ask := func(useTarget string) assist.Request {
+		return a.ask(t, "change_management_cluster", &assist.Args{
+			Step: "backups", Body: json.RawMessage(`{"target":"minio","everyHours":6,"keep":3,"useTargetKey":` + useTarget + `}`),
+		})
+	}
+	if q := ask("false"); !slices.Equal(q.Secrets, []string{cardPassphrase, "accessKeyID", "secretAccessKey"}) {
+		t.Errorf("a key of their own asks for %v", q.Secrets)
+	}
+	expect(t, a.admin.do("PUT", "/api/backup-targets/minio/key", `{"values":{"accessKeyID":"TARGET","secretAccessKey":"secret"}}`), http.StatusOK)
+	q := ask("true")
+	if !slices.Equal(q.Secrets, []string{cardPassphrase}) || !strings.Contains(string(q.Preview), "key of the management cluster backups") {
+		t.Fatalf("%v %s", q.Secrets, q.Preview)
+	}
+	a.entered(t, q.ID, passphrased)
+	if !h.server.managementBackupsOf(t.Context()).FollowsTarget {
+		t.Error("the backups do not take the target's key")
+	}
+}
+
 func TestOnlyAnAdministratorStoresATargetsKey(t *testing.T) {
 	t.Parallel()
 	h, admin := preflightHarness(t)

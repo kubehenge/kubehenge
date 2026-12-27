@@ -155,6 +155,7 @@ var (
 		ActionCredential + "/appliance/undo":      {method: http.MethodDelete, pattern: "/api/credentials/{purpose}"},
 		ActionCredential + "/target":              {method: http.MethodPut, pattern: targetKeyPattern, body: true},
 		ActionCredential + "/target/undo":         {method: http.MethodDelete, pattern: targetKeyPattern},
+		"change_management_cluster/backups":       {method: http.MethodPut, pattern: "/api/appliance/etcd-backups", body: true},
 		"change_management_cluster/take_over":     {method: http.MethodPost, pattern: "/api/setup/take-over", body: true},
 		"change_management_cluster/cancel":        {method: http.MethodPost, pattern: "/api/setup/cancel"},
 		"change_management_cluster/state_passphrase": {

@@ -415,6 +415,10 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 		return assist.Waiting, "", later
 	}
 	state, outcome, answer := s.dispatch(ctx, u, &rep, p.generation)
+	var renewed managementAutomatic
+	if state == assist.Done && rep.Route == "POST /api/appliance/upgrades/management/token" && json.Unmarshal(answer, &renewed) == nil && renewed.Left != "" {
+		outcome = "Old token " + renewed.Left + " is left. Delete it in Proxmox VE."
+	}
 	if state == assist.Failed && due && clusterBusy(ctx, u, q.Clusters) {
 		return assist.Waiting, "", busy
 	}

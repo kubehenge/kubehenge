@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -89,6 +90,8 @@ func (s *Server) previewOffered(ctx context.Context, u user, rep *assist.Replay)
 		return p, nil, no
 	case "PUT /api/appliance/upgrades/management", "POST /api/appliance/upgrades/management/token":
 		return s.previewKeepUnattended(ctx, u, rep)
+	case "PUT /api/appliance/etcd-backups":
+		return s.previewManagementBackups(ctx, u, rep)
 	}
 	return s.previewManagement(ctx, u, rep)
 }
@@ -448,6 +451,72 @@ func (s *Server) previewKeepUnattended(ctx context.Context, u user, rep *assist.
 		if s.Appliance.PassphraseRequired() {
 			secrets = []string{cardPassphrase}
 		}
+	}
+	p, no = p.done()
+	return p, secrets, no
+}
+
+// backupsRequest is what an assistant may send of the management cluster's backups, never a secret.
+type backupsRequest struct {
+	Target         string   `json:"target"`
+	EveryHours     int      `json:"everyHours"`
+	Keep           int      `json:"keep"`
+	SpecRecipients []string `json:"specRecipients"`
+	UseTargetKey   *bool    `json:"useTargetKey"`
+}
+
+func (s *Server) previewManagementBackups(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
+	var req backupsRequest
+	if no := readSettings(rep.Body, &req); no != nil {
+		return nil, nil, no
+	}
+	var now managementBackupsView
+	p, no := previewPart(ctx, "management cluster backups", func(w http.ResponseWriter, r *http.Request) (any, bool) {
+		if !s.mayBackUpManagement(w, r, u) {
+			return nil, false
+		}
+		if !s.Appliance.Ready() {
+			return nil, !refuse(w, "there is no management cluster to back up yet")
+		}
+		settings := appliance.EtcdBackupSettings{Target: req.Target, EveryHours: req.EveryHours, Keep: req.Keep, SpecRecipients: req.SpecRecipients}
+		if err := settings.Validate(s.Appliance.SavedSettings().BackupTargets); err != nil {
+			return nil, !refuse(w, err.Error())
+		}
+		now = s.managementBackupsOf(r.Context())
+		return []any{now.Settings, now.KeysStored, now.FollowsTarget, now.TargetKeys}, true
+	})
+	if no != nil {
+		return nil, nil, no
+	}
+	was, old := now.Settings, switchedOff
+	ownStored := now.KeysStored && !now.FollowsTarget
+	hasTarget := slices.Contains(now.TargetKeys, req.Target) || now.FollowsTarget && was != nil && was.Target == req.Target
+	useTarget := req.UseTargetKey != nil && *req.UseTargetKey
+	typed := req.UseTargetKey != nil && !*req.UseTargetKey
+	secrets, key := s.entered(), "the target's key"
+	switch {
+	case useTarget && !hasTarget:
+		return nil, nil, unprocessable("backup target " + req.Target + " has no stored key")
+	case useTarget:
+	case !typed && ownStored:
+		key = "the key kept"
+	case !typed && hasTarget:
+	default:
+		secrets, key = append(secrets, "accessKeyID", "secretAccessKey"), "a key of their own"
+	}
+	var recipients []string
+	if was != nil {
+		old, recipients = was.Target, was.SpecRecipients
+		if req.Keep < was.Keep {
+			p.lose(kindSetting, "management cluster snapshots beyond the newest "+strconv.Itoa(req.Keep))
+		}
+	}
+	if useTarget && ownStored {
+		p.lose("Credential", "key of the management cluster backups")
+	}
+	p.change("management cluster backups", old, fmt.Sprintf("%s every %d hours, keeping %d, with %s", req.Target, req.EveryHours, req.Keep, key))
+	if !slices.Equal(recipients, req.SpecRecipients) {
+		p.change("extra recipients of stored specs", strings.Join(recipients, ", "), strings.Join(req.SpecRecipients, ", "))
 	}
 	p, no = p.done()
 	return p, secrets, no

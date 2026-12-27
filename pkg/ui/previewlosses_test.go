@@ -54,6 +54,13 @@ func certificateStep(step, body string) *assist.Args {
 }
 
 var losses = []losing{
+	{name: "keep fewer management backups", action: "change_management_cluster", lost: []string{"newest 2"}, setup: func(t *testing.T, a *asking) *assist.Args {
+		t.Helper()
+		m, _, _ := managementWithTarget(t, a.harness)
+		t.Cleanup(func() { jobEnded(t, m) })
+		setUpBackups(t, a.admin)
+		return &assist.Args{Step: "backups", Body: json.RawMessage(`{"target":"minio","everyHours":6,"keep":2}`)}
+	}},
 	{name: "delete a credential", action: assist.ActionCredential, lost: []string{"dns01"}, setup: func(t *testing.T, a *asking) *assist.Args {
 		t.Helper()
 		q := a.ask(t, assist.ActionCredential, &assist.Args{Purpose: "dns01", Body: json.RawMessage(`{}`)})

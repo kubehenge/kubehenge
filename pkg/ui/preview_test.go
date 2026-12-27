@@ -396,6 +396,7 @@ func TestEveryActionWhosePreviewCanLoseIsMarked(t *testing.T) {
 		"previewDeleteTemplate":         {"delete_template"},
 		"previewStopManagementBackups":  {"change_lossy_settings"},
 		"previewManagementChange":       {"change_management_cluster"},
+		"previewManagementBackups":      {"change_management_cluster"},
 		"weakerGuards":                  {"change_management_cluster"},
 	}
 	files, err := filepath.Glob("*.go")

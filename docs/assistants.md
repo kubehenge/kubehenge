@@ -81,7 +81,7 @@ A missing decision becomes a question in the chat, for example:
 - Upgrade checks found something. Accept it?
 - This action is switched off. Allow it?
 
-A yes to the last one only makes a request to change the switch. You approve it in the web interface or with `kubehenge approve`. The same goes for lifting read-only and for making or deleting an API token, which is shown once to whoever approves. No assistant can approve a request, sign in, create, stop or remove an assistant, or open Headlamp or a console. A person enters passwords and keys. Support bundles and etcd snapshots reach it only as a link to the page that downloads them.
+A yes to the last one only makes a request to change the switch. You approve it in the web interface or with `kubehenge approve`. The same goes for lifting read-only and for making or deleting an API token, which is shown once to whoever approves. No assistant can approve a request, sign in, create, stop or remove an assistant, or open Headlamp or a console. A person enters passwords and keys. The management cluster's etcd backups can be set up, changed and switched off. They can take a backup target's stored key. A key of their own and the state passphrase you enter yourself. Support bundles and etcd snapshots reach it only as a link to the page that downloads them.
 
 ## Approving and refusing
 

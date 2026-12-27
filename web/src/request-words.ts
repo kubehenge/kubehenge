@@ -60,6 +60,7 @@ const changed = (q: AssistantRequest, name: string): string | undefined =>
 const narrowed: Partial<Record<string, [string, string]>> = {
   "change_certificate address": ["Change address", "Change the appliance's address"],
   "change_management_cluster managed by": ["Take over", "Take over the management cluster"],
+  "change_management_cluster management cluster backups": ["Save backups", "Set up management backups"],
   "change_management_cluster state": ["Import state", "Import state into this appliance"],
   "set_appliance_upgrades automatic upgrades": ["Turn on", "Turn on automatic upgrades"],
   "set_appliance_upgrades token": ["Replace token", "Replace the upgrade token"],
@@ -264,6 +265,8 @@ export const credentialWord = (purpose: string): string =>
   credentials[purpose] ?? (purpose.startsWith("log-") ? `Log output ${purpose.slice("log-".length)}` : purpose);
 
 const secrets: Record<string, SecretWords> = {
+  accessKeyID: { label: "Access key ID", hint: storage, plain: true },
+  secretAccessKey: { label: "Secret access key", hint: storage },
   "acme-eab.hmacKey": { label: "ACME HMAC key", hint: "From your certificate authority" },
   "alerts-email.password": { label: "Mail password" },
   "alerts-slack.url": { label: "Slack webhook URL", hint: "From Slack's incoming webhooks" },

@@ -293,6 +293,16 @@ func TestEveryChangeToolTakesAnswers(t *testing.T) {
 	}
 }
 
+func TestSettingUpManagementBackupsKeepsTheSavedOnes(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.answers = map[string]string{"GET /api/appliance/etcd-backups": `{"targets":["a","b"],"settings":{"target":"a","everyHours":12,"keep":5,"by":"admin@pve","since":"2026-01-01T00:00:00Z"}}`}
+	got := callTool(t, f, "change_management_cluster", map[string]any{"step": "backups", "settings": map[string]any{"target": "b", "useTargetKey": true}})
+	if got.IsError || len(f.asked) != 1 || string(f.asked[0].args.Body) != `{"everyHours":12,"keep":5,"target":"b","useTargetKey":true}` {
+		t.Errorf("%s, asked %+v", got.text, f.asked)
+	}
+}
+
 func TestChangingTheManagementClusterKeepsTheSavedSettings(t *testing.T) {
 	t.Parallel()
 	f := newFake()

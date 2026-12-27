@@ -237,12 +237,12 @@ func applianceChanges() map[string]change {
 		"upgrade_appliance": {path: []string{argVersion}, optional: []string{argVersion}},
 		toolManagement: {
 			body: schema{
-				argSettings: described(typed(typeObject), `Only the settings to change, such as {"timeServers":["ntp.example.com"]}`),
+				argSettings: described(typed(typeObject), `Only the settings to change, such as {"timeServers":["ntp.example.com"]}. With backups: target, everyHours, keep, useTargetKey of the etcd backups. useTargetKey false: a person enters a key`),
 				"required":  described(boolean(), "With state_passphrase: whether changes ask for it"),
 				"bundle":    described(text(), "With import: the export file, in base64"),
 			},
 			need: []string{argSettings}, unless: argStep,
-			steps: []string{"take_over", "cancel", "state_passphrase", "spec_key", "import"},
+			steps: []string{"take_over", "cancel", "state_passphrase", "spec_key", "import", stepBackups},
 		},
 		"recover_management_cluster": {
 			path: []string{argSnapshot}, optional: []string{argSnapshot}, need: []string{argStep},
@@ -347,6 +347,7 @@ const (
 	toolChangeAccess = "change_access"
 	toolManagement   = "change_management_cluster"
 	toolReleasePin   = "set_release_pin"
+	stepBackups      = "backups"
 
 	maxReason = 500
 )
@@ -522,6 +523,10 @@ func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a
 	case assist.ActionCreate:
 		return stillHidden(body)
 	case toolManagement:
+		if a.Step == stepBackups {
+			body, stopped = s.wholeBackups(ctx, g, asType[map[string]any](body[argSettings]))
+			break
+		}
 		if _, ok := body[argSettings].(map[string]any); !ok {
 			return nil
 		}
@@ -559,6 +564,26 @@ func (s *server) wholeSettings(ctx context.Context, g *assist.Grant, change map[
 	}
 	body := schema{}
 	maps.Copy(body, saved.Settings)
+	maps.Copy(body, change)
+	return body, nil
+}
+
+// wholeBackups is the management backups' saved settings, else the page's defaults, with those to change.
+func (s *server) wholeBackups(ctx context.Context, g *assist.Grant, change map[string]any) (schema, *sdk.CallToolResult) {
+	var now struct {
+		Targets  []string       `json:"targets"`
+		Settings map[string]any `json:"settings"`
+	}
+	if stopped := s.fetch(ctx, g, http.MethodGet, "/api/appliance/etcd-backups", nil, &now); stopped != nil {
+		return nil, stopped
+	}
+	body := schema{"everyHours": 6, "keep": 28}
+	if len(now.Targets) == 1 {
+		body["target"] = now.Targets[0]
+	}
+	maps.Copy(body, now.Settings)
+	delete(body, "by")
+	delete(body, "since")
 	maps.Copy(body, change)
 	return body, nil
 }

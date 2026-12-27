@@ -515,6 +515,9 @@ func routeCases() []routeCase {
 		{name: "certificate", setup: certificateCase},
 		{name: "order a certificate", setup: orderingCase},
 		{name: "order again", setup: reordering},
+		{name: "management backups", setup: onManagement(entering(call("change_management_cluster", &assist.Args{
+			Step: "backups", Body: json.RawMessage(`{"target":"minio","everyHours":6,"keep":3}`),
+		}), passphrased))},
 		{name: "credentials", setup: credentialCase},
 		{name: "a backup target's key", setup: targetKeyCase},
 		{name: "accept upgrade findings", setup: onHealth(call("continue_upgrade", onOne(&assist.Args{Step: "accept", Version: "v1.38.1"})))},

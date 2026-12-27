@@ -1339,7 +1339,7 @@ func whenDone(action string) string {
 		watch = "get_appliance view certificate"
 	// Not get_history, which needs the management cluster these change.
 	case toolManagement, "remove_management_cluster", "recover_management_cluster":
-		watch = "get_appliance view setup"
+		watch = "get_appliance view setup, or view backups for its etcd backups"
 	default:
 		return "The change is made. Nothing is left to wait for"
 	}
