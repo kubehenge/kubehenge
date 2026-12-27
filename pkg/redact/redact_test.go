@@ -18,6 +18,7 @@ func TestLine(t *testing.T) {
 		{`PVEAPIToken=kubehenge@pve!cluster=0f1e2d3c-aaaa-bbbb-cccc-0123456789ab`, `PVEAPIToken=[REDACTED]`},
 		{`-----BEGIN RSA PRIVATE KEY-----`, Mark},
 		{`proxyconnect to http://user:hunter2@proxy.example.org:3128 failed`, `proxyconnect to http://user:[REDACTED]@proxy.example.org:3128 failed`},
+		{`proxyconnect to https://abc123@proxy.example.org failed`, `proxyconnect to https://[REDACTED]@proxy.example.org failed`},
 		{`machine web-cp-1 is ready`, `machine web-cp-1 is ready`},
 	} {
 		if got := Line(tc.in); got != tc.want {

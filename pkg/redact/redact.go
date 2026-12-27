@@ -92,6 +92,7 @@ var shaped = []struct {
 	// The password, or a token alone, before the host of an address.
 	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^\s/:@"']*:)[^\s/"']+@`), "${1}" + Mark + "@"},
 	{regexp.MustCompile(`(://)[A-Za-z0-9_-]{20,}@`), "${1}" + Mark + "@"},
+	{regexp.MustCompile(`((?i:https?)://)[^\s/:@"'?#\[\\]+@`), "${1}" + Mark + "@"},
 	{regexp.MustCompile(`(\b[\w.-]+:)[^\s@"']+(@tcp\()`), "${1}" + Mark + "${2}"},
 	// A webhook's address is its secret.
 	{regexp.MustCompile(`((?:hooks\.slack\.com/services|discord(?:app)?\.com/api/webhooks)/|api\.telegram\.org/bot)[^\s"'?\\]+`), "${1}" + Mark},

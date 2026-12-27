@@ -441,7 +441,8 @@ func show(v any, unset string) (string, bool) {
 // showText is a text with the login of an address taken out, so that its host still shows.
 func showText(text string) (string, bool) {
 	out := login.ReplaceAllString(text, "${1}${2}"+changedValue+"@")
-	ok := len(out) <= longestValue && !strings.Contains(out, "\n") && !queried.MatchString(out) && redact.Text(out) == out
+	bare := login.ReplaceAllString(text, "${1}${2}")
+	ok := len(out) <= longestValue && !strings.Contains(out, "\n") && !queried.MatchString(out) && redact.Text(bare) == bare
 	return out, ok
 }
 
