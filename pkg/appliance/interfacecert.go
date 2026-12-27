@@ -29,7 +29,8 @@ const (
 	// HeadlampEnvPath is HeadlampEnvFile in the appliance's directory.
 	HeadlampEnvPath = "/var/lib/kubehenge/" + HeadlampEnvFile
 	// HeadlampProxyEnvFile gives Headlamp the proxy saved in the settings. Its unit reads it first.
-	HeadlampProxyEnvFile     = "headlamp-proxy.env"
+	HeadlampProxyEnvFile = "headlamp-proxy.env"
+	// InstallerCertificatePath is where the appliance's installer puts a certificate.
 	InstallerCertificatePath = certfiles.InstallerCertificatePath
 )
 

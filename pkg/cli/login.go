@@ -33,7 +33,6 @@ const (
 	urlEnv               = "KUBEHENGE_URL"
 	caEnv                = "KUBEHENGE_CA"
 	tokenEnv             = "KUBEHENGE_PROXMOX_TOKEN" //nolint:gosec // the name of a variable, not a credential
-	loginDirMode         = mcpbridge.DirMode
 	csrfHeader           = "X-Kubehenge-Csrf"
 	clientHeader         = "X-Kubehenge-Client"
 	notLoggedIn          = "not signed in: run kubehenge login URL"
