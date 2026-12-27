@@ -3,6 +3,7 @@ import { Fragment, useEffect, useId, useRef, useState, type ChangeEvent, type JS
 import { ApiError, api } from "./api";
 import { GateButton, Reason, Submit } from "./blocked";
 import { daysLeft, runsOutSoon } from "./certificate-expiry";
+import { installerCertificate, selfSignedCertificate } from "./consequences";
 import { fetchInstaller } from "./fault-steps";
 import { Acme } from "./InterfaceAcme";
 import type {
@@ -689,10 +690,7 @@ const ways: {
         action="Make self-signed"
         busyAction="Making…"
         title="Make self-signed certificate"
-        effects={[
-          "Makes a certificate the appliance signs itself. Browsers warn about it.",
-          p.acme !== undefined && acmeRemoved,
-        ]}
+        effects={[selfSignedCertificate, p.acme !== undefined && acmeRemoved]}
         call={api.makeInterfaceCertificateSelfSigned}
       />
     ),
@@ -709,7 +707,7 @@ const ways: {
         busyAction="Switching…"
         title="Use installer's certificate"
         effects={[
-          "Goes back to the certificate the installer made, which replaces the current one.",
+          installerCertificate,
           p.hasCA && "The appliance CA and its key are deleted.",
           p.acme !== undefined && acmeRemoved,
         ]}

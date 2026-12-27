@@ -382,6 +382,39 @@ func TestWhoMaySeeAndDecideARequest(t *testing.T) {
 	}
 }
 
+func TestWhoDecidedStillSeesADeletedClustersRequest(t *testing.T) {
+	t.Parallel()
+	a := newAsking(t, assist.Approval, "delete_cluster")
+	a.accounts.passwords["other@pve"] = "secret"
+	a.accounts.grants["other@pve"] = a.accounts.grants["admin@pve"]
+	other, _, err := a.server.grants.Add(t.Context(), &assist.NewGrant{
+		Person: "other@pve", Name: "desk", Made: assist.ByKey, PVEToken: "other@pve!assistant=secret",
+		Switches: map[string]assist.State{"delete_cluster": assist.Approval}, Ends: a.clock.Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := a.server.AskChange(t.Context(), other.ID, "delete_cluster", a.deleteArgs("none"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{"confirm":"one"}`), http.StatusOK)
+	var c clusterv1.Cluster
+	if err := a.kube.Get(t.Context(), a.key, &c); err == nil {
+		c.Finalizers = nil
+		if err := a.kube.Update(t.Context(), &c); err != nil {
+			t.Fatal(err)
+		}
+		if err := client.IgnoreNotFound(a.kube.Delete(t.Context(), &c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect(t, a.admin.do("GET", "/api/assistants/requests/"+q.ID, ""), http.StatusOK)
+	viewer := a.browser()
+	viewer.signIn("viewer@pve")
+	expect(t, viewer.do("GET", "/api/assistants/requests/"+q.ID, ""), http.StatusNotFound)
+}
+
 func TestAnAPITokenMayApprove(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Approval, "silence_alerts")

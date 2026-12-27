@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { assistantActions, type Assistants, type ConsentRequest, type Grant } from "./assistants-api";
 import { actions, grant, listing } from "./assistants-fixtures";
-import { fakeServer, type Call, type Route } from "./fake-server";
+import { fakeServer, reads, type Call, type Route } from "./fake-server";
 import type { Cluster } from "./types";
 
 const signedIn = {
@@ -168,7 +168,14 @@ describe("connecting an assistant", () => {
       expect(screen.queryAllByText("https://kubehenge.example/mcp")).toHaveLength(shown);
       expect(screen.queryAllByText("Needs a public certificate and address")).toHaveLength(1 - shown);
       const bundle = screen.getByRole("link", { name: "Download the Claude Desktop bundle" });
-      expect(bundle).toHaveAttribute("href", "https://github.com/kubehenge/kubehenge/releases/tag/v0.9.0");
+      expect(bundle).toHaveAttribute(
+        "href",
+        "https://github.com/kubehenge/kubehenge/releases/download/v0.9.0/kubehenge-cli_0.9.0_all.mcpb",
+      );
+      expect(screen.getByRole("link", { name: "Download kubehenge-cli" })).toHaveAttribute(
+        "href",
+        "https://github.com/kubehenge/kubehenge/releases/tag/v0.9.0",
+      );
       expect(bundle.closest("dd")).toHaveTextContent("It asks for https://kubehenge.example");
     },
   );
@@ -295,6 +302,17 @@ describe("connecting an assistant", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("puts the warning and the deletion choice directly under the choices", async () => {
+    const { user } = show("/assistants", assistants());
+    const dialog = await keyForm(user);
+    await fill(user, dialog, /^Full control/u);
+    const choices = within(dialog).getByRole("radio", { name: "Full control" }).closest("fieldset");
+    expect(choices?.nextElementSibling).toBe(
+      within(dialog).getByRole("radio", { name: "At once" }).closest("fieldset"),
+    );
+    expect(choices?.nextElementSibling?.nextElementSibling).toHaveTextContent("We strongly recommend");
+  });
+
   it("warns before a key gets full control, with no box to tick", async () => {
     const { user } = show("/assistants", assistants());
     const dialog = await keyForm(user);
@@ -366,6 +384,17 @@ describe("connecting an assistant", () => {
     const select = within(dialog).getByRole("combobox", { name: "Care" });
     expect(within(select).getByRole("option", { name: "Allowed" })).toBeDisabled();
   });
+
+  it("shows what is in force for rights the administrator holds back", async () => {
+    const held: Grant = { ...grant, switches: { ...grant.switches, reboot_node: "allowed" } };
+    const { user } = show("/assistants", assistants({ forbidAllowed: true, grants: [held] }));
+    await expect(
+      screen.findByRole("row", { name: /Ask me first \(set by administrator\)/u }),
+    ).resolves.toBeInTheDocument();
+    const dialog = await change(user);
+    const care = within(dialog).getByRole("combobox", { name: "Care" });
+    expect(within(care).getByRole("option", { selected: true })).toHaveTextContent("Ask me");
+  });
 });
 
 const change = async (user: UserEvent): Promise<HTMLElement> => {
@@ -404,6 +433,12 @@ describe("the list of assistants", () => {
     expect(screen.queryByText(/acts as you/u)).not.toBeInTheDocument();
     await stop("Stop laptop");
     await stop("Stop my assistants");
+    await user.click(await screen.findByRole("button", { name: "Stop every assistant" }));
+    const every = await screen.findByRole("dialog", { name: "Stop every assistant" });
+    expect(every).toHaveTextContent("They can do nothing until you press Start.");
+    expect(every).toHaveTextContent("Other people's assistants stop too.");
+    expect(every).not.toHaveTextContent("kubeconfig");
+    await user.click(within(every).getByRole("button", { name: "Cancel" }));
     await stop("Stop every assistant");
     await user.click(await screen.findByRole("button", { name: "Change laptop" }));
     await user.click(await screen.findByRole("button", { name: "Remove…" }));
@@ -416,6 +451,14 @@ describe("the list of assistants", () => {
     ]);
     expect(calls.find((c) => c.key === "PUT /api/assistants/g1/stopped")?.body).toStrictEqual({ stopped: true });
     expect(calls.map((c) => c.key)).toContain("DELETE /api/assistants/g1");
+  });
+
+  it("says of several assistants that they fetched kubeconfigs", async () => {
+    const held: Grant = { ...grant, switches: { ...grant.switches, get_kubeconfig: "on" } };
+    const { user } = show("/assistants", assistants({ administrator: true, grants: [held] }));
+    await user.click(await screen.findByRole("button", { name: "Stop every assistant" }));
+    const every = await screen.findByRole("dialog", { name: "Stop every assistant" });
+    expect(every).toHaveTextContent("A kubeconfig they fetched keeps working.");
   });
 
   it("starts a stopped assistant and says what a restore and an old node need", async () => {
@@ -528,7 +571,7 @@ describe("the list of assistants", () => {
     await user.click(button(dialog, "Save"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(sent(calls)).toHaveLength(1);
-    await expect(screen.findByRole("row", { name: /laptop.*Secrets on/u })).resolves.toBeInTheDocument();
+    await expect(screen.findByRole("row", { name: /laptop.*Kubeconfig: full access/u })).resolves.toBeInTheDocument();
   });
 
   it("says why a start failed until the next action, in a region already there", async () => {
@@ -639,9 +682,9 @@ describe("the consent page", () => {
     expect(screen.getByText(/cannot check who this is.*started it just now/u)).toBeInTheDocument();
     expect(screen.queryByText("Request ends")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /^Ask me first/u })).toBeChecked();
-    expect(
-      screen.getByText("An assistant with a shell and your saved Kubehenge login can approve its own requests"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Do not give it a shell where you are signed in to Kubehenge.")).toBeInTheDocument();
+    expect(screen.getByText("Requests appear under Approvals. Stop it under Assistants.")).toBeInTheDocument();
+    expect(screen.getByText("Name and end date").closest("summary")).toHaveTextContent("Name and end date No end date");
     await user.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(window.location.hash).toBe("#sent"));
     expect(calls.find((c) => c.key === "POST /api/assistants/consent/r1")?.body).toMatchObject({
@@ -649,6 +692,17 @@ describe("the consent page", () => {
       name: "Claude Code",
       switches: { reboot_node: "approval" },
     });
+  });
+
+  it("takes a used link as final", async () => {
+    const { calls } = show("/assistants/consent?request=r1", {
+      ...consent(),
+      "GET /api/assistants/consent/r1": { status: 404, body: { error: "no such request" } },
+    });
+    await expect(
+      screen.findByText("Already answered or expired. Start again from your assistant."),
+    ).resolves.toBeInTheDocument();
+    expect(reads(calls, "GET /api/assistants/consent/r1")).toBe(1);
   });
 
   it("keeps the name, switches and end date over a reload", async () => {

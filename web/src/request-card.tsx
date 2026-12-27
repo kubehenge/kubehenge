@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type JSX, type RefObject } from "react";
 
+import { consequenceOf } from "./consequences";
 import { useFleet } from "./fleet";
 import { useSend } from "./proof";
 import { backedUp, offersBackUp, RequestDecision } from "./request-decision";
@@ -15,7 +16,7 @@ import {
   type Decision,
   type RequestState,
 } from "./requests-api";
-import { Copy, duration, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
+import { Copy, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
 
 // Who decided reads by what they did. In every other state they had approved it.
 const deciders: Partial<Record<RequestState, string>> = {
@@ -25,17 +26,21 @@ const deciders: Partial<Record<RequestState, string>> = {
 };
 
 const tick = 1000;
+const minute = 60;
 // A refusal blocks the same change for this long.
 const blocked = 3_600_000;
 
-function Countdown({ at }: { at: string }): JSX.Element {
+/** Countdown is how long a delayed deletion can still be cancelled. */
+export function Countdown({ at }: { at: string }): JSX.Element {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), tick);
     return () => window.clearInterval(t);
   }, []);
   const left = Date.parse(at) - now;
-  return <p>{left > 0 ? `Runs in ${duration(left)}` : "Due now"}</p>;
+  const seconds = Math.floor(left / tick);
+  const clock = `${Math.floor(seconds / minute)}:${String(seconds % minute).padStart(2, "0")}`;
+  return <span>{left > 0 ? `Deletes itself in ${clock}` : "Due now"}</span>;
 }
 
 /** useFollow waits on a running request until it ends. */
@@ -218,10 +223,12 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const approve = (decision: Decision): void => decide(() => approveRequest(q.id, { ...decision, digest: q.digest }));
   const refuse = (decision: Decision): void => decide(() => refuseRequest(q.id, decision));
 
+  const consequence = live ? consequenceOf(q, clusters) : undefined;
   const facts = (
     <>
       <RequestPreview q={q} clusters={clusters} />
       {q.input && <RequestInput input={q.input} preview={q.preview} from={q.assistant} />}
+      {consequence !== undefined && <p className="warning">{consequence}</p>}
     </>
   );
 
@@ -240,7 +247,11 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
           </div>
         </>
       )}
-      {q.state === "delayed" && q.runs !== undefined && <Countdown at={q.runs} />}
+      {q.state === "delayed" && q.runsAt !== undefined && (
+        <p>
+          <Countdown at={q.runsAt} />
+        </p>
+      )}
       {filled(q.note) && <p>Note: {q.note}</p>}
       {filled(q.held) && live && <p className="warning">{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>}
       <AskAgain q={q} busy={busy} onAsk={() => decide(() => askAgainRequest(q.id))} />

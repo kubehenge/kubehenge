@@ -1,7 +1,17 @@
 import { useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
-import { ago, backupTitle, deletable, outcome, phaseStatus, restorable, running, when } from "./backup-runs";
+import {
+  ago,
+  backupDeleted,
+  backupTitle,
+  deletable,
+  outcome,
+  phaseStatus,
+  restorable,
+  running,
+  when,
+} from "./backup-runs";
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import { useFleet } from "./fleet";
@@ -1249,7 +1259,7 @@ function DeleteBackupDialog({
         </>
       }
     >
-      <p>Deletes the backup and its volume data from the target. It cannot be restored afterwards.</p>
+      <p>{backupDeleted}</p>
       <ErrorBox message={error} />
     </Dialog>
   );

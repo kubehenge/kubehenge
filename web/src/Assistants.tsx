@@ -2,12 +2,12 @@ import { useState, type JSX } from "react";
 
 import {
   Access,
-  LossChoice,
   allowedSummary,
   askMeFirst,
   choiceOf,
+  holdsKubeconfig,
+  inForce,
   dayOf,
-  fullControlWarning,
   grantProblem,
   losesAllowed,
   useEndDate,
@@ -30,6 +30,7 @@ import {
   type Switches,
 } from "./assistants-api";
 import { GateButton, Submit } from "./blocked";
+import { bundleAddress, releaseAddress } from "./client-download";
 import {
   Copy,
   Dialog,
@@ -42,19 +43,15 @@ import {
   errorMessage,
   pollIdle,
   usePoll,
+  Status,
 } from "./ui";
-
-const releases = "https://github.com/kubehenge/kubehenge/releases";
-
-// A development build has no release of its own.
-const releaseOf = (version: string): string => `${releases}/${version === "dev" ? "latest" : `tag/v${version}`}`;
 
 // The text the person pastes to their assistant, which runs it.
 const promptFor = ({ address, version, fingerprint }: Listing): string => {
   const pin = fingerprint === undefined ? "" : ` --fingerprint ${fingerprint}`;
   return [
     `Connect yourself to Kubehenge at ${address}.`,
-    `Download kubehenge-cli${version === "dev" ? "" : ` ${version}`} for this computer from ${releaseOf(version)} and check it against the release's checksums.`,
+    `Download kubehenge-cli${version === "dev" ? "" : ` ${version}`} for this computer from ${releaseAddress(version)} and check it against the release's checksums.`,
     `Run \`kubehenge mcp connect ${address}${pin} --client "<this assistant app>"\`.`,
     "A browser page opens where I sign in and press Connect.",
     `Then add \`kubehenge mcp ${address} --client "<this assistant app>"\` as an MCP server named kubehenge for all my projects.`,
@@ -78,12 +75,24 @@ const load = async (): Promise<Loaded> => {
 interface Stopping {
   title: string;
   verb: "Stop" | "Remove";
+  lines: string[];
   stop: () => Promise<void>;
 }
+
+const untilStart = "It can do nothing until you press Start.";
+const cancelled = "Everything waiting or delayed is cancelled.";
+
+// A kubeconfig already fetched is past anything a stop reaches.
+const theyUntilStart = "They can do nothing until you press Start.";
+const stillWorks = (actions: AssistantActions, grants: Grant[], who = "it"): string[] =>
+  grants.some((g) => g.stopped !== true && holdsKubeconfig(actions, g.switches))
+    ? [`A kubeconfig ${who} fetched keeps working.`]
+    : [];
 
 const removing = (g: Grant): Stopping => ({
   title: `Remove ${g.name}`,
   verb: "Remove",
+  lines: ["It cannot connect any more."],
   stop: async () => removeGrant(g.id),
 });
 
@@ -160,6 +169,15 @@ export function Assistants(): JSX.Element {
                           setStopping({
                             title: "Stop my assistants",
                             verb: "Stop",
+                            lines: [
+                              cancelled,
+                              theyUntilStart,
+                              ...stillWorks(
+                                actions,
+                                list.grants.filter((g) => g.mine),
+                                "they",
+                              ),
+                            ],
                             stop: async () => stopAll(false),
                           })
                         }
@@ -174,6 +192,12 @@ export function Assistants(): JSX.Element {
                           setStopping({
                             title: "Stop every assistant",
                             verb: "Stop",
+                            lines: [
+                              cancelled,
+                              theyUntilStart,
+                              "Other people's assistants stop too.",
+                              ...stillWorks(actions, list.grants, "they"),
+                            ],
                             stop: async () => stopAll(true),
                           })
                         }
@@ -332,7 +356,7 @@ function Grants({
               {others && <td data-label="Person">{g.person}</td>}
               <td data-label="Client">{g.made === "key" ? "API key" : (g.client ?? "Unknown")}</td>
               <td data-label="Rights">
-                <AccessCell grant={g} actions={actions} />
+                <AccessCell grant={g} actions={actions} forbidAllowed={list.forbidAllowed} />
               </td>
               <td data-label="Last here" title={never(g.lastUse) ? undefined : dateTime(g.lastUse)}>
                 {never(g.lastUse) ? "Never" : `${age(g.lastUse)} ago`}
@@ -358,6 +382,11 @@ function Grants({
                       onStop({
                         title: `Stop ${g.name}`,
                         verb: "Stop",
+                        lines: [
+                          cancelled,
+                          g.mine ? untilStart : "It can do nothing until its owner presses Start.",
+                          ...stillWorks(actions, [g]),
+                        ],
                         stop: async () => setStopped(g.id, true),
                       })
                     }
@@ -379,14 +408,28 @@ function Grants({
   );
 }
 
-function AccessCell({ grant, actions }: { grant: Grant; actions: AssistantActions }): JSX.Element {
+function AccessCell({
+  grant,
+  actions,
+  forbidAllowed,
+}: {
+  grant: Grant;
+  actions: AssistantActions;
+  forbidAllowed: boolean;
+}): JSX.Element {
   const { switches } = grant;
-  const choice = choiceOf(actions, switches);
+  const held = forbidAllowed && Object.values(switches).includes("allowed");
+  const choice = held ? inForce : choiceOf(actions, switches);
   const summary = choice === undefined ? allowedSummary(actions, switches) : "";
   return (
     <>
       {choice ?? "Custom"}
       {summary !== "" && <div className="muted">{summary}</div>}
+      {holdsKubeconfig(actions, switches) && (
+        <div>
+          <Status state="warning" text="Kubeconfig: full access" />
+        </div>
+      )}
     </>
   );
 }
@@ -463,13 +506,19 @@ function Connect({
           <dl className="summary">
             <dt>Desktop app</dt>
             <dd>
-              <a href={releaseOf(list.version)} target="_blank" rel="noreferrer">
+              <a href={bundleAddress(list.version)} target="_blank" rel="noreferrer">
                 Download the Claude Desktop bundle
               </a>
               <span className="muted">
                 {" "}
                 It asks for <code>{list.address}</code>
               </span>
+            </dd>
+            <dt>Command line</dt>
+            <dd>
+              <a href={releaseAddress(list.version)} target="_blank" rel="noreferrer">
+                Download kubehenge-cli
+              </a>
             </dd>
             <dt>Web assistant</dt>
             {list.privateCA ? (
@@ -588,9 +637,8 @@ function NewKeyDialog({
             loss={loss}
             folded
             onChange={setSwitches}
+            onLoss={setLoss}
           />
-          {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {fullControlWarning(actions, { value: switches, loss })}
           {end.field}
         </>
       ) : (
@@ -693,6 +741,15 @@ function ChangeDialog({
         </>
       }
     >
+      <Access
+        actions={actions}
+        value={switches}
+        forbidAllowed={forbidAllowed}
+        loss={loss}
+        before={before}
+        onChange={setSwitches}
+        onLoss={setLoss}
+      />
       {end.field}
       <div className="fault-actions">
         {grant.made === "key" && (
@@ -704,9 +761,6 @@ function ChangeDialog({
           Remove…
         </button>
       </div>
-      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} loss={loss} onChange={setSwitches} />
-      {asksLoss && <LossChoice value={loss} onChange={setLoss} />}
-      {fullControlWarning(actions, { value: switches, loss, before })}
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -752,7 +806,9 @@ function StopDialog({
         </>
       }
     >
-      <p>{stopping.verb === "Stop" ? "Everything waiting or delayed is cancelled." : "It cannot connect any more."}</p>
+      {stopping.lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
       <ErrorBox message={error} />
     </Dialog>
   );

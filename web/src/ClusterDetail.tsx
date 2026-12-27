@@ -23,6 +23,7 @@ import {
 import { ClusterActions } from "./ClusterActions";
 import { OptionDialog, Options, backupsRows, type OptionAction, type OptionRow } from "./ClusterOptions";
 import { upgradePolicy } from "./ClusterUpgrades";
+import { clusterDeleted } from "./consequences";
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
 import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
@@ -33,6 +34,7 @@ import { nodeOSKey } from "./node-os";
 import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
+import { Countdown } from "./request-card";
 import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
 import { useListedRun } from "./Runs";
@@ -400,6 +402,24 @@ function Marks({ cluster }: { cluster: MarkedCluster }): JSX.Element {
   );
 }
 
+// DeletionNote says that an assistant's deletion of this cluster is counting down.
+function DeletionNote({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
+  const q = useFleet()?.requests?.find(
+    (r) =>
+      r.state === "delayed" &&
+      r.action === "delete_cluster" &&
+      r.clusters?.includes(`${c.namespace}/${c.name}`) === true,
+  );
+  if (q?.runsAt === undefined) {
+    return null;
+  }
+  return (
+    <p className="warning">
+      <Countdown at={q.runsAt} /> <Link to={`/approvals/${encodeURIComponent(q.id)}`}>Cancel deletion</Link>
+    </p>
+  );
+}
+
 export function ClusterDetail({
   namespace,
   name,
@@ -546,6 +566,7 @@ export function ClusterDetail({
               <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
             </h2>
             <Facts cluster={c} />
+            <DeletionNote cluster={c} />
             <PodsNote cluster={c} />
             {c.silenced !== undefined && (
               <SilenceLine
@@ -1345,7 +1366,7 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
         </>
       }
     >
-      <p>Deletes its machines and persistent volumes, and removes it from Rancher. This can&apos;t be undone.</p>
+      <p>{clusterDeleted}</p>
       {kept.length > 0 && <p>{`${kept.join(" and ")} stay in the target.`}</p>}
       {onVolume && (
         <label className="check">

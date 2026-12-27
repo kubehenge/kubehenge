@@ -42,6 +42,32 @@ const deleting: Cluster = {
 
 const signedIn = { "GET /api/session": { body: { user: "dev@pve", csrf: "c", canTrust: true } } };
 
+describe("a cluster waiting to be deleted", () => {
+  it("counts down on its own page and links to the cancellation", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web");
+    const { deletedAt: _, deletion: __, ...rest } = deleting;
+    const delayed = {
+      id: "r1",
+      action: "delete_cluster",
+      clusters: ["clusters/web"],
+      state: "delayed",
+      runsAt: new Date(Date.now() + 600_000).toISOString(),
+      preview: {},
+    };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/clusters/web": { body: { ...rest, deleting: false, conditions: [], phase: "Provisioned" } },
+      "GET /api/assistants/requests": { body: { requests: [delayed] } },
+    });
+    render(<App />);
+    await expect(screen.findByRole("link", { name: "Cancel deletion" })).resolves.toHaveAttribute(
+      "href",
+      "/approvals/r1",
+    );
+    expect(screen.getByText(/^Deletes itself in (?:10:00|9:\d\d)$/u)).toBeInTheDocument();
+  });
+});
+
 describe("a cluster being deleted", () => {
   it("says what its deletion waits on, and abandons it once the name is typed", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web");

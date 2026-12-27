@@ -40,14 +40,16 @@ const (
 
 // preview is what an action would touch, read without changing anything.
 type preview struct {
-	Read      []previewObject  `json:"read"`
-	Touched   []previewItem    `json:"touched"`
-	Lost      []previewItem    `json:"lost,omitempty"`
-	Kept      []previewItem    `json:"kept,omitempty"`
-	Changes   []previewChange  `json:"changes,omitempty"`
-	Warnings  []previewWarning `json:"warnings,omitempty"`
-	err       error
-	oneWorker bool
+	Read     []previewObject  `json:"read"`
+	Touched  []previewItem    `json:"touched"`
+	Lost     []previewItem    `json:"lost,omitempty"`
+	Kept     []previewItem    `json:"kept,omitempty"`
+	Changes  []previewChange  `json:"changes,omitempty"`
+	Warnings []previewWarning `json:"warnings,omitempty"`
+	// ControlPlane says a replaced machine is a control-plane node.
+	ControlPlane bool `json:"controlPlane,omitempty"`
+	err          error
+	oneWorker    bool
 	// also are the other actions the change takes, each under its own switch.
 	also []string
 	// generation is a changed cluster's, which the change is sent with.

@@ -895,9 +895,11 @@ func (s *Server) outcomeOf(q *assist.Request) {
 	}
 }
 
-// sees tells whether a person may see a request: their own, or one for clusters they may change.
+// sees tells whether a person may see a request: one they asked for or decided, or one for
+// clusters they may change.
 func (s *Server) sees(ctx context.Context, u user, q *assist.Request) bool {
-	if q.Person == person(u) {
+	// A decided deletion's cluster is gone, so its rights cannot be read.
+	if by, _, _ := strings.Cut(q.By, "!"); q.Person == person(u) || by == person(u) {
 		return true
 	}
 	if q.Action == createClusterAction {

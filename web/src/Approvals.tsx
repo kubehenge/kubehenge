@@ -2,7 +2,7 @@ import { Fragment, useState, type JSX } from "react";
 
 import { useFleet } from "./fleet";
 import { RequestCard } from "./request-card";
-import { asker, destroys, headline, states } from "./request-words";
+import { asker, destroys, headline, states, upgradeRisk } from "./request-words";
 import { toDecide, type AssistantRequest } from "./requests-api";
 import { Link, match, usePath, useQuery } from "./router";
 import { ReadSection, Status } from "./ui";
@@ -18,6 +18,7 @@ function Row({ q }: { q: AssistantRequest }): JSX.Element {
       <Link className="request-row" to={`/approvals/${encodeURIComponent(q.id)}`}>
         <span className="request-what">{headline(q, clusters)}</span>
         {destroys(q) && <Status state="error" text="Destructive" />}
+        {upgradeRisk(q) && <Status state="error" text="Upgrade finding" />}
         <span className="request-who">
           {q.assistant}
           {asker(q)}

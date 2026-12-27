@@ -44,6 +44,9 @@ export const running = (v: ClusterBackups | undefined): boolean =>
   ([...v.backups, ...v.restores].some((r) => r.phase === "" || runningPhases.has(r.phase)) ||
     v.backups.some((b) => b.deleting === true));
 
+export const backupDeleted =
+  "Deletes the backup and its volume data from the target. It cannot be restored afterwards.";
+
 /** restorable tells whether a backup has finished well enough to be restored. */
 export const restorable = (b: BackupRun): boolean => b.phase === "Completed" || b.phase === "PartiallyFailed";
 
