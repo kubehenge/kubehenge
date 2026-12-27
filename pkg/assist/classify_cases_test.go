@@ -106,7 +106,7 @@ func meets(changes []Change, want string) bool {
 	case "any":
 		return true
 	}
-	short := map[string]string{"trusted": actionTrust, "lossy": actionLossy, "settings": actionSettings}
+	short := map[string]string{"trusted": ActionTrust, "lossy": ActionLossy, "settings": ActionSettings}
 	for part := range strings.SplitSeq(want, ", ") {
 		if text, ok := strings.CutPrefix(part, "shows "); ok {
 			if !slices.ContainsFunc(changes, func(c Change) bool { return strings.Contains(c.Field+c.New, text) }) {
@@ -442,7 +442,7 @@ func TestClassifyCreationWithWhatClassAndSiteGive(t *testing.T) {
 	site := []provisioner.RegistryMirror{{Registry: "docker.io", Endpoints: []string{"https://a"}}}
 	after := newCluster(t, nil, set("rancher", `{"register":false}`), set("backups", `{"target":"store"}`),
 		set("etcdSnapshots", `{"target":"store"}`), set(registryMirrorsVariable, `[{"registry":"docker.io","endpoints":["https://a"]}]`))
-	if got := Classify(nil, after, class, site...); len(got) != 1 || got[0].Action != actionCreate {
+	if got := Classify(nil, after, class, site...); len(got) != 1 || got[0].Action != ActionCreate {
 		t.Errorf("got %q", described(got))
 	}
 	other := []provisioner.RegistryMirror{{Registry: "docker.io", Endpoints: []string{"https://b"}}}
@@ -454,7 +454,7 @@ func TestClassifyCreationWithWhatClassAndSiteGive(t *testing.T) {
 func TestClassifyWithoutAClass(t *testing.T) {
 	t.Parallel()
 	got := Classify(newCluster(t, nil), newCluster(t, nil), nil)
-	if want := []string{actionTrust + " class changed > changed"}; !slices.Equal(described(got), want) {
+	if want := []string{ActionTrust + " class changed > changed"}; !slices.Equal(described(got), want) {
 		t.Errorf("got %q, want %q", described(got), want)
 	}
 	if got := Classify(nil, newCluster(t, nil), nil); !meets(got, "create_cluster//, trusted/class/") {

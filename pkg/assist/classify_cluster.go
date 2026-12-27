@@ -23,20 +23,20 @@ const (
 // marks class the annotations that ask Kubehenge for something. Every other annotation and label is
 // trusted.
 var marks = map[string]Change{
-	clusterv1.PausedAnnotation:                {Action: actionPause},
-	provisioner.SilenceAnnotation:             {Action: actionSilence},
-	provisioner.AutoSilenceAnnotation:         {Action: actionSilence},
-	provisioner.ApplyAddonChangesAnnotation:   {Action: actionContinue},
-	provisioner.TalosUpgradeFailedAnnotation:  {Action: actionContinue},
-	provisioner.AllowDeletionAnnotation:       {Action: actionDelete, Lost: true},
-	provisioner.EtcdDefragRequestAnnotation:   {Action: actionDefrag},
-	provisioner.EtcdSnapshotRequestAnnotation: {Action: actionSnapshot},
-	provisioner.EtcdRestoreAnnotation:         {Action: actionRestoreEtcd, Lost: true},
+	clusterv1.PausedAnnotation:                {Action: ActionPause},
+	provisioner.SilenceAnnotation:             {Action: ActionSilence},
+	provisioner.AutoSilenceAnnotation:         {Action: ActionSilence},
+	provisioner.ApplyAddonChangesAnnotation:   {Action: ActionContinue},
+	provisioner.TalosUpgradeFailedAnnotation:  {Action: ActionContinue},
+	provisioner.AllowDeletionAnnotation:       {Action: ActionDelete, Lost: true},
+	provisioner.EtcdDefragRequestAnnotation:   {Action: ActionDefrag},
+	provisioner.EtcdSnapshotRequestAnnotation: {Action: ActionSnapshot},
+	provisioner.EtcdRestoreAnnotation:         {Action: ActionRestoreEtcd, Lost: true},
 	provisioner.BootLogRequestAnnotation:      {Action: "get_boot_log"},
-	provisioner.DeleteEtcdSnapshotsAnnotation: {Action: actionDeleteBackup, Lost: true},
-	provisioner.AbandonAnnotation:             {Action: actionAbandon, Lost: true},
-	provisioner.NodeImageRolloutAnnotation:    {Action: actionRollOut},
-	provisioner.AcknowledgedAnnotation:        {Action: actionTrust, Weaker: true},
+	provisioner.DeleteEtcdSnapshotsAnnotation: {Action: ActionDeleteBackup, Lost: true},
+	provisioner.AbandonAnnotation:             {Action: ActionAbandon, Lost: true},
+	provisioner.NodeImageRolloutAnnotation:    {Action: ActionRollOut},
+	provisioner.AcknowledgedAnnotation:        {Action: ActionTrust, Weaker: true},
 }
 
 func (c *classifier) marks(kind string, was, is map[string]string) {
@@ -52,9 +52,9 @@ func (c *classifier) marks(kind string, was, is map[string]string) {
 		takenBack := key == provisioner.AllowDeletionAnnotation && !has
 		switch {
 		case !ok && kind == "labels":
-			change = Change{Action: actionSettings}
+			change = Change{Action: ActionSettings}
 		case !ok || kind != "annotations" || forged || takenBack:
-			change = Change{Action: actionTrust}
+			change = Change{Action: ActionTrust}
 		}
 		change.Weaker = change.Weaker && has
 		change.Field, change.Old, change.New = kind+"["+key+"]", changedValue, changedValue
@@ -66,12 +66,12 @@ func (c *classifier) marks(kind string, was, is map[string]string) {
 func (c *classifier) topology() {
 	was, is := &c.before.Spec, &c.after.Spec
 	if a, b := was.Topology.Version, is.Topology.Version; a != b {
-		c.changes = append(c.changes, Change{Action: actionUpgrade, Field: keyVersion, Old: a, New: b})
+		c.changes = append(c.changes, Change{Action: ActionUpgrade, Field: keyVersion, Old: a, New: b})
 	}
 	if a, b := ptr.Deref(was.Paused, false), ptr.Deref(is.Paused, false); a != b {
 		old, _ := show(a, offValue)
 		now, _ := show(b, offValue)
-		c.changes = append(c.changes, Change{Action: actionPause, Field: keyPaused, Old: old, New: now})
+		c.changes = append(c.changes, Change{Action: ActionPause, Field: keyPaused, Old: old, New: now})
 	}
 	c.count("controlPlaneReplicas", ptr.Deref(was.Topology.ControlPlane.Replicas, 1), ptr.Deref(is.Topology.ControlPlane.Replicas, 1))
 	class := provisioner.NodeTimeouts{
@@ -84,12 +84,12 @@ func (c *classifier) topology() {
 
 // count classes a change of a number of nodes.
 func (c *classifier) count(field string, was, is int32) {
-	change := Change{Action: actionAdd, Field: field, Old: strconv.Itoa(int(was)), New: strconv.Itoa(int(is))}
+	change := Change{Action: ActionAdd, Field: field, Old: strconv.Itoa(int(was)), New: strconv.Itoa(int(is))}
 	switch {
 	case was == is:
 		return
 	case is < was:
-		change.Action, change.Lost = actionRemove, true
+		change.Action, change.Lost = ActionRemove, true
 	}
 	c.changes = append(c.changes, change)
 }
@@ -110,9 +110,9 @@ func (c *classifier) timeouts(field string, class, was, is provisioner.NodeTimeo
 		if a == b {
 			continue
 		}
-		change := Change{Action: actionSettings, Field: field + "." + t.name, Old: strconv.Itoa(int(a)), New: strconv.Itoa(int(b))}
+		change := Change{Action: ActionSettings, Field: field + "." + t.name, Old: strconv.Itoa(int(a)), New: strconv.Itoa(int(b))}
 		if t.guard && b != 0 && (a == 0 || b < a) {
-			change.Action, change.Weaker = actionTrust, true
+			change.Action, change.Weaker = ActionTrust, true
 		}
 		c.changes = append(c.changes, change)
 	}
@@ -132,10 +132,10 @@ func (c *classifier) pools() {
 		a, b, field := was[name], is[name], "pools["+name+"]"
 		switch {
 		case b == nil:
-			c.changes = append(c.changes, Change{Action: actionLossy, Field: field, Old: workers(a), New: noValue, Lost: true})
+			c.changes = append(c.changes, Change{Action: ActionLossy, Field: field, Old: workers(a), New: noValue, Lost: true})
 			continue
 		case a == nil:
-			c.changes = append(c.changes, Change{Action: actionSettings, Field: field, Old: noValue, New: workers(b)})
+			c.changes = append(c.changes, Change{Action: ActionSettings, Field: field, Old: noValue, New: workers(b)})
 			a = &clusterv1.MachineDeploymentTopology{Class: workerClass, Name: name}
 		default:
 			c.poolSize(field, a, b)
@@ -199,11 +199,11 @@ func (c *classifier) bound(field, annotation string, a, b *clusterv1.MachineDepl
 	is, ok2 := bound(b, annotation)
 	switch {
 	case !has:
-		c.changes = append(c.changes, Change{Action: actionSettings, Field: field, Old: strconv.Itoa(int(was)), New: offValue})
+		c.changes = append(c.changes, Change{Action: ActionSettings, Field: field, Old: strconv.Itoa(int(was)), New: offValue})
 	case !ok1 || !ok2:
-		c.changes = append(c.changes, Change{Action: actionTrust, Field: field, Old: changedValue, New: changedValue})
+		c.changes = append(c.changes, Change{Action: ActionTrust, Field: field, Old: changedValue, New: changedValue})
 	case !had && was == is:
-		c.changes = append(c.changes, Change{Action: actionSettings, Field: field, Old: offValue, New: strconv.Itoa(int(is))})
+		c.changes = append(c.changes, Change{Action: ActionSettings, Field: field, Old: offValue, New: strconv.Itoa(int(is))})
 	default:
 		c.count(field, was, is)
 	}
@@ -224,7 +224,7 @@ func (c *classifier) pool(field string, a, b *clusterv1.MachineDeploymentTopolog
 	}
 	c.timeouts(field, class, provisioner.NodeTimeoutsOfPool(&a.Deletion), provisioner.NodeTimeoutsOfPool(&b.Deletion))
 	if x, y := a.Deletion.Order, b.Deletion.Order; x != y {
-		c.changes = append(c.changes, Change{Action: actionSettings, Field: field + ".deletionOrder", Old: string(x), New: string(y)})
+		c.changes = append(c.changes, Change{Action: ActionSettings, Field: field + ".deletionOrder", Old: string(x), New: string(y)})
 	}
 	c.rest(field, poolRest(a), poolRest(b))
 }
@@ -245,7 +245,7 @@ func (c *classifier) overrides(field string, a, b *clusterv1.MachineDeploymentTo
 		y, own2 := is[name]
 		if name != workerMachine && name != workerNodes {
 			if own1 != own2 || !reflect.DeepEqual(x, y) {
-				c.changes = append(c.changes, Change{Action: actionTrust, Field: field + "." + name, Old: changedValue, New: changedValue})
+				c.changes = append(c.changes, Change{Action: ActionTrust, Field: field + "." + name, Old: changedValue, New: changedValue})
 			}
 			continue
 		}
@@ -340,6 +340,6 @@ func (c *classifier) rest(field string, was, is map[string]any) {
 			c.rest(field+"."+k, x, y)
 			continue
 		}
-		c.changes = append(c.changes, Change{Action: actionTrust, Field: field + "." + k, Old: changedValue, New: changedValue})
+		c.changes = append(c.changes, Change{Action: ActionTrust, Field: field + "." + k, Old: changedValue, New: changedValue})
 	}
 }

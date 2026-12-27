@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -217,11 +216,12 @@ func TestAPersonEntersTheOfflineKeyOfAnAssistantsSpecOnTheCard(t *testing.T) {
 	}
 	a.server.finishing.Wait()
 	kept := log.String() + rec.Body.String()
-	err = filepath.WalkDir(a.dir, func(path string, d fs.DirEntry, err error) error {
+	files := os.DirFS(a.dir)
+	err = fs.WalkDir(files, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		raw, err := os.ReadFile(path)
+		raw, err := fs.ReadFile(files, path)
 		kept += string(raw)
 		return err
 	})
@@ -257,7 +257,7 @@ func TestAnAssistantsSpecOpensAnotherClustersSecretsOnlyForWhoMayManageIt(t *tes
 	h.server.storeSpecsOnce(t.Context(), map[string]string{})
 	spec := strings.ReplaceAll(string(store.data[storedWebSpec]), "name: web", "name: evil")
 	a := askingOn(t, h, assist.Approval, createClusterAction)
-	g, _, err := h.server.grants.Add(t.Context(), &assist.NewGrant{
+	g, _, err := h.server.grants.Add(t.Context(), &assist.NewGrant{ //nolint:gosec // the fake accounts' own
 		Person: "dev@pve", Name: "laptop", Made: assist.ByKey, PVEToken: "dev@pve!assistant=secret",
 		Switches: map[string]assist.State{createClusterAction: assist.Approval}, Ends: h.clock.Add(time.Hour),
 	})

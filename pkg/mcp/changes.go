@@ -143,10 +143,10 @@ func clusterChanges() map[string]change {
 	lossy.undo = "Switch the management cluster's backups off, naming no cluster"
 	remove := change{path: machineArguments(), optional: []string{argMachine}, body: sizes()}
 	return map[string]change{
-		"pause_or_resume_cluster": {path: clusterArguments(), undo: "Resume"},
-		"add_nodes":               {path: clusterArguments(), body: sizes()},
-		"remove_nodes":            remove,
-		"create_cluster": {
+		assist.ActionPause:  {path: clusterArguments(), undo: "Resume"},
+		assist.ActionAdd:    {path: clusterArguments(), body: sizes()},
+		assist.ActionRemove: remove,
+		assist.ActionCreate: {
 			body: schema{
 				"namespace": text(), "name": text(), argClass: text(), argVersion: text(),
 				argControlPlanes: controlPlanes(), argWorkers: workerCount(), "workerAutoscaling": bounds(),
@@ -158,18 +158,18 @@ func clusterChanges() map[string]change {
 			},
 			need: []string{"name", argClass, argVersion, argControlPlanes}, unless: argSpec,
 		},
-		"upgrade_cluster": {path: []string{argNamespace, argCluster, argVersion}, optional: []string{argVersion}},
-		"continue_upgrade": {
+		assist.ActionUpgrade: {path: []string{argNamespace, argCluster, argVersion}, optional: []string{argVersion}},
+		assist.ActionContinue: {
 			path: clusterArguments(), steps: []string{"talos-upgrade", "addon-changes", "accept"},
 			body: schema{argVersion: described(text(), "With accept: the version whose findings are accepted")},
 		},
-		"change_settings":         settings(pool()),
-		"change_lossy_settings":   lossy,
-		"change_trusted_settings": settings(pool()),
-		"delete_cluster":          {path: clusterArguments(), body: schema{"deleteEtcdSnapshots": boolean()}},
-		"abandon_deletion":        onCluster(),
-		"rotate_deploy_key":       onCluster(),
-		toolChangeAccess:          access(),
+		assist.ActionSettings: settings(pool()),
+		assist.ActionLossy:    lossy,
+		assist.ActionTrust:    settings(pool()),
+		assist.ActionDelete:   {path: clusterArguments(), body: schema{"deleteEtcdSnapshots": boolean()}},
+		assist.ActionAbandon:  onCluster(),
+		"rotate_deploy_key":   onCluster(),
+		toolChangeAccess:      access(),
 	}
 }
 
@@ -191,7 +191,7 @@ func access() change {
 func machineChanges() map[string]change {
 	return map[string]change{
 		"cordon_machine": {path: machineArguments(), optional: []string{argMachine}, undo: "Uncordon"},
-		"silence_alerts": {
+		assist.ActionSilence: {
 			path: machineArguments(), optional: []string{argMachine}, undo: "Lift the silence",
 			body: schema{
 				"until":   schema{"type": typeString, "format": "date-time"},
@@ -199,7 +199,7 @@ func machineChanges() map[string]change {
 			},
 		},
 		"reboot_machine":        {path: machineArguments(), optional: []string{argMachine}},
-		"replace_machine":       {path: machineArguments(), optional: []string{argMachine}, undo: "Keep the machine"},
+		assist.ActionReplace:    {path: machineArguments(), optional: []string{argMachine}, undo: "Keep the machine"},
 		"recover_control_plane": {path: machineArguments(), optional: []string{argMachine}},
 		"forget_machine":        {path: machineArguments(), optional: []string{argMachine}},
 	}
@@ -207,10 +207,10 @@ func machineChanges() map[string]change {
 
 func backupChanges() map[string]change {
 	return map[string]change{
-		"back_up_cluster":    onCluster(),
-		"take_etcd_snapshot": onCluster(),
-		"defragment_etcd":    onCluster(),
-		"delete_backup": {
+		"back_up_cluster":     onCluster(),
+		assist.ActionSnapshot: onCluster(),
+		assist.ActionDefrag:   onCluster(),
+		assist.ActionDeleteBackup: {
 			path: []string{argNamespace, argCluster, argBackup}, optional: []string{argBackup},
 			need: []string{argBackup}, unless: argStep, steps: []string{"removed-snapshots"},
 		},
@@ -222,7 +222,7 @@ func backupChanges() map[string]change {
 			},
 			need: []string{argBackup},
 		},
-		"restore_etcd": {path: []string{argNamespace, argCluster, argSnapshot}, optional: []string{argSnapshot}},
+		assist.ActionRestoreEtcd: {path: []string{argNamespace, argCluster, argSnapshot}, optional: []string{argSnapshot}},
 	}
 }
 
@@ -270,7 +270,7 @@ func applianceChanges() map[string]change {
 		},
 		"set_appliance_upgrades": {
 			undo:  "Switch the management cluster's automatic upgrades off",
-			steps: []string{"management", "management_token"},
+			steps: []string{viewManagement, "management_token"},
 			body:  schema{"policy": oneOf("off", "patch", "minor"), "hour": count(lastHour), argTimeZone: text()},
 			need:  []string{"policy", "hour", argTimeZone}, unless: argUndo,
 		},
@@ -283,7 +283,7 @@ func applianceChanges() map[string]change {
 			},
 			need: []string{argDistribution, argNode, "storage", "importStorage"}, unless: argStep,
 		},
-		"roll_out_template":    {path: []string{argVMID}, optional: []string{argVMID}},
+		assist.ActionRollOut:   {path: []string{argVMID}, optional: []string{argVMID}},
 		"delete_template":      {path: []string{argVMID}, optional: []string{argVMID}},
 		"add_appliance_backup": {},
 	}
@@ -512,12 +512,12 @@ func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a
 	}
 	var stopped *sdk.CallToolResult
 	switch action {
-	case "change_settings", "change_lossy_settings", "change_trusted_settings":
+	case assist.ActionSettings, assist.ActionLossy, assist.ActionTrust:
 		if len(a.Body) == 0 {
 			return nil
 		}
 		stopped = s.unhide(ctx, g, a.Namespace, a.Cluster, body)
-	case "create_cluster":
+	case assist.ActionCreate:
 		return stillHidden(body)
 	case toolManagement:
 		if _, ok := body[argSettings].(map[string]any); !ok {

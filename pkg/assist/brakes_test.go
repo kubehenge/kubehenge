@@ -6,7 +6,7 @@ import (
 )
 
 func losing(g *Grant, args, cluster string) *Request {
-	r := asked(g, actionDelete, args, cluster)
+	r := asked(g, ActionDelete, args, cluster)
 	r.State = Delayed
 	return r
 }
@@ -61,17 +61,17 @@ func TestRaisingASwitchAgainKeepsTheBrakes(t *testing.T) {
 	s := f.open(t)
 	g, _, err := s.Add(t.Context(), &NewGrant{
 		Person: "a@pve", Name: "laptop", Made: ByKey, PVEToken: "u@pve!t=secret",
-		Switches: map[string]State{actionDelete: Allowed}, Ends: f.clock.Add(grantLife),
+		Switches: map[string]State{ActionDelete: Allowed}, Ends: f.clock.Add(grantLife),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	q := submit(t, s, losing(&g, `{}`, "default/one"))
-	if _, err = s.Lower(t.Context(), g.ID, map[string]State{actionDelete: Off}); err != nil {
+	if _, err = s.Lower(t.Context(), g.ID, map[string]State{ActionDelete: Off}); err != nil {
 		t.Fatal(err)
 	}
 	f.clock = f.clock.Add(time.Hour)
-	if err = s.Raise(t.Context(), g.ID, map[string]State{actionDelete: Allowed}); err != nil {
+	if err = s.Raise(t.Context(), g.ID, map[string]State{ActionDelete: Allowed}); err != nil {
 		t.Fatal(err)
 	}
 	if got := stateOf(t, s, q.ID); got != Cancelled {
@@ -83,7 +83,7 @@ func TestRaisingASwitchAgainKeepsTheBrakes(t *testing.T) {
 	}
 	forbidden := false
 	d := Decide(&Call{
-		Grant: again, Action: actionDelete, Facts: &Facts{}, ReadOnly: map[string]bool{},
+		Grant: again, Action: ActionDelete, Facts: &Facts{}, ReadOnly: map[string]bool{},
 		NoAllowed: &forbidden, Now: f.clock,
 	})
 	if d.Verdict != Delay {

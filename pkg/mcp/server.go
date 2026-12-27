@@ -252,11 +252,11 @@ var hints = map[string]map[string]string{
 	},
 	"check_cluster_health": {argCluster: "Leave out to check all clusters"},
 	"plan_change":          {argChange: `The fields change_settings takes, such as {"workerPools":{"md-0":6}} or {"pools":{"md-0":{"replicas":6}}}`},
-	"add_nodes": {
+	assist.ActionAdd: {
 		argWorkerPools: "Raises a pool to a new total, not by a number to add",
 		argCount:       "The pool's new total, not a number to add",
 	},
-	"remove_nodes": {argCount: "The pool's new total"},
+	assist.ActionRemove: {argCount: "The pool's new total"},
 }
 
 func hinted(tool string, in map[string]any) map[string]any {

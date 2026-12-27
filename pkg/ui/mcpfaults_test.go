@@ -41,7 +41,7 @@ func TestAssistantsSeeTheDemosFaultsAndRuns(t *testing.T) {
 	}
 	on := func(cluster string, more ...string) map[string]any {
 		args := map[string]any{"namespace": demoNamespace, "cluster": cluster}
-		for i := 0; i < len(more); i += 2 {
+		for i := 0; i+1 < len(more); i += 2 {
 			args[more[i]] = more[i+1]
 		}
 		return args

@@ -344,10 +344,10 @@ func (s *Server) dropAssistants(ctx context.Context, ticket *pve.Ticket, j *appl
 	}
 	var tokens []string
 	for i := range grants {
-		token, err := s.grants.PVEToken(ctx, grants[i].ID)
+		token, unread := s.grants.PVEToken(ctx, grants[i].ID)
 		id, _, _ := strings.Cut(token, "=")
 		// A sign-in with an API token acts with that token, which is its owner's to keep.
-		if err == nil && strings.Contains(id, "!"+assistantTokenPrefix) {
+		if unread == nil && strings.Contains(id, "!"+assistantTokenPrefix) {
 			tokens = append(tokens, id)
 		}
 	}

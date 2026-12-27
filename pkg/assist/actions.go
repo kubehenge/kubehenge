@@ -61,6 +61,28 @@ type Action struct {
 // ActionCredential stores and removes credentials.
 const ActionCredential = "change_credential"
 
+// The names of actions that are named in more than one place.
+const (
+	ActionAdd          = "add_nodes"
+	ActionRemove       = "remove_nodes"
+	ActionSettings     = "change_settings"
+	ActionLossy        = "change_lossy_settings"
+	ActionTrust        = "change_trusted_settings"
+	ActionUpgrade      = "upgrade_cluster"
+	ActionPause        = "pause_or_resume_cluster"
+	ActionCreate       = "create_cluster"
+	ActionSilence      = "silence_alerts"
+	ActionContinue     = "continue_upgrade"
+	ActionDefrag       = "defragment_etcd"
+	ActionSnapshot     = "take_etcd_snapshot"
+	ActionReplace      = "replace_machine"
+	ActionDelete       = "delete_cluster"
+	ActionDeleteBackup = "delete_backup"
+	ActionRestoreEtcd  = "restore_etcd"
+	ActionAbandon      = "abandon_deletion"
+	ActionRollOut      = "roll_out_template"
+)
+
 // Routes that serve several actions.
 const (
 	patchCluster   = "PATCH /api/clusters/{namespace}/{name}"
@@ -185,7 +207,7 @@ var Actions = []Action{
 		Routes:      []string{"GET /api/clusters/{namespace}/{name}/machines/{machine}/boot-log", "POST /api/clusters/{namespace}/{name}/machines/{machine}/boot-log"},
 	},
 	{
-		Name: "pause_or_resume_cluster", Category: Care, Switch: true, Effect: Changes,
+		Name: ActionPause, Category: Care, Switch: true, Effect: Changes,
 		Title:       "Pause or resume",
 		Description: "Pauses or resumes a cluster's reconciliation.",
 		Routes:      []string{patchCluster},
@@ -197,13 +219,13 @@ var Actions = []Action{
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/machines/{machine}/cordon", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/cordon"},
 	},
 	{
-		Name: actionSilence, Category: Care, Switch: true, Effect: Changes,
+		Name: ActionSilence, Category: Care, Switch: true, Effect: Changes,
 		Title:       "Silence alerts",
 		Description: "Silences or restores the alerts of a cluster or machine.",
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/silence", "DELETE /api/clusters/{namespace}/{name}/silence", "PUT /api/clusters/{namespace}/{name}/machines/{machine}/silence", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/silence"},
 	},
 	{
-		Name: actionDefrag, Category: Care, Switch: true, Effect: Changes,
+		Name: ActionDefrag, Category: Care, Switch: true, Effect: Changes,
 		Title:       "Defragment etcd",
 		Description: "Defragments a cluster's etcd database.",
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/etcd-defrag"},
@@ -221,7 +243,7 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/backups"},
 	},
 	{
-		Name: actionSnapshot, Category: Backup, Switch: true, Effect: Changes,
+		Name: ActionSnapshot, Category: Backup, Switch: true, Effect: Changes,
 		Title:       "Take etcd snapshot",
 		Description: "Takes a snapshot of a cluster's etcd now.",
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/etcd-snapshots"},
@@ -233,37 +255,37 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/appliance/etcd-backups/snapshots"},
 	},
 	{
-		Name: "add_nodes", Category: Scale, Switch: true, Effect: Changes,
+		Name: ActionAdd, Category: Scale, Switch: true, Effect: Changes,
 		Title:       "Add nodes",
 		Description: "Raises the wanted number of nodes in an existing pool.",
 		Routes:      []string{patchCluster},
 	},
 	{
-		Name: "create_cluster", Category: Create, Switch: true, Effect: Changes,
+		Name: ActionCreate, Category: Create, Switch: true, Effect: Changes,
 		Title:       "Create a cluster",
 		Description: "Creates a new cluster.",
 		Routes:      []string{"POST /api/clusters", "POST /api/cluster-specs", "POST /api/namespaces/{namespace}"},
 	},
 	{
-		Name: "upgrade_cluster", Category: Upgrade, Switch: true, Effect: Changes,
+		Name: ActionUpgrade, Category: Upgrade, Switch: true, Effect: Changes,
 		Title:       "Upgrade a cluster",
 		Description: "Upgrades a cluster's Kubernetes or node OS release.",
 		Routes:      []string{patchCluster},
 	},
 	{
-		Name: "continue_upgrade", Category: Upgrade, Switch: true, Effect: Changes,
+		Name: ActionContinue, Category: Upgrade, Switch: true, Effect: Changes,
 		Title:       "Continue an upgrade",
 		Description: "Retries a held upgrade, accepts what stands in its way or applies waiting add-on changes now.",
 		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure", "POST /api/clusters/{namespace}/{name}/addon-changes", "POST /api/clusters/{namespace}/{name}/upgrade-checks/accept"},
 	},
 	{
-		Name: "change_settings", Category: Settings, Switch: true, Effect: Changes,
+		Name: ActionSettings, Category: Settings, Switch: true, Effect: Changes,
 		Title:       "Change settings",
 		Description: "Changes cluster settings that lose nothing and widen no trust.",
 		Routes:      []string{patchCluster},
 	},
 	{
-		Name: actionRemove, Category: Repair, Switch: true, Effect: Loses,
+		Name: ActionRemove, Category: Repair, Switch: true, Effect: Loses,
 		Title:       "Remove nodes",
 		Description: "Lowers a pool's number of nodes or removes a named machine.",
 		Routes:      []string{patchCluster, "DELETE /api/clusters/{namespace}/{name}/machines/{machine}"},
@@ -275,19 +297,19 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/machines/{machine}/reboot"},
 	},
 	{
-		Name: actionReplace, Category: Repair, Switch: true, Effect: Loses,
+		Name: ActionReplace, Category: Repair, Switch: true, Effect: Loses,
 		Title:       "Replace a machine",
 		Description: "Has a machine replaced, or takes that back before it starts.",
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/machines/{machine}/replacement", "DELETE /api/clusters/{namespace}/{name}/machines/{machine}/replacement"},
 	},
 	{
-		Name: actionDelete, Category: Destroy, Switch: true, Effect: Loses,
+		Name: ActionDelete, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Delete a cluster",
 		Description: "Deletes a cluster with its VMs and volumes.",
 		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}"},
 	},
 	{
-		Name: actionDeleteBackup, Category: Destroy, Switch: true, Effect: Loses,
+		Name: ActionDeleteBackup, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Delete a backup",
 		Description: "Deletes a backup or the etcd snapshots of a removed cluster.",
 		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}/backups/{backup}", "DELETE /api/removed-etcd-snapshots/{namespace}/{name}"},
@@ -299,7 +321,7 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/restores"},
 	},
 	{
-		Name: actionRestoreEtcd, Category: Destroy, Switch: true, Effect: Loses,
+		Name: ActionRestoreEtcd, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Restore etcd",
 		Description: "Restores a cluster's etcd from a snapshot and loses what came after.",
 		Routes:      []string{"GET /api/clusters/{namespace}/{name}/etcd-snapshots/{snapshot}/restore-plan", "POST /api/clusters/{namespace}/{name}/etcd-restores"},
@@ -317,19 +339,19 @@ var Actions = []Action{
 		Routes:      []string{"PUT /api/clusters/{namespace}/{name}/machines/{machine}/forgotten"},
 	},
 	{
-		Name: actionAbandon, Category: Destroy, Switch: true, Effect: Loses,
+		Name: ActionAbandon, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Abandon a deletion",
 		Description: "Gives up on a stuck deletion and leaves what it could not remove.",
 		Routes:      []string{"POST /api/clusters/{namespace}/{name}/abandon-deletion"},
 	},
 	{
-		Name: "change_lossy_settings", Category: Destroy, Switch: true, Effect: Loses,
+		Name: ActionLossy, Category: Destroy, Switch: true, Effect: Loses,
 		Title:       "Change lossy settings",
 		Description: "Changes settings that remove a node, a volume or a backup safeguard.",
 		Routes:      []string{patchCluster, putEtcdBackups, "DELETE /api/appliance/etcd-backups"},
 	},
 	{
-		Name: "change_trusted_settings", Category: Trust, Switch: true, Effect: Changes,
+		Name: ActionTrust, Category: Trust, Switch: true, Effect: Changes,
 		Title:       "Change trusted settings",
 		Description: "Changes settings that can run code, weaken a guard or send data elsewhere.",
 		Routes:      []string{patchCluster, "POST /api/clusters/{namespace}/{name}/gitops/trust-host-key"},
@@ -371,7 +393,7 @@ var Actions = []Action{
 		Routes:      []string{"POST /api/templates", "POST /api/templates/refresh", "POST /api/template-builds"},
 	},
 	{
-		Name: actionRollOut, Category: Platform, Switch: true, Effect: Changes,
+		Name: ActionRollOut, Category: Platform, Switch: true, Effect: Changes,
 		Title:       "Roll out template",
 		Description: "Replaces nodes so that they run a newer template.",
 		Routes:      []string{"POST /api/templates/{vmid}/rollout"},

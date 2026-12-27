@@ -38,10 +38,12 @@ var samples = map[string][]string{
 	"remove_nodes": {
 		`{"namespace":"a","cluster":"b","workerPools":{"md-0":1}}`, `{"namespace":"a","cluster":"b","machine":"m"}`,
 	},
-	"create_cluster": {`{"name":"b","class":"kubehenge-talos","version":"v1.34.0","controlPlaneReplicas":3,"workerReplicas":2,
+	"create_cluster": {
+		`{"name":"b","class":"kubehenge-talos","version":"v1.34.0","controlPlaneReplicas":3,"workerReplicas":2,
 		"namespace":"a","workerAutoscaling":{"min":1,"max":3},"variables":{"storage":"local"},"pods":["10.1.0.0/16"],
 		"services":["10.2.0.0/16"],"controlPlaneTimeouts":{"nodeDrainTimeoutSeconds":60},"workerTimeouts":{}}`,
-		`{"spec":"kind: Cluster","withoutSecrets":true}`},
+		`{"spec":"kind: Cluster","withoutSecrets":true}`,
+	},
 	"upgrade_cluster": {`{"namespace":"a","cluster":"b","version":"v1.34.1"}`},
 	"continue_upgrade": {
 		`{"namespace":"a","cluster":"b"}`, `{"namespace":"a","cluster":"b","step":"addon-changes"}`,

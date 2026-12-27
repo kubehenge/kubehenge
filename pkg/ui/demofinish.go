@@ -9,6 +9,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -19,6 +20,11 @@ import (
 
 // demoRunTakes is how long, by the demo's clock, a backup or snapshot asked of the demo runs.
 const demoRunTakes = 5 * time.Second
+
+const (
+	demoBackupItems    = 1180
+	demoBackupKeptDays = 7
+)
 
 // finishingBackups names what the demo's cluster API is asked to make, as a real one does, and
 // completes each backup after demoRunTakes.
@@ -38,26 +44,33 @@ func (f *demoFleet) finishingBackups(dyn *dynamicfake.FakeDynamicClient) {
 			}
 			return false, nil, nil
 		}
-		for name, at := range asked {
-			if a.GetResource().Resource != "backups" || f.current().Sub(at) < demoRunTakes {
-				continue
-			}
-			obj, err := dyn.Tracker().Get(a.GetResource(), provisioner.VeleroNamespace, name)
-			if u, ok := obj.(*unstructured.Unstructured); err == nil && ok {
-				u.Object[statusKey] = demoBackupDone(at, demoRunTakes, 1180)
-				_ = dyn.Tracker().Update(a.GetResource(), u, provisioner.VeleroNamespace)
-			}
-			delete(asked, name)
+		if a.GetResource().Resource == "backups" {
+			f.completeDueBackups(dyn, a.GetResource(), asked)
 		}
 		return false, nil, nil
 	})
+}
+
+// completeDueBackups completes each backup asked for demoRunTakes ago, and forgets it.
+func (f *demoFleet) completeDueBackups(dyn *dynamicfake.FakeDynamicClient, backups schema.GroupVersionResource, asked map[string]time.Time) {
+	for name, at := range asked {
+		if f.current().Sub(at) < demoRunTakes {
+			continue
+		}
+		obj, err := dyn.Tracker().Get(backups, provisioner.VeleroNamespace, name)
+		if u, ok := obj.(*unstructured.Unstructured); err == nil && ok {
+			u.Object[statusKey] = demoBackupDone(at, demoRunTakes, demoBackupItems)
+			_ = dyn.Tracker().Update(backups, u, provisioner.VeleroNamespace)
+		}
+		delete(asked, name)
+	}
 }
 
 // demoBackupDone is the status of a completed backup, kept a week.
 func demoBackupDone(start time.Time, took time.Duration, items int64) map[string]any {
 	return map[string]any{
 		phaseKey: "Completed", "startTimestamp": start.Format(time.RFC3339), "completionTimestamp": start.Add(took).Format(time.RFC3339),
-		"expiration": start.AddDate(0, 0, 7).Format(time.RFC3339),
+		"expiration": start.AddDate(0, 0, demoBackupKeptDays).Format(time.RFC3339),
 		"progress":   map[string]any{"itemsBackedUp": items, "totalItems": items},
 	}
 }
