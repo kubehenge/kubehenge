@@ -1576,7 +1576,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           description: >-
             Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only),
             ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and
-            ICMP echo from anywhere. Off, only the security groups and the ports listed let them in.
+            ICMP echo from anywhere, and on k3s without a load balancer the ports of LoadBalancer
+            Services. Off, only the security groups and the ports listed let them in.
         ports:
           type: array
           maxItems: 32

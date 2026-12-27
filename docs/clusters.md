@@ -155,9 +155,10 @@ The rules apply in this order, and the first that matches decides.
 4. **Security groups.** Groups named under **Firewall security groups**, in their order. A group can drop or narrow anything below, such as the API to one network. Each exists under Datacenter, Firewall, Security Group, or the controller refuses it. Up to 16 groups of 2 to 18 letters, digits, `-` and `_`, the first a letter.
 5. **Load-balancer addresses**, while the serving ports are open. All traffic to the addresses of the [load balancer](#load-balancer).
 6. **Serving ports, from anywhere**, while they are open. The Kubernetes API (6443), ingress (80 and 443), NodePorts (30000 to 32767, TCP and UDP) and ICMP echo of both families. On Talos also Talos's API (50000), which takes only the cluster's client certificates, as the Kubernetes API does.
-7. **Further ports.** `firewall.ports`, such as `tcp/8443` or `udp/4000-4010` in the wizard.
+7. **k3s's Service ports**, while the serving ports are open. On k3s without a [load balancer](#load-balancer), the ports of Services of type `LoadBalancer`, from anywhere. They open and close with the Services, within about a minute.
+8. **Further ports.** `firewall.ports`, such as `tcp/8443` or `udp/4000-4010` in the wizard.
 
-SSH (22) is not among them, so it stays closed unless a group lets it in ([below](#ssh-to-the-nodes)). The NodePort rule covers Kubernetes' default range, since no class sets another. A Service on another port needs it in `firewall.ports`. On k3s without a load balancer, servicelb answers on each node's address, so its ports need opening too.
+SSH (22) is not among them, so it stays closed unless a group lets it in ([below](#ssh-to-the-nodes)). The NodePort rule covers Kubernetes' default range, since no class sets another. A NodePort Service on another port, or an app on the host network, needs its port in `firewall.ports`. On k3s without a load balancer, a `LoadBalancer` Service on port 22 stays closed. So do SCTP ports and Services that name a `loadBalancerClass`.
 
 A new address of the nodes, the management cluster, the appliance, a mesh peer or the load balancer goes into each running VM's `kubehenge` or `kubehenge-lb` IPSet. No node is replaced. When the appliance gets a new address by DHCP, the clusters accept it within a minute. While the controller is away, the IPSets keep what was last written.
 

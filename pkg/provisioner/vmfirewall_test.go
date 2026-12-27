@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,6 +25,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // fakeFWVM is one VM's firewall and configuration as Proxmox VE holds them.
@@ -433,6 +435,59 @@ func (fx *firewallFixture) setCluster(mod func(*clusterv1.Cluster)) {
 	mod(c)
 	if err := fx.kube.Update(fx.t.Context(), c); err != nil {
 		fx.t.Fatal(err)
+	}
+}
+
+// On k3s without a load balancer, the ports of LoadBalancer Services open and close with the
+// Services, stay while the cluster's API does not answer, and never include SSH's.
+func TestVMFirewallFollowsServiceLBPorts(t *testing.T) {
+	t.Parallel()
+	fx := newFWFixture(t, func(c *clusterv1.Cluster) { c.Spec.Topology.ClassRef.Name = "kubehenge-k3s" })
+	fx.vm().guest.Status, fx.vm().guest.Uptime = "running", 3600
+	var down error
+	workload := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		List: func(ctx context.Context, w client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if down != nil {
+				return down
+			}
+			return w.List(ctx, list, opts...)
+		},
+	}).Build()
+	fx.r.Workload = func(context.Context, *clusterv1.Cluster) (client.Reader, bool, error) { return workload, true, nil }
+	fx.mustRun()
+	fx.mustRun()
+
+	web := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "default"},
+		Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeLoadBalancer, Ports: []corev1.ServicePort{
+			{Name: "a", Port: 8443, Protocol: corev1.ProtocolTCP},
+			{Name: "b", Port: 5353, Protocol: corev1.ProtocolUDP},
+			{Name: "ssh", Port: 22, Protocol: corev1.ProtocolTCP},
+		}},
+	}
+	if err := workload.Create(t.Context(), web); err != nil {
+		t.Fatal(err)
+	}
+	open := slices.Concat(servingSums, []string{"in ACCEPT tcp 8443", "in ACCEPT udp 5353"})
+	fx.mustRun()
+	if got := sums(fx.vm().rules); !slices.Equal(got, open) {
+		t.Errorf("rules %q, want %q", got, open)
+	}
+	down = errors.New("connection refused")
+	fx.mustRun()
+	if got := sums(fx.vm().rules); !slices.Equal(got, open) {
+		t.Errorf("rules %q while the API is down, want %q", got, open)
+	}
+	down = nil
+	if err := workload.Delete(t.Context(), web); err != nil {
+		t.Fatal(err)
+	}
+	fx.mustRun()
+	if got := sums(fx.vm().rules); !slices.Equal(got, servingSums) {
+		t.Errorf("rules %q after the Service went, want %q", got, servingSums)
+	}
+	if got := fx.recorded(); len(got) != 0 {
+		t.Errorf("events %q for Services that came and went", got)
 	}
 }
 
