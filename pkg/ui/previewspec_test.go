@@ -31,7 +31,7 @@ func exported(t *testing.T) (*asking, *appliance.Appliance, string) {
 	t.Helper()
 	h := newHarness(t)
 	app, _, _ := managementWithTarget(t, h)
-	a := askingOn(t, h, assist.Approval, createClusterAction)
+	a := askingOn(t, h, assist.Approval, createClusterAction, trustedAction)
 	expect(t, a.admin.do("POST", "/api/clusters", createBody), http.StatusCreated)
 	setUpBackups(t, a.admin)
 	path := "/api/clusters/default/web/credentials/gitops"
@@ -118,6 +118,42 @@ func TestAnAssistantImportsASpecWithFewerBackups(t *testing.T) {
 	shown := fmt.Sprintf("%+v", got.Changes)
 	if !strings.Contains(shown, "backups.retentionDays") || !strings.Contains(shown, "annotated") {
 		t.Errorf("the card shows %s", shown)
+	}
+}
+
+func TestAnAssistantImportsASpecExportedDuringAnEtcdRestore(t *testing.T) {
+	t.Parallel()
+	a, _, spec := exported(t)
+	cluster, _, _ := strings.Cut(spec, "\n---")
+	during := strings.Replace(cluster, "\n  annotations:\n", "\n  annotations:\n"+
+		"    "+provisioner.EtcdRestoreAnnotation+`: '{"snapshot":"web-1"}'`+"\n"+
+		"    "+provisioner.EtcdRestoreStatusAnnotation+`: '{"snapshot":"web-1","paused":true}'`+"\n", 1)
+	during = strings.Replace(during, "\nspec:\n", "\nspec:\n  paused: true\n  clusterNetwork:\n"+
+		"    pods:\n      cidrBlocks: [10.244.0.0/16]\n    services:\n      cidrBlocks: [10.96.0.0/12]\n", 1)
+
+	q, err := a.create(t, specBody(t, map[string]any{"spec": during}))
+	if err != nil || q.State != assist.Waiting {
+		t.Fatalf("%+v %v", q, err)
+	}
+	var got preview
+	if err = json.Unmarshal(q.Preview, &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []previewChange{
+		{Name: "spec.clusterNetwork.pods.cidrBlocks", New: "10.244.0.0/16"},
+		{Name: "spec.clusterNetwork.services.cidrBlocks", New: "10.96.0.0/12"},
+	} {
+		if !slices.Contains(got.Changes, want) {
+			t.Errorf("the card shows %+v, without %+v", got.Changes, want)
+		}
+	}
+	expect(t, a.admin.do("POST", approvePath(q.ID), `{}`), http.StatusOK)
+	made := &clusterv1.Cluster{}
+	if err = a.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "web"}, made); err != nil {
+		t.Fatal(a.state(t, q.ID), err)
+	}
+	if provisioner.RestoreInProgress(made) || made.Annotations[provisioner.EtcdRestoreStatusAnnotation] != "" || made.Spec.Paused != nil {
+		t.Errorf("made with the restore's marks: %v %v", made.Annotations, made.Spec.Paused)
 	}
 }
 

@@ -70,6 +70,12 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 		case change.Action != action:
 			return nil, nil, &previewRefusal{Status: http.StatusConflict, Message: "this is " + change.Action + ": call that tool"}
 		}
+		if ranges, ok := map[string][]string{
+			"spec.clusterNetwork.pods.cidrBlocks":     req.Pods,
+			"spec.clusterNetwork.services.cidrBlocks": req.Services,
+		}[change.Field]; ok {
+			change.Old, change.New = "", strings.Join(ranges, ", ")
+		}
 		p.change(change.Field, change.Old, change.New)
 		if change.Weaker {
 			p.note(warnGuardWeaker, change.Field+" is weaker")
