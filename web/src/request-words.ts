@@ -76,8 +76,10 @@ const backwards: Partial<Record<string, Reverse[]>> = reverses;
 
 /** reverseOf is the way back a request takes, such as lifting a silence. */
 export const reverseOf = (q: AssistantRequest): Reverse | undefined =>
-  backwards[q.action ?? ""]?.find((r) =>
-    q.preview.changes?.some((c) => (r.change === undefined || c.name === r.change) && (c.new ?? "") === r.new),
+  backwards[q.action ?? ""]?.find(
+    (r) =>
+      q.preview.changes?.some((c) => (r.change === undefined || c.name === r.change) && (c.new ?? "") === r.new) ===
+      true,
   );
 
 function wordsOf(q: AssistantRequest): [string, string?] {

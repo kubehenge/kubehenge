@@ -7,12 +7,24 @@ import { consequenceOf } from "./consequences";
 import { buttonWord, delayedWords, headline, started } from "./request-words";
 import type { AssistantRequest, Preview } from "./requests-api";
 
-const constants = new Map([...`${actions}${access}`.matchAll(/(Action\w+)\s*=\s*"(\w+)"/gu)].map((m) => [m[1], m[2]]));
+const constants = new Map(
+  [...`${actions}${access}`.matchAll(/(?<key>Action\w+)\s*=\s*"(?<name>\w+)"/gu)].map((m) => [
+    m.groups?.["key"],
+    m.groups?.["name"],
+  ]),
+);
 
 // Every action that can wait for an approval. A withdrawal never does.
-const changing = [...actions.matchAll(/Name: (?:"(\w+)"|(Action\w+)), Category: \w+,[^\n]*Effect: (?!Reads)\w+/gu)]
-  .map((m) => m[1] ?? constants.get(m[2]) ?? "")
+const changing = [
+  ...actions.matchAll(/Name: (?:"(?<name>\w+)"|(?<key>Action\w+)), Category: \w+,[^\n]*Effect: (?!Reads)\w+/gu),
+]
+  .map((m) => m.groups?.["name"] ?? constants.get(m.groups?.["key"]) ?? "")
   .filter((name) => name !== "withdraw_request");
+
+const listed: Partial<Record<string, { change?: string; new: string; button: string }[]>> = reverses;
+
+// What the way back still warns of.
+const warns: Partial<Record<string, string>> = { change_credential: "What uses it stops working." };
 
 const request = (action: string, preview: Partial<Preview>): AssistantRequest => ({
   id: "r1",
@@ -27,32 +39,40 @@ const request = (action: string, preview: Partial<Preview>): AssistantRequest =>
   preview: { touched: [{ kind: "Machine", name: "web-1" }], ...preview },
 });
 
+const waits = (q: AssistantRequest): string[] =>
+  q.action === "delete_cluster"
+    ? ["Delete now", "Cancel deletion", "Deletes itself in"]
+    : [`${buttonWord(q)} now`, "Cancel", "Runs in"];
+
+const back = changing.flatMap((action) =>
+  (listed[action] ?? []).map((way) => ({
+    action,
+    button: way.button,
+    preview: { changes: [{ name: way.change ?? "a", new: way.new }] },
+  })),
+);
+
+const both = [...changing.map((action) => ({ action, preview: {} })), ...back];
+
 describe("a request's words", () => {
-  it.each(changing)("say which way %s goes", (action) => {
+  it.each(changing)("name %s and its way back", (action) => {
     expect(Object.keys(reverses)).toContain(action);
-    const forward = request(action, {});
-    expect(buttonWord(forward)).not.toBe("Approve");
-    const ways: { change?: string; new: string; button: string }[] = reverses[action as keyof typeof reverses];
-    for (const way of ways) {
-      const back = request(action, { changes: [{ name: way.change ?? "a", new: way.new }] });
-      expect(buttonWord(back)).toBe(way.button);
-      expect(buttonWord(back)).not.toBe(buttonWord(forward));
-      expect(headline(back, [])).not.toBe(headline(forward, []));
-      expect(consequenceOf(back, [])).toBe(action === "change_credential" ? "What uses it stops working." : undefined);
-      expect(started(back)).toBe(false);
-    }
+    expect(buttonWord(request(action, {}))).not.toBe("Approve");
   });
 
-  it.each(changing)("say %s waits, not that it deletes", (action) => {
-    const ways: { change?: string; new: string }[] = reverses[action as keyof typeof reverses] ?? [];
-    for (const changes of [[], ...ways.map((w) => [{ name: w.change ?? "a", new: w.new }])]) {
-      const q = request(action, { changes });
-      expect(delayedWords(q)).toStrictEqual(
-        action === "delete_cluster"
-          ? ["Delete now", "Cancel deletion", "Deletes itself in"]
-          : [`${buttonWord(q)} now`, "Cancel", "Runs in"],
-      );
-    }
+  it.each(back)("say which way $action goes: $button", ({ action, button, preview }) => {
+    const forward = request(action, {});
+    const reversed = request(action, preview);
+    expect(buttonWord(reversed)).toBe(button);
+    expect(buttonWord(reversed)).not.toBe(buttonWord(forward));
+    expect(headline(reversed, [])).not.toBe(headline(forward, []));
+    expect(consequenceOf(reversed, [])).toBe(warns[action]);
+    expect(started(reversed)).toBeFalsy();
+  });
+
+  it.each(both)("say $action waits, not that it deletes", ({ action, preview }) => {
+    const q = request(action, preview);
+    expect(delayedWords(q)).toStrictEqual(waits(q));
   });
 
   it("list no action that is not there", () => {
