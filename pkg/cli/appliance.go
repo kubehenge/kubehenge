@@ -8,10 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -875,34 +873,6 @@ func (o *applianceOptions) get(ctx context.Context, cmd *cobra.Command, s *appli
 	return nil
 }
 
-// secretFrom reads a secret from file, when named, else from the environment variable env.
-func secretFrom(file, env string) (string, error) {
-	if file == "" {
-		return os.Getenv(env), nil
-	}
-	raw, err := readNamedFile(file)
-	if err != nil {
-		return "", err
-	}
-	return string(trimNewline(raw)), nil
-}
-
-// readNamedFile reads a file the person running the command named. Its error names the file once,
-// where the system's own names it twice.
-func readNamedFile(path string) ([]byte, error) {
-	raw, err := os.ReadFile(path) //nolint:gosec // the file the person running the command named
-	var pathErr *fs.PathError
-	switch {
-	case err == nil:
-		return raw, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("%s does not exist. Give the path of an existing file", path)
-	case errors.As(err, &pathErr):
-		return nil, fmt.Errorf("reading %s: %w", path, pathErr.Err)
-	}
-	return nil, fmt.Errorf("reading %s: %w", path, err)
-}
-
 // retryPoll asks again after a failed poll, as a restarting interface or a proxy's 502 fails one.
 // It returns the last failure, at once when ctx has ended.
 func retryPoll(ctx context.Context, poll func() error) error {
@@ -941,13 +911,6 @@ func row(t *tabwriter.Writer, cells ...string) {
 
 func flush(t *tabwriter.Writer) error {
 	if err := t.Flush(); err != nil {
-		return fmt.Errorf("writing the answer: %w", err)
-	}
-	return nil
-}
-
-func say(cmd *cobra.Command, line string) error {
-	if _, err := fmt.Fprintln(cmd.OutOrStdout(), line); err != nil {
 		return fmt.Errorf("writing the answer: %w", err)
 	}
 	return nil

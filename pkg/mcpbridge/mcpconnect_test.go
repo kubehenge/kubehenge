@@ -1,4 +1,4 @@
-package cli
+package mcpbridge
 
 import (
 	"context"
@@ -191,11 +191,11 @@ func (f *fakeAppliance) served() string {
 
 func connectContext(t *testing.T, loginFile string, open func(string) error) context.Context {
 	t.Helper()
-	trust := interfaceTrust{
-		systemRoots:   func() (*x509.CertPool, error) { return x509.NewCertPool(), nil },
-		installerCert: filepath.Join(t.TempDir(), "none"),
+	trust := Trust{
+		SystemRoots:   func() (*x509.CertPool, error) { return x509.NewCertPool(), nil },
+		InstallerCert: filepath.Join(t.TempDir(), "none"),
 	}
-	ctx := context.WithValue(context.WithValue(t.Context(), loginFileKey{}, loginFile), trustKey{}, trust)
+	ctx := context.WithValue(context.WithValue(t.Context(), FileKey{}, loginFile), TrustKey{}, trust)
 	return context.WithValue(ctx, openerKey{}, open)
 }
 
@@ -206,7 +206,7 @@ func runConnect(ctx context.Context, t *testing.T, args ...string) (string, erro
 	root.SetOut(&out)
 	root.SetErr(io.Discard)
 	root.SetArgs(append([]string{"mcp", "connect"}, args...))
-	err := Execute(ctx, root)
+	err := root.ExecuteContext(ctx)
 	return out.String(), err
 }
 
@@ -334,8 +334,8 @@ func TestMCPConnectAsksAboutAReverseProxy(t *testing.T) {
 func TestMCPConnectToolSignsInFromTheChat(t *testing.T) {
 	t.Parallel()
 	f := newFakeAppliance(t)
-	trust := interfaceTrust{
-		systemRoots: func() (*x509.CertPool, error) {
+	trust := Trust{
+		SystemRoots: func() (*x509.CertPool, error) {
 			pool := x509.NewCertPool()
 			pool.AddCert(f.srv.Certificate())
 			parsed, err := x509.ParseCertificate(f.cert.Certificate[0])
@@ -344,9 +344,9 @@ func TestMCPConnectToolSignsInFromTheChat(t *testing.T) {
 			}
 			return pool, err
 		},
-		installerCert: filepath.Join(t.TempDir(), "none"),
+		InstallerCert: filepath.Join(t.TempDir(), "none"),
 	}
-	ctx := context.WithValue(context.WithValue(t.Context(), loginFileKey{}, filepath.Join(t.TempDir(), "login.json")), trustKey{}, trust)
+	ctx := context.WithValue(context.WithValue(t.Context(), FileKey{}, filepath.Join(t.TempDir(), "login.json")), TrustKey{}, trust)
 	ctx = context.WithValue(ctx, openerKey{}, f.person(func() string { return "proxied" }))
 	run := startMCPIn(ctx, t, f.srv.URL)
 	run.send(`{"jsonrpc":"2.0","id":1,"method":"` + mcpInitialize + `","params":{"protocolVersion":"2025-11-25"}}`)
@@ -549,7 +549,7 @@ func TestMCPSignInProcess(t *testing.T) {
 	ctx := connectContext(t, args[0], func(string) error { return nil })
 	root := NewRoot()
 	root.SetArgs(args[1:])
-	if err := Execute(ctx, root); err != nil {
+	if err := root.ExecuteContext(ctx); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -582,7 +582,7 @@ func TestMCPConnectReturnsAtOnceForAnAssistant(t *testing.T) {
 			_ = read.Close()
 			said <- string(raw)
 		}()
-		err = Execute(ctx, root)
+		err = root.ExecuteContext(ctx)
 		_ = write.Close()
 		return <-said, err
 	}

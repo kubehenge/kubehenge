@@ -8,8 +8,8 @@
 #
 # An archive's SBOM has to list every file in it with its SHA-256, every module each of its Go
 # binaries records, the interface's packages at the versions its lock file holds, and the OpenTofu
-# providers at the versions the module's lock file holds. The command line's archives share one SBOM,
-# held to the same but for the providers. An image's has to list the Go module its program is built
+# providers at the versions the module's lock file holds. The command line's archives and MCP bundle
+# share one SBOM, held to the same but for the providers. An image's has to list the Go module its program is built
 # from and the base image's Debian packages.
 set -eu
 
@@ -44,7 +44,7 @@ need() {
 unpack() {
     mkdir -p "${work}/in/${2-}"
     case $1 in
-        *.zip)
+        *.zip | *.mcpb)
             unzip -q "$1" -d "${work}/in/${2-}"
             unzip -Z1 "$1" > "${work}/list"
             ;;
@@ -115,12 +115,18 @@ case $1 in
     client)
         version=$2 out=$3
         shift 3
+        binaries=$#
         for archive; do
             name=${archive##*/}
             name=${name%.zip}
             unpack "${archive}" "${name%.tar.gz}"
+            case ${archive} in
+                # One per system in the MCP bundle, where each other archive holds one.
+                *.mcpb) binaries=$((binaries - 1 + $(grep -c '^server/kubehenge' "${work}/list"))) ;;
+                *) ;;
+            esac
         done
-        describe "${version}" "${out}" $#
+        describe "${version}" "${out}" "${binaries}"
         ;;
     image)
         ref=$2 main=$3 sbom=$4

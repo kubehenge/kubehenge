@@ -1,4 +1,4 @@
-package cli
+package mcpbridge
 
 import (
 	"bytes"
@@ -26,21 +26,24 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/gofrs/flock"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 
-	"github.com/kubehenge/kubehenge/pkg/appliance"
-	kmcp "github.com/kubehenge/kubehenge/pkg/mcp"
+	"github.com/kubehenge/kubehenge/pkg/atomicfile"
+	"github.com/kubehenge/kubehenge/pkg/certfiles"
+	"github.com/kubehenge/kubehenge/pkg/mcp/guide"
 )
 
 const (
+	storeMode        = 0o600
 	connectTool      = "connect"
 	defaultAssistant = "AI assistant"
 	signInLifetime   = 20 * time.Minute
 	refreshEarly     = time.Minute
-	refreshLimit     = 2 * interfaceTimeout
+	refreshLimit     = 2 * Timeout
 	retryGrowth      = 2
 	lockPause        = 20 * time.Millisecond
 	proofPath        = "/oauth/proof"
@@ -122,7 +125,7 @@ func (b *mcpBridge) trust(client *http.Client, host string) error {
 		if len(cs.PeerCertificates) == 0 {
 			return errors.New("the appliance presented no certificate")
 		}
-		seen := appliance.Fingerprint(cs.PeerCertificates[0])
+		seen := certfiles.Fingerprint(cs.PeerCertificates[0])
 		b.mu.Lock()
 		pin := b.pin
 		b.mu.Unlock()
@@ -165,7 +168,7 @@ func (b *mcpBridge) entry() string { return b.base + " " + b.client }
 func (b *mcpBridge) loadAll() (map[string]mcpConnection, error) {
 	all := map[string]mcpConnection{}
 	var raw []byte
-	err := whileHeld(func() error {
+	err := WhileHeld(func() error {
 		var readErr error
 		if raw, readErr = os.ReadFile(b.store); readErr != nil {
 			return fmt.Errorf("reading the connections: %w", readErr)
@@ -185,7 +188,7 @@ func (b *mcpBridge) loadAll() (map[string]mcpConnection, error) {
 }
 
 func (b *mcpBridge) update(ctx context.Context, change func(*mcpConnection) error) error {
-	if err := os.MkdirAll(filepath.Dir(b.store), loginDirMode); err != nil {
+	if err := os.MkdirAll(filepath.Dir(b.store), DirMode); err != nil {
 		return fmt.Errorf("keeping the connection: %w", err)
 	}
 	lock := flock.New(b.store + ".lock")
@@ -206,7 +209,7 @@ func (b *mcpBridge) update(ctx context.Context, change func(*mcpConnection) erro
 	if err != nil {
 		return fmt.Errorf("keeping the connection: %w", err)
 	}
-	return whileHeld(func() error { return appliance.WriteFileAtomic(b.store, raw) })
+	return WhileHeld(func() error { return atomicfile.Write(b.store, bytes.NewReader(raw), storeMode) })
 }
 
 func (b *mcpBridge) bearer(ctx context.Context, stale string) (string, error) {
@@ -263,7 +266,7 @@ func (b *mcpBridge) grant(ctx context.Context, c *mcpConnection, form url.Values
 }
 
 func (b *mcpBridge) ask(ctx context.Context, client *http.Client, path, kind, body string, into any) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, interfaceTimeout)
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.base+path, strings.NewReader(body))
 	if err != nil {
@@ -275,14 +278,14 @@ func (b *mcpBridge) ask(ctx context.Context, client *http.Client, path, kind, bo
 		return 0, fmt.Errorf("reaching the appliance: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxInterfaceAnswer)).Decode(into); err != nil && res.StatusCode < http.StatusMultipleChoices {
+	if err := json.NewDecoder(io.LimitReader(res.Body, MaxAnswer)).Decode(into); err != nil && res.StatusCode < http.StatusMultipleChoices {
 		return res.StatusCode, fmt.Errorf("the appliance's answer to %s: %w", path, err)
 	}
 	return res.StatusCode, nil
 }
 
 func (b *mcpBridge) reach(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, interfaceTimeout)
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.base+"/.well-known/oauth-authorization-server", http.NoBody)
 	if err != nil {
@@ -356,7 +359,7 @@ func (b *mcpBridge) prove(ctx context.Context, seen, secret string) (bool, error
 	only := transport.Clone()
 	defer only.CloseIdleConnections()
 	only.TLSClientConfig.VerifyConnection = func(cs tls.ConnectionState) error {
-		if len(cs.PeerCertificates) == 0 || appliance.Fingerprint(cs.PeerCertificates[0]) != seen {
+		if len(cs.PeerCertificates) == 0 || certfiles.Fingerprint(cs.PeerCertificates[0]) != seen {
 			return errors.New("the certificate changed again")
 		}
 		return nil
@@ -433,7 +436,7 @@ func (b *mcpBridge) signIn(ctx context.Context) (*mcpSignIn, error) {
 	}.Encode()}
 	answered := make(chan error, 1)
 	var once sync.Once
-	server := &http.Server{ReadHeaderTimeout: interfaceTimeout, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := &http.Server{ReadHeaderTimeout: Timeout, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if r.URL.Path != "/callback" || q.Get("state") != state {
 			http.NotFound(w, r)
@@ -745,14 +748,14 @@ func (b *mcpBridge) handshake(ctx context.Context, m *mcpMessage) error {
 	b.mu.Lock()
 	b.version = version
 	b.mu.Unlock()
-	instructions := kmcp.Instructions
+	instructions := guide.Instructions
 	if c, err := b.load(); b.key == "" && (err != nil || c.Access == "") {
 		instructions += "\nNot connected yet: call connect.\n"
 	}
 	return b.answer(ctx, m.ID, map[string]any{
 		"protocolVersion": version,
 		"capabilities":    map[string]any{mcpTools: map[string]any{"listChanged": true}},
-		"serverInfo":      map[string]any{"name": "kubehenge", versionFlag: "1"},
+		"serverInfo":      map[string]any{"name": "kubehenge", "version": "1"},
 		"instructions":    instructions,
 	})
 }
@@ -866,7 +869,7 @@ returns at once and the sign-in finishes in the background.
 
 The address is URL, else the one kubehenge login saved.`,
 		Example: `  kubehenge mcp connect https://kubehenge.example.org --client "Claude Code"`,
-		Args:    argsSay(cobra.MaximumNArgs(1), "give one address at most"),
+		Args:    ArgsSay(cobra.MaximumNArgs(1), "give one address at most"),
 		RunE:    c.run,
 	}
 	c.options.add(cmd)
@@ -896,9 +899,9 @@ func (c *mcpConnect) run(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		if ok, _ := b.connected(ctx); ok {
-			return say(cmd, "Connected. Now "+add)
+			return Say(cmd, "Connected. Now "+add)
 		}
-		if f, ok := cmd.OutOrStdout().(*os.File); ok && !isTerminal(f) {
+		if f, ok := cmd.OutOrStdout().(*os.File); ok && !term.IsTerminal(f.Fd()) {
 			return c.leaveWaiting(ctx, cmd, b, args, "The sign-in finishes in the background. Now "+add+
 				" To check the sign-in, run: "+again)
 		}
@@ -909,7 +912,7 @@ func (c *mcpConnect) run(cmd *cobra.Command, args []string) error {
 	}
 	link := "Sign in and press Connect:\n" + s.link +
 		"\nA browser opens by itself where there is one. If this computer has none, " + keyWay(b.base) + "."
-	if err := say(cmd, link); err != nil {
+	if err := Say(cmd, link); err != nil {
 		return err
 	}
 	if child {
@@ -921,7 +924,7 @@ func (c *mcpConnect) run(cmd *cobra.Command, args []string) error {
 	<-s.done
 	switch {
 	case s.err == nil:
-		return say(cmd, "Connected. Now "+add)
+		return Say(cmd, "Connected. Now "+add)
 	case child:
 		return b.update(ctx, func(kept *mcpConnection) error { kept.Failed = failureOf(s.err); return nil })
 	}
@@ -959,7 +962,7 @@ func (c *mcpConnect) leaveWaiting(ctx context.Context, cmd *cobra.Command, b *mc
 	if err != nil {
 		return err
 	}
-	return say(cmd, text+then)
+	return Say(cmd, text+then)
 }
 
 func failureOf(err error) string {

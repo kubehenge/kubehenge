@@ -176,7 +176,7 @@ func loggedIn(t *testing.T, url, token string) context.Context {
 	t.Helper()
 	ctx := context.WithValue(t.Context(), loginFileKey{}, filepath.Join(t.TempDir(), "login.json"))
 	if token != "" {
-		if err := (&login{URL: url, Token: token}).save(ctx); err != nil {
+		if err := (&login{URL: url, Token: token}).Save(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}

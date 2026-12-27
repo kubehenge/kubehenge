@@ -567,7 +567,7 @@ func TestARunningCommandKeepsItsTrust(t *testing.T) {
 	}
 	other := expiredCertificate(t)
 	l.CA, l.CAFile = "", writeTemp(t, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: other.Certificate[0]})))
-	if err = l.save(ctx); err != nil {
+	if err = l.Save(ctx); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -735,7 +735,7 @@ func TestALoginIsReadWholeWhileAnotherIsSaved(t *testing.T) {
 		{URL: "https://kubehenge.example.org", Token: "dev@pve!ci=" + strings.Repeat("0123456789abcdef", 64)},
 		{URL: "https://k.example", Cookie: "c", Value: "v", CSRF: "x"},
 	}
-	if err := logins[0].save(ctx); err != nil {
+	if err := logins[0].Save(ctx); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -758,7 +758,7 @@ func TestALoginIsReadWholeWhileAnotherIsSaved(t *testing.T) {
 			return
 		default:
 		}
-		if err := logins[i%2].save(ctx); err != nil {
+		if err := logins[i%2].Save(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -769,7 +769,7 @@ func (f *fakeInterface) envContext() context.Context {
 	f.t.Helper()
 	pool := x509.NewCertPool()
 	pool.AddCert(f.srv.Certificate())
-	trust := interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return pool, nil }}
+	trust := interfaceTrust{SystemRoots: func() (*x509.CertPool, error) { return pool, nil }}
 	ctx := context.WithValue(f.t.Context(), trustKey{}, trust)
 	return context.WithValue(ctx, loginFileKey{}, f.loginFile)
 }
@@ -798,7 +798,7 @@ func TestTheEnvironmentBeatsTheLoginFile(t *testing.T) {
 	f := newFakeInterface(t)
 	f.token = "dev@pve!ci=secret"
 	other := newFakeInterface(t)
-	if err := (&login{URL: other.srv.URL, Token: f.token + "x"}).save(f.envContext()); err != nil {
+	if err := (&login{URL: other.srv.URL, Token: f.token + "x"}).Save(f.envContext()); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("KUBEHENGE_URL", f.srv.URL)
@@ -828,7 +828,7 @@ func TestTheTokenAloneUsesTheLoginFile(t *testing.T) {
 	t.Setenv("KUBEHENGE_URL", "")
 	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", "other@pve!ci=secret")
 	f.token = "dev@pve!ci=secret"
-	if err := (&login{URL: f.srv.URL, Token: f.token}).save(f.envContext()); err != nil {
+	if err := (&login{URL: f.srv.URL, Token: f.token}).Save(f.envContext()); err != nil {
 		t.Fatal(err)
 	}
 	c, err := openInterface(f.envContext())
@@ -847,7 +847,7 @@ func TestTheEnvironmentTakesItsCAFromKubehengeCA(t *testing.T) {
 	t.Setenv("KUBEHENGE_URL", f.srv.URL)
 	t.Setenv("KUBEHENGE_PROXMOX_TOKEN", f.token)
 	t.Setenv("KUBEHENGE_CA", f.certFile())
-	ctx := context.WithValue(f.t.Context(), trustKey{}, interfaceTrust{systemRoots: func() (*x509.CertPool, error) { return x509.NewCertPool(), nil }})
+	ctx := context.WithValue(f.t.Context(), trustKey{}, interfaceTrust{SystemRoots: func() (*x509.CertPool, error) { return x509.NewCertPool(), nil }})
 	if _, err := openInterface(ctx); err != nil {
 		t.Errorf("a sign-in trusting only KUBEHENGE_CA: %v", err)
 	}

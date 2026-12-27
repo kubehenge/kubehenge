@@ -1,0 +1,61 @@
+{
+  "manifest_version": "0.3",
+  "name": "kubehenge",
+  "display_name": "Kubehenge",
+  "version": "0.0.0",
+  "description": "Kubernetes clusters on Proxmox VE, through your Kubehenge appliance.",
+  "author": {
+    "name": "Kubehenge",
+    "url": "https://kubehenge.dev"
+  },
+  "homepage": "https://kubehenge.dev",
+  "documentation": "https://kubehenge.dev/assistants",
+  "license": "Apache-2.0",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/launch.sh",
+    "mcp_config": {
+      "command": "/bin/sh",
+      "args": [
+        "${__dirname}/server/launch.sh",
+        "mcp",
+        "${user_config.address}",
+        "--client",
+        "Claude Desktop"
+      ],
+      "platform_overrides": {
+        "win32": {
+          "command": "${__dirname}/server/kubehenge.exe",
+          "args": [
+            "mcp",
+            "${user_config.address}",
+            "--client",
+            "Claude Desktop"
+          ]
+        }
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "connect",
+      "description": "Sign in to your appliance"
+    }
+  ],
+  "tools_generated": true,
+  "user_config": {
+    "address": {
+      "type": "string",
+      "title": "Appliance address",
+      "description": "Such as https://kubehenge.example.org",
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ]
+  }
+}
