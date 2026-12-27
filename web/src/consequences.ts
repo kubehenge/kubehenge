@@ -1,6 +1,7 @@
 import { backupDeleted } from "./backup-runs";
 import { blockOf } from "./blocked";
 import { effects, scaledText } from "./plan-rows";
+import { reverseOf } from "./request-words";
 import type { AssistantRequest, Preview } from "./requests-api";
 import type { Cluster } from "./types";
 
@@ -112,6 +113,9 @@ const fixed: Partial<Record<string, string>> = {
 /** consequenceOf is what approving a request does, where its dialog has a sentence for it. */
 export function consequenceOf(q: AssistantRequest, clusters: Cluster[]): string | undefined {
   const cluster = clusters.find((c) => q.clusters?.includes(`${c.namespace}/${c.name}`) === true);
+  if (reverseOf(q) !== undefined) {
+    return applianceConsequence(q);
+  }
   switch (q.action ?? "") {
     case "upgrade_cluster": {
       return cluster?.distribution === "talos" ? upgradedInPlace : machinesConsequence(q.preview);

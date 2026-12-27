@@ -111,7 +111,9 @@ func (s *Server) previewUpgradeSettings(ctx context.Context, u user, req Upgrade
 	p := &preview{}
 	p.readValue("Appliance part", "upgrade settings", was)
 	p.touch("Appliance part", "upgrade settings")
-	p.change("policy", string(was.Policy), string(req.Policy))
+	if was.Policy != req.Policy {
+		p.change("policy", string(was.Policy), string(req.Policy))
+	}
 	p.change("hour", strconv.Itoa(was.Hour), strconv.Itoa(req.Hour))
 	p.change("time zone", was.TimeZone, req.TimeZone)
 	wider := []release.Policy{release.PolicyOff, release.PolicyPatch, release.PolicyMinor}
@@ -392,6 +394,7 @@ func (s *Server) previewRemovePin(ctx context.Context, u user, version string) (
 		return nil, no
 	}
 	p.touch("Release pin", version)
+	p.change("release pin", version, "removed")
 	return p.done()
 }
 
@@ -431,7 +434,7 @@ func (s *Server) previewStopManagementBackups(ctx context.Context, u user) (*pre
 			return !refuse(w, appliance.ErrNoEtcdBackups.Error())
 		}
 		p.readValue("Appliance part", "etcd backups", settings)
-		p.change("management cluster backups", settings.Target, "off")
+		p.change("management cluster backups", settings.Target, switchedOff)
 		return true
 	})
 	if no != nil {
@@ -464,5 +467,5 @@ func (s *Server) previewStopUnattended(ctx context.Context, u user) (*preview, *
 }
 
 func onOff(on bool) string {
-	return map[bool]string{true: "on", false: "off"}[on]
+	return map[bool]string{true: "on", false: switchedOff}[on]
 }

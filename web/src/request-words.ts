@@ -1,3 +1,4 @@
+import reverses from "../../pkg/assist/reverses.json";
 import { approved, toDecide, type AssistantRequest, type RequestState, type Thing } from "./requests-api";
 import type { ClusterRef } from "./types";
 import { age, filled } from "./ui";
@@ -31,6 +32,7 @@ const actions: Record<string, [string, string?]> = {
   delete_cluster: ["Delete cluster", "Delete cluster {cluster}"],
   delete_template: ["Delete template"],
   forget_machine: ["Forget machine", "Forget {Machine}"],
+  pause_or_resume_cluster: ["Pause cluster", "Pause {cluster}"],
   reboot_machine: ["Reboot machine", "Reboot {Machine}"],
   recover_management_cluster: ["Recover cluster", "Recover the management cluster"],
   remove_management_cluster: ["Remove cluster", "Remove the management cluster"],
@@ -42,6 +44,7 @@ const actions: Record<string, [string, string?]> = {
   roll_out_template: ["Roll out template"],
   rotate_deploy_key: ["Rotate key"],
   set_appliance_upgrades: ["Save schedule"],
+  set_release_pin: ["Pin release", "Pin a release"],
   silence_alerts: ["Silence alerts", "Silence alerts of {cluster}"],
   snapshot_management_cluster: ["Take snapshot"],
   take_etcd_snapshot: ["Take snapshot", "Take an etcd snapshot of {cluster}"],
@@ -62,21 +65,42 @@ const narrowed: Partial<Record<string, [string, string]>> = {
   "set_appliance_upgrades token": ["Replace token", "Replace the upgrade token"],
 };
 
+interface Reverse {
+  change?: string;
+  new: string;
+  button: string;
+  title: string;
+}
+
+const backwards: Partial<Record<string, Reverse[]>> = reverses;
+
+/** reverseOf is the way back a request takes, such as lifting a silence. */
+export const reverseOf = (q: AssistantRequest): Reverse | undefined =>
+  backwards[q.action ?? ""]?.find(
+    (r) =>
+      q.preview.changes?.some((c) => (r.change === undefined || c.name === r.change) && (c.new ?? "") === r.new) ===
+      true,
+  );
+
 function wordsOf(q: AssistantRequest): [string, string?] {
-  if (q.action === "cordon_machine" && changed(q, "cordoned") === "false") {
-    return ["Uncordon machine", "Uncordon {Machine}"];
+  const back = reverseOf(q);
+  if (back !== undefined) {
+    return [back.button, back.title];
   }
   const only = q.preview.changes?.length === 1 ? q.preview.changes[0]?.name : undefined;
   if (q.action === "change_management_cluster" && only === "proxmox.token") {
     return ["Change token", "Change the Proxmox VE API token"];
   }
-  if (q.action === "change_credential" && changed(q, q.preview.changes?.[0]?.name ?? "") === "removed") {
-    return ["Remove credential", "Remove a credential"];
-  }
   return narrowed[`${q.action ?? ""} ${only ?? ""}`] ?? actions[q.action ?? ""] ?? ["Approve"];
 }
 
 export const buttonWord = (q: AssistantRequest): string => wordsOf(q)[0];
+
+/** delayedWords are a delayed request's run button, its cancel button and what its countdown says. */
+export const delayedWords = (q: AssistantRequest): [string, string, string] =>
+  q.action === "delete_cluster"
+    ? ["Delete now", "Cancel deletion", "Deletes itself in"]
+    : [`${buttonWord(q)} now`, "Cancel", "Runs in"];
 
 export function headline(q: AssistantRequest, clusters: ClusterRef[]): string {
   const names = (q.clusters ?? []).map((ref) => clusterWord(ref, clusters)).join(", ");
@@ -142,7 +166,9 @@ const goingOn = new Set([
 
 /** started tells whether a finished request only started what the cluster is still doing. */
 export const started = (q: AssistantRequest): boolean =>
-  q.state === "done" && (goingOn.has(q.action ?? "") || (q.preview.effect ?? "none") !== "none");
+  q.state === "done" &&
+  reverseOf(q) === undefined &&
+  (goingOn.has(q.action ?? "") || (q.preview.effect ?? "none") !== "none");
 
 /** standingOf is where a request stands, in a word. */
 export function standingOf(q: AssistantRequest): (typeof states)[RequestState] {

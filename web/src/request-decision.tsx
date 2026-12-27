@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type JSX, type SetStateAction, type SyntheticEvent } from "react";
 
 import { GateButton, Reason, Submit } from "./blocked";
-import { buttonWord, destroys, mayStayEmpty, refsWord, secretWords, upgradeRisk } from "./request-words";
+import { buttonWord, delayedWords, destroys, mayStayEmpty, refsWord, secretWords, upgradeRisk } from "./request-words";
 import type { AssistantRequest, Decision } from "./requests-api";
 import { Field, filled, sentence } from "./ui";
 
@@ -88,7 +88,8 @@ export function RequestDecision({
   const delayed = q.state === "delayed";
   const risky = upgradeRisk(q);
   const own = risky ? "Upgrade anyway" : buttonWord(q);
-  const word = delayed ? "Delete now" : own;
+  const [now, cancel] = delayedWords(q);
+  const word = delayed ? now : own;
   const kind = destroys(q) || risky ? "request-go primary danger" : "request-go primary";
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
@@ -143,7 +144,7 @@ export function RequestDecision({
           </>
         )}
         <button className="request-no" type="button" disabled={busy} onClick={() => onRefuse({ confirm: "", note })}>
-          {delayed ? "Cancel deletion" : "Refuse"}
+          {delayed ? cancel : "Refuse"}
         </button>
       </div>
     </form>

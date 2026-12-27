@@ -130,11 +130,12 @@ func (s *Server) replaceEarlier(ctx context.Context, made *assist.Grant) {
 			json.Unmarshal(g.Tokens, &t) != nil || t.Refresh == "" {
 			continue
 		}
-		if _, err = s.grants.End(ctx, g.ID); endingError(err) != nil {
+		_, err = s.grants.End(ctx, g.ID)
+		if err = endingError(err); err != nil {
 			break
 		}
 	}
-	if endingError(err) != nil {
+	if err = endingError(err); err != nil {
 		s.Log.WarnContext(ctx, "assistants: ending the connection replaced", "error", err)
 	}
 }

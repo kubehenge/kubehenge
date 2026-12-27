@@ -44,6 +44,24 @@ type requestPreview struct {
 	Kept     []requestThing   `json:"kept"`
 	Changes  []requestChange  `json:"changes"`
 	Warnings []requestWarning `json:"warnings"`
+	Effect   string           `json:"effect"`
+	Replaced int              `json:"replaced"`
+}
+
+// machines says what a change does to a cluster's machines, empty where the preview does not.
+func (p *requestPreview) machines() string {
+	which := map[string]string{"control-plane": "control planes", "workers": "workers", "all": "machines"}[p.Effect]
+	switch {
+	case p.Effect == "none":
+		return "Replaces none"
+	case p.Effect == "scales":
+		return "Adds or removes"
+	case which == "":
+		return ""
+	case p.Replaced > 0:
+		return fmt.Sprintf("Replaces %d %s one by one", p.Replaced, which)
+	}
+	return "Replaces " + which + " one by one"
 }
 
 type requestChange struct {
@@ -267,6 +285,9 @@ func printRequest(cmd *cobra.Command, q *assistantRequest) error {
 		}
 	}
 	things("Lost", p.Lost)
+	if m := p.machines(); m != "" {
+		lines = append(lines, "Machines: "+m)
+	}
 	for _, ch := range p.Changes {
 		lines = append(lines, fmt.Sprintf("Change: %s %s to %s", ch.Name, orNone(ch.Old), orNone(ch.New)))
 	}

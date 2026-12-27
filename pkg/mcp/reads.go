@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/redact"
@@ -110,7 +112,7 @@ var reads = map[string][]view{
 		{name: "cluster", path: clusterPath, spec: clusterSpec},
 		{name: "gitops_key", path: clusterPath + "/gitops/key", spec: "deployKey deployKeyFingerprint state ~problem"},
 		{name: "ingress_ca", path: clusterPath + "/certificates/ca", spec: keyCertificate + "!", plainText: true},
-		{name: "spec", path: clusterPath + "/spec", spec: "spec", plainText: true},
+		{name: "spec", path: clusterPath + "/spec", spec: "spec!", plainText: true, prepare: shownSpec},
 	},
 	"check_cluster_health": {
 		{name: "cluster", path: clusterPath + "/health", spec: healthSpec},
@@ -509,9 +511,12 @@ func choose(views []view, args arguments) (*view, error) {
 		if named != "" && v.name != named || named == "" && v.link {
 			continue
 		}
-		missing = slices.DeleteFunc(v.required(), func(name string) bool { _, given := args[name]; return given })
-		if len(missing) == 0 {
+		need := slices.DeleteFunc(v.required(), func(name string) bool { _, given := args[name]; return given })
+		if len(need) == 0 {
 			return v, nil
+		}
+		if missing == nil {
+			missing = need
 		}
 		if named != "" {
 			break
@@ -833,6 +838,40 @@ func offActions(g *assist.Grant) []string {
 	return off
 }
 
+// specDocuments are a spec's YAML documents, without the comments that open it.
+func specDocuments(spec string) (string, []string) {
+	var head strings.Builder
+	for strings.HasPrefix(spec, "#") {
+		line, rest, _ := strings.Cut(spec, "\n")
+		head.WriteString(line + "\n")
+		spec = rest
+	}
+	return head.String(), strings.Split(spec, "\n---\n")
+}
+
+// shownSpec hides the secrets in a spec. A document without one stays as it was written, so that it
+// can be sent back.
+func shownSpec(answer map[string]any) {
+	head, documents := specDocuments(asType[string](answer[argSpec]))
+	for i, document := range documents {
+		var object map[string]any
+		if err := yaml.Unmarshal([]byte(document), &object); err != nil {
+			documents[i] = redact.Text(document)
+			continue
+		}
+		hiddenIn := masked("", object, func(s string) string { return s })
+		if reflect.DeepEqual(hiddenIn, any(object)) {
+			continue
+		}
+		raw, err := yaml.Marshal(hiddenIn)
+		if err != nil {
+			raw = []byte(redact.Text(document))
+		}
+		documents[i] = string(raw)
+	}
+	answer[argSpec] = head + strings.Join(documents, "\n---\n")
+}
+
 // field is one allow-listed field of a view's spec, answered under as.
 type field struct {
 	name, as                  string
@@ -922,7 +961,7 @@ func (c *collected) value(f *field, value any, at string) (any, bool) {
 // notShown stands where a secret is saved.
 const notShown = "set, not shown"
 
-func shownObject(parent string, v map[string]any) map[string]any {
+func maskedObject(parent string, v map[string]any, told func(string) string) map[string]any {
 	out := map[string]any{}
 	for k, val := range v {
 		switch name, named := v["name"].(string); {
@@ -933,39 +972,42 @@ func shownObject(parent string, v map[string]any) map[string]any {
 			}
 		// A node's argument carries its name beside its value.
 		case named && k == "value":
-			out[k] = shown(name, val)
+			out[k] = masked(name, val, told)
 		// The audit webhook's secret is its Secret's name.
 		case parent == "auditWebhook" && k == "secret":
 			out[k] = val
 		default:
-			out[k] = shown(k, val)
+			out[k] = masked(k, val, told)
 		}
 	}
 	return out
 }
 
-// shown is all of a setting, each secret in it named and not shown.
-func shown(key string, value any) any {
+// shown is all of a setting, each secret in it named and not shown, each certificate by its holder.
+func shown(key string, value any) any { return masked(key, value, certificates) }
+
+// masked is a value with each secret in it named and not shown, its other texts as told has them.
+func masked(key string, value any, told func(string) string) any {
 	switch v := value.(type) {
 	case map[string]any:
-		return shownObject(key, v)
+		return maskedObject(key, v, told)
 	case []any:
 		list := make([]any, len(v))
 		for i := range v {
-			list[i] = shown(key, v[i])
+			list[i] = masked(key, v[i], told)
 		}
 		return list
 	case string:
-		text := certificates(plain(v))
-		// These settings hold a Secret's name.
-		if key == "tlsSecret" || key == "existingSecret" {
+		text := told(plain(v))
+		// These hold Secrets' names.
+		if key == "tlsSecret" || key == "existingSecret" || key == "kubehenge.dev/removed-credentials" {
 			return redact.Text(text)
 		}
-		masked := redact.Field(key, text)
-		if masked == redact.Mark {
+		out := redact.Field(key, text)
+		if out == redact.Mark {
 			return notShown
 		}
-		return masked
+		return out
 	}
 	return value
 }
@@ -1282,13 +1324,22 @@ func whenDone(action string) string {
 	case "snapshot_management_cluster":
 		watch = "list_backups view management"
 	case "build_template":
-		watch = "list_templates view builds"
+		watch = "get_history view runs and list_templates view builds"
 	case "upgrade_appliance":
 		watch = "get_appliance view upgrades"
 	case assist.ActionCreate, assist.ActionUpgrade, assist.ActionContinue, assist.ActionAdd, assist.ActionRemove, "reboot_machine",
 		assist.ActionReplace, assist.ActionDelete, "recover_control_plane", assist.ActionSettings, assist.ActionLossy,
 		assist.ActionTrust:
 		watch = "get_history view runs"
+	case assist.ActionDefrag:
+		watch = "get_history view events"
+	case assist.ActionAbandon, assist.ActionRollOut, "forget_machine":
+		watch = "get_cluster"
+	case "change_certificate":
+		watch = "get_appliance view certificate"
+	// Not get_history, which needs the management cluster these change.
+	case toolManagement, "remove_management_cluster", "recover_management_cluster":
+		watch = "get_appliance view setup"
 	default:
 		return "The change is made. Nothing is left to wait for"
 	}

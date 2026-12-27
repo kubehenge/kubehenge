@@ -251,6 +251,7 @@ func (b *mcpBridge) grant(ctx context.Context, c *mcpConnection, form url.Values
 		Refresh string `json:"refresh_token"`
 		Expires int64  `json:"expires_in"`
 		Error   string `json:"error"`
+		Why     string `json:"error_description"`
 	}
 	status, err := b.ask(ctx, b.http, "/oauth/token", "application/x-www-form-urlencoded", form.Encode(), &got)
 	switch {
@@ -258,6 +259,8 @@ func (b *mcpBridge) grant(ctx context.Context, c *mcpConnection, form url.Values
 		return errEnded
 	case err != nil:
 		return err
+	case strings.HasPrefix(got.Why, "stopped:"):
+		return errors.New(got.Why)
 	case status != http.StatusOK || got.Access == "":
 		return fmt.Errorf("the appliance gave no sign-in (%d %s): try again shortly", status, got.Error)
 	}

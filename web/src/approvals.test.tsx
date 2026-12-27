@@ -555,13 +555,13 @@ describe("the approvals page", () => {
 
   it("counts a delayed request down, and cancels it", async () => {
     const runs = new Date(Date.now() + 600_000).toISOString();
-    const delayed = request({ state: "delayed", runsAt: runs });
+    const delayed = request({ action: "remove_nodes", state: "delayed", runsAt: runs });
     const cancelled = request({ state: "cancelled", by: "dev@pve" });
     const { calls, user } = open([delayed], deciding(refuse, cancelled, delayed));
     const asked = await card();
-    expect(asked).toHaveTextContent(/Deletes itself in (?:10:00|9:\d\d)/u);
-    expect(named(asked, "Delete now")).toBeEnabled();
-    await user.click(named(asked, "Cancel deletion"));
+    expect(asked).toHaveTextContent(/Runs in (?:10:00|9:\d\d)/u);
+    expect(named(asked, "Remove nodes now")).toBeEnabled();
+    await user.click(named(asked, "Cancel"));
     await waitFor(() => expect(asked).toHaveTextContent("Cancelled by dev@pve"));
     expect(reads(calls, refuse)).toBe(1);
   });
