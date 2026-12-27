@@ -120,10 +120,10 @@ func person(u user) string {
 	return name
 }
 
-// inBrowser reports whether the user signed in here rather than for the command line, and answers
-// when not.
+// inBrowser reports whether the user signed in here rather than for the command line, or approved
+// this change, and answers when not.
 func inBrowser(w http.ResponseWriter, u user) bool {
-	if u.session == nil || u.session.cli {
+	if !u.approved && (u.session == nil || u.session.cli) {
 		writeError(w, http.StatusForbidden, "A command-line session may only approve, refuse, lower, end and stop")
 		return false
 	}

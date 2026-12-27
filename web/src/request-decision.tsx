@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type JSX, type SetStateAction, type SyntheticEvent } from "react";
 
 import { GateButton, Reason, Submit } from "./blocked";
-import { buttonWord, destroys, refsWord, secretWords } from "./request-words";
+import { buttonWord, destroys, mayStayEmpty, refsWord, secretWords } from "./request-words";
 import type { AssistantRequest, Decision } from "./requests-api";
 import { Field, filled, sentence } from "./ui";
 
@@ -33,10 +33,12 @@ function Note({ value, onChange }: { value: string; onChange: (note: string) => 
 }
 
 function Secrets({
+  action,
   names,
   values,
   onChange,
 }: {
+  action: string | undefined;
   names: string[];
   values: Record<string, string>;
   onChange: Dispatch<SetStateAction<Record<string, string>>>;
@@ -44,7 +46,7 @@ function Secrets({
   return names.map((name) => {
     const { label, hint, plain } = secretWords(name);
     return (
-      <Field key={name} label={label} hint={hint}>
+      <Field key={name} label={label} hint={mayStayEmpty(action, name, values) ? "Optional" : hint}>
         {(id, aria) => (
           <input
             id={id}
@@ -81,7 +83,7 @@ export function RequestDecision({
   const allowed = !filled(q.cannotApprove);
   const wanted = allowed && filled(q.confirm) ? q.confirm : undefined;
   const names = allowed ? (q.secrets ?? []) : [];
-  const empty = names.find((n) => !filled(secrets[n]));
+  const empty = names.find((n) => !filled(secrets[n]) && !mayStayEmpty(q.action, n, secrets));
   const missing = missingOf(wanted !== undefined && confirm !== wanted ? wanted : undefined, empty);
   const word = buttonWord(q);
   const kind = destroys(q) ? "request-go primary danger" : "request-go primary";
@@ -108,7 +110,7 @@ export function RequestDecision({
           Back up first
         </label>
       )}
-      <Secrets names={names} values={secrets} onChange={setSecrets} />
+      <Secrets action={q.action} names={names} values={secrets} onChange={setSecrets} />
       {wanted !== undefined && (
         <Field label={`Type ${wanted}`}>
           {(id) => (
