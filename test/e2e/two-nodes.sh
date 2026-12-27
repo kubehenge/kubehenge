@@ -4,9 +4,11 @@
 # shared storage and comes up across the nodes' common network; kept to the first, every machine
 # replaced moves there, since a placement holds for the VMs created after it; and with the second node down, Kubehenge leaves it out of the cluster's placement,
 # so that the cluster, let onto every node again, keeps to the one online and grows there. With the
-# second node back, it has that node in its placement again, and nothing of the cluster is left once
-# it is deleted. Its control plane is in Proxmox VE HA throughout. A worker moved live to the second
-# node gets that node's zone label, and a new volume on storage local to each node is made there.
+# second node back, it has that node in its placement again. Its control plane is in Proxmox VE HA
+# until a StorageClass on storage local to each node is added, which takes it out. A worker moved
+# live to the second node then gets that node's zone label, and a new volume of that class is made
+# there. With the class removed, the control plane is in HA again, and nothing of the cluster is left
+# once it is deleted.
 #
 #   test/e2e/two-nodes.sh
 #
@@ -139,6 +141,12 @@ ha_holds() {
     list=$(ha_of "$1") || return 1
     printf '%s' "${list}" | jq -e --argjson n "$2" 'length == $n' > /dev/null
 }
+# ha_waits_for <reason>: whether the cluster says its HA waits for that reason.
+ha_waits_for() {
+    # shellcheck disable=SC2310 # polled; no answer is not the reason looked for.
+    seen=$(kubectl -n "${ns}" get cluster/nodes -o jsonpath='{.status.conditions[?(@.type=="HARulesPending")].reason}') || return 1
+    [ "${seen}" = "$1" ]
+}
 # allow <JSON list of nodes, or null>: keeps the cluster to the nodes, or lets it onto every node.
 allow() {
     variables=$(kubectl -n "${ns}" get cluster/nodes -o json |
@@ -261,8 +269,6 @@ ${own_registry}
           dnsServers: ${dns_servers}
       - name: storage
         value: ${KUBEHENGE_E2E_SHARED_STORAGE}
-      - name: storageClasses
-        value: [{name: local, storage: ${local_storage}}]
       - name: allowedNodes
         value: ["${second}"]
       - name: controlPlaneMachine
@@ -288,26 +294,6 @@ for deployment in $(kubectl -n "${ns}" get machinedeployments -l cluster.x-k8s.i
 done
 until_true 2400 "every machine on ${first}" all_on "${first}"
 until_true 600 "the new control plane in HA, kept to ${first}" ha_on "${first}"
-until_true 600 "both nodes ready" nodes_ready 2
-
-step "the worker moved live to ${second}: its zone follows, and a new volume on ${local_storage} is made there"
-machine=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o json | jq -c '.items[0]')
-worker_node=$(printf '%s' "${machine}" | jq -r .status.nodeRef.name)
-infra=$(printf '%s' "${machine}" | jq -r .spec.infrastructureRef.name)
-vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
-migrate "${first}" "${second}"
-until_true 120 "${worker_node} in zone ${second} after its VM moved there" zone_is "${second}"
-volume_pod e2e-moved local "${worker_node}"
-workload -n default wait --for=condition=Ready pod/e2e-moved --timeout=5m
-pv=$(workload -n default get pvc e2e-moved -o jsonpath='{.spec.volumeName}')
-volume=$(workload get pv "${pv}" -o jsonpath='{.spec.csi.volumeHandle}')
-zone=$(printf '%s' "${volume}" | cut -d/ -f2)
-[ "${zone}" = "${second}" ] || fail "the volume made after the move is ${volume}, not on ${second}"
-workload -n default delete pod/e2e-moved pvc/e2e-moved --wait --timeout=5m
-# A volume on the node's own storage, still attached, would hold the VM there.
-workload wait --for=delete "pv/${pv}" --timeout=10m
-migrate "${second}" "${first}"
-until_true 120 "${worker_node} in zone ${first} after its VM moved back" zone_is "${first}"
 until_true 600 "both nodes ready" nodes_ready 2
 
 step "with ${first}'s API not answering, the cluster grows by a worker with a volume"
@@ -340,12 +326,42 @@ until_true 600 "three nodes ready" nodes_ready 3
 until_true 300 "the HA rule keeping the control plane to nodes gone" ha_holds rules 0
 until_true 60 "the control plane still in HA" ha_holds resources 1
 
-step "${second} back in the cluster's placement, and the cluster deleted"
+step "${second} back in the cluster's placement"
 sh -c "${KUBEHENGE_E2E_UP}"
 until_true 600 "${join_mib} MiB free on ${second} as it reports itself" free_at_least "${second}" "${join_mib}"
 # Whether the first node stays in the placement depends on its own free memory, which in CI is a
 # runner that also holds the second node. Only the second node's return is checked.
 until_true 300 "${second} back in the cluster's placement" placed_with "${second}"
+
+step "a StorageClass on ${local_storage}, local to each node, takes the control plane out of HA"
+set_variable nodes storageClasses "[{\"name\":\"local\",\"storage\":\"${local_storage}\"}]"
+until_true 600 "the cluster kept out of HA for its local storage" ha_waits_for LocalStorage
+until_true 60 "the cluster's HA resources gone" ha_holds resources 0
+until_true 900 "the StorageClass local" workload get storageclass local
+
+step "the worker moved live to ${second}: its zone follows, and a new volume on ${local_storage} is made there"
+machine=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o json | jq -c '.items[0]')
+worker_node=$(printf '%s' "${machine}" | jq -r .status.nodeRef.name)
+infra=$(printf '%s' "${machine}" | jq -r .spec.infrastructureRef.name)
+vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
+migrate "${first}" "${second}"
+until_true 120 "${worker_node} in zone ${second} after its VM moved there" zone_is "${second}"
+volume_pod e2e-moved local "${worker_node}"
+workload -n default wait --for=condition=Ready pod/e2e-moved --timeout=5m
+pv=$(workload -n default get pvc e2e-moved -o jsonpath='{.spec.volumeName}')
+volume=$(workload get pv "${pv}" -o jsonpath='{.spec.csi.volumeHandle}')
+zone=$(printf '%s' "${volume}" | cut -d/ -f2)
+[ "${zone}" = "${second}" ] || fail "the volume made after the move is ${volume}, not on ${second}"
+workload -n default delete pod/e2e-moved pvc/e2e-moved --wait --timeout=5m
+# A volume on the node's own storage, still attached, would hold the VM there.
+workload wait --for=delete "pv/${pv}" --timeout=10m
+migrate "${second}" "${first}"
+until_true 120 "${worker_node} in zone ${first} after its VM moved back" zone_is "${first}"
+until_true 600 "every node ready" nodes_ready 3
+
+step "the StorageClass removed, the control plane back in HA, and the cluster deleted"
+set_variable nodes storageClasses '[]'
+until_true 600 "the control plane back in HA" ha_holds resources 1
 webhook_retried kubectl -n "${ns}" annotate cluster/nodes kubehenge.dev/allow-deletion=true > /dev/null
 kubectl -n "${ns}" delete cluster/nodes --wait --timeout=30m
 left=$(pve_get "cluster/resources?type=vm" | jq --arg p "/${ns}." '[.data[] | select(.pool // "" | contains($p))] | length')
