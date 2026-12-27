@@ -448,6 +448,12 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 		return nil, r.upgradeFailure(ctx, err, strings.TrimSpace(reason), installed)
 	}
 	r.address, r.address6 = r.addresses(ctx)
+	// --upgrade prints no steps: only the wait for the appliance's own apt run needs a line.
+	r.Emit = func(e Event) {
+		if e.State == StepRunning {
+			r.sayf(out, "== %s", e.Detail)
+		}
+	}
 	_ = r.stepUpdates(ctx)
 	// An appliance installed before the installer protected it gets its protection here.
 	if err = r.Protect(ctx); err != nil {
