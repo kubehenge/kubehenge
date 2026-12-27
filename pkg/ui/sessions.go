@@ -259,6 +259,21 @@ func (s *sessions) drop(sess *session) bool {
 	return sess.cli
 }
 
+// of are the signed-in sessions of the person.
+func (s *sessions) of(name string, now time.Time) []*session {
+	s.mu.Lock()
+	all := slices.Collect(maps.Values(s.byID))
+	s.mu.Unlock()
+	return slices.DeleteFunc(all, func(sess *session) bool {
+		if s.ended(sess, now) {
+			return true
+		}
+		sess.mu.Lock()
+		defer sess.mu.Unlock()
+		return sess.ticket == nil || person(user{ticket: sess.ticket}) != name
+	})
+}
+
 func (s *sessions) ended(sess *session, now time.Time) bool {
 	maxAge := s.maxAge
 	if sess.cli {
