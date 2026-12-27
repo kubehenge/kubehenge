@@ -54,6 +54,12 @@
 # like their IPv4 counterparts. With IPv6 first, the machine running this test reaches that network.
 # With -fips after the release (rocky-10-fips, RKE2 on canal alone) the nodes run in FIPS mode, and
 # the test checks each one's kernel, policy and RKE2's BoringCrypto binaries.
+# KUBEHENGE_E2E_UNSEEN_BRIDGE names a bridge that does not exist: the test adds it to a node without
+# applying it, checks that the controller's token is not shown it and that a cluster naming it is
+# refused, and reverts it.
+# KUBEHENGE_E2E_NTP_BLOCK is a command that drops the nodes' time server traffic and
+# KUBEHENGE_E2E_NTP_UNBLOCK one that lets it through again: the dead worker's replacement boots and
+# joins in between.
 # KUBEHENGE_E2E_CIS=false creates the cluster without CIS hardening, the class's default, and leaves
 # the benchmark out; by default the cluster is hardened and its nodes checked against it.
 # KUBEHENGE_E2E_CNI chooses the CNI (required by kubeadm). KUBEHENGE_E2E_PODS and
@@ -267,6 +273,9 @@ cleanup() {
     remove_ha_rule || true
     # shellcheck disable=SC2310 # as above.
     remove_overcommit || true
+    # shellcheck disable=SC2310 # as above.
+    remove_unseen_bridge || true
+    [ -z "${ntp_blocked:-}" ] || sh -c "${KUBEHENGE_E2E_NTP_UNBLOCK:-}" || true
     # shellcheck disable=SC2310 # best effort: a failed restore must not hide the run's own status.
     [ -z "${datacenter_before:-}" ] || datacenter_firewall "${datacenter_before}" 2> /dev/null || true
     [ "${status}" -eq 0 ] || seaweedfs_errors "${work}"
@@ -294,6 +303,12 @@ pve_delete() { pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null
 # vm_protection <0|1>: sets the protection flag of the VM ${vmid} on ${node}, as its owner would in
 # Proxmox VE.
 vm_protection() { pve -X PUT -d "protection=$1" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/config" > /dev/null; }
+# remove_unseen_bridge: reverts the node's unapplied network change.
+remove_unseen_bridge() {
+    [ -n "${unseen_bridge_node:-}" ] || return 0
+    pve_delete "nodes/${unseen_bridge_node}/network"
+    unseen_bridge_node=
+}
 # remove_overcommit: removes the stopped guest that gives the node's memory out a second time.
 remove_overcommit() {
     [ -n "${overcommit_vmid:-}" ] || return 0
@@ -712,6 +727,32 @@ ${release_mirror}
       - name: upgrades
         value: {mode: "off", nodeImages: false}
 EOF
+if [ -n "${KUBEHENGE_E2E_UNSEEN_BRIDGE:-}" ]; then
+    unseen=${KUBEHENGE_E2E_UNSEEN_BRIDGE}
+    step "bridge ${unseen}, which the controller's token may not see, is not offered to it, and a cluster naming it is refused"
+    unseen_bridge_node=$(pve_get nodes | jq -r '[.data[] | select(.status == "online") | .node][0]')
+    pve_post "nodes/${unseen_bridge_node}/network" --data-urlencode "iface=${unseen}" --data-urlencode type=bridge
+    # shellcheck disable=SC2310 # its failure is the message.
+    pve_get "nodes/${unseen_bridge_node}/network?type=any_bridge" | jq -e --arg b "${unseen}" 'any(.data[]; .iface == $b)' > /dev/null ||
+        fail "the administrator is not shown bridge ${unseen} on ${unseen_bridge_node}"
+    controller=$(controller_token)
+    # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
+    offered=$(curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${controller}" \
+        "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${unseen_bridge_node}/network?type=any_bridge" | jq -c '[.data[].iface]')
+    printf '%s' "${offered}" | jq -e --arg own "${KUBEHENGE_E2E_BRIDGE}" --arg b "${unseen}" 'index($own) != null and index($b) == null' > /dev/null ||
+        fail "the controller's token is offered the bridges ${offered}, not ${KUBEHENGE_E2E_BRIDGE} without ${unseen}"
+    webhook_retried creator create --dry-run=server -f "${work}/cluster.yaml" > /dev/null
+    sed "s/^\( *bridge: \)${KUBEHENGE_E2E_BRIDGE}\$/\1${unseen}/" "${work}/cluster.yaml" > "${work}/unseen.yaml"
+    # shellcheck disable=SC2310 # the refusal is what is looked for.
+    if refusal=$(webhook_retried creator create --dry-run=server -f "${work}/unseen.yaml" 2>&1); then
+        fail "a cluster on bridge ${unseen}, which the controller's token may not see, is accepted"
+    fi
+    case ${refusal} in
+        *"Unsupported value: \"${unseen}\""*"\"${KUBEHENGE_E2E_BRIDGE}\""*) ;;
+        *) fail "the refusal of bridge ${unseen} does not name it and ${KUBEHENGE_E2E_BRIDGE}: ${refusal}" ;;
+    esac
+    remove_unseen_bridge
+fi
 creator create -f "${work}/cluster.yaml"
 # capmox does not come back to a machine whose VM failed to provision, so the wait ends there rather
 # than at its timeout.
@@ -4674,6 +4715,11 @@ EOF
     persistent_volume
     protected_again() { [ "$(pve_get "nodes/${node}/qemu/${vmid}/config" | jq '.data.protection')" = 1 ]; }
     until_true 120 "VM ${vmid} protected again after its volume was detached" protected_again
+    if [ -n "${KUBEHENGE_E2E_NTP_BLOCK:-}" ]; then
+        : "${KUBEHENGE_E2E_NTP_UNBLOCK:?}"
+        sh -c "${KUBEHENGE_E2E_NTP_BLOCK}"
+        ntp_blocked=1
+    fi
     printf 'stopping VM %s (%s) on %s\n' "${vmid}" "${machine}" "${node}"
     pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     vm_stopped_held() {
@@ -4694,6 +4740,20 @@ EOF
     vm_protection 0
     until_true 600 "machine ${machine} removed once the protection flag is cleared" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
+
+    if [ -n "${ntp_blocked:-}" ]; then
+        step "the replacement joined with no time server answering, its clock set from the hypervisor's"
+        replacement=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
+        # A time server's line starts with ^, and its Reach, the fifth column, stays 0 while none answers.
+        # shellcheck disable=SC2016 # the node's shell expands it.
+        unanswered_check='sources=$(chronyc -n sources) && printf "%s\n" "${sources}" |
+            awk "/^\^/ { servers++; if (\$5 != 0) answered++ } /^#[*] KVM / { host = 1 } END { exit !(servers && !answered && host) }" ||
+            { printf "%s\n" "${sources}"; exit 1; }'
+        clock_from_host() { seen=$(on_machines "${replacement}" "${unanswered_check}"); }
+        until_true 60 "${replacement} on the hypervisor's clock, with every time server unanswered" clock_from_host
+        sh -c "${KUBEHENGE_E2E_NTP_UNBLOCK}"
+        ntp_blocked=
+    fi
 
     step "a worker the management cluster forgot keeps its address"
     # The state a restore leaves: the VM runs, and no object of the management cluster names it.

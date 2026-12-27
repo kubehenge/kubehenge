@@ -779,6 +779,12 @@ case "${test}" in
         ;;
     kubeadm | kubeadm-addons-?)
         export KUBEHENGE_E2E_CNI="${KUBEHENGE_E2E_CNI:-cilium}"
+        if [ "${test}" = kubeadm ]; then
+            export KUBEHENGE_E2E_UNSEEN_BRIDGE=vmbr99
+            ntp_rule='FORWARD -i vmbr0 -p udp --dport 123 -j DROP'
+            export KUBEHENGE_E2E_NTP_BLOCK="docker exec kubehenge-e2e-pve iptables-nft -I ${ntp_rule}"
+            export KUBEHENGE_E2E_NTP_UNBLOCK="docker exec kubehenge-e2e-pve iptables-nft -D ${ntp_rule}"
+        fi
         e2e e2e-workload-cluster CLASS=kubehenge-kubeadm VERSION="${from}" UPGRADE="${to}"
         ;;
     talos | talos-addons-?)
