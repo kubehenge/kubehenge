@@ -116,14 +116,17 @@ func (o *approveOptions) decide(cmd *cobra.Command, c *interfaceClient, path str
 	}
 	if q.State != assist.Waiting && q.State != assist.Delayed {
 		if q.By != "" {
-			return fmt.Errorf("this request is %s, by %s: nothing changed", q.State, q.By)
+			return fmt.Errorf("this request is %s, by %s: nothing changed", q.Standing(), q.By)
 		}
-		return fmt.Errorf("this request is %s: nothing changed", q.State)
+		return fmt.Errorf("this request is %s: nothing changed", q.Standing())
 	}
 	if o.refuse {
 		var after assistantRequest
 		if _, err := c.call(cmd.Context(), http.MethodPost, path+"/refuse", map[string]any{"confirm": "", "note": o.note}, &after); err != nil {
 			return err
+		}
+		if after.Loses {
+			return say(cmd, "Cancelled")
 		}
 		return say(cmd, "Refused")
 	}
@@ -267,7 +270,7 @@ func printRequest(cmd *cobra.Command, q *assistantRequest) error {
 	if len(q.Clusters) > 0 {
 		title += " on " + strings.Join(q.Clusters, ", ")
 	}
-	lines := []string{title, fmt.Sprintf("%s, for %s: %s", q.Assistant, q.Person, q.State)}
+	lines := []string{title, fmt.Sprintf("%s, for %s: %s", q.Assistant, q.Person, q.Standing())}
 	words := "No reason given"
 	if q.Reason != "" {
 		words = "The assistant's words: " + q.Reason

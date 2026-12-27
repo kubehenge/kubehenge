@@ -354,7 +354,7 @@ func (p *preview) digest() (string, json.RawMessage, error) {
 func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.Request, error) { //nolint:revive // whether a person approved is a fact of the run
 	s.changing.Lock()
 	defer s.changing.Unlock()
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), actTimeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.WithoutCancel(ctx), askedKey{}, q), actTimeout)
 	defer cancel()
 	state, outcome, later := s.perform(ctx, store, q, u, approved)
 	if later == nil {
@@ -409,7 +409,7 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	}
 	if notes := p.noted(); notes != "" {
 		s.Log.InfoContext(ctx, "assistant's change has notes", "user", q.Person, "assistant", q.Assistant,
-			"action", q.Action, "cluster", strings.Join(q.Clusters, ", "), "notes", notes)
+			"action", requestTitle(q), "cluster", strings.Join(q.Clusters, ", "), "notes", notes)
 	}
 	if later := s.beforeSend(ctx, u, q, &rep, approved); later != nil {
 		return assist.Waiting, "", later
@@ -870,10 +870,28 @@ func (s *Server) viewRequest(q *assist.Request) requestView {
 		if rep.Route == routeCreateFromSpec {
 			rep.Body = createdBySpec(rep.Body)
 		}
-		v.Confirm, v.Input = rep.Confirm, assist.InputOf(&rep)
+		v.Confirm, v.Input = rep.Confirm, changingInput(q, assist.InputOf(&rep))
 	}
 	v.Args = nil
 	return v
+}
+
+// changingInput drops from a change of settings the values the cluster has already.
+func changingInput(q *assist.Request, inputs []assist.Input) []assist.Input {
+	var p preview
+	switch q.Action {
+	case assist.ActionSettings, assist.ActionLossy, assist.ActionTrust:
+	default:
+		return inputs
+	}
+	if json.Unmarshal(q.Preview, &p) != nil || len(p.Changes) == 0 {
+		return inputs
+	}
+	names := make([]string, len(p.Changes))
+	for i, c := range p.Changes {
+		names[i] = c.Name
+	}
+	return assist.Changing(inputs, names)
 }
 
 // viewFor is viewRequest for one reader, with why they may not approve.
@@ -1105,7 +1123,8 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 		s.requestError(w, r, err)
 		return
 	}
-	s.Log.InfoContext(ctx, "approved an assistant's request", "user", u.ticket.Username, "assistant", q.Assistant, "person", q.Person, "action", q.Action)
+	s.Log.InfoContext(ctx, "approved an assistant's request", "user", u.ticket.Username, "assistant", q.Assistant, "person", q.Person,
+		"action", requestTitle(&q), "cluster", strings.Join(q.Clusters, ", "))
 	s.approvers.Store(q.ID, approval{u: user{session: u.session, ticket: u.ticket}, secrets: secrets})
 	s.noteAssistant(ctx, &assist.Grant{Person: q.Person, Name: q.Assistant}, "assistant's request approved", "", false,
 		map[string]string{"action": q.Action, "request": q.ID, "approver": u.ticket.Username})

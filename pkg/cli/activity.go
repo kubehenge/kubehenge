@@ -17,14 +17,15 @@ import (
 
 // activityEntry is one thing a user did through the interface, as it answers it.
 type activityEntry struct {
-	At      time.Time         `json:"at"`
-	User    string            `json:"user"`
-	What    string            `json:"what"`
-	Cluster string            `json:"cluster,omitempty"`
-	Failed  bool              `json:"failed,omitempty"`
-	Details map[string]string `json:"details,omitempty"`
-	Changes []valueChange     `json:"changes,omitempty"`
-	More    int               `json:"more,omitempty"`
+	At        time.Time         `json:"at"`
+	User      string            `json:"user"`
+	What      string            `json:"what"`
+	Cluster   string            `json:"cluster,omitempty"`
+	Assistant string            `json:"assistant,omitempty"`
+	Failed    bool              `json:"failed,omitempty"`
+	Details   map[string]string `json:"details,omitempty"`
+	Changes   []valueChange     `json:"changes,omitempty"`
+	More      int               `json:"more,omitempty"`
 }
 
 type valueChange struct {
@@ -96,7 +97,11 @@ func printActivity(cmd *cobra.Command, v *activityAnswer) error {
 		if e.Failed {
 			what += " (failed)"
 		}
-		row(t, activityTime(e.At), printable(e.User), printable(what), printable(e.Cluster), printable(strings.Join(details, ", ")))
+		who := e.User
+		if e.Assistant != "" {
+			who = e.Assistant + " for " + e.User
+		}
+		row(t, activityTime(e.At), printable(who), printable(what), printable(e.Cluster), printable(strings.Join(details, ", ")))
 	}
 	if err := flush(t); err != nil {
 		return err

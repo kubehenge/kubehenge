@@ -467,6 +467,8 @@ export interface HealthEvent {
 
 /** One thing a user did, or tried, through the interface. */
 export interface ActivityEntry {
+  /** Which of the user's assistants did it. */
+  assistant?: string;
   at: string;
   user: string;
   what: string;

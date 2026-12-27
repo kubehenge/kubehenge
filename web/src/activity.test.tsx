@@ -55,6 +55,14 @@ describe("activity", () => {
     expect(screen.getByText("no space left")).toBeInTheDocument();
   });
 
+  it("names the assistant that acted for a person", async () => {
+    const entries = [{ at: minutesAgo(1), user: "admin@pve", assistant: "Test runner", what: "deleted cluster" }];
+    fakeServer({ "GET /api/activity?days=7": { body: { ...appliance, entries } } });
+    render(<ApplianceActivity />);
+
+    await expect(screen.findByText("Test runner for admin@pve")).resolves.toBeInTheDocument();
+  });
+
   it("shows a long value's old and new text behind Show", async () => {
     const changes = [{ name: "node customisation files /etc/a content", was: "one\ntwo", is: "three", cut: true }];
     const [first] = appliance.entries;

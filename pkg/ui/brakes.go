@@ -26,7 +26,7 @@ var errStopUnsaved = errors.New("stopped, but not saved: a restart undoes it")
 
 // delay starts what a new delayed request was to do first, or leaves it waiting for approval.
 func (s *Server) delay(ctx context.Context, store *assist.Store, q *assist.Request, u user) (assist.Request, error) {
-	ctx = context.WithoutCancel(ctx)
+	ctx = context.WithValue(context.WithoutCancel(ctx), askedKey{}, q)
 	if answersOf(q)[assist.AnswerBackup] == assist.BackupTakeFirst && s.demo == nil {
 		if why := s.backUpFirst(ctx, store, q, u); why != "" {
 			held, err := closed(store.Hold(ctx, q.ID, "no backup: "+why))
