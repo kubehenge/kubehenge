@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -304,6 +305,12 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 		func() error { return h.checkNUMA(ctx, reads, cluster, class) },
 		func() error { return h.checkTemplateNode(cluster, class) },
 		func() error { return h.checkPlacement(ctx, reads, cluster) },
+		func() error {
+			v := &ClusterValidator{Hooks: h}
+			firewall, _ := v.validateFirewall(ctx, nil, cluster)
+			return slices.Concat(v.validateNodeNIC(ctx, nil, cluster), firewall, v.validateAllowedNodes(ctx, reads, nil, cluster),
+				v.validateVLAN(ctx, reads, nil, cluster), v.validateFits(ctx, reads, nil, cluster, class)).ToAggregate()
+		},
 		func() error { return checkStorageListed(cluster, class) },
 		func() error { return checkRanges(cluster, class) },
 		func() error { return checkVMIDRange(cluster) },

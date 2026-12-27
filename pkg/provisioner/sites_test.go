@@ -291,6 +291,31 @@ func TestCreationHookHoldsAClusterAdmissionLetIn(t *testing.T) {
 	}
 }
 
+func TestCreationHookChecksWhatAdmissionCouldNot(t *testing.T) {
+	t.Parallel()
+	shared := StorageSite{Shared: true, Nodes: []string{"pve1"}, Active: []string{"pve1"}}
+	web := storedCluster("web", "ceph", variableOf(allowedNodesVariable, `["pve1","pve9"]`))
+	h, _ := hooksFor(t)
+	h.Nodes = &fakeNodes{online: []string{"pve1"}}
+	h.Sites = fakeSites{sites: &Sites{Nodes: []string{"pve1"}, Storages: map[string]StorageSite{"ceph": shared}, Templates: []TemplateSite{templateSiteOf(t, web, "pve1", "", "ceph")}}}
+	resp := callBeforeClusterCreate(t, h, web)
+	if resp.Status != runtimehooksv1.ResponseStatusFailure || !strings.Contains(resp.Message, "no Proxmox VE node pve9") {
+		t.Errorf("BeforeClusterCreate = %s %q, want the unknown node refused", resp.Status, resp.Message)
+	}
+}
+
+func TestAnUncheckedChangeIsAdmittedWithAWarning(t *testing.T) {
+	t.Parallel()
+	old := storedCluster("web", "ceph")
+	web := storedCluster("web", "ceph", variableOf(allowedNodesVariable, `["pve1"]`))
+	h, _ := hooksFor(t)
+	h.Nodes, h.Sites = &fakeNodes{online: []string{"pve1"}}, fakeSites{err: errors.New("connection refused")}
+	warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, web)
+	if !slices.Contains(warnings, uncheckedChange) {
+		t.Errorf("ValidateUpdate = %v, %v; want the warning that nothing checked it", warnings, err)
+	}
+}
+
 func TestPlacementPatchFollowsTheSites(t *testing.T) {
 	t.Parallel()
 	c := cluster()

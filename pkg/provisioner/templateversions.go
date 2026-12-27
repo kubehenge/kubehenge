@@ -68,7 +68,7 @@ func (p *TemplateVersions) Start(ctx context.Context) error {
 	defer t.Stop()
 	for {
 		if err := p.publish(ctx); err != nil && ctx.Err() == nil {
-			ctrl.LoggerFrom(ctx).WithName("template-versions").Error(err, "recording the templates on the ClusterClasses")
+			logFailure(ctrl.LoggerFrom(ctx).WithName("template-versions"), err, "recording the templates on the ClusterClasses")
 		}
 		select {
 		case <-ctx.Done():

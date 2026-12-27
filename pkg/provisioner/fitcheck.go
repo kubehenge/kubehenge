@@ -28,7 +28,7 @@ func (v *ClusterValidator) validateFits(ctx context.Context, reads *pveReads, ol
 	}
 	online, sites, err := reads.allowedOnline(ctx, c)
 	if err != nil {
-		_ = admitOnReadFailure(ctx, err)
+		_ = reads.admit(ctx, err)
 		return nil
 	}
 	totals := make([]int64, len(online))

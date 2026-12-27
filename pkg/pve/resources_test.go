@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -630,5 +631,18 @@ func TestCardMACsReadsEveryCard(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"bc:24:11:00:00:02", "bc:24:11:2e:5d:6a"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestStaleDigest(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]bool{
+		"500 checksum mismatch (file change by other user?)":               true,
+		"500 detected modified configuration - file changed by other user": true,
+		"500 unable to open file":                                          false,
+	} {
+		if got := StaleDigest(fmt.Errorf("writing: %w", &APIError{Status: text})); got != want {
+			t.Errorf("StaleDigest(%q) = %v, want %v", text, got, want)
+		}
 	}
 }
