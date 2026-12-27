@@ -629,6 +629,24 @@ func TestRedirects(t *testing.T) {
 	}
 }
 
+func TestChatGPTsAddressPerConnector(t *testing.T) {
+	t.Parallel()
+	const connector = "https://chatgpt.com/connector/oauth/Ab_1-x"
+	if !registered(registration{Redirects: []string{connector}}, connector) || knownClient(connector) != "ChatGPT" {
+		t.Error("the connector's address is not ChatGPT's")
+	}
+	for _, miss := range []string{
+		"https://evil.com/connector/oauth/x", "https://chatgpt.com.evil.com/connector/oauth/x", "https://chatgpt.com:8443/connector/oauth/x",
+		"https://chatgpt.com/connector/oauth/", "https://chatgpt.com/connector/oauth/x/y", "https://chatgpt.com/connector/oauth/..",
+		"https://chatgpt.com/connector/oauth/x.y", "https://chatgpt.com/connector/oauth/%2e%2e", "https://chatgpt.com/connector/oauth/x?a=1",
+		"https://chatgpt.com/connector/oauth/x#a", "http://chatgpt.com/connector/oauth/x", "https://u@chatgpt.com/connector/oauth/x",
+	} {
+		if allowedRedirect(miss) || knownClient(miss) != "" {
+			t.Errorf("%s passes", miss)
+		}
+	}
+}
+
 func TestAuthorisationRefusals(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
