@@ -428,15 +428,32 @@ describe("the approvals page", () => {
 
   it("counts a delayed request down, and cancels it", async () => {
     const runs = new Date(Date.now() + 600_000).toISOString();
-    const delayed = request({ state: "delayed", runs });
+    const delayed = request({ state: "delayed", runsAt: runs });
     const cancelled = request({ state: "cancelled", by: "dev@pve" });
     const { calls, user } = open([delayed], deciding(refuse, cancelled, delayed));
     const asked = await card();
-    expect(asked).toHaveTextContent(/Runs in (?:10|9) min/u);
-    expect(named(asked, "Approve")).toBeEnabled();
-    await user.click(named(asked, "Cancel"));
+    expect(asked).toHaveTextContent(/Deletes itself in (?:10:00|9:\d\d)/u);
+    expect(named(asked, "Delete now")).toBeEnabled();
+    await user.click(named(asked, "Cancel deletion"));
     await waitFor(() => expect(asked).toHaveTextContent("Cancelled by dev@pve"));
     expect(reads(calls, refuse)).toBe(1);
+  });
+
+  it.each([
+    [{ action: "delete_cluster" }, "Deletes its machines and persistent volumes"],
+    [{ action: "replace_machine", preview: { controlPlane: false } }, "then adds a new worker"],
+  ])("says what happens, as the dialog for %o does", async (over, line) => {
+    open([request(over)], {}, "/approvals/r1");
+    await expect(screen.findByRole("article")).resolves.toHaveTextContent(line);
+  });
+
+  it("marks an upgrade with a finding and offers it anyway", async () => {
+    const warnings = [{ code: "unaccepted-findings", text: "An API goes away", stops: true }];
+    open([request({ action: "upgrade_cluster", preview: { warnings } })]);
+    const asked = await card();
+    expect(asked).toHaveTextContent("Apps may stop working during the upgrade");
+    expect(named(asked, "Upgrade anyway")).toHaveClass("danger");
+    expect(screen.getByText("Upgrade finding")).toBeInTheDocument();
   });
 
   it("follows a running request until it ends", async () => {

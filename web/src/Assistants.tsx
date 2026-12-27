@@ -2,12 +2,12 @@ import { useState, type JSX } from "react";
 
 import {
   Access,
-  LossChoice,
   allowedSummary,
   askMeFirst,
   choiceOf,
+  holdsKubeconfig,
+  inForce,
   dayOf,
-  fullControlWarning,
   grantProblem,
   losesAllowed,
   useEndDate,
@@ -42,6 +42,7 @@ import {
   errorMessage,
   pollIdle,
   usePoll,
+  Status,
 } from "./ui";
 
 const releases = "https://github.com/kubehenge/kubehenge/releases";
@@ -78,12 +79,23 @@ const load = async (): Promise<Loaded> => {
 interface Stopping {
   title: string;
   verb: "Stop" | "Remove";
+  lines: string[];
   stop: () => Promise<void>;
 }
+
+const untilStart = "It can do nothing until you press Start.";
+const cancelled = "Everything waiting or delayed is cancelled.";
+
+// A kubeconfig already fetched is past anything a stop reaches.
+const stillWorks = (actions: AssistantActions, grants: Grant[]): string[] =>
+  grants.some((g) => g.stopped !== true && holdsKubeconfig(actions, g.switches))
+    ? ["A kubeconfig it fetched keeps working."]
+    : [];
 
 const removing = (g: Grant): Stopping => ({
   title: `Remove ${g.name}`,
   verb: "Remove",
+  lines: ["It cannot connect any more."],
   stop: async () => removeGrant(g.id),
 });
 
@@ -160,6 +172,14 @@ export function Assistants(): JSX.Element {
                           setStopping({
                             title: "Stop my assistants",
                             verb: "Stop",
+                            lines: [
+                              cancelled,
+                              "They can do nothing until you press Start.",
+                              ...stillWorks(
+                                actions,
+                                list.grants.filter((g) => g.mine),
+                              ),
+                            ],
                             stop: async () => stopAll(false),
                           })
                         }
@@ -174,6 +194,12 @@ export function Assistants(): JSX.Element {
                           setStopping({
                             title: "Stop every assistant",
                             verb: "Stop",
+                            lines: [
+                              cancelled,
+                              untilStart,
+                              "Other people's assistants stop too.",
+                              ...stillWorks(actions, list.grants),
+                            ],
                             stop: async () => stopAll(true),
                           })
                         }
@@ -332,7 +358,7 @@ function Grants({
               {others && <td data-label="Person">{g.person}</td>}
               <td data-label="Client">{g.made === "key" ? "API key" : (g.client ?? "Unknown")}</td>
               <td data-label="Rights">
-                <AccessCell grant={g} actions={actions} />
+                <AccessCell grant={g} actions={actions} forbidAllowed={list.forbidAllowed} />
               </td>
               <td data-label="Last here" title={never(g.lastUse) ? undefined : dateTime(g.lastUse)}>
                 {never(g.lastUse) ? "Never" : `${age(g.lastUse)} ago`}
@@ -358,6 +384,11 @@ function Grants({
                       onStop({
                         title: `Stop ${g.name}`,
                         verb: "Stop",
+                        lines: [
+                          cancelled,
+                          g.mine ? untilStart : "It can do nothing until its owner presses Start.",
+                          ...stillWorks(actions, [g]),
+                        ],
                         stop: async () => setStopped(g.id, true),
                       })
                     }
@@ -379,14 +410,28 @@ function Grants({
   );
 }
 
-function AccessCell({ grant, actions }: { grant: Grant; actions: AssistantActions }): JSX.Element {
+function AccessCell({
+  grant,
+  actions,
+  forbidAllowed,
+}: {
+  grant: Grant;
+  actions: AssistantActions;
+  forbidAllowed: boolean;
+}): JSX.Element {
   const { switches } = grant;
-  const choice = choiceOf(actions, switches);
+  const held = forbidAllowed && Object.values(switches).includes("allowed");
+  const choice = held ? inForce : choiceOf(actions, switches);
   const summary = choice === undefined ? allowedSummary(actions, switches) : "";
   return (
     <>
       {choice ?? "Custom"}
       {summary !== "" && <div className="muted">{summary}</div>}
+      {holdsKubeconfig(actions, switches) && (
+        <div>
+          <Status state="warning" text="Kubeconfig: full access" />
+        </div>
+      )}
     </>
   );
 }
@@ -588,9 +633,8 @@ function NewKeyDialog({
             loss={loss}
             folded
             onChange={setSwitches}
+            onLoss={setLoss}
           />
-          {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {fullControlWarning(actions, { value: switches, loss })}
           {end.field}
         </>
       ) : (
@@ -693,6 +737,15 @@ function ChangeDialog({
         </>
       }
     >
+      <Access
+        actions={actions}
+        value={switches}
+        forbidAllowed={forbidAllowed}
+        loss={loss}
+        before={before}
+        onChange={setSwitches}
+        onLoss={setLoss}
+      />
       {end.field}
       <div className="fault-actions">
         {grant.made === "key" && (
@@ -704,9 +757,6 @@ function ChangeDialog({
           Remove…
         </button>
       </div>
-      <Access actions={actions} value={switches} forbidAllowed={forbidAllowed} loss={loss} onChange={setSwitches} />
-      {asksLoss && <LossChoice value={loss} onChange={setLoss} />}
-      {fullControlWarning(actions, { value: switches, loss, before })}
       <ErrorBox message={error} />
     </Dialog>
   );
@@ -752,7 +802,9 @@ function StopDialog({
         </>
       }
     >
-      <p>{stopping.verb === "Stop" ? "Everything waiting or delayed is cancelled." : "It cannot connect any more."}</p>
+      {stopping.lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
       <ErrorBox message={error} />
     </Dialog>
   );

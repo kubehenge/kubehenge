@@ -14,6 +14,7 @@ import {
 import { CertificatesFields } from "./Certificates";
 import { MeshPeersField, meshInfo } from "./ClusterMesh";
 import { ModeSelect, describe } from "./ClusterUpgrades";
+import { upgradedInPlace } from "./consequences";
 import {
   addonCPU,
   addonCostMiB,
@@ -793,9 +794,7 @@ export function PoliciesStep(props: AddOnsProps & { advanced?: ReactNode }): JSX
             {cls?.distribution === "talos" ? "Apply Talos patch releases" : "Update node images"}
           </label>
           <Info about={cls?.distribution === "talos" ? "Talos patch releases" : "node images"}>
-            {cls?.distribution === "talos"
-              ? "Upgrades the nodes in place, one at a time."
-              : "Replaces the nodes with each new template build."}
+            {cls?.distribution === "talos" ? upgradedInPlace : "Replaces the nodes with each new template build."}
           </Info>
           {(form.upgradeMode !== "off" || form.nodeImages) && <p className="hint">{windowHint(form)}</p>}
         </>

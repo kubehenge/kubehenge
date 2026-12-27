@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type JSX, type SetStateAction, type SyntheticEvent } from "react";
 
 import { GateButton, Reason, Submit } from "./blocked";
-import { buttonWord, destroys, mayStayEmpty, refsWord, secretWords } from "./request-words";
+import { buttonWord, destroys, mayStayEmpty, refsWord, secretWords, upgradeRisk } from "./request-words";
 import type { AssistantRequest, Decision } from "./requests-api";
 import { Field, filled, sentence } from "./ui";
 
@@ -85,8 +85,11 @@ export function RequestDecision({
   const names = allowed ? (q.secrets ?? []) : [];
   const empty = names.find((n) => !filled(secrets[n]) && !mayStayEmpty(q.action, n, secrets));
   const missing = missingOf(wanted !== undefined && confirm !== wanted ? wanted : undefined, empty);
-  const word = buttonWord(q);
-  const kind = destroys(q) ? "request-go primary danger" : "request-go primary";
+  const delayed = q.state === "delayed";
+  const risky = upgradeRisk(q);
+  const own = risky ? "Upgrade anyway" : buttonWord(q);
+  const word = delayed ? "Delete now" : own;
+  const kind = destroys(q) || risky ? "request-go primary danger" : "request-go primary";
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     if (allowed && missing === undefined) {
@@ -140,7 +143,7 @@ export function RequestDecision({
           </>
         )}
         <button className="request-no" type="button" disabled={busy} onClick={() => onRefuse({ confirm: "", note })}>
-          {q.state === "delayed" ? "Cancel" : "Refuse"}
+          {delayed ? "Cancel deletion" : "Refuse"}
         </button>
       </div>
     </form>

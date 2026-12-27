@@ -139,6 +139,7 @@ export function RequestPreview({ q, clusters }: { q: AssistantRequest; clusters:
           <p className="callout-title">
             <Status state="error" text={w.code === findings ? "Upgrade finding" : "Problem"} />
           </p>
+          {w.code === findings && <p>Apps may stop working during the upgrade</p>}
           <p>{refsWord(w.text)}</p>
           {w.code === findings && q.answers?.["findings"] === "accept" && <p>Approving accepts this finding</p>}
         </div>

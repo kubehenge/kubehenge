@@ -81,6 +81,10 @@ export function headline(q: AssistantRequest, clusters: ClusterRef[]): string {
 /** destroys tells whether the change loses something, as the server's preview says. */
 export const destroys = (q: AssistantRequest): boolean => (q.preview.lost?.length ?? 0) > 0;
 
+/** upgradeRisk tells whether an upgrade's checks found something that may fail. */
+export const upgradeRisk = (q: AssistantRequest): boolean =>
+  q.preview.warnings?.some((w) => w.code === "unaccepted-findings" && w.stops === true) ?? false;
+
 /** asker says who asks while the request is open, and for whom it was once it is not. */
 export const asker = (q: AssistantRequest): string =>
   ` ${toDecide(q) ? "asks for" : "for"} ${q.person}, ${age(q.created)} ago`;

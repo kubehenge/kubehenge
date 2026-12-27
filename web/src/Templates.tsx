@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
+import { undone } from "./consequences";
 import { useNotAnswering } from "./fleet";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
 import { offlineOf, unreachable } from "./offline-nodes";
@@ -1084,7 +1085,7 @@ function DeleteDialog({
       }
     >
       <p>
-        Deletes VM {t.vmid} on {t.node}. This can&apos;t be undone.
+        Deletes VM {t.vmid} on {t.node}. {undone}
       </p>
       <Field label={`Type ${t.vmid} to confirm`}>
         {(id) => <input id={id} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />}

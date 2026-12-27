@@ -13,6 +13,7 @@ import {
 } from "./Backups";
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import type { OptionRow } from "./ClusterOptions";
+import { etcdRestored } from "./consequences";
 import { RemovedSnapshots } from "./RemovedSnapshots";
 import type {
   Cluster,
@@ -507,7 +508,7 @@ export function EtcdSnapshotsView({
             </GateButton>
           )}
         </div>
-        <p className="muted">Restores the cluster's state, not its volumes.</p>
+        <p className="muted">{etcdRestored}</p>
         {v.enabled && <Reason block={snapshotWhy === undefined ? undefined : { why: snapshotWhy }} />}
         <SnapshotsSummary cluster={c} view={v} unread={error !== undefined} can={can} onEdit={onEdit} />
         {v.restore !== undefined && <RestoreState restore={v.restore} snapshots={v.snapshots} />}

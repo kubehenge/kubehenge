@@ -1,15 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
-import {
-  Access,
-  LossChoice,
-  askMeFirst,
-  choiceOf,
-  fullControlWarning,
-  grantProblem,
-  losesAllowed,
-  useEndDate,
-} from "./AssistantAccess";
+import { ApiError } from "./api";
+import { Access, askMeFirst, choiceOf, grantProblem, losesAllowed, useEndDate } from "./AssistantAccess";
 import {
   answerConsent,
   assistantActions,
@@ -22,7 +14,13 @@ import {
 } from "./assistants-api";
 import { Submit } from "./blocked";
 import { useQuery } from "./router";
-import { ErrorBox, Field, ReadSection, Status, errorMessage, pollIdle, usePoll } from "./ui";
+import { ErrorBox, Field, ReadSection, Status, dateOnly, errorMessage, pollIdle, usePoll } from "./ui";
+
+const gone = "Already answered or expired. Start again from your assistant.";
+const notFound = 404;
+const isGone = (err: unknown): boolean => err instanceof ApiError && err.status === notFound;
+// The longest interval a timer takes: an answered link is never read again.
+const never = 2_147_483_647;
 
 // An address comes as a URL or as a host and port.
 const hostOf = (address: string): string => new URL(address.includes("://") ? address : `http://${address}`).hostname;
@@ -49,10 +47,20 @@ function draftOf(id: string): Draft {
 /** Consent asks the signed-in user whether the assistant that sent them here may act for them. */
 export function Consent(): JSX.Element {
   const id = useQuery("request") ?? "";
-  const read = usePoll(async () => {
-    const [request, actions] = await Promise.all([consentRequest(id), assistantActions()]);
-    return { request, actions };
-  }, pollIdle);
+  const read = usePoll(
+    async () => {
+      try {
+        const [request, actions] = await Promise.all([consentRequest(id), assistantActions()]);
+        return { request, actions };
+      } catch (err) {
+        if (isGone(err)) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    (data) => (data === null ? never : pollIdle),
+  );
   return (
     <section className="page" data-demo-on>
       <div className="page-head">
@@ -63,7 +71,9 @@ export function Consent(): JSX.Element {
       <section className="panel">
         <div className="box">
           <ReadSection read={read}>
-            {(data) => <ConsentForm id={id} request={data.request} actions={data.actions} />}
+            {(data) =>
+              data === null ? <p>{gone}</p> : <ConsentForm id={id} request={data.request} actions={data.actions} />
+            }
           </ReadSection>
         </div>
       </section>
@@ -127,7 +137,7 @@ function ConsentForm({
       sessionStorage.removeItem(draftKey(id));
       window.location.assign(location);
     } catch (err) {
-      setError(errorMessage(err));
+      setError(isGone(err) ? gone : errorMessage(err));
       setBusy(false);
     }
   };
@@ -165,9 +175,8 @@ function ConsentForm({
             loss={loss}
             folded
             onChange={setSwitches}
+            onLoss={setLoss}
           />
-          {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
-          {fullControlWarning(actions, { value: switches, loss })}
           <details
             className="detail fold"
             open={unfolded || !end.dated || name.trim() === ""}
@@ -181,7 +190,9 @@ function ConsentForm({
             </Field>
             {end.field}
           </details>
-          <p className="muted">An assistant with a shell and your saved Kubehenge login can approve its own requests</p>
+          <p className="muted">Requests appear under Approvals. Stop it under Assistants.</p>
+          <p className="muted">{end.ends === undefined ? "No end date." : `Ends ${dateOnly(end.ends)}.`}</p>
+          <p className="muted">Do not give it a shell where you are signed in to Kubehenge.</p>
         </>
       ) : (
         <p>{`Signs back in to ${again}, with its switches`}</p>

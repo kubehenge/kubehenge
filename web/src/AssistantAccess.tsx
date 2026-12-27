@@ -30,6 +30,9 @@ const switchesOf = (actions: AssistantActions, states: Record<Category, State>):
 
 const recommended = "Ask me first";
 
+/** inForce is what an allowed action does while an administrator has every assistant ask. */
+export const inForce = "Ask me first (set by administrator)";
+
 /** askMeFirst is what a new assistant starts with. */
 export function askMeFirst(actions: AssistantActions): Switches | undefined {
   const choice = actions.choices.find((c) => c.name === recommended);
@@ -37,9 +40,9 @@ export function askMeFirst(actions: AssistantActions): Switches | undefined {
 }
 
 const meanings: Partial<Record<string, string>> = {
-  "Look only": "Changes nothing",
+  "Look only": "Reads clusters and logs. Changes nothing.",
   [recommended]: "Asks before every change",
-  "Routine on its own": "Care and backups alone, asks otherwise",
+  "Routine on its own": "Pauses, silences and backs up without asking.",
   "Full control": "Changes and deletes without asking",
 };
 
@@ -54,13 +57,14 @@ export function allowedSummary(actions: AssistantActions, switches: Switches): s
   return switchable(actions)
     .flatMap((c) => {
       const states = new Set(c.actions.map((a) => switches[a.name]));
-      if (c.name === "Secrets" && states.has("on")) {
-        return [`${c.name} on`];
-      }
       return states.has("allowed") ? [`${c.name} allowed`] : [];
     })
     .join(", ");
 }
+
+/** holdsKubeconfig is whether it may fetch a kubeconfig, which outlives every switch. */
+export const holdsKubeconfig = (actions: AssistantActions, switches: Switches): boolean =>
+  actions.categories.some((c) => c.name === "Secrets" && c.actions.some((a) => switches[a.name] === "on"));
 
 export function grantProblem({
   name,
@@ -90,6 +94,8 @@ export function Access({
   loss,
   folded = false,
   onChange,
+  onLoss,
+  before,
 }: {
   actions: AssistantActions;
   value: Switches | undefined;
@@ -98,6 +104,9 @@ export function Access({
   /** folded keeps the categories one step away. */
   folded?: boolean;
   onChange: (switches: Switches) => void;
+  onLoss: (loss: Loss) => void;
+  /** before is what is saved, so that only a newly allowed action warns. */
+  before?: Switches;
 }): JSX.Element {
   const group = useId();
   const [open, setOpen] = useState(false);
@@ -117,6 +126,11 @@ export function Access({
       ))}
     </div>
   );
+  const notes =
+    folded &&
+    !open &&
+    value !== undefined &&
+    switchable(actions).map((c) => <CategoryNote key={c.name} category={c} value={value} />);
   return (
     <>
       <fieldset className="choices">
@@ -147,17 +161,19 @@ export function Access({
           </label>
         )}
       </fieldset>
-      {forbidAllowed && <p className="muted">An administrator has every assistant ask first</p>}
+      {forbidAllowed && (
+        <p className="muted">
+          {Object.values(value ?? {}).includes("allowed") ? inForce : "An administrator has every assistant ask first"}
+        </p>
+      )}
+      {!forbidAllowed && losesAllowed(actions, value) && <LossChoice value={loss} onChange={onLoss} />}
+      {!forbidAllowed && fullControlWarning(actions, { value, loss, before })}
+      {notes}
       {folded ? (
-        <>
-          <details className="detail fold" onToggle={(e) => setOpen(e.currentTarget.open)}>
-            <summary>Rights by category</summary>
-            {list}
-          </details>
-          {!open &&
-            value !== undefined &&
-            switchable(actions).map((c) => <CategoryNote key={c.name} category={c} value={value} />)}
-        </>
+        <details className="detail fold" onToggle={(e) => setOpen(e.currentTarget.open)}>
+          <summary>Rights by category</summary>
+          {list}
+        </details>
       ) : (
         list
       )}
@@ -200,7 +216,8 @@ function CategoryRow({
   const [open, setOpen] = useState(false);
   const { name, actions } = category;
   const states: State[] = onOff.has(name) ? ["off", "on"] : ["off", "approval", "allowed"];
-  const held = new Set(actions.map((a) => value[a.name] ?? "off"));
+  const shown = (s: State): State => (forbidAllowed && s === "allowed" ? "approval" : s);
+  const held = new Set(actions.map((a) => shown(value[a.name] ?? "off")));
   const [only] = held;
   const all = held.size === 1 ? only : undefined;
   const titles = actions.map((a) => a.title).join(", ");
@@ -246,7 +263,7 @@ function CategoryRow({
         actions.map((a) => (
           <div key={a.name} className="access-row access-action">
             <span>{a.title}</span>
-            {select(a.title, value[a.name] ?? "off", (s) => onChange({ [a.name]: s }))}
+            {select(a.title, shown(value[a.name] ?? "off"), (s) => onChange({ [a.name]: s }))}
           </div>
         ))}
       <CategoryNote category={category} value={value} />
@@ -265,7 +282,7 @@ export const losesAllowed = (actions: AssistantActions, switches: Switches | und
   actions.categories.some((c) => c.actions.some((a) => a.canLose === true && switches?.[a.name] === "allowed"));
 
 /** LossChoice asks when an allowed change that deletes something runs. */
-export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: Loss) => void }): JSX.Element {
+function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: Loss) => void }): JSX.Element {
   const group = useId();
   return (
     <fieldset className="choices">
@@ -296,9 +313,9 @@ const unasked = (actions: AssistantActions, switches: Switches, loss: Loss): str
 };
 
 /** fullControlWarning is shown when a newly allowed guarded action leaves something to run unasked. */
-export function fullControlWarning(
+function fullControlWarning(
   actions: AssistantActions,
-  { value, loss, before = {} }: { value: Switches | undefined; loss: Loss; before?: Switches },
+  { value, loss, before = {} }: { value: Switches | undefined; loss: Loss; before?: Switches | undefined },
 ): ReactNode {
   const newly = switchable(actions)
     .filter((c) => guarded.has(c.name))

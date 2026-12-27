@@ -259,7 +259,7 @@ func (s *Server) previewReplaceMachine(ctx context.Context, u user, key client.O
 	p.read(kindMachine, m)
 	p.lose(kindMachine, m.Name)
 	_, controlPlane := m.Labels[clusterv1.MachineControlPlaneLabel]
-	p.oneWorker = !controlPlane
+	p.oneWorker, p.ControlPlane = !controlPlane, controlPlane
 	if lastWorker(c, m) {
 		p.note(warnEveryWorker, "No worker while it is replaced")
 	}

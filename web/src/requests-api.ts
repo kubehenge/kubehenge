@@ -23,6 +23,8 @@ export interface Preview {
   kept?: Thing[];
   changes?: { name: string; old?: string; new?: string }[];
   warnings?: { code: string; text: string; stops?: boolean }[];
+  /** A replaced machine is a control-plane node. */
+  controlPlane?: boolean;
 }
 
 /** Input is one value the assistant wrote. A hidden one may be a secret. */
@@ -65,7 +67,7 @@ export interface AssistantRequest {
   held?: string;
   askAgain?: boolean;
   /** When a delayed request runs. */
-  runs?: string;
+  runsAt?: string;
   by?: string;
   note?: string;
   outcome?: string;
