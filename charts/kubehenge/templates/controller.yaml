@@ -537,6 +537,13 @@ spec:
               containerPort: 8443
           # A node that stalls for half a minute, every controller on it busy at once, is no reason
           # to restart the only replica: its webhooks refuse every Cluster while it starts again.
+          # A slow host gets five minutes to start before the liveness probe counts.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            timeoutSeconds: 5
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /readyz

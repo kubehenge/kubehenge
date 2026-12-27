@@ -25,7 +25,7 @@ getter() {
         /api/v1/pods) printf '%s' "${pods}" ;;
         /api/v1/events) printf '%s' "${events}" ;;
         /api/v1/nodes) printf '%s' "${nodes}" ;;
-        *) printf '%s\n' "${log}" ;;
+        *) [ -z "${log}" ] || printf '%s\n' "${log}" ;;
     esac
 }
 passes=0 failures=0
@@ -120,6 +120,15 @@ run "a replaced pod the kubelet ended for a node shutdown" pass
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.reason = "Error" | .items[0].status.message = "x"')
 run "a pod failed for another reason" fail
 run "its reason in the allow-list" pass 'lane.sh | m:* | notready: pod .* is Failed and not Ready: Error | on purpose'
+pods='{"items":[{"metadata":{"namespace":"kubehenge-system","name":"kubehenge-controller-abcde-fghij","ownerReferences":[{"kind":"ReplicaSet","name":"kubehenge-controller-abcde"}]},
+  "status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"controller","restartCount":0}]}}]}'
+prefix=management
+log=ok
+run "the management cluster's controller with a log" pass
+log=
+run "the management cluster's controller with an empty log" fail
+prefix=m
+run "another cluster's empty log" pass
 # The mode: warn lists the findings and passes, and an unset switch fails.
 log='2026-01-01T00:00:00Z panic: boom'
 work=$(mktemp -d -p "${base}")

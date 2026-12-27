@@ -19,6 +19,9 @@ import (
 // logLevels are the levels --log-level takes, as zap and slog both name them.
 var logLevels = []string{"debug", "info", "warn", "error"}
 
+// logLevelFlag marks a command that sets controller-runtime's logger itself.
+const logLevelFlag = "log-level"
+
 // logOptions are the logging flags of the commands that run as services.
 type logOptions struct {
 	level       string
@@ -33,7 +36,7 @@ func (l *logOptions) addFlags(f *pflag.FlagSet, development string) {
 		level = "info"
 	}
 	dev, _ := strconv.ParseBool(os.Getenv("KUBEHENGE_LOG_DEVELOPMENT"))
-	f.StringVar(&l.level, "log-level", level, "the least severe lines logged: debug, info, warn or error (env KUBEHENGE_LOG_LEVEL)")
+	f.StringVar(&l.level, logLevelFlag, level, "the least severe lines logged: debug, info, warn or error (env KUBEHENGE_LOG_LEVEL)")
 	f.BoolVar(&l.development, "log-development", dev, development+" (env KUBEHENGE_LOG_DEVELOPMENT)")
 }
 
