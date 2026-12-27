@@ -75,10 +75,10 @@ describe("the approvals page", () => {
   it("shows who asks, why and what would happen, the loss first", async () => {
     open([waiting]);
     const asked = await card();
-    expect(asked).toHaveTextContent("Remove nodes on default/web");
+    expect(asked).toHaveTextContent("Remove nodes on web");
     expect(asked).toHaveTextContent("laptop, for dev@pve");
-    expect(within(asked).getByRole("figure")).toHaveTextContent("The assistant's wordsThe pool is idle.");
-    expect(within(asked).getByRole("list", { name: "Lost" })).toHaveTextContent("Node web-3");
+    expect(within(asked).getByRole("figure")).toHaveTextContent(/^laptop, for dev@pve, \d+s agoThe pool is idle\.$/u);
+    expect(within(asked).getByRole("list", { name: "You lose" })).toHaveTextContent("Node web-3");
     expect(within(asked).getByRole("list", { name: "Affects" })).toHaveTextContent(/^Pool workers$/u);
     expect(within(asked).getByRole("list", { name: "Kept" })).toHaveTextContent("Cluster web");
     expect(asked).toHaveTextContent("Workers3 to 2");
@@ -99,10 +99,10 @@ describe("the approvals page", () => {
       }),
     ]);
     const shown = await card();
-    expect(shown).toHaveTextContent("The assistant's input");
-    expect(within(shown).getByRole("group", { name: "variables.commands[0]" }).textContent).toBe(command);
-    expect(within(shown).getByRole("group", { name: "volumeData" })).toHaveTextContent("false");
-    expect(shown).toHaveTextContent("variables.repositoryHidden");
+    expect(shown).toHaveTextContent("Also sent by laptop");
+    expect(within(shown).getByRole("group", { name: "Variables commands[0]" }).textContent).toBe(command);
+    expect(within(shown).getByRole("group", { name: "Volume data" })).toHaveTextContent("false");
+    expect(shown).toHaveTextContent("Variables repositoryHidden");
   });
 
   it.each<[RequestState, string]>([
@@ -153,9 +153,9 @@ describe("the approvals page", () => {
     ]);
     await card("Ended");
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toStrictEqual([
-      "Asked on default/web",
-      "Timed on default/web",
-      "Ended on default/web",
+      "Asked on web",
+      "Timed on web",
+      "Ended on web",
     ]);
   });
 
@@ -185,7 +185,7 @@ describe("the approvals page", () => {
     const asked = await card();
     const button = named(asked, "Approve");
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(asked).toHaveTextContent("Type web to approve");
+    expect(asked).toHaveTextContent("Type web first");
     await user.type(within(asked).getByLabelText("Type web"), "we{Enter}");
     expect(reads(calls, approve)).toBe(0);
     await user.type(within(asked).getByLabelText("Type web"), "b{Enter}");
@@ -198,14 +198,14 @@ describe("the approvals page", () => {
     const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
     const asked = await card();
     const button = named(asked, "Approve");
-    expect(asked).toHaveTextContent("Type web to approve");
+    expect(asked).toHaveTextContent("Type web first");
     await user.type(within(asked).getByLabelText("Type web"), "web{Enter}");
-    expect(asked).toHaveTextContent("Enter gitops.username to approve");
-    await user.type(within(asked).getByLabelText("gitops.username"), "git{Enter}");
-    expect(asked).toHaveTextContent("Enter gitops.password to approve");
+    expect(asked).toHaveTextContent("Enter the Git user name first");
+    await user.type(within(asked).getByLabelText("Git user name"), "git{Enter}");
+    expect(asked).toHaveTextContent("Enter the Git password first");
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(reads(calls, approve)).toBe(0);
-    const password = within(asked).getByLabelText("gitops.password");
+    const password = within(asked).getByLabelText("Git password");
     expect(password).toHaveAttribute("type", "password");
     await user.type(password, "hunter2");
     await user.click(button);
@@ -227,12 +227,12 @@ describe("the approvals page", () => {
       secrets: ["gitops.password"],
     });
     const { calls, user } = open([asking]);
-    const asked = await card();
-    const button = named(asked, "Approve");
+    const asked = await card("Delete cluster web");
+    const button = named(asked, "Delete cluster");
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(asked).toHaveTextContent("Only ops@pve approves this.");
     expect(within(asked).queryByLabelText("Type web")).not.toBeInTheDocument();
-    expect(within(asked).queryByLabelText("gitops.password")).not.toBeInTheDocument();
+    expect(within(asked).queryByLabelText("Git password")).not.toBeInTheDocument();
     expect(within(asked).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(named(asked, "Refuse")).toBeEnabled();
     await user.click(button);
@@ -245,9 +245,9 @@ describe("the approvals page", () => {
   ])("sends no backup choice left at %s", async (answer, ticked) => {
     const asking = request({ action: "delete_cluster", answers: { backup: answer } });
     const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
-    const asked = await card();
+    const asked = await card("Delete cluster web");
     expect(within(asked).getByRole("checkbox", { name: "Back up first" })).toHaveProperty("checked", ticked);
-    await user.click(named(asked, "Approve"));
+    await user.click(named(asked, "Delete cluster"));
     await waitFor(() => expect(reads(calls, approve)).toBe(1));
     expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({ confirm: "", note: "", digest: "d1" });
   });
@@ -258,9 +258,9 @@ describe("the approvals page", () => {
   ])("sends the backup choice changed from %s to %s", async (answer, backup) => {
     const asking = request({ action: "delete_cluster", answers: { backup: answer } });
     const { calls, user } = open([asking], deciding(approve, request({ state: "done" }), asking));
-    const asked = await card();
+    const asked = await card("Delete cluster web");
     await user.click(within(asked).getByRole("checkbox", { name: "Back up first" }));
-    await user.click(named(asked, "Approve"));
+    await user.click(named(asked, "Delete cluster"));
     await waitFor(() => expect(reads(calls, approve)).toBe(1));
     expect(calls.find((c) => c.key === approve)?.body).toStrictEqual({
       confirm: "",
@@ -270,11 +270,37 @@ describe("the approvals page", () => {
     });
   });
 
+  it("says a deletion in a person's words and leaves out what it shows twice", async () => {
+    open([
+      request({
+        action: "delete_cluster",
+        clusters: ["clusters/legacy"],
+        confirm: "legacy",
+        input: [{ field: "settings.tokenId", value: "capmox-2" }],
+        preview: {
+          lost: [
+            { kind: "Machine", name: "legacy-a" },
+            { kind: "Machine", name: "legacy-b" },
+          ],
+          changes: [{ name: "proxmox.token", old: "capmox", new: "capmox-2" }],
+          warnings: [{ code: "no-backup", text: "No backup" }],
+        },
+        answers: { backup: "none" },
+      }),
+    ]);
+    const shown = await card("Delete cluster legacy");
+    expect(shown).toHaveTextContent("2 machineslegacy-a, legacy-b");
+    expect(shown).toHaveTextContent("Proxmox VE API tokencapmox to capmox-2");
+    expect(shown).not.toHaveTextContent("Also sent by");
+    expect(within(shown).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(named(shown, "Delete cluster")).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("shows the answers as the assistant's words", async () => {
     open([request({ state: "done", answers: { backup: "have_one", findings: "accept", other: "raw" } })]);
     const shown = await card();
     expect(within(shown).getByRole("figure", { hidden: true })).toHaveTextContent(
-      "The assistant's wordsThe pool is idle.BackupHave oneUpgrade findingsAcceptotherraw",
+      /BackupHave oneUpgrade findingsAcceptotherraw$/u,
     );
     expect(within(shown).queryByRole("checkbox")).not.toBeInTheDocument();
   });

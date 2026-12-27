@@ -1,11 +1,65 @@
-import { useState, type JSX, type SyntheticEvent } from "react";
+import { useState, type Dispatch, type JSX, type SetStateAction, type SyntheticEvent } from "react";
 
 import { GateButton, Reason, Submit } from "./blocked";
+import { buttonWord, destroys, refsWord, secretWords } from "./request-words";
 import type { AssistantRequest, Decision } from "./requests-api";
 import { Field, filled, sentence } from "./ui";
 
 // The changes a backup can be taken before.
-const backedUp = new Set(["delete_cluster", "restore_backup", "restore_etcd"]);
+export const backedUp = new Set(["delete_cluster", "restore_backup", "restore_etcd"]);
+
+function missingOf(name: string | undefined, secret: string | undefined): string | undefined {
+  if (name !== undefined) {
+    return `Type ${name} first`;
+  }
+  return secret === undefined ? undefined : `Enter the ${secretWords(secret).label} first`;
+}
+
+// A cluster with no backup target cannot take one, so only an asked-for backup keeps its tick.
+function offersBackUp(q: AssistantRequest): boolean {
+  const asked = q.answers?.["backup"];
+  const none = q.preview.warnings?.some((w) => w.code === "no-backup") === true;
+  return asked !== undefined && backedUp.has(q.action ?? "") && (!none || asked === "take_first");
+}
+
+function Note({ value, onChange }: { value: string; onChange: (note: string) => void }): JSX.Element {
+  return (
+    <details className="request-note">
+      <summary className="request-add">Add a note</summary>
+      <Field label="Note for the assistant">
+        {(id) => <textarea id={id} rows={2} value={value} onChange={(e) => onChange(e.target.value)} />}
+      </Field>
+    </details>
+  );
+}
+
+function Secrets({
+  names,
+  values,
+  onChange,
+}: {
+  names: string[];
+  values: Record<string, string>;
+  onChange: Dispatch<SetStateAction<Record<string, string>>>;
+}): JSX.Element[] {
+  return names.map((name) => {
+    const { label, hint, plain } = secretWords(name);
+    return (
+      <Field key={name} label={label} hint={hint}>
+        {(id, aria) => (
+          <input
+            id={id}
+            type={plain === true ? "text" : "password"}
+            value={values[name] ?? ""}
+            autoComplete="off"
+            aria-describedby={aria["aria-describedby"]}
+            onChange={(e) => onChange((all) => ({ ...all, [name]: e.target.value }))}
+          />
+        )}
+      </Field>
+    );
+  });
+}
 
 /** RequestDecision approves or refuses a request, with a note for the assistant. */
 export function RequestDecision({
@@ -23,18 +77,15 @@ export function RequestDecision({
   const [note, setNote] = useState("");
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const asked = q.answers?.["backup"];
-  const tickable = asked !== undefined && backedUp.has(q.action ?? "");
+  const tickable = offersBackUp(q);
   const [backUp, setBackUp] = useState(asked === "take_first");
   const allowed = !filled(q.cannotApprove);
   const wanted = allowed && filled(q.confirm) ? q.confirm : undefined;
   const names = allowed ? (q.secrets ?? []) : [];
   const empty = names.find((n) => !filled(secrets[n]));
-  let missing: string | undefined;
-  if (wanted !== undefined && confirm !== wanted) {
-    missing = `Type ${wanted} to approve`;
-  } else if (empty !== undefined) {
-    missing = `Enter ${empty} to approve`;
-  }
+  const missing = missingOf(wanted !== undefined && confirm !== wanted ? wanted : undefined, empty);
+  const word = buttonWord(q.action);
+  const kind = destroys(q.action) ? "request-go primary danger" : "request-go primary";
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     if (allowed && missing === undefined) {
@@ -48,48 +99,43 @@ export function RequestDecision({
     }
   };
   return (
-    <form onSubmit={submit}>
+    <form className="request-decision" onSubmit={submit}>
       {allowed && tickable && (
-        <label className="check">
+        <label className="check request-tick">
           <input type="checkbox" checked={backUp} onChange={(e) => setBackUp(e.target.checked)} />
           Back up first
         </label>
       )}
-      {names.map((name) => (
-        <Field key={name} label={name}>
+      <Secrets names={names} values={secrets} onChange={setSecrets} />
+      {wanted !== undefined && (
+        <Field label={`Type ${wanted}`}>
           {(id) => (
             <input
               id={id}
-              type="password"
-              value={secrets[name] ?? ""}
+              value={confirm}
               autoComplete="off"
-              onChange={(e) => setSecrets((all) => ({ ...all, [name]: e.target.value }))}
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(e) => setConfirm(e.target.value)}
             />
           )}
         </Field>
-      ))}
-      {wanted !== undefined && (
-        <Field label={`Type ${wanted}`}>
-          {(id) => <input id={id} value={confirm} autoComplete="off" onChange={(e) => setConfirm(e.target.value)} />}
-        </Field>
       )}
-      <Field label="Note for the assistant">
-        {(id) => <textarea id={id} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
-      </Field>
-      <div className="actions">
+      <Note value={note} onChange={setNote} />
+      <div className="actions request-actions">
         {allowed ? (
-          <Submit busy={busy} problem={missing ?? false}>
-            Approve
+          <Submit busy={busy} problem={missing ?? false} className={kind}>
+            {word}
           </Submit>
         ) : (
           <>
-            <GateButton reason={sentence(q.cannotApprove ?? "")} quiet className="primary">
-              Approve
+            <GateButton reason={sentence(refsWord(q.cannotApprove ?? ""))} quiet className={kind}>
+              {word}
             </GateButton>
-            <Reason block={{ why: sentence(q.cannotApprove ?? "") }} />
+            <Reason block={{ why: sentence(refsWord(q.cannotApprove ?? "")) }} />
           </>
         )}
-        <button type="button" disabled={busy} onClick={() => onRefuse({ confirm: "", note })}>
+        <button className="request-no" type="button" disabled={busy} onClick={() => onRefuse({ confirm: "", note })}>
           {q.state === "delayed" ? "Cancel" : "Refuse"}
         </button>
       </div>

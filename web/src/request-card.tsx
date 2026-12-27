@@ -2,8 +2,9 @@ import { Fragment, useEffect, useId, useRef, useState, type JSX, type RefObject 
 
 import { useFleet } from "./fleet";
 import { useSend } from "./proof";
-import { RequestDecision } from "./request-decision";
+import { backedUp, RequestDecision } from "./request-decision";
 import { RequestInput, RequestPreview } from "./request-preview";
+import { clusterWord, headline } from "./request-words";
 import {
   approveRequest,
   askAgainRequest,
@@ -140,21 +141,33 @@ const answerValues: Record<string, string> = {
   yes: "Yes",
 };
 
+// The answers the card shows elsewhere while a person decides: the tick and the accepted finding.
+function otherAnswers(q: AssistantRequest): [string, string][] {
+  const open = toDecide(q) && !filled(q.cannotApprove);
+  const warned = new Set(q.preview.warnings?.map((w) => w.code));
+  return Object.entries(q.answers ?? {}).filter(
+    ([name, value]) =>
+      !(open && name === "backup" && backedUp.has(q.action ?? "")) &&
+      !(warned.has("unaccepted-findings") && name === "findings" && value === "accept") &&
+      !(warned.has("no-backup") && name === "backup" && value === "none"),
+  );
+}
+
 // The reason and the answers are both the assistant's, never the person's.
-function Words({ reason, answers }: { reason?: string | undefined; answers: [string, string][] }): JSX.Element | null {
-  if (!filled(reason) && answers.length === 0) {
-    return null;
-  }
+function Words({ q }: { q: AssistantRequest }): JSX.Element {
+  const answers = otherAnswers(q);
   return (
-    <figure>
-      <figcaption>The assistant&apos;s words</figcaption>
-      {filled(reason) && <blockquote>{reason}</blockquote>}
+    <figure className="request-words">
+      <figcaption className="request-who">
+        <strong className="request-name">{q.assistant}</strong>, for {q.person}, {age(q.created)} ago
+      </figcaption>
+      {filled(q.reason) && <blockquote className="request-quote">{q.reason}</blockquote>}
       {answers.length > 0 && (
-        <dl className="summary">
+        <dl className="summary request-facts">
           {answers.map(([name, value]) => (
             <Fragment key={name}>
               <dt>{answerNames[name] ?? name}</dt>
-              <dd>{answerValues[value] ?? value}</dd>
+              <dd className="request-value">{answerValues[value] ?? value}</dd>
             </Fragment>
           ))}
         </dl>
@@ -163,13 +176,34 @@ function Words({ reason, answers }: { reason?: string | undefined; answers: [str
   );
 }
 
-/** RequestCard is one request: who asks, what for, what would happen, and where it stands. */
+// "Refused" then "Refused by" would say it twice, so the status says both at once.
+function Standing({ q }: { q: AssistantRequest }): JSX.Element {
+  const { state, text } = states[q.state];
+  const by = filled(q.by) ? `${deciders[q.state] ?? "Approved by"} ${q.by}` : undefined;
+  const once = by?.startsWith(text) === true;
+  return (
+    <output>
+      <span className={q.state === "waiting" ? "visually-hidden" : undefined}>
+        <Status state={state} text={once ? (by ?? text) : text} />
+      </span>
+      {!once && by !== undefined && <span className="muted"> {by}</span>}
+      {q.state === "unknown" && <p className="warning">Check the cluster first</p>}
+      {filled(q.outcome) && (
+        <p>
+          <Said text={q.outcome} />
+        </p>
+      )}
+    </output>
+  );
+}
+
+/** RequestCard is one request: what would happen, who asks and why, and where it stands. */
 export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolean }): JSX.Element {
   const fleet = useFleet();
   const headingId = useId();
   const open = toDecide(q);
-  // oxlint-disable-next-line react/hook-use-state -- read once as the card opens, and never set
-  const [unfolded] = useState(() => open || q.state === "acting" || linked);
+  const live = open || q.state === "acting";
+  const clusters = fleet?.clusters ?? [];
   const heading = useHeadingFocus(open, linked);
   const { busy, error, send } = useSend();
   // Only the approval's own answer holds it, so a later read of the list cannot take it away.
@@ -192,24 +226,22 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const approve = (decision: Decision): void => decide(() => approveRequest(q.id, { ...decision, digest: q.digest }));
   const refuse = (decision: Decision): void => decide(() => refuseRequest(q.id, decision));
 
+  const facts = (
+    <>
+      <RequestPreview q={q} clusters={clusters} />
+      {q.input && <RequestInput input={q.input} preview={q.preview} from={q.assistant} />}
+    </>
+  );
+
   return (
     <article className="panel box request" aria-labelledby={headingId}>
-      <h3 id={headingId} ref={heading} tabIndex={-1}>
-        {q.title}
-        {q.clusters !== undefined && q.clusters.length > 0 ? ` on ${q.clusters.join(", ")}` : ""}
-      </h3>
-      <p className="muted">
-        {q.assistant}, for {q.person}, {age(q.created)} ago
-      </p>
-      <output>
-        <Status state={states[q.state].state} text={states[q.state].text} />
-        {q.state === "unknown" && <p className="warning">Check the cluster first</p>}
-        {filled(q.outcome) && (
-          <p>
-            <Said text={q.outcome} />
-          </p>
+      <h3 className="request-title" id={headingId} ref={heading} tabIndex={-1}>
+        {headline(
+          q,
+          (q.clusters ?? []).map((ref) => clusterWord(ref, clusters)),
         )}
-      </output>
+      </h3>
+      <Standing q={q} />
       {once !== undefined && (
         <>
           <p>New API token, shown once</p>
@@ -220,22 +252,18 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
         </>
       )}
       {q.state === "delayed" && q.runs !== undefined && <Countdown at={q.runs} />}
-      {filled(q.by) && (
-        <p>
-          {deciders[q.state] ?? "Approved by"} {q.by}
-        </p>
-      )}
       {filled(q.note) && <p>Note: {q.note}</p>}
-      {filled(q.held) && (open || q.state === "acting") && (
-        <p className="warning">{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>
-      )}
+      {filled(q.held) && live && <p className="warning">{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>}
       <AskAgain q={q} busy={busy} onAsk={() => decide(() => askAgainRequest(q.id))} />
-      <details open={unfolded}>
-        <summary>Details</summary>
-        <Words reason={q.reason} answers={Object.entries(q.answers ?? {})} />
-        <RequestPreview preview={q.preview} />
-        {q.input && <RequestInput input={q.input} />}
-      </details>
+      <Words q={q} />
+      {live ? (
+        facts
+      ) : (
+        <details open={linked}>
+          <summary>Details</summary>
+          {facts}
+        </details>
+      )}
       {open && <RequestDecision q={q} busy={busy} onApprove={approve} onRefuse={refuse} />}
       <ErrorBox message={error} focus />
     </article>

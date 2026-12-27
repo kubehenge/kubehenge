@@ -6197,39 +6197,84 @@ fieldset.plain {
 
 /* A request's names, paths and an assistant's words may have no space to break at. */
 .request {
+  max-inline-size: var(--form-width);
   overflow-wrap: anywhere;
 }
 
+.request-title {
+  font-size: 1.35rem;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
 /* The heading takes the focus by script only, and is nothing to operate. */
-.request h3:focus {
+.request-title:focus {
   outline: none;
 }
 
-.request figure {
-  margin: 8px 0;
+.request-words,
+.request-input {
+  margin: 8px 0 14px;
 }
 
-.request figcaption {
+.request-who {
   color: var(--dim);
 }
 
-.request blockquote {
-  margin: 4px 0 0;
-  padding-inline-start: 10px;
-  border-inline-start: 3px solid var(--line);
-  white-space: pre-wrap;
+.request-name {
+  color: var(--text);
 }
 
-.request figure dd {
+.request-quote {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  border-radius: 2px 10px 10px;
+
+  white-space: pre-wrap;
+
+  background: var(--surface-2);
+}
+
+.summary.request-facts {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  margin-block: 8px 12px;
+}
+
+.request .request-head {
+  margin: 12px 0 4px;
+}
+
+.request .callout > .request-head {
+  margin-block-start: 0;
+}
+
+.request-loss {
+  color: var(--error);
+}
+
+.request-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.request-names {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.request-value {
   margin: 0 0 8px;
 }
 
-.request pre {
+.request-pre {
   overflow: auto;
 
   max-block-size: 240px;
-  margin: 4px 0 0;
-  padding: 10px;
+  margin: 0;
+  padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
 
@@ -6238,4 +6283,54 @@ fieldset.plain {
   white-space: pre-wrap;
 
   background: var(--surface-2);
+}
+
+.request-add {
+  cursor: pointer;
+  padding-block: 8px;
+  color: var(--accent);
+}
+
+.request-decision {
+  margin-block-start: 14px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+
+.request-tick {
+  min-block-size: 32px;
+  font-weight: 600;
+}
+
+.request-actions {
+  justify-content: flex-start;
+}
+
+.request-go.primary.danger:not(:disabled, [aria-disabled="true"]) {
+  border-color: var(--danger);
+  color: var(--accent-text);
+  background: var(--danger);
+}
+
+/* On a phone both buttons are a thumb wide, with what is in the way above them. */
+@media (width < 600px) {
+  .summary.request-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .request-actions {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+  }
+
+  .request-go,
+  .request-no {
+    min-block-size: 48px;
+  }
+
+  .request-actions > .action-reason {
+    grid-column: 1 / -1;
+    order: -1;
+  }
 }
