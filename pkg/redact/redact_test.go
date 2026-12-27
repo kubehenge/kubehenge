@@ -326,7 +326,7 @@ func TestALongLineOfDashesIsReadInLinearTime(t *testing.T) {
 	var k Lines
 	k.Add(dashes)
 	k.Add(dashes)
-	if took := time.Since(start); took > 20*time.Second {
+	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("two lines of 1 MiB took %s", took)
 	}
 }
