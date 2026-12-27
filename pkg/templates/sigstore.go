@@ -60,7 +60,7 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 	if err = s.fetchCosign(ctx, cosign); err != nil {
 		return err
 	}
-	root, unfetched, err := trustedRoot(ctx, s, cosign, dir)
+	trust, err := trustedRoot(ctx, s, cosign, dir)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		// The release's signature is the image's .sig tag. Images promoted since late 2026 also
 		// carry a verification summary as an OCI referrer, signed by another account, and cosign
 		// reads only the referrers once it finds one, so it is told to read the tag.
-		cmd := exec.CommandContext(ctx, cosign, "verify", "--new-bundle-format=false", "--trusted-root", root, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
+		cmd := exec.CommandContext(ctx, cosign, "verify", "--new-bundle-format=false", "--trusted-root", trust.path, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
 			"--certificate-oidc-issuer", releaseIssuer, ref)
 		env, err := s.cosignEnv("HOME=" + dir)
 		if err != nil {
@@ -77,8 +77,8 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		cmd.Env = env
 		if out, err := cmd.CombinedOutput(); err != nil {
 			err = fmt.Errorf("%s has no signature of Kubernetes' release: %w: %s", ref, err, strings.TrimSpace(string(out)))
-			if unfetched != nil {
-				err = fmt.Errorf("%w. Checked with the trusted root Kubehenge ships, as %w", err, unfetched)
+			if trust.unfetched != nil {
+				err = fmt.Errorf("%w. Checked with the trusted root Kubehenge ships, as %w", err, trust.unfetched)
 			}
 			return err
 		}
@@ -140,25 +140,32 @@ func (s *Sources) fetchCosign(ctx context.Context, name string) error {
 	return err
 }
 
-// trustedRoot is the file every check reads Sigstore's trusted root from. It is fetched first, for
-// the newest keys, and the shipped one serves a site that cannot reach Sigstore: unfetched says why.
-func trustedRoot(ctx context.Context, s *Sources, cosign, dir string) (root string, unfetched, err error) {
-	root, unfetched = sigstoreRoot(ctx, s, cosign, dir)
+// trust is the file every check reads Sigstore's trusted root from. unfetched is why that is the
+// shipped one.
+type trust struct {
+	path      string
+	unfetched error
+}
+
+// trustedRoot fetches Sigstore's trusted root first, for the newest keys, and takes the shipped one
+// where Sigstore cannot be reached.
+func trustedRoot(ctx context.Context, s *Sources, cosign, dir string) (trust, error) {
+	root, unfetched := sigstoreRoot(ctx, s, cosign, dir)
 	if unfetched == nil {
-		return root, nil, nil
+		return trust{path: root}, nil
 	}
 	if ctx.Err() != nil {
-		return "", nil, ctx.Err() //nolint:wrapcheck // the build was cancelled
+		return trust{}, ctx.Err() //nolint:wrapcheck // the build was cancelled
 	}
 	shipped, err := recipeFiles.ReadFile("node/sigstore-trusted-root.json")
 	if err != nil {
-		return "", nil, fmt.Errorf("reading the shipped trusted root: %w", err)
+		return trust{}, fmt.Errorf("reading the shipped trusted root: %w", err)
 	}
 	root = filepath.Join(dir, "trusted_root.json")
-	if err = os.WriteFile(root, shipped, privateFile); err != nil { //nolint:gosec // below the runner's own folder
-		return "", nil, fmt.Errorf("writing the trusted root: %w", err)
+	if err = os.WriteFile(root, shipped, privateFile); err != nil {
+		return trust{}, fmt.Errorf("writing the trusted root: %w", err)
 	}
-	return root, unfetched, nil
+	return trust{path: root, unfetched: unfetched}, nil
 }
 
 // sigstoreRoot fetches Sigstore's trusted root once, before any image is checked, so that every
