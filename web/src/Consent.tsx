@@ -88,7 +88,8 @@ function ConsentForm({
   const [fresh, setFresh] = useState(draft.fresh === true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const end = useEndDate(draft.day);
+  const end = useEndDate("", draft.day);
+  const [unfolded, setUnfolded] = useState(false);
   const host = hostOf(request.redirect);
   const to = request.onward === "" ? host : hostOf(request.onward);
   const here = loopback(to);
@@ -113,8 +114,11 @@ function ConsentForm({
         }
       : { allow: true };
   useEffect(() => {
-    sessionStorage.setItem(draftKey(id), JSON.stringify({ name, switches, loss, day: end.day, fresh }));
-  }, [id, name, switches, loss, end.day, fresh]);
+    sessionStorage.setItem(
+      draftKey(id),
+      JSON.stringify({ name, switches, loss, day: end.on ? end.day : undefined, fresh }),
+    );
+  }, [id, name, switches, loss, end.on, end.day, fresh]);
   const answer = async (chosen: ConsentAnswer): Promise<void> => {
     setBusy(true);
     setError(undefined);
@@ -164,7 +168,11 @@ function ConsentForm({
           />
           {losesAllowed(actions, switches) && <LossChoice value={loss} onChange={setLoss} />}
           {fullControlWarning(actions, { value: switches, loss })}
-          <details className="detail fold">
+          <details
+            className="detail fold"
+            open={unfolded || !end.dated || name.trim() === ""}
+            onToggle={(e) => setUnfolded(e.currentTarget.open)}
+          >
             <summary>Name and end date</summary>
             <Field label="Name">
               {(field) => (

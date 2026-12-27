@@ -26,7 +26,7 @@ export type Loss = "now" | "wait" | "ask";
 export interface AssistantActions {
   categories: {
     name: Category;
-    actions: { name: string; title: string; switch: boolean; loses?: boolean }[];
+    actions: { name: string; title: string; switch: boolean; loses?: boolean; canLose?: boolean }[];
   }[];
   choices: { name: string; states: Record<Category, State> }[];
 }

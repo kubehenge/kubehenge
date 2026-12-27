@@ -260,9 +260,9 @@ const losses: readonly [Loss, string][] = [
   ["ask", "Ask me"],
 ];
 
-/** losesAllowed is whether anything that loses data is allowed. */
+/** losesAllowed is whether anything that can lose data is allowed. */
 export const losesAllowed = (actions: AssistantActions, switches: Switches | undefined): boolean =>
-  actions.categories.some((c) => c.actions.some((a) => a.loses === true && switches?.[a.name] === "allowed"));
+  actions.categories.some((c) => c.actions.some((a) => a.canLose === true && switches?.[a.name] === "allowed"));
 
 /** LossChoice asks when an allowed change that deletes something runs. */
 export function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: Loss) => void }): JSX.Element {
@@ -322,20 +322,26 @@ export const dayOf = (d: Date): string => `${d.getFullYear()}-${two(d.getMonth()
 const today = (): string => dayOf(new Date());
 
 /** useEndDate is the field for a grant's end: none, or a day, which counts to its end. */
-export function useEndDate(saved = ""): {
+export function useEndDate(
+  saved = "",
+  typed = saved === "" ? undefined : saved,
+): {
+  on: boolean;
   day: string;
   dated: boolean;
   ends: string | undefined;
   field: ReactNode;
 } {
   const group = useId();
-  const [on, setOn] = useState(saved !== "");
-  const [day, setDay] = useState(saved);
+  const [on, setOn] = useState(typed !== undefined);
+  const [day, setDay] = useState(typed ?? "");
   const min = today();
   // A saved day that has passed blocks nothing until it is changed.
   const kept = saved !== "" && day === saved;
   const valid = !on || kept || day >= min;
+  const missing = day === "" ? "Choose a day" : "Today or later";
   return {
+    on,
     day: on ? day : "",
     dated: valid,
     ends: on && valid ? new Date(`${day}T23:59:59`).toISOString() : undefined,
@@ -353,7 +359,7 @@ export function useEndDate(saved = ""): {
           </label>
         </fieldset>
         {on && (
-          <Field label="End date" error={valid || day === "" ? undefined : "Today or later"}>
+          <Field label="End date" error={valid ? undefined : missing}>
             {(id) => (
               <input
                 id={id}
