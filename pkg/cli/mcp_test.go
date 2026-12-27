@@ -43,10 +43,15 @@ func startMCP(t *testing.T, loginFile string, args ...string) *mcpRun {
 		installerCert: filepath.Join(t.TempDir(), "none"),
 	}
 	ctx := context.WithValue(context.WithValue(t.Context(), loginFileKey{}, loginFile), trustKey{}, trust)
+	return startMCPIn(ctx, t, args...)
+}
+
+func startMCPIn(ctx context.Context, t *testing.T, args ...string) *mcpRun {
+	t.Helper()
 	inRead, inWrite := io.Pipe()
 	outRead, outWrite := io.Pipe()
 	r := &mcpRun{t: t, in: inWrite, lines: make(chan string, 16), done: make(chan error, 1)}
-	root := NewRoot()
+	root := NewRoot() //nolint:contextcheck // NewRoot takes no context, Execute does
 	root.SetIn(inRead)
 	root.SetOut(outWrite)
 	root.SetErr(&r.errs)
@@ -200,11 +205,8 @@ func TestMCPKeepsWhatAnInitializeAgreed(t *testing.T) {
 	seen := make(chan string, 4)
 	stopped := make(chan struct{})
 	srv := mcpServer(t, func(w http.ResponseWriter, r *http.Request, body string) {
-		seen <- r.Header.Get("Mcp-Protocol-Version") + " " + r.Header.Get("Mcp-Session-Id") + " " + body
+		seen <- r.Header.Get("Mcp-Protocol-Version") + " " + body
 		switch {
-		case strings.Contains(body, `"method":"initialize"`): //nolint:misspell // MCP's method name
-			w.Header().Set("Mcp-Session-Id", "s1")
-			mcpJSON(w, http.StatusOK, `{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-11-25"}}`)
 		case strings.Contains(body, `"id":1`):
 			<-r.Context().Done()
 			close(stopped)
@@ -213,19 +215,17 @@ func TestMCPKeepsWhatAnInitializeAgreed(t *testing.T) {
 		}
 	})
 	run := startMCP(t, "", mcpArgs(t, srv)...)
-	opening := `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}` //nolint:misspell // MCP's method name
-	run.send(opening)
-	run.next()
-	if got := <-seen; got != "  "+opening {
-		t.Errorf("handshake: %q", got)
+	run.send(`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`) //nolint:misspell // MCP's method name
+	if got := run.next(); !strings.Contains(got, `"protocolVersion":"2025-06-18"`) || !strings.Contains(got, "list_clusters") {
+		t.Errorf("handshake: %s", got)
 	}
 	run.send(mcpListCall)
-	if got := <-seen; got != "2025-11-25 s1 "+mcpListCall {
+	if got := <-seen; got != "2025-06-18 "+mcpListCall {
 		t.Errorf("after the handshake: %q", got)
 	}
 	cancelled := `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`
 	run.send(cancelled)
-	if got := <-seen; got != "2025-11-25 s1 "+cancelled {
+	if got := <-seen; got != "2025-06-18 "+cancelled {
 		t.Errorf("cancellation: %q", got)
 	}
 	<-stopped
@@ -287,7 +287,7 @@ func TestMCPFailsAStreamThatEndsWithoutTheAnswer(t *testing.T) {
 		mcpEvents(w, ": nothing\n\n")
 	})
 	run := startMCP(t, "", mcpArgs(t, srv)...)
-	run.send(mcpListCall)
+	run.send(`{"jsonrpc":"2.0","id":1,"method":"resources/list"}`)
 	if got := faultOf(t, run.next()); got.ID != 1.0 || !strings.Contains(got.Error.Message, "ended before the answer") {
 		t.Errorf("%+v", got)
 	}
@@ -339,7 +339,7 @@ func TestMCPSaysWhatTheApplianceRefused(t *testing.T) {
 				mcpJSON(w, tc.status, tc.body)
 			})
 			run := startMCP(t, "", mcpArgs(t, srv)...)
-			run.send(mcpListCall)
+			run.send(`{"jsonrpc":"2.0","id":1,"method":"resources/list"}`)
 			if got := faultOf(t, run.next()); got.ID != 1.0 || got.Error.Code != tc.code || !strings.Contains(got.Error.Message, tc.want) {
 				t.Errorf("%+v", got)
 			}
@@ -451,19 +451,21 @@ func TestMCPTrustsOnlyWhatItIsGiven(t *testing.T) {
 		want         string
 	}{
 		"its CA":                 {leaf, "--ca", string(pemOf(&ca)), ""},
-		"a wrong CA":             {leaf, "--ca", string(pemOf(&other)), "give --ca or --fingerprint"},
-		"nothing":                {leaf, "", "", "give --ca or --fingerprint"},
+		"a wrong CA":             {leaf, "--ca", string(pemOf(&other)), "does not trust the certificate"},
+		"nothing":                {leaf, "", "", "does not trust the certificate"},
 		"its fingerprint":        {leaf, "--fingerprint", printOf(leaf), ""},
 		"in lower case":          {leaf, "--fingerprint", strings.ToLower(strings.ReplaceAll(printOf(leaf), ":", "")), ""},
 		"its CA's fingerprint":   {leaf, "--fingerprint", printOf(ca), ""},
-		"another fingerprint":    {leaf, "--fingerprint", printOf(other), "does not match --fingerprint"},
+		"another fingerprint":    {leaf, "--fingerprint", printOf(other), "not the certificate you trusted"},
 		"an expired certificate": {expired, "--fingerprint", printOf(expired), "expired"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			var reached atomic.Int32
-			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				reached.Add(1)
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					reached.Add(1)
+				}
 				mcpJSON(w, http.StatusOK, mcpResult("1"))
 			}))
 			chain := tls.Certificate{Certificate: [][]byte{tc.serves.Certificate[0], ca.Certificate[0]}, PrivateKey: tc.serves.PrivateKey}
@@ -481,14 +483,14 @@ func TestMCPTrustsOnlyWhatItIsGiven(t *testing.T) {
 				args = append(args, tc.trust, tc.value)
 			}
 			run := startMCP(t, "", args...)
-			run.send(mcpListCall)
+			run.send(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_clusters"}}`)
 			got := run.next()
 			if tc.want == "" {
 				if got != mcpResult("1") {
 					t.Errorf("stdout: %q", got)
 				}
-			} else if message := faultOf(t, got).Error.Message; !strings.Contains(message, tc.want) || reached.Load() != 0 {
-				t.Errorf("%q, %d requests reached the server", message, reached.Load())
+			} else if !strings.Contains(got, tc.want) || reached.Load() != 0 {
+				t.Errorf("%q, %d requests reached the server", got, reached.Load())
 			}
 			if err := run.end(); err != nil {
 				t.Fatal(err)
@@ -555,7 +557,7 @@ func TestMCPRefusesToStartWithoutWhatItNeeds(t *testing.T) {
 	}{
 		"an address":      {nil, "no address"},
 		"https":           {[]string{"http://kubehenge.example.org"}, "is not an https address"},
-		"a key":           {[]string{address}, "no key"},
+		"a key in file":   {[]string{address, "--key-file", writeTemp(t, "")}, "holds no key"},
 		"a fingerprint":   {[]string{address, "--fingerprint", "AB:CD"}, "not a SHA-256 fingerprint"},
 		"one trust":       {[]string{address, "--fingerprint", "AB", "--ca", "ca.pem"}, "none of the others can be"},
 		"a CA that reads": {[]string{address, "--ca", none}, "does not exist"},

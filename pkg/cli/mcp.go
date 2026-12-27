@@ -4,20 +4,20 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/spf13/cobra"
 
@@ -30,14 +30,74 @@ const (
 	// mcpFault is a code of the range JSON-RPC leaves to implementations.
 	mcpFault         = -32000
 	mcpVersionHeader = "Mcp-Protocol-Version"
-	mcpSessionHeader = "Mcp-Session-Id"
 	mcpInitialize    = "initialize" //nolint:misspell // MCP's method name
+	// lastHandshake is the newest revision that opens with a handshake.
+	lastHandshake = "2025-11-25"
+)
+
+const (
+	jsonRPC      = "2.0"
+	mcpToolsCall = "tools/call"
+	mcpToolsList = "tools/list"
+	mcpDiscover  = "server/discover"
+	mcpPing      = "ping"
+	mcpMessageIs = "message"
+	jsonRPCKey   = "jsonrpc"
+	mcpTools     = "tools"
+	mcpText      = "text"
+	codeParam    = "code"
+)
+
+// What follows the cause of a call the appliance did not answer.
+const (
+	lostAnswer = ". The answer was lost, so this may have run: if it changes something, read the state before asking again"
+	notSent    = ". Nothing was changed: try again shortly"
 )
 
 var errMessageTooLarge = errors.New("the appliance's message is over 64 MiB")
 
+type mcpOptions struct{ caFile, fingerprint, client string }
+
+func (o *mcpOptions) add(cmd *cobra.Command) {
+	f := cmd.Flags()
+	f.StringVar(&o.caFile, "ca", "", "PEM file with the CA of the appliance's certificate, trusted beside the system trust store")
+	f.StringVar(&o.fingerprint, "fingerprint", "", "SHA-256 fingerprint of the appliance's certificate or its CA, trusted alone")
+	f.StringVar(&o.client, "client", defaultAssistant, "the assistant's name, which keeps its sign-in apart from others")
+	cmd.MarkFlagsMutuallyExclusive("ca", "fingerprint")
+}
+
+func (o *mcpOptions) flags(client string) string {
+	flags := o.serveFlags(client)
+	if o.fingerprint != "" {
+		flags += " --fingerprint " + o.fingerprint
+	}
+	return flags
+}
+
+func (o *mcpOptions) serveFlags(client string) string {
+	flags := fmt.Sprintf(" --client %q", client)
+	if o.caFile != "" {
+		flags += fmt.Sprintf(" --ca %q", o.caFile)
+	}
+	return flags
+}
+
+func (o *mcpOptions) bridge(cmd *cobra.Command, args []string) (*mcpBridge, error) {
+	l, err := mcpAddress(cmd.Context(), args, o.caFile)
+	if err != nil {
+		return nil, err
+	}
+	b, err := newMCPBridge(cmd.Context(), l, o.fingerprint, o.client)
+	if err != nil {
+		return nil, err
+	}
+	b.out, b.errs = cmd.OutOrStdout(), cmd.ErrOrStderr()
+	return b, nil
+}
+
 func newMCPCommand() *cobra.Command {
-	var keyFile, caFile, fingerprint string
+	var keyFile string
+	var o mcpOptions
 	cmd := &cobra.Command{
 		Use:   "mcp [URL]",
 		Short: "Connect an AI assistant over stdio",
@@ -45,16 +105,13 @@ func newMCPCommand() *cobra.Command {
 appliance. Your assistant starts this command.
 
 The address is URL, else the one kubehenge login saved. The sign-in itself is never used. The key
-comes from --key-file or ` + assistantKeyEnv + `.`,
-		Example: `  kubehenge mcp https://kubehenge.example.org --key-file ~/assistant-key
+comes from --key-file or ` + assistantKeyEnv + `, else the sign-in of kubehenge mcp connect.`,
+		Example: `  kubehenge mcp https://kubehenge.example.org --client "Claude Code"
+  kubehenge mcp https://kubehenge.example.org --key-file ~/assistant-key
   kubehenge mcp --key-file ~/assistant-key --ca ca.pem`,
 		Args: argsSay(cobra.MaximumNArgs(1), "give one address at most"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := mcpAddress(cmd.Context(), args, caFile)
-			if err != nil {
-				return err
-			}
-			b, err := newMCPBridge(cmd.Context(), l, fingerprint)
+			b, err := o.bridge(cmd, args)
 			if err != nil {
 				return err
 			}
@@ -62,18 +119,15 @@ comes from --key-file or ` + assistantKeyEnv + `.`,
 			if err != nil {
 				return err
 			}
-			if b.key = strings.TrimSpace(key); b.key == "" {
-				return errors.New("no key: give --key-file or " + assistantKeyEnv)
+			if b.key = strings.TrimSpace(key); b.key == "" && keyFile != "" {
+				return fmt.Errorf("%s holds no key: save the key from the Assistants page in it", keyFile)
 			}
-			b.out, b.errs = cmd.OutOrStdout(), cmd.ErrOrStderr()
 			return b.run(cmd.Context(), cmd.InOrStdin())
 		},
 	}
-	f := cmd.Flags()
-	f.StringVar(&keyFile, "key-file", "", "file holding the assistant's key, else "+assistantKeyEnv+" holds it")
-	f.StringVar(&caFile, "ca", "", "PEM file with the CA of the appliance's certificate, trusted beside the system trust store")
-	f.StringVar(&fingerprint, "fingerprint", "", "SHA-256 fingerprint of the appliance's certificate or its CA, trusted alone")
-	cmd.MarkFlagsMutuallyExclusive("ca", "fingerprint")
+	o.add(cmd)
+	cmd.Flags().StringVar(&keyFile, "key-file", "", "file holding the assistant's key, else "+assistantKeyEnv+" holds it")
+	cmd.AddCommand(newMCPConnectCommand())
 	return cmd
 }
 
@@ -112,50 +166,58 @@ type mcpBridge struct {
 	mu        sync.Mutex
 	out, errs io.Writer
 	inFlight  map[any]context.CancelFunc
-	// version and session are what the handshake agreed, in the revisions that have one.
-	version, session string
+	// version is what the handshake agreed, in the revisions that have one.
+	version           string
+	pin, seen, notice string
+	offline, watching bool
+
+	base, client, fingerprint, store string
+	life                             context.Context //nolint:containedctx // the browser sign-in outlives the call that starts it
+	calls                            sync.WaitGroup
+	recovering                       sync.Mutex
+
+	connecting  sync.Mutex
+	signing     *mcpSignIn
+	behindProxy bool
 }
 
-func newMCPBridge(ctx context.Context, l *login, fingerprint string) (*mcpBridge, error) {
+func newMCPBridge(ctx context.Context, l *login, fingerprint, client string) (*mcpBridge, error) {
 	u, err := url.Parse(l.URL)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
 		return nil, fmt.Errorf("%q is not an https address", l.URL)
 	}
-	u.Path = strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), mcpPath) + mcpPath
+	u.Path = strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), mcpPath)
 	u.RawPath, u.RawQuery, u.Fragment = "", "", ""
+	u.Host = strings.ToLower(u.Host)
 	if fingerprint != "" {
+		if !validPrint(fingerprint) {
+			return nil, errors.New("--fingerprint: not a SHA-256 fingerprint")
+		}
 		l.CA, l.CAFile = "", ""
+	}
+	loginFile, err := loginPath(ctx)
+	if err != nil {
+		return nil, err
 	}
 	c, err := newInterfaceClient(ctx, l)
 	if err != nil {
 		return nil, err
 	}
-	if fingerprint != "" {
-		if err := pinFingerprint(c.http, fingerprint, u.Hostname()); err != nil {
-			return nil, err
-		}
-	}
 	// An event stream lasts as long as its request.
 	c.http.Timeout = 0
 	c.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &mcpBridge{endpoint: u.String(), http: c.http, limit: maxInterfaceAnswer, inFlight: map[any]context.CancelFunc{}}, nil
-}
-
-// pinFingerprint has client trust only a chain that holds the certificate of the fingerprint.
-func pinFingerprint(client *http.Client, fingerprint, host string) error {
-	want := strings.ToUpper(strings.ReplaceAll(fingerprint, ":", ""))
-	if sum, err := hex.DecodeString(want); err != nil || len(sum) != sha256.Size {
-		return errors.New("--fingerprint: not a SHA-256 fingerprint")
+	b := &mcpBridge{
+		endpoint: u.String() + mcpPath, base: u.String(), client: client, fingerprint: fingerprint,
+		store: filepath.Join(filepath.Dir(loginFile), "assistants.json"), life: ctx,
+		http: c.http, limit: maxInterfaceAnswer, inFlight: map[any]context.CancelFunc{},
 	}
-	transport, ok := client.Transport.(*http.Transport)
-	if !ok {
-		return errors.New("--fingerprint: the transport takes no TLS settings")
+	kept, err := b.load()
+	if err != nil {
+		return nil, err
 	}
-	transport.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec // VerifyConnection verifies against the pinned certificate
-	transport.TLSClientConfig.VerifyConnection = func(cs tls.ConnectionState) error {
-		return verifyPinned(cs.PeerCertificates, want, host)
-	}
-	return nil
+	b.pin = kept.Pin
+	err = b.trust(c.http, u.Hostname())
+	return b, err
 }
 
 // verifyPinned verifies the presented chain with the pinned certificate as its only root. A pinned
@@ -183,7 +245,7 @@ func verifyPinned(chain []*x509.Certificate, want, host string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("the certificate %s does not match --fingerprint", appliance.Fingerprint(chain[0]))
+	return fmt.Errorf("the certificate %s %w", appliance.Fingerprint(chain[0]), errPinMismatch)
 }
 
 // mcpMessage is what the bridge reads of a message from the assistant.
@@ -194,10 +256,12 @@ type mcpMessage struct {
 }
 
 type mcpParams struct {
-	Name      string          `json:"name"`
-	URI       string          `json:"uri"`
-	RequestID json.RawMessage `json:"requestId"`
-	Meta      mcpMeta         `json:"_meta"`
+	ProtocolVersion string          `json:"protocolVersion"`
+	Arguments       json.RawMessage `json:"arguments"`
+	Name            string          `json:"name"`
+	URI             string          `json:"uri"`
+	RequestID       json.RawMessage `json:"requestId"`
+	Meta            mcpMeta         `json:"_meta"`
 }
 
 type mcpMeta struct {
@@ -222,7 +286,9 @@ func (m *mcpMessage) isRequest() bool { return m.Method != "" && idKey(m.ID) != 
 // run passes on every line of in until it ends, then drops what is still in flight.
 func (b *mcpBridge) run(ctx context.Context, in io.Reader) error {
 	ctx, cancel := context.WithCancel(ctx)
+	b.life = ctx
 	var calls sync.WaitGroup
+	defer b.calls.Wait()
 	defer calls.Wait()
 	defer cancel()
 	lines := b.read(ctx, in)
@@ -308,29 +374,122 @@ func (b *mcpBridge) cancel(key any) bool {
 }
 
 func (b *mcpBridge) deliver(ctx context.Context, line []byte, m *mcpMessage) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.endpoint, bytes.NewReader(line))
-	if err != nil {
-		return fmt.Errorf("the appliance's address: %w", err)
+	if m.isRequest() {
+		switch {
+		case m.Method == mcpToolsCall && m.Params.Name == connectTool:
+			return b.callConnect(ctx, m)
+		case m.Method == mcpInitialize:
+			return b.handshake(ctx, m)
+		case m.Method == mcpPing:
+			return b.answer(ctx, m.ID, map[string]any{})
+		}
 	}
-	b.setHeaders(req, m)
-	res, err := b.http.Do(req)
-	if _, untrusted := errors.AsType[*tls.CertificateVerificationError](err); untrusted {
-		return fmt.Errorf("reaching the appliance: %w: give --ca or --fingerprint", err)
+	return b.forward(ctx, line, m)
+}
+
+func (b *mcpBridge) callConnect(ctx context.Context, m *mcpMessage) error {
+	var args connectArgs
+	if len(m.Params.Arguments) > 0 {
+		if err := json.Unmarshal(m.Params.Arguments, &args); err != nil {
+			return fmt.Errorf("connect: trust and behind_proxy are text: %w", err)
+		}
 	}
+	text, err := b.connect(ctx, args)
 	if err != nil {
-		return fmt.Errorf("reaching the appliance: %w", err)
+		return b.answer(ctx, m.ID, toolText(err.Error(), true))
+	}
+	return b.answer(ctx, m.ID, toolText(text, false))
+}
+
+// forward passes a message to the appliance with this assistant's sign-in.
+func (b *mcpBridge) forward(ctx context.Context, line []byte, m *mcpMessage) error {
+	var token string
+	var res *http.Response
+	var written atomic.Bool
+	send := func(stale string) error {
+		return b.proving(ctx, func() error {
+			var err error
+			if token, err = b.bearer(ctx, stale); err != nil || token == "" {
+				return err
+			}
+			written.Store(false)
+			trace := &httptrace.ClientTrace{WroteHeaders: func() { written.Store(true) }}
+			res, err = b.post(httptrace.WithClientTrace(ctx, trace), line, m, token) //nolint:bodyclose // closed below, or before the retry
+			return err
+		})
+	}
+	err := send("")
+	if err == nil && res != nil && res.StatusCode == http.StatusUnauthorized && b.key == "" {
+		_ = res.Body.Close()
+		err = send(token)
+	}
+	untrusted, asks := errors.AsType[*untrustedError](err)
+	switch {
+	case asks:
+		return b.local(ctx, m, b.askTrust(untrusted.seen))
+	case errors.Is(err, errEnded):
+		return b.local(ctx, m, errEnded.Error()+". Call the connect tool to sign in again.")
+	case err != nil:
+		after := notSent
+		if written.Load() {
+			after = lostAnswer
+		}
+		return b.away(ctx, m, err, after)
+	case token == "":
+		return b.local(ctx, m, "Kubehenge is not connected yet, so nothing was sent. Call the connect tool.")
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode < http.StatusMultipleChoices {
+		b.online(ctx)
+	}
+	err = b.receive(ctx, res, m)
+	gone := res.StatusCode < http.StatusMultipleChoices || res.StatusCode >= http.StatusInternalServerError
+	if err != nil && gone {
+		after := lostAnswer
+		if res.StatusCode == http.StatusServiceUnavailable {
+			after = notSent
+		}
+		return b.away(ctx, m, err, after)
+	}
+	return err
+}
+
+// away answers for an appliance that could not, as while it restarts. A client that gets an
+// error for its handshake or its list of tools takes the server for failed until it is restarted.
+func (b *mcpBridge) away(ctx context.Context, m *mcpMessage, cause error, after string) error {
+	if !m.isRequest() || ctx.Err() != nil {
+		return cause
+	}
+	switch m.Method {
+	case mcpToolsList, mcpDiscover:
+		b.complain(cause)
+		return b.local(ctx, m, "")
+	case mcpToolsCall:
+		b.complain(cause)
+		return b.answer(ctx, m.ID, toolText(cause.Error()+after, true))
+	}
+	return cause
+}
+
+func (b *mcpBridge) post(ctx context.Context, line []byte, m *mcpMessage, token string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.endpoint, bytes.NewReader(line))
+	if err != nil {
+		return nil, fmt.Errorf("the appliance's address: %w", err)
+	}
+	b.setHeaders(req, m, token)
+	res, err := b.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("reaching the appliance: %w", err)
+	}
+	return res, nil
+}
+
+func (b *mcpBridge) receive(ctx context.Context, res *http.Response, m *mcpMessage) error {
 	if res.StatusCode >= http.StatusMultipleChoices {
 		return b.refused(ctx, res, m)
 	}
 	if !m.isRequest() {
 		return nil
-	}
-	if m.Method == mcpInitialize {
-		b.mu.Lock()
-		b.session = res.Header.Get(mcpSessionHeader)
-		b.mu.Unlock()
 	}
 	switch kind, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); kind {
 	case "text/event-stream":
@@ -341,15 +500,15 @@ func (b *mcpBridge) deliver(ctx context.Context, line []byte, m *mcpMessage) err
 	return fmt.Errorf("the appliance answered %s without a message", res.Status)
 }
 
-func (b *mcpBridge) setHeaders(req *http.Request, m *mcpMessage) {
-	req.Header.Set("Authorization", "Bearer "+b.key)
+func (b *mcpBridge) setHeaders(req *http.Request, m *mcpMessage, token string) {
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	if version := m.Params.Meta.Version; version != "" {
 		req.Header.Set(mcpVersionHeader, version)
 		req.Header.Set("Mcp-Method", m.Method)
 		switch m.Method {
-		case "tools/call", "prompts/get":
+		case mcpToolsCall, "prompts/get":
 			req.Header.Set("Mcp-Name", mcpHeaderValue(m.Params.Name))
 		case "resources/read":
 			req.Header.Set("Mcp-Name", mcpHeaderValue(m.Params.URI))
@@ -358,12 +517,8 @@ func (b *mcpBridge) setHeaders(req *http.Request, m *mcpMessage) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if m.Method == mcpInitialize || b.version == "" {
-		return
-	}
-	req.Header.Set(mcpVersionHeader, b.version)
-	if b.session != "" {
-		req.Header.Set(mcpSessionHeader, b.session)
+	if b.version != "" {
+		req.Header.Set(mcpVersionHeader, b.version)
 	}
 }
 
@@ -389,14 +544,14 @@ func (b *mcpBridge) refused(ctx context.Context, res *http.Response, m *mcpMessa
 		Error   json.RawMessage `json:"error"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, int64(b.limit)))
-	if err == nil && m.isRequest() && json.Unmarshal(raw, &answer) == nil && answer.Version == "2.0" && len(answer.Error) > 0 {
+	if err == nil && m.isRequest() && json.Unmarshal(raw, &answer) == nil && answer.Version == jsonRPC && len(answer.Error) > 0 {
 		b.complain(fmt.Errorf("the appliance answered %s", res.Status))
 		b.reply(ctx, m.ID, answer.Error)
 		return nil
 	}
 	switch res.StatusCode {
 	case http.StatusUnauthorized:
-		return errors.New("the appliance refused the key (401)")
+		return errors.New("the appliance refused the key (401): make a new one on the Assistants page and put it in --key-file")
 	case http.StatusServiceUnavailable:
 		return errors.New("the appliance is not ready (503): try again")
 	}
@@ -471,7 +626,7 @@ func (e *mcpEvent) add(line []byte, limit int) error {
 }
 
 func (e *mcpEvent) message() []byte {
-	if e.kind != "" && e.kind != "message" {
+	if e.kind != "" && e.kind != mcpMessageIs {
 		return nil
 	}
 	return e.data
@@ -483,7 +638,6 @@ func (b *mcpBridge) relay(ctx context.Context, raw []byte, m *mcpMessage) (bool,
 	var got struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
-		Result json.RawMessage `json:"result"`
 	}
 	if err := json.Compact(&line, raw); err != nil {
 		return false, fmt.Errorf("the appliance's message: %w", err)
@@ -492,17 +646,11 @@ func (b *mcpBridge) relay(ctx context.Context, raw []byte, m *mcpMessage) (bool,
 		return false, fmt.Errorf("the appliance's message: %w", err)
 	}
 	answers := got.Method == "" && idKey(got.ID) == idKey(m.ID)
-	if answers && m.Method == mcpInitialize {
-		var agreed struct {
-			ProtocolVersion string `json:"protocolVersion"`
-		}
-		if json.Unmarshal(got.Result, &agreed) == nil {
-			b.mu.Lock()
-			b.version = agreed.ProtocolVersion
-			b.mu.Unlock()
-		}
+	message := line.Bytes()
+	if answers {
+		message = b.amend(message, m)
 	}
-	b.emit(ctx, line.Bytes())
+	b.emit(ctx, message)
 	return answers, nil
 }
 
@@ -529,7 +677,7 @@ func (b *mcpBridge) fail(ctx context.Context, m *mcpMessage, fault error) {
 	if !m.isRequest() {
 		return
 	}
-	detail, err := json.Marshal(map[string]any{"code": mcpFault, "message": fault.Error()})
+	detail, err := json.Marshal(map[string]any{codeParam: mcpFault, mcpMessageIs: fault.Error()})
 	if err != nil {
 		b.complain(err)
 		return
@@ -543,7 +691,7 @@ func (b *mcpBridge) reply(ctx context.Context, id, detail json.RawMessage) {
 		Version string          `json:"jsonrpc"`
 		ID      json.RawMessage `json:"id"`
 		Error   json.RawMessage `json:"error"`
-	}{"2.0", id, detail})
+	}{jsonRPC, id, detail})
 	if err != nil {
 		b.complain(err)
 		return

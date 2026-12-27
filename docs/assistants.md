@@ -18,7 +18,7 @@ What the assistant reads goes to the company or computer that runs its model. De
 
 - **Proxmox VE.** Keep `libpve-access-control` at 9.2.1 or newer. The Assistants page names an older node. Nothing is blocked.
 - **The address.** Signing in through the browser needs the appliance's [public address](upgrading.md#the-public-address). Without one, only keys work.
-- **The certificate.** The computer the assistant runs on must trust it ([below](#company-and-private-certificates)).
+- **The certificate.** A client that connects by address must trust it ([below](#company-and-private-certificates)). [The bridge](#the-bridge) asks you instead.
 
 ## What an assistant can do
 
@@ -196,7 +196,7 @@ Check the connection with `/mcp`. [Claude Code's MCP guide](https://code.claude.
 
 A connector added by address in claude.ai or Claude Desktop connects from Anthropic's servers, even in the desktop app. It cannot reach an appliance on your private network. For a public appliance, claude.ai signs in through the browser. So does ChatGPT, from OpenAI's servers.
 
-For a private appliance, use Claude Desktop with the [bridge](#the-bridge) and a key. Anthropic offers [MCP tunnels](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/overview) on its Enterprise plan. We have not tested them with Kubehenge. [Anthropic's connector guide](https://claude.com/docs/connectors/custom/remote-mcp).
+For a private appliance, use Claude Desktop with the [bridge](#the-bridge). Anthropic offers [MCP tunnels](https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/overview) on its Enterprise plan. We have not tested them with Kubehenge. [Anthropic's connector guide](https://claude.com/docs/connectors/custom/remote-mcp).
 
 ### Codex CLI
 
@@ -303,13 +303,31 @@ VS Code in a browser, a container or a remote session connects from the machine 
 
 ### The bridge
 
-Some clients cannot connect by address, or will not trust your CA. `kubehenge mcp` runs on your computer, talks to the client directly and forwards to the appliance. It never skips the certificate check. It works with keys only.
+Some clients cannot connect by address, or will not trust your CA. `kubehenge mcp` runs on your computer, talks to the client directly and forwards to the appliance. It never skips the certificate check. It signs in through your browser or with a key.
 
 1. [Download `kubehenge`](releasing.md#the-command-line-for-your-computer) for your computer.
-2. Save the key in a file only you can read.
-3. Tell the client to start the bridge.
+2. Sign in, giving your assistant's name:
 
-For Claude Desktop, choose **Settings**, **Developer**, **Edit Config**, and add:
+   ```sh
+   kubehenge mcp connect https://kubehenge.example.org --client "Claude Desktop"
+   ```
+
+   Open the link it prints, sign in and press **Connect**. A browser opens by itself where there is one. When an assistant runs the command, it returns at once and the sign-in finishes in the background.
+3. Tell the client to start the bridge with the same address and `--client`: `kubehenge mcp https://kubehenge.example.org --client "Claude Desktop"`.
+
+You can also add the bridge first and ask the assistant to connect. It has a `connect` tool that returns the link.
+
+The sign-in is kept in `assistants.json` in your user configuration folder, in a file only you can read.
+
+**Certificate:** nothing goes into a trust store. If your computer does not trust the certificate, the assistant shows you its fingerprint and asks whether to trust it. Your answer is saved. When Kubehenge renews its certificate, the appliance proves it is the same one and nothing is asked. After a reinstall, a new certificate on a reverse proxy, or a renewal it cannot prove, you are asked again. A yes uses the saved sign-in with the new certificate. Someone in between causes the same question, so say no if you do not know why it came.
+
+Behind a reverse proxy that Kubehenge does not trust, the sign-in asks whether there is one. If there is, the assistant answers with `--behind-proxy`.
+
+An appliance on an older release cannot sign you in through the browser. Use a key.
+
+#### With a key
+
+A computer without a browser uses a key. Save it in a file only you can read and give the bridge `--key-file`. For Claude Desktop, choose **Settings**, **Developer**, **Edit Config**, and add:
 
 ```json
 {
