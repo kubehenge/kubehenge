@@ -641,9 +641,9 @@ func backupCredential(ctx context.Context, c client.Reader, keys string, cluster
 	}
 	none := noTargetKey
 	if !b.SharedCredential {
-		creds, missing, err := readBackupCredential(ctx, c, cluster.Namespace, ClusterBackupCredentialName(cluster.Name))
-		if err != nil || creds != nil || missing != "" {
-			return creds, missing, err
+		own, reason, ownErr := readBackupCredential(ctx, c, cluster.Namespace, ClusterBackupCredentialName(cluster.Name))
+		if ownErr != nil || own != nil || reason != "" {
+			return own, reason, ownErr
 		}
 		none = noBackupCredential
 	}
