@@ -40,29 +40,7 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 func (s *Server) previewRequest(ctx context.Context, u user, action string, req *createRequest) (*preview, []string, *previewRefusal) {
 	ctx, cancel := context.WithTimeout(ctx, createTimeout)
 	defer cancel()
-	var planned plannedCluster
-	no := ask(context.WithValue(ctx, nodesReadKey{}, &nodesRead{}), nil, func(w http.ResponseWriter, r *http.Request) bool {
-		if s.refuseCreate(w, r, u) {
-			return false
-		}
-		var ok bool
-		if planned, ok = s.prepareCreate(w, r, u, req); !ok {
-			return false
-		}
-		key := client.ObjectKeyFromObject(planned.c)
-		switch err := u.kube.Get(r.Context(), key, &clusterv1.Cluster{}); {
-		case err == nil:
-			writeError(w, http.StatusConflict, "cluster "+key.String()+" already exists")
-			return false
-		case !apierrors.IsNotFound(err):
-			s.kubeError(w, r, err)
-			return false
-		}
-		c := planned.c.DeepCopy()
-		markBrought(c, req.brought)
-		_, ok = s.dryCreate(w, r, u, c)
-		return ok
-	})
+	planned, warned, no := s.triedCreate(ctx, u, req)
 	if no != nil {
 		return nil, nil, no
 	}
@@ -110,8 +88,38 @@ func (s *Server) previewRequest(ctx context.Context, u user, action string, req 
 			p.change(r.name, "", strings.Join(r.blocks, ", "))
 		}
 	}
+	p.admitted(warned)
 	p, no = p.done()
 	return p, s.askedSecrets(ctx, c), no
+}
+
+// triedCreate plans a new cluster, tries its create and answers what admission warns of.
+func (s *Server) triedCreate(ctx context.Context, u user, req *createRequest) (plannedCluster, []string, *previewRefusal) {
+	var planned plannedCluster
+	var warned []string
+	no := ask(context.WithValue(ctx, nodesReadKey{}, &nodesRead{}), nil, func(w http.ResponseWriter, r *http.Request) bool {
+		if s.refuseCreate(w, r, u) {
+			return false
+		}
+		var ok bool
+		if planned, ok = s.prepareCreate(w, r, u, req); !ok {
+			return false
+		}
+		key := client.ObjectKeyFromObject(planned.c)
+		switch err := u.kube.Get(r.Context(), key, &clusterv1.Cluster{}); {
+		case err == nil:
+			writeError(w, http.StatusConflict, "cluster "+key.String()+" already exists")
+			return false
+		case !apierrors.IsNotFound(err):
+			s.kubeError(w, r, err)
+			return false
+		}
+		c := planned.c.DeepCopy()
+		markBrought(c, req.brought)
+		warned, ok = s.dryCreate(w, r, u, c)
+		return ok
+	})
+	return planned, warned, no
 }
 
 // askedSecrets is the one secret a create takes: an access key of the cluster's own, unless it

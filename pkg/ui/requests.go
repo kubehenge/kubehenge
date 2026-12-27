@@ -414,19 +414,25 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	if later := s.beforeSend(ctx, u, q, &rep, approved); later != nil {
 		return assist.Waiting, "", later
 	}
-	state, outcome, answer := s.dispatch(ctx, u, &rep, p.generation)
+	state, outcome := s.sendChecked(ctx, u, q, &rep, p.generation)
+	if state == assist.Failed && due && clusterBusy(ctx, u, q.Clusters) {
+		return assist.Waiting, "", busy
+	}
+	return state, outcome, nil
+}
+
+// sendChecked sends a checked request and answers how it went.
+func (s *Server) sendChecked(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, generation int64) (assist.RequestState, string) {
+	state, outcome, answer := s.dispatch(ctx, u, rep, generation)
 	var renewed managementAutomatic
 	if state == assist.Done && rep.Route == "POST /api/appliance/upgrades/management/token" && json.Unmarshal(answer, &renewed) == nil && renewed.Left != "" {
 		outcome = "Old token " + renewed.Left + " is left. Delete it in Proxmox VE."
-	}
-	if state == assist.Failed && due && clusterBusy(ctx, u, q.Clusters) {
-		return assist.Waiting, "", busy
 	}
 	var token createdAPIToken
 	if state == assist.Done && rep.Method == http.MethodPost && rep.Path == "/api/tokens" && json.Unmarshal(answer, &token) == nil {
 		s.minted.Store(q.ID, token.ID+"="+token.Secret)
 	}
-	return state, outcome, nil
+	return state, outcome
 }
 
 // beforeSend takes the backup and stores the secrets the change waits for.
@@ -770,7 +776,8 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 	}
 	var ch *changed
 	class := &clusterv1.ClusterClass{}
-	no := ask(ctx, clusterPath(key), func(w http.ResponseWriter, r *http.Request) bool {
+	warnCtx, warned := collectWarnings(ctx)
+	no := ask(warnCtx, clusterPath(key), func(w http.ResponseWriter, r *http.Request) bool {
 		var ok bool
 		if ch, ok = s.prepareChange(w, r, u, &req); !ok {
 			return false
@@ -821,6 +828,7 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 			p.stop(warnFindings, strings.Join(found.Lines(), " "))
 		}
 	}
+	p.admitted(*warned)
 	p, no = p.done()
 	return p, secrets, no
 }

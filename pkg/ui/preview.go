@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -179,6 +180,15 @@ func (p *preview) stop(code, text string) {
 
 func (p *preview) note(code, text string) {
 	p.Warnings = append(p.Warnings, previewWarning{Code: code, Text: text})
+}
+
+// admitted notes what admission warned of and the preview does not say yet.
+func (p *preview) admitted(warnings []string) {
+	for _, text := range warnings {
+		if !slices.ContainsFunc(p.Warnings, func(w previewWarning) bool { return w.Text == text }) {
+			p.note(warnPlan, text)
+		}
+	}
 }
 
 func (p *preview) done() (*preview, *previewRefusal) {

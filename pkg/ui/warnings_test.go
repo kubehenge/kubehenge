@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -132,6 +133,32 @@ func TestPlanCarriesTheWarningsOnce(t *testing.T) {
 	for _, want := range []string{provisioner.NoWorkersLeft, provisioner.SSHSkipsProxy} {
 		if n := len(slices.DeleteFunc(slices.Clone(got), func(w string) bool { return w != want })); n != 1 {
 			t.Errorf("warnings = %q, want %q once", got, want)
+		}
+	}
+}
+
+func TestAnAssistantsPreviewCarriesTheWarnings(t *testing.T) {
+	t.Parallel()
+	const unchecked = "Proxmox VE did not answer, so this change was not fully checked against it"
+	h := newHarness(t, cluster("default", "one"))
+	warnEvery(t, h, provisioner.NoWorkersLeft, unchecked)
+	u := previewUser(t, h, "dev@pve")
+	u.kube = h.server.currentKube()
+	changed, _, no := h.server.previewChangeCluster(t.Context(), u, client.ObjectKey{Namespace: "default", Name: "one"},
+		assist.ActionRemove, []byte(`{"workerPools":{"md-0":0}}`))
+	if no != nil {
+		t.Fatal(no.Message)
+	}
+	created, _, no := h.server.previewCreate(t.Context(), u, createClusterAction, []byte(createBody))
+	if no != nil {
+		t.Fatal(no.Message)
+	}
+	for _, p := range []*preview{changed, created} {
+		for _, want := range []string{unchecked, provisioner.NoWorkersLeft} {
+			said := slices.DeleteFunc(slices.Clone(p.Warnings), func(w previewWarning) bool { return w.Text != want })
+			if len(said) != 1 || said[0].Stops {
+				t.Errorf("warnings = %+v, want %q noted once", p.Warnings, want)
+			}
 		}
 	}
 }
