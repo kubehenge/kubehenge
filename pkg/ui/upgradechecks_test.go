@@ -209,7 +209,7 @@ func TestUpgradeChecksNameRemovedAPIsAndThinWebhooks(t *testing.T) {
 	if len(v.RemovedAPIs) != 1 || v.RemovedAPIs[0].API != "flowcontrol.apiserver.k8s.io/v1beta3 flowschemas" || v.RemovedAPIs[0].RemovedIn != "1.38" {
 		t.Errorf("removed APIs %+v", v.RemovedAPIs)
 	}
-	if len(v.Webhooks) != 1 || v.Webhooks[0].Name != "policy-guard" || v.Webhooks[0].Why != "has 1 ready endpoint" || len(v.Unchecked) != 0 {
+	if len(v.Webhooks) != 1 || v.Webhooks[0].Name != "policy-guard" || v.Webhooks[0].Why != "has one ready copy" || len(v.Unchecked) != 0 {
 		t.Errorf("webhooks %+v, unchecked %v", v.Webhooks, v.Unchecked)
 	}
 	if len(v.Lines) != 2 || !strings.HasPrefix(v.Lines[0], "Removed APIs still in use: flowcontrol.apiserver.k8s.io/v1beta3 flowschemas (removed in 1.38)") {

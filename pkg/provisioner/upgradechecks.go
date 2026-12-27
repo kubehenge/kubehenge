@@ -85,7 +85,7 @@ func (f *UpgradeFindings) Lines() []string {
 		out = append(out, line)
 	}
 	for _, w := range f.Webhooks {
-		out = append(out, fmt.Sprintf("The %s webhook %s fails closed and its Service %s %s.", w.Kind, w.Name, w.Service, w.Why))
+		out = append(out, fmt.Sprintf("The upgrade may stall: %s %s. Run two on different nodes, then upgrade.", w.Service, w.Why))
 	}
 	for _, u := range f.Unchecked {
 		out = append(out, "Not checked: "+u)
@@ -332,10 +332,12 @@ func thinBackend(ctx context.Context, kube kubernetes.Interface, svc *admissionr
 		}
 	}
 	switch {
+	case ready == 0:
+		return "has no ready copy", nil
 	case ready < minReadyEndpoints:
-		return fmt.Sprintf("has %d ready %s", ready, plural(ready, "endpoint", "endpoints")), nil
+		return "has one ready copy", nil
 	case len(nodes) == 1:
-		return fmt.Sprintf("has all %d endpoints on one node", ready), nil
+		return fmt.Sprintf("has all %d copies on one node", ready), nil
 	}
 	return "", nil
 }
