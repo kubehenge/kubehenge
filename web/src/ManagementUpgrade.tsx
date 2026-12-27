@@ -128,7 +128,8 @@ export function AutomaticManagement({
     setLeft(undefined);
     try {
       if (on === "token") {
-        setLeft((await api.replaceUpgradeToken()).left);
+        const renewed = await api.replaceUpgradeToken();
+        setLeft(renewed.left);
       } else {
         await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
       }
@@ -172,8 +173,7 @@ export function AutomaticManagement({
           </select>
         )}
       </Field>
-      <ManagementNotes management={m} />
-      {left !== undefined && <p className="muted">Old token {left} is left. Delete it in Proxmox VE.</p>}
+      <ManagementNotes management={m} left={left} />
       {asking && (
         <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (
@@ -231,7 +231,13 @@ export function AutomaticManagement({
   );
 }
 
-function ManagementNotes({ management: m }: { management: ManagementAutomatic }): JSX.Element | null {
+function ManagementNotes({
+  management: m,
+  left,
+}: {
+  management: ManagementAutomatic;
+  left: string | undefined;
+}): JSX.Element | null {
   if (!m.on) {
     return null;
   }
@@ -239,6 +245,7 @@ function ManagementNotes({ management: m }: { management: ManagementAutomatic })
     <>
       {m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
       {m.waiting !== undefined && <p className="muted">{m.waiting}</p>}
+      {left !== undefined && <p className="muted">Old token {left} is left. Delete it in Proxmox VE.</p>}
     </>
   );
 }

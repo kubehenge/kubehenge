@@ -335,10 +335,12 @@ func TestAnAutomaticRunDoesNotUseUpASessionsCutOffStart(t *testing.T) {
 // onLog calls seen with each line logged that holds msg.
 type onLog struct {
 	slog.Handler
+
 	msg  string
 	seen func()
 }
 
+//nolint:gocritic // slog.Handler passes the record by value
 func (o onLog) Handle(_ context.Context, r slog.Record) error {
 	if strings.Contains(r.Message, o.msg) {
 		o.seen()
