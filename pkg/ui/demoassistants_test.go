@@ -89,7 +89,7 @@ func TestDemoShowsItsConsentRequestAndReadOnlyCluster(t *testing.T) {
 	_, b := demoAssistantsBrowser(t)
 	var consent consentView
 	decodeDemo(t, b.do("GET", "/api/assistants/consent/"+demoConsentID, ""), &consent)
-	if consent.Client != demoConsentName || consent.Redirect != "127.0.0.1:33418" {
+	if consent.Client != demoConsentName || consent.User == "" || consent.Redirect != "127.0.0.1:33418" {
 		t.Errorf("consent %+v", consent)
 	}
 	var clusters []clusterView

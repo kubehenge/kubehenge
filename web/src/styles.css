@@ -6417,12 +6417,6 @@ fieldset.plain {
   grid-template-columns: 7rem minmax(0, 1fr) 9.5em;
 }
 
-.access-titles {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* A phone has no room for the names beside, so they wrap under the category. */
 @media (width < 600px) {
   .access-category {
@@ -6432,7 +6426,6 @@ fieldset.plain {
   .access-category .access-titles {
     grid-column: 1 / -1;
     grid-row: 2;
-    white-space: normal;
   }
 }
 

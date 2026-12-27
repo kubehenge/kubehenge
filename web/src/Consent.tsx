@@ -196,8 +196,11 @@ function ConsentForm({
             </Field>
             {end.field}
           </details>
+          <p>{`It acts as ${request.user}. What it reads, logs included, goes to its provider.`}</p>
           <p className="muted">Requests appear under Approvals. Stop it under Assistants.</p>
-          <p className="muted">Do not give it a shell where you are signed in to Kubehenge.</p>
+          <p className="muted">
+            With your <code>kubehenge login</code> in its shell, it could approve itself.
+          </p>
         </>
       ) : (
         <p>{`Signs back in to ${again}, with its switches`}</p>

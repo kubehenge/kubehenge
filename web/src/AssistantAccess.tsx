@@ -18,7 +18,7 @@ const stateNames: Record<State, string> = {
   allowed: "Allowed",
 };
 const onOff: ReadonlySet<Category> = new Set(["Read", "Logs", "Secrets"]);
-const guarded: ReadonlySet<Category> = new Set(["Destroy", "Trust", "Platform"]);
+const guarded: ReadonlySet<Category> = new Set(["Data loss", "Security", "Appliance"]);
 
 const switchable = (actions: AssistantActions): AssistantActions["categories"] =>
   actions.categories
