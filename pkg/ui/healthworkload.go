@@ -530,6 +530,8 @@ type podLogView struct {
 	// crash-looping one has no running one of its own.
 	Previous bool     `json:"previous"`
 	Lines    []string `json:"lines"`
+	// More tells that a search found lines before these.
+	More bool `json:"more,omitempty"`
 }
 
 // podLogs hands out the last lines of a pod's container's log. Logs carry secrets often enough,
@@ -560,6 +562,11 @@ func (s *Server) podLogs(w http.ResponseWriter, r *http.Request, u user) {
 
 func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, health, logs *Workload) {
 	ns, name, container := r.PathValue("podNamespace"), r.PathValue("pod"), r.URL.Query().Get("container")
+	q, err := logSearchOf(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	pod, err := health.Kube.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		writeError(w, http.StatusNotFound, "no such pod")
@@ -581,7 +588,7 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	// last to stop, and keeps that run. Previous names the run before by the status the kubelet last
 	// wrote, which lags behind its removal of all but the newest exited container, so a crash-looping
 	// container's read would fail with "unable to retrieve container logs" now and then.
-	lines, err := readPodLog(ctx, logs, ns, name, container, false)
+	lines, more, err := readPodLog(ctx, logs, ns, name, container, false, q)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "the log could not be read: "+problem(err))
 		return
@@ -589,31 +596,46 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	// A restart the kubelet has just begun makes the newest run one that has written nothing yet,
 	// so the run before it, the one that stopped, tells why.
 	if len(lines) == 0 && cs.RestartCount > 0 {
-		if before, err := readPodLog(ctx, logs, ns, name, container, true); err == nil && len(before) > 0 {
-			lines, previous = before, true
+		if before, older, err := readPodLog(ctx, logs, ns, name, container, true, q); err == nil && len(before) > 0 {
+			lines, more, previous = before, older, true
 		}
 	}
 	s.Log.InfoContext(ctx, "read pod logs", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "pod", ns+"/"+name, "container", container)
-	writeJSON(w, http.StatusOK, podLogView{Container: container, Previous: previous, Lines: lines})
+	writeJSON(w, http.StatusOK, podLogView{Container: container, Previous: previous, Lines: lines, More: more})
 }
 
 // readPodLog reads the last lines of one run of a container's log: the newest, or the one before it.
-func readPodLog(ctx context.Context, logs *Workload, ns, name, container string, previous bool) ([]string, error) {
+// A search reads the whole run for them.
+func readPodLog(ctx context.Context, logs *Workload, ns, name, container string, previous bool, q logSearch) ([]string, bool, error) {
 	if lines, ok := logs.planted[ns+"/"+name]; ok {
-		return lines, nil
+		if q.asked() {
+			return q.lines(strings.NewReader(strings.Join(lines, "\n")), podLogLines)
+		}
+		return lines, false, nil
 	}
-	stream, err := logs.Kube.CoreV1().Pods(ns).GetLogs(name, &corev1.PodLogOptions{
-		Container: container, Previous: previous, TailLines: new(int64(podLogLines)), LimitBytes: new(int64(podLogBytes)),
-	}).Stream(ctx)
+	options := &corev1.PodLogOptions{Container: container, Previous: previous}
+	switch {
+	case !q.asked():
+		options.TailLines, options.LimitBytes = new(int64(podLogLines)), new(int64(podLogBytes))
+	case !q.since.IsZero():
+		options.SinceTime = &metav1.Time{Time: q.since}
+	}
+	stream, err := logs.Kube.CoreV1().Pods(ns).GetLogs(name, options).Stream(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("the log: %w", err)
+		return nil, false, fmt.Errorf("the log: %w", err)
 	}
 	defer func() { _ = stream.Close() }()
-	lines, err := readLines(io.LimitReader(stream, podLogBytes))
+	var lines []string
+	var more bool
+	if q.asked() {
+		lines, more, err = q.lines(stream, podLogLines)
+	} else {
+		lines, err = readLines(io.LimitReader(stream, podLogBytes))
+	}
 	if errors.Is(err, context.Canceled) {
 		err = nil
 	}
-	return lines, err
+	return lines, more, err
 }
 
 // readLines reads a log's lines, the last podLogLines of them, however long each is.

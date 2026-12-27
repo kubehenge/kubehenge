@@ -113,6 +113,9 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 		Grant: grant.ID, Action: action, Args: canonical, Reason: reason, Clusters: p.clusters(),
 		Preview: raw, Digest: digest, Secrets: secrets, State: stage(d.Verdict), Answers: args.Answers,
 	}
+	if d.Code == assist.CodeReadOnly {
+		wanted.Held = d.Reason
+	}
 	return s.submit(ctx, store, wanted, u)
 }
 
