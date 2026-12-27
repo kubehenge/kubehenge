@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"sigs.k8s.io/yaml"
@@ -41,6 +42,8 @@ type view struct {
 	prepare func(map[string]any)
 	// oldestFirst lists lose their start when they do not fit.
 	oldestFirst bool
+	// paged is the name of a text too long for one answer, which is read in parts.
+	paged string
 	// plainText is an answer that is not JSON.
 	plainText bool
 	// link answers with the address of path, where a person gets a file, and reads nothing.
@@ -112,7 +115,7 @@ var reads = map[string][]view{
 		{name: "cluster", path: clusterPath, spec: clusterSpec},
 		{name: "gitops_key", path: clusterPath + "/gitops/key", spec: "deployKey deployKeyFingerprint state ~problem"},
 		{name: "ingress_ca", path: clusterPath + "/certificates/ca", spec: keyCertificate + "!", plainText: true},
-		{name: "spec", path: clusterPath + "/spec", spec: "spec!", plainText: true, prepare: shownSpec},
+		{name: "spec", path: clusterPath + "/spec", spec: "spec!", plainText: true, prepare: shownSpec, paged: argSpec},
 	},
 	"check_cluster_health": {
 		{name: "cluster", path: clusterPath + "/health", spec: healthSpec},
@@ -320,6 +323,7 @@ var argumentTypes = map[string]string{
 	"check":          typeArray,
 	"families":       typeArray,
 	argChange:        typeObject,
+	argPart:          typeInteger,
 }
 
 var (
@@ -343,6 +347,9 @@ func (v *view) arguments() []string {
 	names := slices.Concat(v.required(), v.query, v.body)
 	if v.pick != "" {
 		names = append(names, v.pick)
+	}
+	if v.paged != "" {
+		names = append(names, argPart)
 	}
 	return names
 }
@@ -825,7 +832,66 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 		out["switched_off"], out["switch_on_page"] = offActions(g), s.page()
 	}
 	addOutput(out, g, texts)
+	if v.paged != "" {
+		if stopped := onePart(out, v.paged, args.text(argPart)); stopped != nil {
+			return stopped
+		}
+	}
 	return fitted(out, v)
+}
+
+// argPart asks for one part of a long text, counted from 1.
+const argPart = "part"
+
+// partSize leaves an answer room beside its part.
+const partSize = maxAnswer - 1000
+
+// onePart keeps the asked part of a text that does not fit, and says how many there are.
+func onePart(out map[string]any, name, asked string) *sdk.CallToolResult {
+	parts := partsOf(asType[string](out[name]), partSize)
+	n := 1
+	if asked != "" {
+		var err error
+		if n, err = strconv.Atoi(asked); err != nil || n < 1 || n > len(parts) {
+			return failed(codeBadInput, fmt.Sprintf("part is 1 to %d", len(parts)), nextInput)
+		}
+	}
+	if len(parts) > 1 {
+		out[name], out[argPart], out["parts"] = parts[n-1], n, len(parts)
+	}
+	return nil
+}
+
+// partsOf splits a text between lines, so that each part is at most limit bytes as JSON and the
+// parts joined are the text. A line longer than that is split too.
+func partsOf(s string, limit int) []string {
+	// A byte takes at most 6 as JSON.
+	const worst = 6
+	var parts []string
+	var part strings.Builder
+	size := 0
+	add := func(piece string) {
+		raw, _ := json.Marshal(piece)
+		n := len(raw) - len(`""`)
+		if size+n > limit && size > 0 {
+			parts, size = append(parts, part.String()), 0
+			part.Reset()
+		}
+		part.WriteString(piece)
+		size += n
+	}
+	for line := range strings.SplitAfterSeq(s, "\n") {
+		for len(line) > limit/worst {
+			end := limit / worst
+			for end > 0 && !utf8.RuneStart(line[end]) {
+				end--
+			}
+			add(line[:end])
+			line = line[end:]
+		}
+		add(line)
+	}
+	return append(parts, part.String())
 }
 
 func offActions(g *assist.Grant) []string {
@@ -1292,6 +1358,9 @@ func readOutput(a *assist.Action, views []view) map[string]any {
 		out = merged(out, objectSchema(parseSpec(views[i+1].spec)))
 	}
 	properties, ok := out[keyProperties].(map[string]any)
+	if ok && slices.ContainsFunc(views, func(v view) bool { return v.paged != "" }) {
+		properties[argPart], properties["parts"] = map[string]any{"type": typeInteger}, map[string]any{"type": typeInteger}
+	}
 	// The names inside a value are left out, which keeps the tool list within its size.
 	for name, value := range properties {
 		if kind := asType[map[string]any](value)["type"]; kind != nil {
