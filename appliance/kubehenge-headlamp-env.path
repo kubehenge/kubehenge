@@ -1,5 +1,5 @@
 [Unit]
-Description=Restarts Headlamp when the proxy it reads changes
+Description=Watches the proxy apt and Headlamp use
 Documentation=https://github.com/kubehenge/kubehenge
 
 [Path]

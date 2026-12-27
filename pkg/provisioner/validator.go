@@ -187,7 +187,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	}
 	errs = append(errs, slices.Concat(validateCertificates(c), validateMonitoring(c))...)
-	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
+	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c), v.validateTargetKeyRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
 	errs = append(errs, validateUpgradeWindow(old, c)...)

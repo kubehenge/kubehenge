@@ -364,9 +364,7 @@ func (s *Server) Handler() http.Handler {
 	s.clusterRoutes(mux)
 	mux.HandleFunc("GET /api/removed-etcd-snapshots/{namespace}", s.managed(s.removedEtcdSnapshots))
 	mux.HandleFunc("DELETE /api/removed-etcd-snapshots/{namespace}/{name}", s.managed(s.deleteRemovedEtcdSnapshots))
-	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
-	mux.HandleFunc("PUT /api/credentials/{purpose}", s.managed(s.storeApplianceCredential))
-	mux.HandleFunc("DELETE /api/credentials/{purpose}", s.managed(s.removeApplianceCredential))
+	s.applianceCredentialRoutes(mux)
 	mux.HandleFunc("GET /api/notifications", s.managed(s.notifications))
 	mux.HandleFunc("POST /api/notifications/test", s.managed(s.testNotifications))
 
@@ -387,6 +385,15 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, "ok\n")
+}
+
+// applianceCredentialRoutes are the credentials no one cluster owns.
+func (s *Server) applianceCredentialRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
+	mux.HandleFunc("PUT /api/credentials/{purpose}", s.managed(s.storeApplianceCredential))
+	mux.HandleFunc("DELETE /api/credentials/{purpose}", s.managed(s.removeApplianceCredential))
+	mux.HandleFunc("PUT /api/backup-targets/{target}/key", s.managed(s.storeTargetKey))
+	mux.HandleFunc("DELETE /api/backup-targets/{target}/key", s.managed(s.removeTargetKey))
 }
 
 // setupAdviceRoutes are the setup form's questions, which change nothing.

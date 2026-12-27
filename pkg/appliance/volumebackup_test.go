@@ -61,7 +61,7 @@ func TestSnapshotKeyOfVolumeBackups(t *testing.T) {
 	requireKeyOpensSnapshot(t, a, onVolume)
 
 	s := EtcdBackupSettings{Target: "minio", EveryHours: 24, Keep: 2}
-	if err = a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase); err != nil {
+	if err = a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Hour)

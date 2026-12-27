@@ -23,7 +23,7 @@ func TestEtcdBackupCredentialIsRenewedWithinThirtyDaysAndKeptOnFailure(t *testin
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	a.Now = func() time.Time { return now }
 	settings := EtcdBackupSettings{Target: "minio", EveryHours: 6, Keep: 2, By: "root@pam", Since: now}
-	if err := a.ConfigureEtcdBackups(ctx, &settings, "AKID", "secret", passphrase); err != nil {
+	if err := a.ConfigureEtcdBackups(ctx, &settings, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	read := func() string {
@@ -78,7 +78,7 @@ func configuredForRenewal(t *testing.T) (*Appliance, time.Time) {
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	a.Now = func() time.Time { return now }
 	settings := EtcdBackupSettings{Target: "minio", EveryHours: 6, Keep: 2, By: "root@pam", Since: now}
-	if err := a.ConfigureEtcdBackups(t.Context(), &settings, "AKID", "secret", passphrase); err != nil {
+	if err := a.ConfigureEtcdBackups(t.Context(), &settings, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	return a, now

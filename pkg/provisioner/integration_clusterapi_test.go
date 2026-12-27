@@ -177,8 +177,26 @@ func TestIntegrationClusterAPIChecksTheClasses(t *testing.T) { //nolint:parallel
 		})
 	}
 
+	checkTargetKeyRecorded(ctx, t, c)
 	checkRulesOnChanges(ctx, t, c)
 	checkFIPSRules(ctx, t, c)
+}
+
+// checkTargetKeyRecorded has the API server take the controller's note of the key a cluster was handed.
+func checkTargetKeyRecorded(ctx context.Context, t *testing.T, c client.Client) {
+	t.Helper()
+	cluster := clusterOf("kubehenge-k3s", "handed", 2, roomy)
+	withAddons(cluster, map[string]string{backupsVariable: `{"enabled":true,"target":"store","sharedCredential":true}`})
+	if err := c.Create(ctx, cluster); err != nil {
+		t.Fatal(err)
+	}
+	r := &Reconciler{Client: c}
+	if err := r.noteTargetKey(ctx, cluster, &Backups{SharedCredential: true}, map[string][]byte{credentialVersion: []byte("7")}); err != nil {
+		t.Errorf("recording the key handed to a cluster: %v", err)
+	}
+	if err := deleteCluster(ctx, c, cluster); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // checkFIPSRules has the API server take FIPS mode on RKE2 alone, as pkg/templates.FIPSDistribution
@@ -371,6 +389,11 @@ var celRules = []celRule{
 		"certificates", "Staging is Let's Encrypt's own directory; it cannot go with another server.",
 		map[string]string{"certificates": `{"enabled":true,"issuer":"acme-http01","acme":{"server":"https://acme.example.org/directory","staging":true}}`},
 		map[string]string{"certificates": `{"enabled":true,"issuer":"acme-http01","acme":{"server":"https://acme.example.org/directory"}}`},
+	},
+	{
+		"backups", "Use existingSecret or sharedCredential, not both.",
+		map[string]string{"backups": `{"enabled":false,"existingSecret":"velero","sharedCredential":true}`},
+		map[string]string{"backups": `{"enabled":false,"existingSecret":"velero"}`},
 	},
 	{
 		"certificates", "The credential comes from an existing Secret or from the one shared by every cluster, not both.",

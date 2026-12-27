@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -383,6 +384,8 @@ func (a *Appliance) writeHeadlampProxyEnv(s *Settings) error {
 				return err
 			}
 			env = append(env, "SSL_CERT_FILE="+path+"\n"...)
+			// The units watching this file then see a change of the authorities.
+			env = fmt.Appendf(env, "# %x\n", sha256.Sum256([]byte(ca)))
 		}
 	}
 	if old, err := os.ReadFile(filepath.Join(a.Dir, HeadlampProxyEnvFile)); err == nil && bytes.Equal(old, env) {

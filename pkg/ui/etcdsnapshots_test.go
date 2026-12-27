@@ -275,7 +275,7 @@ func TestEtcdSnapshotsViewWithoutATarget(t *testing.T) {
 	b.signIn("dev@pve")
 	rec := b.do("GET", "/api/clusters/default/one/etcd-snapshots", "")
 	expect(t, rec, http.StatusOK)
-	if v := etcdViewOf(t, rec.Body.Bytes()); len(v.Snapshots) != 0 || !strings.Contains(v.Message, "credential") {
+	if v := etcdViewOf(t, rec.Body.Bytes()); len(v.Snapshots) != 0 || !strings.Contains(v.Message, "has no key") {
 		t.Errorf("view %+v", v)
 	}
 }

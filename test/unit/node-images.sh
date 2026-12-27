@@ -62,6 +62,8 @@ case $1 in
     verify)
         shift
         echo "verify $*" >> "${CALLS}"
+        root=$(echo "$*" | awk '{ for (i = 1; i < NF; i++) if ($i == "--trusted-root") print $(i + 1) }')
+        echo "root $(head -c 200 "${root}")" >> "${CALLS}"
         case "$*" in
             *"${STUB_FLAKY:-@none@}"*)
                 flaky=$(grep -c -F "verify" "${CALLS}")
@@ -153,6 +155,7 @@ same "a good run exits 0" 0 "${status}"
 same "one trust-root fetch" 1 "$(grep -c -e '^trust-root$' "${tmp}/calls" || true)"
 same "a verify for each image" 2 "$(grep -c -e '^verify ' "${tmp}/calls" || true)"
 same "each verify names a trusted root" 2 "$(grep -c -e ' --trusted-root ' "${tmp}/calls" || true)"
+same "each verify reads the fetched root" 2 "$(grep -c -x -F 'root {}' "${tmp}/calls" || true)"
 mentions "Kubernetes' signer" "--certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com" "${calls}"
 mentions "the release's .sig tag, not the referrers" "verify --new-bundle-format=false" "${calls}"
 mentions "the pause image is written into containerd's configuration" "sed -i" "${calls}"
@@ -163,20 +166,22 @@ same "the fetch was retried once" 2 "$(grep -c -e '^trust-root$' "${tmp}/calls" 
 same "both verifies still ran" 2 "$(grep -c -e '^verify ' "${tmp}/calls" || true)"
 
 STUB_INIT_FAIL=99 run
-same "an unreachable Sigstore exits 1" 1 "${status}"
+same "an unreachable Sigstore exits 0" 0 "${status}"
 mentions "it names Sigstore as unreachable" "sigstore-root: Sigstore is unreachable" "${out}"
-mentions "it says the fetch failed" "kubehenge-images: could not fetch Sigstore's trusted root" "${out}"
-same "the fetch is capped at five attempts" 5 "$(grep -c -e '^trust-root$' "${tmp}/calls" || true)"
-lacks "no signature is called missing" "has no signature" "${out}"
-same "no image is pulled or deleted" 0 "$(grep -c -e '^crictl ' "${tmp}/calls" || true)"
+mentions "it says which root it uses" "kubehenge-images: using the trusted root this version of Kubehenge ships" "${out}"
+same "the fetch is capped at two attempts" 2 "$(grep -c -e '^trust-root$' "${tmp}/calls" || true)"
+same "each verify reads the shipped root" 2 "$(grep -c -e '^root {.*application/vnd.dev.sigstore.trustedroot' "${tmp}/calls" || true)"
+
+STUB_INIT_FAIL=99 STUB_REFUSE=kube-apiserver@sha256 run
+same "a refusal against the shipped root exits 1" 1 "${status}"
+mentions "it says which root refused" "checked with the trusted root Kubehenge ships" "${out}"
 
 STUB_INIT_FAIL=99 STUB_INIT_ERROR="tuf: failed to decode root.json: expired at 2025-08-19 14:33:09 +0000 UTC" run
-same "a trust root TUF refuses exits 1" 1 "${status}"
+same "a trust root TUF refuses falls back to the shipped one" 0 "${status}"
 same "a trust root TUF refuses is fetched once" 1 "$(grep -c -e '^trust-root$' "${tmp}/calls" || true)"
 mentions "it prints cosign's message" "expired at 2025-08-19" "${out}"
 mentions "it says cosign refused the root" "sigstore-root: cosign refused Sigstore's trusted root" "${out}"
 lacks "it does not call Sigstore unreachable" "unreachable" "${out}"
-same "no image is pulled" 0 "$(grep -c -e '^crictl ' "${tmp}/calls" || true)"
 
 STUB_REFUSE=kube-apiserver@sha256 run
 same "a refusal exits 1" 1 "${status}"
@@ -206,6 +211,7 @@ mentions "a dropped verify names the image and the attempt" "failed, attempt 1 o
 
 STUB_REFUSE=kube-apiserver@sha256 run
 mentions "a refusal names the attempt" "(attempt 1 of 5)" "${out}"
+lacks "a fetched root is not called the shipped one" "Kubehenge ships" "${out}"
 
 # The node runs the fetch from beside the installed script, as the test runs it from the repository.
 kubeadm=$(cat "${here}/../../pkg/templates/node/kubeadm.sh")
@@ -213,6 +219,8 @@ kubeadm=$(cat "${here}/../../pkg/templates/node/kubeadm.sh")
 mentions "kubeadm installs the script" 'install -D -m 0755 "${files}/node/images.sh" /usr/libexec/kubehenge/images' "${kubeadm}"
 # shellcheck disable=SC2016 # the same.
 mentions "kubeadm installs the fetch beside it" 'install -D -m 0755 "${files}/node/sigstore-root.sh" /usr/libexec/kubehenge/sigstore-root.sh' "${kubeadm}"
+# shellcheck disable=SC2016 # the same.
+mentions "kubeadm installs the shipped root beside it" 'install -D -m 0644 "${files}/node/sigstore-trusted-root.json" /usr/libexec/kubehenge/sigstore-trusted-root.json' "${kubeadm}"
 
 printf '%d passed, %d failed\n' "${passes}" "${failures}"
 [ "${failures}" -eq 0 ]

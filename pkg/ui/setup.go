@@ -98,6 +98,8 @@ type setupView struct {
 	BusyClusters []string `json:"busyClusters,omitempty"`
 	// TargetUsers names, by backup target, what backs up to it, which keeps it from being removed.
 	TargetUsers map[string][]string `json:"targetUsers,omitempty"`
+	// TargetKeys says, by backup target, whether it has a key and where that has not arrived.
+	TargetKeys map[string]targetKeyState `json:"targetKeys,omitempty"`
 	// ActivityFollows tells that the interface reads every API server's log as it is written, so
 	// a change made now reaches Activity.
 	ActivityFollows bool `json:"activityFollows,omitempty"`
@@ -164,6 +166,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.Blocked = s.applianceBlocks(v.Ready)
 	// Where the clusters cannot be read the page shows no user, and a save still refuses.
 	v.TargetUsers, _ = s.targetUsers(r.Context())
+	v.TargetKeys = s.targetKeyStates(r.Context())
 	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
 	v.HostProxy = a.HostProxy
@@ -604,6 +607,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Settings   appliance.Settings `json:"settings"`
 		Passphrase string             `json:"passphrase"`
+		TargetKeys setupKeys          `json:"targetKeys"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -614,13 +618,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
 		return
 	}
-	inUse, err := s.droppedInUse(r.Context(), &req.Settings)
-	switch {
-	case err != nil:
-		s.kubeError(w, r, err)
-		return
-	case inUse != "":
-		writeError(w, http.StatusConflict, inUse)
+	dropped := s.droppedTargets(&req.Settings)
+	if !s.targetsMayChange(w, r, u, dropped, req.TargetKeys, req.Settings.BackupTargets) {
 		return
 	}
 	findings, placed, err := s.setupPreflight(r.Context(), u, &req.Settings)
@@ -661,8 +660,34 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	s.deleteDroppedKeys(r.Context(), dropped)
+	s.storeSetupKeys(r, u, req.TargetKeys)
 	s.Log.InfoContext(r.Context(), "management cluster apply started", "user", u.ticket.Username)
 	writeJSON(w, http.StatusAccepted, a.Current())
+}
+
+// targetsMayChange answers a save that drops a target in use, or comes with a key it may not store.
+func (s *Server) targetsMayChange(w http.ResponseWriter, r *http.Request, u user, dropped []string, keys setupKeys, targets []appliance.BackupTarget) bool {
+	inUse, err := s.droppedInUse(r.Context(), dropped)
+	switch {
+	case err != nil:
+		s.kubeError(w, r, err)
+		return false
+	case inUse != "":
+		writeError(w, http.StatusConflict, inUse)
+		return false
+	}
+	if len(keys) == 0 {
+		return true
+	}
+	if !s.require(w, r, u, "/", setupPrivileges...) {
+		return false
+	}
+	if problem := keys.check(targets); problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, problem)
+		return false
+	}
+	return true
 }
 
 // setupRefusal is the answer to a save its checks refuse. MissingRoots are the roots the hosts

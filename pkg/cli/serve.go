@@ -447,6 +447,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		}
 	}
 	s.Appliance = a
+	a.TargetKey = s.TargetKey
 	// Read when asked: the appliance writes the kubeconfig once it has set the management cluster up.
 	s.NewClientset = func() (kubernetes.Interface, error) {
 		kubeconfig, readErr := os.ReadFile(a.KubeconfigPath())

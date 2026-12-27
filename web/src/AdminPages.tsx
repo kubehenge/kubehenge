@@ -54,7 +54,6 @@ export function AdminPage({
               />
             }
             busy={status.busyClusters}
-            sharedKey={status.ready && (status.settings?.backupTargets ?? []).length > 0}
           />
         </section>
       );

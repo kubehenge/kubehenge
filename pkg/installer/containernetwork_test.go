@@ -50,6 +50,17 @@ func TestUpgradeRecordsTheContainersNetwork(t *testing.T) {
 	}
 }
 
+// The upgrade's restart can start the appliance's own apt run, which the upgrade then waits for.
+func TestUpgradeSaysItWaitsForApt(t *testing.T) {
+	t.Parallel()
+	h, r, out := upgradeHarness(t)
+	h.exec.fail("pct exec 100 -- dpkg-query", 1)
+	h.exec.fail("pct exec 100 -- flock -n /run/kubehenge-apt.lock true", 1)
+	if _, err := r.Upgrade(context.Background(), out); err != nil || !strings.Contains(out.String(), "waiting for the appliance's own apt run") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // A configuration without cards, as one that could not be read, leaves what the appliance holds.
 // The snapshots' sections are not the container's.
 func TestUpgradeKeepsTheNetworkItCannotRead(t *testing.T) {
