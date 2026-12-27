@@ -502,6 +502,18 @@ describe("the approvals page", () => {
     expect(named(asked, "Copy token")).toBeEnabled();
   });
 
+  it.each([
+    [[], "Makes an API token with no rights yet, for a year. Only you see it, once."],
+    [
+      [{ code: "all-rights", text: "Has all your rights" }],
+      "Makes an API token with all your rights, for a year. Only you see it, once.",
+    ],
+  ])("says what a new API token is, with warnings %j", async (warnings, said) => {
+    const changes = [{ name: "API token", old: "", new: "ci" }];
+    open([request({ action: "change_access", title: "Change access", preview: { changes, warnings } })]);
+    await expect(screen.findByText(said)).resolves.toBeInTheDocument();
+  });
+
   it("keeps an approved change in sight until it runs, to cancel or to run without its backup", async () => {
     const held = request({
       action: "delete_cluster",

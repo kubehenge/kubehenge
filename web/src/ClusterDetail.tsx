@@ -1375,7 +1375,7 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
         </>
       }
     >
-      <p>{clusterDeleted}</p>
+      <p>{clusterDeleted(c)}</p>
       {kept.length > 0 && <p>{`${kept.join(" and ")} stay in the target.`}</p>}
       {onVolume && (
         <label className="check">

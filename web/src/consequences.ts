@@ -7,7 +7,11 @@ import type { Cluster } from "./types";
 
 // What a confirmed change does, as its dialog and the approval card both say it.
 export const undone = "This can't be undone.";
-export const clusterDeleted = `Deletes its machines and persistent volumes, and removes it from Rancher. ${undone}`;
+export function clusterDeleted(c: Cluster | undefined): string {
+  const registered = c?.conditions.some((x) => x.type === "RancherRegistered") === true;
+  const rancher = registered ? ", and removes it from Rancher" : "";
+  return `Deletes its machines and persistent volumes${rancher}. ${undone}`;
+}
 export const etcdRestored = "Restores the cluster's state, not its volumes.";
 export const upgradedInPlace = "Upgrades the nodes in place, one at a time.";
 export const controlPlaneReplaced =
@@ -76,6 +80,15 @@ function continueConsequence(q: AssistantRequest, cluster: Cluster | undefined):
   return cluster === undefined || cluster.distribution === "talos" ? upgradedInPlace : `${effects.all}.`;
 }
 
+// The assistant's requests carry no expiry, so a token takes the default of a year.
+function tokenConsequence({ changes, warnings }: Preview): string | undefined {
+  if (changes?.some((c) => c.name === "API token") !== true) {
+    return undefined;
+  }
+  const rights = warnings?.some((w) => w.code === "all-rights") === true ? "all your rights" : "no rights yet";
+  return `Makes an API token with ${rights}, for a year. Only you see it, once.`;
+}
+
 const certificates: Partial<Record<string, string>> = {
   installer: installerCertificate,
   "self-signed": selfSignedCertificate,
@@ -104,7 +117,6 @@ const fixed: Partial<Record<string, string>> = {
   recover_management_cluster: `Restores etcd from a snapshot. ${changesSinceLost}`,
   remove_management_cluster: managementRemoved,
   delete_backup: backupDeleted,
-  delete_cluster: clusterDeleted,
   delete_template: undone,
   forget_machine: machineForgotten,
   remove_nodes: machineRemoved,
@@ -129,6 +141,12 @@ export function consequenceOf(q: AssistantRequest, clusters: Cluster[]): string 
     }
     case "replace_machine": {
       return q.preview.controlPlane === true ? controlPlaneReplaced : workerReplaced;
+    }
+    case "delete_cluster": {
+      return clusterDeleted(cluster);
+    }
+    case "change_access": {
+      return tokenConsequence(q.preview);
     }
     case "reboot_machine": {
       return rebootText(cluster);
