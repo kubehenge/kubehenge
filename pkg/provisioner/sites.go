@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-logr/logr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -138,11 +139,7 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 			Iface string `json:"iface"`
 		}
 		if err := p.Client.Get(ctx, "/nodes/"+n.Node+"/network?type=any_bridge", &ifaces); err != nil {
-			if !Passing(err) {
-				log.Error(err, "reading a node's bridges", "node", n.Node)
-			} else if _, said := p.unanswered.LoadOrStore(n.Node, true); !said {
-				log.Info("the node does not answer, so until it does it is not left out for a bridge it lacks", "node", n.Node, "reason", err.Error())
-			}
+			p.sayUnread(log, n.Node, err)
 			continue
 		}
 		p.unanswered.Delete(n.Node)
@@ -189,6 +186,15 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 			applied = append(applied, z.Node)
 		}
 		s.ZoneNodes[z.SDN] = applied
+	}
+}
+
+// sayUnread logs a node whose bridges could not be read, once per outage where it does not answer.
+func (p *Proxmox) sayUnread(log logr.Logger, node string, err error) {
+	if !Passing(err) {
+		log.Error(err, "reading a node's bridges", "node", node)
+	} else if _, said := p.unanswered.LoadOrStore(node, true); !said {
+		log.Info("the node does not answer, so until it does it is not left out for a bridge it lacks", "node", node, "reason", err.Error())
 	}
 }
 

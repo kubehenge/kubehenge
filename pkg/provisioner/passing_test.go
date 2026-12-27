@@ -33,7 +33,8 @@ func TestPassing(t *testing.T) {
 	}
 	for _, err := range []error{
 		nil, &pve.RefusedError{StatusCode: http.StatusUnauthorized}, &pve.RefusedError{StatusCode: http.StatusForbidden},
-		x509.UnknownAuthorityError{}, apierrors.NewForbidden(clusters, "a", errors.New("no")),
+		x509.UnknownAuthorityError{},
+		apierrors.NewForbidden(clusters, "a", errors.New("no")),
 		errors.Join(status("595 Connection refused"), &pve.RefusedError{StatusCode: http.StatusForbidden}),
 	} {
 		if Passing(err) {
