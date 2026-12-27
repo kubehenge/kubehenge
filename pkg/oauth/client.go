@@ -127,6 +127,15 @@ func (s *Server) ClientName(id string) string {
 	return reg.Name
 }
 
+// Loopback tells whether every address of a registered client ID is on the computer it runs on.
+func (s *Server) Loopback(id string) bool {
+	reg, ok := s.client(id)
+	return ok && !slices.ContainsFunc(reg.Redirects, func(raw string) bool {
+		u, valid := redirectURL(raw)
+		return !valid || u.Scheme != schemeHTTP
+	})
+}
+
 // ChatGPT also signs in with one address per connector (developers.openai.com/apps-sdk/build/auth).
 var chatGPTConnector = regexp.MustCompile(`^https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]+$`)
 

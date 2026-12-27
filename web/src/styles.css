@@ -2596,6 +2596,16 @@ fieldset.group {
   white-space: normal;
 }
 
+/* A long name wraps rather than widening the table. */
+.grid.assistants td:not([data-label], .row-action),
+.grid.assistants td[data-label="Client"] {
+  overflow-wrap: anywhere;
+}
+
+.grid.assistants td:is([data-label="Last here"], [data-label="Ends"]) {
+  white-space: nowrap;
+}
+
 .assistants .row-action > button {
   margin-block: 2px;
 }
@@ -6395,14 +6405,16 @@ fieldset.plain {
   white-space: nowrap;
 }
 
-/* A phone has no room for the names, and a cut one says nothing. */
+/* A phone has no room for the names beside, so they wrap under the category. */
 @media (width < 600px) {
   .access-category {
     grid-template-columns: 1fr 9.5em;
   }
 
-  .access-titles {
-    display: none;
+  .access-category .access-titles {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    white-space: normal;
   }
 }
 

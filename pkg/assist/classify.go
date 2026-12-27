@@ -74,11 +74,15 @@ func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass, m
 	return c.changes
 }
 
-// created lists a creation: what it trusts or loses, against what every new cluster has to give.
+// created lists a creation: what it trusts and which backup settings it lowers, against what every new
+// cluster has to give. Nothing is lost on a cluster that is not there yet.
 func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) []Change {
 	out := []Change{{Action: actionCreate, Field: "cluster", Old: noValue, New: after.Name}}
 	for _, change := range Classify(baseline(after, class, mirrors), after, class) {
 		if change.Action == actionTrust || change.Lost {
+			if change.Action == actionLossy {
+				change.Action, change.Lost = actionCreate, false
+			}
 			change.Credential = false
 			out = append(out, change)
 		}

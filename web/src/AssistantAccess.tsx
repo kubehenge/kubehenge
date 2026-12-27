@@ -33,9 +33,13 @@ const recommended = "Ask me first";
 /** inForce is what an allowed action does while an administrator has every assistant ask. */
 export const inForce = "Ask me first (set by administrator)";
 
+// Someone who can only view can hand on nothing but reading.
+const beyondViewing = (category: string, state: State): boolean =>
+  state !== "off" && category !== "Read" && category !== "Logs";
+
 /** askMeFirst is what a new assistant starts with. */
-export function askMeFirst(actions: AssistantActions): Switches | undefined {
-  const choice = actions.choices.find((c) => c.name === recommended);
+export function askMeFirst(actions: AssistantActions, viewOnly = false): Switches | undefined {
+  const choice = actions.choices.find((c) => c.name === (viewOnly ? "Look only" : recommended));
   return choice === undefined ? undefined : switchesOf(actions, choice.states);
 }
 
@@ -91,6 +95,7 @@ export function Access({
   actions,
   value,
   forbidAllowed,
+  viewOnly = false,
   loss,
   folded = false,
   onChange,
@@ -100,6 +105,7 @@ export function Access({
   actions: AssistantActions;
   value: Switches | undefined;
   forbidAllowed: boolean;
+  viewOnly?: boolean | undefined;
   loss: Loss;
   /** folded keeps the categories one step away. */
   folded?: boolean;
@@ -112,7 +118,8 @@ export function Access({
   const [open, setOpen] = useState(false);
   const chosen = value === undefined ? undefined : choiceOf(actions, value);
   const forbidden = (states: Record<Category, State>): boolean =>
-    forbidAllowed && Object.values(states).includes("allowed");
+    (forbidAllowed && Object.values(states).includes("allowed")) ||
+    (viewOnly && Object.entries(states).some(([category, state]) => beyondViewing(category, state)));
   const list = value !== undefined && (
     <div className="access">
       {switchable(actions).map((c) => (
@@ -121,6 +128,7 @@ export function Access({
           category={c}
           value={value}
           forbidAllowed={forbidAllowed}
+          viewOnly={viewOnly}
           onChange={(changed) => onChange({ ...value, ...changed })}
         />
       ))}
@@ -161,7 +169,8 @@ export function Access({
           </label>
         )}
       </fieldset>
-      {forbidAllowed && (
+      {viewOnly && <p className="muted">Your account can only view</p>}
+      {forbidAllowed && !viewOnly && (
         <p className="muted">
           {Object.values(value ?? {}).includes("allowed") ? inForce : "An administrator has every assistant ask first"}
         </p>
@@ -206,11 +215,13 @@ function CategoryRow({
   category,
   value,
   forbidAllowed,
+  viewOnly,
   onChange,
 }: {
   category: AssistantActions["categories"][number];
   value: Switches;
   forbidAllowed: boolean;
+  viewOnly: boolean;
   onChange: (changed: Switches) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -238,7 +249,7 @@ function CategoryRow({
         </option>
       )}
       {states.map((s) => (
-        <option key={s} value={s} disabled={forbidAllowed && s === "allowed"}>
+        <option key={s} value={s} disabled={(forbidAllowed && s === "allowed") || (viewOnly && beyondViewing(name, s))}>
           {stateNames[s]}
         </option>
       ))}

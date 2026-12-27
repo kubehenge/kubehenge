@@ -93,7 +93,7 @@ function ConsentForm({
   // oxlint-disable-next-line react/hook-use-state -- read once as the form opens, and never set
   const [draft] = useState(() => draftOf(id));
   const [name, setName] = useState(draft.name ?? request.client);
-  const [switches, setSwitches] = useState(() => draft.switches ?? askMeFirst(actions));
+  const [switches, setSwitches] = useState(() => draft.switches ?? askMeFirst(actions, request.viewOnly));
   const [loss, setLoss] = useState<Loss>(draft.loss ?? "wait");
   const [fresh, setFresh] = useState(draft.fresh === true);
   const [busy, setBusy] = useState(false);
@@ -172,6 +172,7 @@ function ConsentForm({
             actions={actions}
             value={switches}
             forbidAllowed={request.forbidAllowed}
+            viewOnly={request.viewOnly}
             loss={loss}
             folded
             onChange={setSwitches}

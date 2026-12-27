@@ -205,7 +205,7 @@ export function Assistants(): JSX.Element {
                         Stop every assistant
                       </button>
                     )}
-                    {!shown && (
+                    {!(empty && shown) && (
                       <GateButton
                         className="primary"
                         reason={can ? undefined : (list.why ?? "Nothing can connect")}
@@ -244,6 +244,7 @@ export function Assistants(): JSX.Element {
                       grant={changing}
                       actions={actions}
                       forbidAllowed={list.forbidAllowed}
+                      viewOnly={list.viewOnly}
                       onClose={() => setChanging(undefined)}
                       onRights={(raised) => {
                         setNote(raised ? "Reconnect the client to see new switches." : undefined);
@@ -313,6 +314,9 @@ function Notices({ list, restored }: { list: Listing; restored: boolean }): JSX.
   );
 }
 
+// Two rows that would read the same are told apart by when each connected.
+const alike = (a: Grant, b: Grant): boolean => a.name === b.name && a.person === b.person && a.client === b.client;
+
 function Grants({
   list,
   actions,
@@ -350,6 +354,9 @@ function Grants({
             <tr key={g.id}>
               <td>
                 {g.name}
+                {grants.some((other) => other.id !== g.id && alike(other, g)) && (
+                  <div className="muted">Connected {dateTime(g.created)}</div>
+                )}
                 {g.stopped === true && <div className="muted">Off</div>}
                 {g.signedOut === true && <div className="muted">Signed out</div>}
               </td>
@@ -554,7 +561,7 @@ function NewKeyDialog({
   onClose: () => void;
 }): JSX.Element {
   const [name, setName] = useState("");
-  const [switches, setSwitches] = useState<Switches | undefined>(() => askMeFirst(actions));
+  const [switches, setSwitches] = useState<Switches | undefined>(() => askMeFirst(actions, list.viewOnly));
   const [loss, setLoss] = useState<Loss>("wait");
   const [key, setKey] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -634,6 +641,7 @@ function NewKeyDialog({
             actions={actions}
             value={switches}
             forbidAllowed={list.forbidAllowed}
+            viewOnly={list.viewOnly}
             loss={loss}
             folded
             onChange={setSwitches}
@@ -672,6 +680,7 @@ function ChangeDialog({
   grant,
   actions,
   forbidAllowed,
+  viewOnly,
   onClose,
   onRights,
   onSaved,
@@ -681,6 +690,7 @@ function ChangeDialog({
   grant: Grant;
   actions: AssistantActions;
   forbidAllowed: boolean;
+  viewOnly: boolean | undefined;
   onClose: () => void;
   onRights: (raised: boolean) => void;
   onSaved: () => void;
@@ -745,6 +755,7 @@ function ChangeDialog({
         actions={actions}
         value={switches}
         forbidAllowed={forbidAllowed}
+        viewOnly={viewOnly}
         loss={loss}
         before={before}
         onChange={setSwitches}
