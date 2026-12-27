@@ -260,8 +260,8 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 			days = "3"
 		}
 		answer(w, http.StatusOK, `{"entries":[{"at":"2027-03-01T12:00:00Z","user":"admin@pve","what":"changed cluster",
-			"cluster":"default/web","details":{"requestId":"ab12"},"changes":[{"name":"egress proxy no proxy","was":"a\nb","is":"c","cut":true}]},{"at":"2027-03-01T11:00:00Z","user":"mallory@pve",
-			"what":"sign-in refused","details":{"address":"10.0.0.9"}},{"at":"2027-03-01T10:00:00Z","user":"bob@pve",
+			"cluster":"default/web","details":{"requestId":"ab12"},"changes":[{"name":"egress proxy no proxy","was":"a\nb","is":"c","cut":true}],"more":30},{"at":"2027-03-01T11:00:00Z","user":"mallory@pve",
+			"what":"sign-in\b refused","details":{"address":"10.0.0.9"}},{"at":"2027-03-01T10:00:00Z","user":"bob@pve",
 			"what":"headlamp sign-in","failed":true}],"days":"`+days+`"}`)
 	}))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/activity", f.signedIn(func(w http.ResponseWriter, r *http.Request) {
@@ -820,7 +820,7 @@ func TestApplianceActivity(t *testing.T) {
 	// A table shows the local time as the interface does, and -o json keeps the ISO time.
 	if err != nil || strings.Contains(out, "2027-03-01T") || !strings.Contains(out, " Mar, ") ||
 		!strings.Contains(out, "changed cluster") || !strings.Contains(out, "headlamp sign-in (failed)") ||
-		!strings.Contains(out, "egress proxy no proxy (cut)\nwas:\n  a\n  b\nis:\n  c\n") {
+		!strings.Contains(out, "egress proxy no proxy (cut)\nwas:\n  a\n  b\nis:\n  c\nand 30 more settings\n") || strings.Contains(out, "\b") {
 		t.Errorf("activity: %v\n%q", err, out)
 	}
 	out, err = f.run(f.args("admin@pve", "activity", "-o", "json", "--days", "3")...)

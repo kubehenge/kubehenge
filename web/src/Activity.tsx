@@ -232,7 +232,7 @@ function Entries({
                 </div>
               )}
               <Details details={e.details} />
-              <Values changes={e.changes} />
+              <Values changes={e.changes} more={e.more} />
             </td>
             {withCluster && <td>{filled(e.cluster) && <ClusterLink at={e.cluster} />}</td>}
           </tr>
@@ -276,7 +276,13 @@ function Details({ details }: { details: Record<string, string> | undefined }): 
 }
 
 // Values keeps a setting's long values out of the list until asked for.
-function Values({ changes }: { changes: ValueChange[] | undefined }): JSX.Element | null {
+function Values({
+  changes,
+  more,
+}: {
+  changes: ValueChange[] | undefined;
+  more: number | undefined;
+}): JSX.Element | null {
   if (changes === undefined) {
     return null;
   }
@@ -297,6 +303,7 @@ function Values({ changes }: { changes: ValueChange[] | undefined }): JSX.Elemen
           </dd>
         </dl>
       ))}
+      {more !== undefined && <p className="muted">{`and ${more} more ${more === 1 ? "setting" : "settings"}`}</p>}
     </details>
   );
 }

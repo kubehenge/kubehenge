@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -57,7 +60,7 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	v := activityView{Since: from}
-	s.activityEntries(r.Context(), &v, from, func(*activityEntry) bool { return true })
+	s.activityEntries(r.Context(), &v, from, func(*activityEntry) bool { return true }, s.settingsReader(r.Context(), u))
 	v.Events = activityEvents(r.Context(), u.kube, u.namespaces, s.now(), func(*corev1.Event) bool { return true })
 	writeJSON(w, http.StatusOK, v)
 }
@@ -74,7 +77,8 @@ func (s *Server) clusterActivity(w http.ResponseWriter, r *http.Request, u user)
 	}
 	key := c.Namespace + "/" + c.Name
 	v := activityView{Since: from}
-	s.activityEntries(r.Context(), &v, from, func(e *activityEntry) bool { return e.Cluster == key })
+	// Who sees the cluster may read its settings.
+	s.activityEntries(r.Context(), &v, from, func(e *activityEntry) bool { return e.Cluster == key }, func(string) bool { return true })
 	m := readManagement(r.Context(), u.kube, c)
 	ours := clusterObject(c, &m)
 	v.Events = activityEvents(r.Context(), u.kube, managedNamespaces{c.Namespace}, s.now(), func(e *corev1.Event) bool {
@@ -83,11 +87,45 @@ func (s *Server) clusterActivity(w http.ResponseWriter, r *http.Request, u user)
 	writeJSON(w, http.StatusOK, v)
 }
 
-func (s *Server) activityEntries(ctx context.Context, v *activityView, from time.Time, keep func(*activityEntry) bool) {
+// settingsReader tells, for each cluster, whether the user may read its settings: VM.Audit on its
+// pool, and for a cluster that is gone, what setting up the appliance takes.
+func (s *Server) settingsReader(ctx context.Context, u user) func(cluster string) bool {
+	known := map[string]bool{}
+	return func(cluster string) bool {
+		if may, ok := known[cluster]; ok {
+			return may
+		}
+		ns, name, _ := strings.Cut(cluster, "/")
+		aclPath, privs := "/", setupPrivileges
+		err := u.kube.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &clusterv1.Cluster{})
+		switch {
+		case err == nil:
+			aclPath, err = s.poolPath(ns, name)
+			privs = []string{privSee}
+		case apierrors.IsNotFound(err):
+			err = nil
+		}
+		if err == nil {
+			held, herr := s.Accounts.Privileges(ctx, u.ticket, aclPath)
+			known[cluster] = herr == nil && held.Has(privs...)
+		}
+		return known[cluster]
+	}
+}
+
+func (s *Server) activityEntries(ctx context.Context, v *activityView, from time.Time, keep func(*activityEntry) bool, reads func(cluster string) bool) {
 	entries, err := s.activityLog.since(from, activityShown, keep)
 	if err != nil {
 		s.Log.ErrorContext(ctx, "reading the activity log", "error", err)
 		v.Error = "The activity log could not be read."
+	}
+	for i := range entries {
+		e := &entries[i]
+		if e.Named != "" && !reads(e.Cluster) {
+			e.Details = maps.Clone(e.Details)
+			e.Details[detailSettings], e.Changes, e.More = e.Named, nil, 0
+		}
+		e.Named = ""
 	}
 	v.Entries = entries
 	if v.Entries == nil {

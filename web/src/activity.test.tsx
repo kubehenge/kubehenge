@@ -58,7 +58,7 @@ describe("activity", () => {
   it("shows a long value's old and new text behind Show", async () => {
     const changes = [{ name: "node customisation files /etc/a content", was: "one\ntwo", is: "three", cut: true }];
     const [first] = appliance.entries;
-    fakeServer({ "GET /api/activity?days=7": { body: { ...appliance, entries: [{ ...first, changes }] } } });
+    fakeServer({ "GET /api/activity?days=7": { body: { ...appliance, entries: [{ ...first, changes, more: 30 }] } } });
     render(<ApplianceActivity />);
 
     await userEvent.click(await screen.findByText("Show", { selector: "summary" }));
@@ -66,6 +66,7 @@ describe("activity", () => {
     expect(screen.getByText(/one\s+two/u)).toBeVisible();
     expect(screen.getByText("three")).toBeVisible();
     expect(screen.getByText("(cut)")).toBeVisible();
+    expect(screen.getByText("and 30 more settings")).toBeVisible();
   });
 
   it("reads the window chosen, and a cluster's own activity", async () => {

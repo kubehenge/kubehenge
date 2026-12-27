@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +22,13 @@ func TestChangeTextNamesOldAndNewValues(t *testing.T) {
 		}
 		return c
 	}
+	sized := func(cores string, workers int32) *clusterv1.Cluster {
+		c := cluster("default", "one")
+		md := &c.Spec.Topology.Workers.MachineDeployments[0]
+		md.Replicas = &workers
+		md.Variables.Overrides = []clusterv1.ClusterVariable{{Name: "workerMachine", Value: apiextensionsv1.JSON{Raw: []byte(`{"cores":` + cores + `}`)}}}
+		return c
+	}
 	paused := cluster("default", "one")
 	paused.Spec.Paused = new(true)
 	for _, test := range []struct {
@@ -38,7 +46,7 @@ func TestChangeTextNamesOldAndNewValues(t *testing.T) {
 		},
 		{
 			"proxy", with("proxy", `{}`, "3"), with("proxy", `{"url":"http://me:pw@proxy.example.org"}`, "3"),
-			"proxy url none to http://[REDACTED]@proxy.example.org",
+			"proxy url none to http://me:[REDACTED]@proxy.example.org",
 		},
 		{
 			"proxy", with("proxy", `{"url":"me:pw@proxy.example.org"}`, "3"), with("proxy", `{"url":"http://proxy.example.org"}`, "3"),
@@ -50,6 +58,7 @@ func TestChangeTextNamesOldAndNewValues(t *testing.T) {
 		},
 		{"autoscaling", with("x", `1`, "3"), with("x", `1`, "5"), "autoscaling workers 1-3 to 1-5"},
 		{"paused", cluster("default", "one"), paused, "paused off to on"},
+		{"pools", sized("4", 2), sized("8", 4), "workers 2 to 4, pools workers worker machine cores 4 to 8"},
 	} {
 		if got, _ := changeText(&changed{before: test.before, c: test.after}, test.setting); got != test.want {
 			t.Errorf("%s = %q, want %q", test.setting, got, test.want)
@@ -57,7 +66,7 @@ func TestChangeTextNamesOldAndNewValues(t *testing.T) {
 	}
 }
 
-func TestChangeTextKeepsLongValuesApart(t *testing.T) {
+func TestChangeTextKeepsFreeTextApartWithoutSecrets(t *testing.T) {
 	t.Parallel()
 	with := func(value string) *clusterv1.Cluster {
 		c := cluster("default", "one")
@@ -66,14 +75,34 @@ func TestChangeTextKeepsLongValuesApart(t *testing.T) {
 	}
 	long := strings.Repeat("x", 3000)
 	text, got := changeText(&changed{
-		before: with(`{"files":[{"path":"/etc/A.conf","content":"a\nb"},{"path":"/etc/k","content":"k"}]}`),
-		c:      with(`{"files":[{"path":"/etc/A.conf","content":"a\n` + long + `"},{"path":"/etc/k","content":"token: s3cret\nx"}]}`),
+		before: with(`{"files":[{"path":"/etc/a","content":"a"}]}`),
+		c: with(`{"files":[{"path":"/etc/a","content":"` + long + `"},{"path":"/etc/kubeconfig","content":"client-key-data: c2VjcmV0a2V5"},
+			{"path":"/etc/hosts.toml","content":"Authorization = \"Basic c2VjcmV0\""}],
+			"commands":[{"run":"curl -u ` + `admin:s3cret https://a.example.org"}],"apiServerArgs":[{"name":"x-token","value":"abc123"}]}`),
 	}, "nodeCustomisation")
-	if want := "node customisation files /etc/A.conf content changed and files /etc/k content changed"; text != want {
-		t.Errorf("text = %q, want %q", text, want)
+	for _, leak := range []string{"curl", "Basic", "client-key", "xxx", "s3cret", "abc123", "c2VjcmV0"} {
+		if strings.Contains(text, leak) {
+			t.Errorf("text = %q holds %q", text, leak)
+		}
 	}
-	want := []valueChange{{Name: "node customisation files /etc/A.conf content", Was: "b", Is: long[:shownBytes], Cut: true}}
-	if !slices.Equal(got, want) {
-		t.Errorf("changes = %+v", got)
+	shown := fmt.Sprintf("%+v", got)
+	for _, secret := range []string{"s3cret", "abc123", "c2VjcmV0"} {
+		if strings.Contains(shown, secret) {
+			t.Errorf("changes = %s hold %q", shown, secret)
+		}
+	}
+	for _, kept := range []string{"curl -u admin:[REDACTED]", "client-key-data: [REDACTED]", "Basic [REDACTED]", long[:shownBytes]} {
+		if !strings.Contains(shown, kept) {
+			t.Errorf("changes = %s lack %q", shown, kept)
+		}
+	}
+}
+
+func TestAnEntryKeepsItsValuesBounded(t *testing.T) {
+	t.Parallel()
+	side := strings.Repeat("x", shownBytes)
+	kept, more := bounded(slices.Repeat([]valueChange{{Was: side, Is: side}}, 34))
+	if len(kept) != 4 || more != 30 {
+		t.Errorf("kept %d, more %d", len(kept), more)
 	}
 }

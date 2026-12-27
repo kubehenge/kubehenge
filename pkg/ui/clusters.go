@@ -1719,7 +1719,7 @@ type writtenCluster struct {
 }
 
 func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
-	var settings []string
+	var names, settings []string
 	var values []valueChange
 	ctx, warned := collectWarnings(r.Context())
 	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
@@ -1727,9 +1727,10 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		if err != nil {
 			return err
 		}
-		settings, values = settings[:0], values[:0]
+		names, settings, values = names[:0], settings[:0], values[:0]
 		for _, change := range changes {
 			text, long := changeText(ch, change.Setting)
+			names = append(names, camelWords(change.Setting))
 			settings = append(settings, text)
 			values = append(values, long...)
 		}
@@ -1746,14 +1747,17 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	c, access := ch.c, ch.access
-	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "), "changes", values[:min(len(values), shownChanges)])
+	kept, more := bounded(values)
+	// The log line, which the journal and a support bundle hold, names the settings only.
+	logged := withChangedValues(r.Context(), changedValuesOf{line: strings.Join(settings, ", "), changes: kept, more: more})
+	s.Log.InfoContext(logged, "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, detailSettings, strings.Join(names, ", "))
 	writeJSON(w, http.StatusOK, writtenCluster{s.view(c, access.path, access.held, u.namespaces), *warned})
 }
 
 // changeText names a changed setting for the activity log, with its old and new values where they
 // hold no secret. Those too long for the line come apart from it.
 func changeText(ch *changed, setting string) (string, []valueChange) {
-	name := camelWords(setting)
+	name, count := camelWords(setting), ""
 	before, after := ch.before.Spec.Topology, ch.c.Spec.Topology
 	switch setting {
 	case settingVersion:
@@ -1762,15 +1766,29 @@ func changeText(ch *changed, setting string) (string, []valueChange) {
 		return fmt.Sprintf("%s %d to %d", name, ptr.Deref(before.ControlPlane.Replicas, 0), ptr.Deref(after.ControlPlane.Replicas, 0)), nil
 	case settingWorkerPools, settingPools:
 		if was, is := poolReplicas(&before), poolReplicas(&after); was != is {
-			return fmt.Sprintf("workers %d to %d", was, is), nil
+			count = fmt.Sprintf("workers %d to %d", was, is)
+			if setting == settingWorkerPools {
+				return count, nil
+			}
+			// The workerPools setting of the same change says it already.
+			if len(ch.req.WorkerPools) > 0 {
+				count = ""
+			}
 		}
 	}
-	values, long := changedValues(sidesOf(ch.before, setting), sidesOf(ch.c, setting))
+	// What a person writes in free text stands apart from the line, however short.
+	values, long := changedValues(sidesOf(ch.before, setting), sidesOf(ch.c, setting), setting == "nodeCustomisation")
 	for i := range long {
 		long[i].Name = strings.TrimSpace(name + " " + long[i].Name)
 	}
-	if values != "" {
-		return name + " " + values, long
+	switch {
+	case values != "":
+		name += " " + values
+	case count != "" && len(long) == 0:
+		return count, nil
+	}
+	if count != "" {
+		name = count + ", " + name
 	}
 	return name, long
 }
@@ -1784,8 +1802,33 @@ type sides struct{ raw, shown map[string]any }
 func sidesOf(c *clusterv1.Cluster, setting string) sides {
 	v := sides{raw: map[string]any{}, shown: map[string]any{}}
 	leaves(v.raw, "", settingValue(c, setting))
-	leaves(v.shown, "", redact.Object(settingValue(c, setting), classReferences...))
+	leaves(v.shown, "", shownSetting(setting, settingValue(c, setting)))
 	return v
+}
+
+// shownSetting takes the secrets out of a setting's value, in place, by the key each text stands
+// under. A node's argument carries its name beside its value.
+func shownSetting(key string, value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for k, x := range v {
+			field := k
+			if name, named := v["name"].(string); named && k == "value" {
+				field = name
+			}
+			v[k] = shownSetting(field, x)
+		}
+	case []any:
+		for i := range v {
+			v[i] = shownSetting(key, v[i])
+		}
+	case string:
+		if slices.Contains(classReferences, key) {
+			return redact.Text(v)
+		}
+		return redact.Field(key, v)
+	}
+	return value
 }
 
 // settingValue is a setting of the cluster as plain JSON values.
@@ -1869,9 +1912,9 @@ const (
 	namedValues = 3
 	// longValue is the longest value the entry's own line takes.
 	longValue = 60
-	// shownBytes and shownChanges bound what an entry keeps of its long values.
-	shownBytes   = 2000
-	shownChanges = 10
+	// shownBytes bounds each side of a value an entry keeps, entryBytes all of its values.
+	shownBytes = 2000
+	entryBytes = 16 << 10
 )
 
 // userPassword is a user name and password that redaction left in an address.
@@ -1885,8 +1928,21 @@ type valueChange struct {
 	Cut  bool   `json:"cut,omitempty"`
 }
 
-// changedValues says what each value that differs was and is.
-func changedValues(was, is sides) (string, []valueChange) {
+// bounded keeps the values that fit in one entry, and counts the others.
+func bounded(values []valueChange) ([]valueChange, int) {
+	size := 0
+	for i, v := range values {
+		size += len(v.Name) + len(v.Was) + len(v.Is)
+		if size > entryBytes {
+			return values[:i], len(values) - i
+		}
+	}
+	return values, 0
+}
+
+// changedValues says what each value that differs was and is. With apart set, no value goes on the
+// line.
+func changedValues(was, is sides, apart bool) (string, []valueChange) {
 	all := maps.Clone(was.raw)
 	maps.Copy(all, is.raw)
 	var texts []string
@@ -1899,7 +1955,7 @@ func changedValues(was, is sides) (string, []valueChange) {
 		from, to := valueText(a, was.shown[path], b), valueText(b, is.shown[path], a)
 		switch {
 		case from == "" || to == "" || from == to:
-		case short(from) && short(to):
+		case !apart && short(from) && short(to):
 			texts = append(texts, strings.TrimSpace(fmt.Sprintf("%s %s to %s", path, from, to)))
 			continue
 		default:
@@ -1935,7 +1991,7 @@ func cutChange(name, was, is string) valueChange {
 }
 
 // valueText is a value as the log shows it, or "" for one that is secret or may be: a field that
-// names one, lines that held one, or an address with a password. A switch that is missing is off.
+// names one, or an address with a password. A switch that is missing is off.
 func valueText(value, shown, other any) string {
 	switch v := value.(type) {
 	case bool:
@@ -1949,8 +2005,8 @@ func valueText(value, shown, other any) string {
 		}
 		return "none"
 	}
-	raw, text := fmt.Sprint(value), fmt.Sprint(shown)
-	if text == redact.Mark || text != raw && strings.Contains(raw, "\n") || userPassword.MatchString(text) {
+	text := fmt.Sprint(shown)
+	if text == redact.Mark || userPassword.MatchString(strings.ReplaceAll(text, ":"+redact.Mark+"@", "@")) {
 		return ""
 	}
 	return cmp.Or(text, "none")
