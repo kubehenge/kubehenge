@@ -23,6 +23,8 @@ const (
 	// that a flood of it pushes nothing else out.
 	assistantsFile = "assistant-activity.jsonl"
 	approvalsPage  = "/approvals"
+	// unreadServe bounds a read while the management cluster does not answer.
+	unreadServe = 15 * time.Second
 )
 
 // mcpEndpoint is the interface as the Model Context Protocol asks for it.
@@ -104,11 +106,18 @@ func (e mcpEndpoint) Read(ctx context.Context, g *assist.Grant, method, path str
 	u, err := s.grantUser(ctx, s.grants, g)
 	// Signed in with an unread management cluster: what the appliance itself knows still reads.
 	unread := err != nil && u.ticket != nil
+	serving := ctx
+	if unread {
+		var cancel context.CancelFunc
+		serving, cancel = context.WithTimeout(ctx, unreadServe)
+		defer cancel()
+	}
 	var a *answer
 	if err == nil || unread {
-		a, err = s.serve(ctx, u, &assist.Replay{Method: method, Path: path, Body: body}, 0)
+		a, err = s.serve(serving, u, &assist.Replay{Method: method, Path: path, Body: body}, 0)
 	}
-	if err == nil && (unread || u.kube == nil) && (a.status == http.StatusBadGateway || a.status == http.StatusServiceUnavailable) {
+	if err == nil && (unread || u.kube == nil) && (a.status == http.StatusBadGateway || a.status == http.StatusServiceUnavailable) &&
+		!strings.HasPrefix(a.refusal(), "Proxmox VE") {
 		err = mcp.ErrNoCluster
 	}
 	if err != nil {

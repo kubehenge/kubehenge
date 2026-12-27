@@ -226,8 +226,14 @@ func (s *Server) grantUser(ctx context.Context, store *assist.Store, g *assist.G
 	if person(user{ticket: ticket}) != g.Person {
 		return user{}, fmt.Errorf("the assistant's token is not %s's", g.Person)
 	}
-	return s.kubeUser(ctx, user{ticket: ticket})
+	// A read that needs no cluster is not held up by one that does not answer.
+	bounded, cancel := context.WithTimeout(ctx, kubeAnswers)
+	defer cancel()
+	return s.kubeUser(bounded, user{ticket: ticket})
 }
+
+// kubeAnswers is how long the management cluster has for the first read of an assistant's person.
+const kubeAnswers = 5 * time.Second
 
 // kubeUser gives the user the management cluster, once there is one.
 func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {

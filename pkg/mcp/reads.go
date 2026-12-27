@@ -253,14 +253,14 @@ var reads = map[string][]view{
 	"get_logs": {
 		{
 			name: "pod", path: clusterPath + "/pods/{pod_namespace}/{pod}/logs", query: []string{"container", argSearch, argSince},
-			spec: "container previous ~lines more",
+			spec: "container previous ~lines more searched",
 		},
-		{name: "restore", path: clusterPath + "/restores/{restore}/log", query: []string{argSearch, argSince}, spec: "~lines more"},
+		{name: "restore", path: clusterPath + "/restores/{restore}/log", query: []string{argSearch, argSince}, spec: "~lines more searched"},
 		{
 			name: "restore_results", path: clusterPath + "/restores/{restore}/results",
 			spec: "warnings" + resultsSpec + " errors" + resultsSpec,
 		},
-		{name: argBackup, path: clusterPath + "/backups/{backup}/log", query: []string{argSearch, argSince}, spec: "~lines more"},
+		{name: argBackup, path: clusterPath + "/backups/{backup}/log", query: []string{argSearch, argSince}, spec: "~lines more searched"},
 	},
 	"get_kubeconfig": {{name: "kubeconfig", path: clusterPath + "/kubeconfig", spec: "kubeconfig", plainText: true}},
 	"get_boot_log": {
@@ -562,17 +562,22 @@ func (s *server) read(a *assist.Action, views []view) call {
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
+		if d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()}); d.Verdict != assist.Run {
+			return refused(d)
+		}
+		if changed, ok := args[v.bodyArg].(map[string]any); ok {
+			if stopped := s.unhide(ctx, g, args.text(argNamespace), args.text(argCluster), changed); stopped != nil {
+				return stopped
+			}
+		}
 		body, err := v.requestBody(args)
 		if err != nil {
 			return failed(codeBadInput, err.Error(), nextInput)
 		}
-		if d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()}); d.Verdict != assist.Run {
-			return refused(d)
-		}
 		status, raw, err := s.Reader.Read(ctx, g, v.httpMethod(), path, body)
 		if errors.Is(err, ErrNoCluster) {
 			return failed(codeUnavailable, "The management cluster does not answer or is not set up",
-				"get_appliance, get_capacity and list_templates still read what the appliance knows. "+
+				"get_appliance and get_capacity still read what the appliance knows. "+
 					"Call get_appliance with view health, then tell the person")
 		}
 		if err != nil {
@@ -606,7 +611,8 @@ func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult
 		code, next = codeUnavailable, nextRetry
 	}
 	body := map[string]any{keyCode: code, "next": next, "message": short(redact.Line(plain(answer.Error)))}
-	if status >= http.StatusInternalServerError {
+	// The appliance's own words for what Proxmox VE did are no workload's text.
+	if status >= http.StatusInternalServerError && !strings.HasPrefix(answer.Error, "Proxmox VE") {
 		// A server fault's text can quote what a workload wrote.
 		body["message"] = "The appliance cannot answer"
 		addOutput(body, g, []string{answer.Error})
@@ -751,6 +757,9 @@ func (c *collected) value(f *field, value any, at string) (any, bool) {
 	if f.whole {
 		return shown(f.name, value), true
 	}
+	if s, ok := value.(string); ok && (strings.Contains(s, "://") || certificateBlocks.MatchString(s)) {
+		return shown(f.name, s), f.fields == nil
+	}
 	switch v := value.(type) {
 	case map[string]any:
 		if f.fields == nil {
@@ -766,7 +775,7 @@ func (c *collected) value(f *field, value any, at string) (any, bool) {
 // notShown stands where a secret is saved.
 const notShown = "set, not shown"
 
-func shownObject(v map[string]any) map[string]any {
+func shownObject(parent string, v map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, val := range v {
 		switch name, named := v["name"].(string); {
@@ -778,6 +787,9 @@ func shownObject(v map[string]any) map[string]any {
 		// A node's argument carries its name beside its value.
 		case named && k == "value":
 			out[k] = shown(name, val)
+		// The audit webhook's secret is its Secret's name.
+		case parent == "auditWebhook" && k == "secret":
+			out[k] = val
 		default:
 			out[k] = shown(k, val)
 		}
@@ -789,7 +801,7 @@ func shownObject(v map[string]any) map[string]any {
 func shown(key string, value any) any {
 	switch v := value.(type) {
 	case map[string]any:
-		return shownObject(v)
+		return shownObject(key, v)
 	case []any:
 		list := make([]any, len(v))
 		for i := range v {
@@ -797,11 +809,12 @@ func shown(key string, value any) any {
 		}
 		return list
 	case string:
-		// A key that ends in secret names a Secret and holds none.
-		if strings.HasSuffix(strings.ToLower(key), "secret") {
-			return redact.Text(plain(v))
+		text := certificates(plain(v))
+		// These settings hold a Secret's name.
+		if key == "tlsSecret" || key == "existingSecret" {
+			return redact.Text(text)
 		}
-		masked := asType[map[string]any](redact.Object(map[string]any{key: plain(v)}))[key]
+		masked := redact.Field(key, text)
 		if masked == redact.Mark {
 			return notShown
 		}
@@ -820,8 +833,8 @@ func (c *collected) list(f *field, in []any, at string) []any {
 			}
 		case []any:
 		default:
-			if f.fields == nil {
-				list = append(list, v)
+			if kept, ok := c.value(f, v, at); ok {
+				list = append(list, kept)
 			}
 		}
 	}
@@ -898,10 +911,46 @@ func fitted(out map[string]any, v *view) *sdk.CallToolResult {
 			out["left_out"] = leftOut
 			continue
 		}
-		if !halveOutput(out) {
+		if !halveOutput(out) && !cutLongest(out, len(raw)-maxAnswer) {
 			return failed(codeFailed, "The answer is too large", "Ask for less")
 		}
 	}
+}
+
+// cutNote ends a text that does not fit.
+const cutNote = " [cut: "
+
+// cutRoom is what a cut leaves for its note, and the shortest text worth keeping.
+const cutRoom = 200
+
+// cutLongest cuts the end off the longest text, by at least excess.
+func cutLongest(out map[string]any, excess int) bool {
+	var longest string
+	var set func(string)
+	var search func(value any, put func(string))
+	search = func(value any, put func(string)) {
+		switch v := value.(type) {
+		case map[string]any:
+			for _, key := range slices.Sorted(maps.Keys(v)) {
+				search(v[key], func(s string) { v[key] = s })
+			}
+		case []any:
+			for i := range v {
+				search(v[i], func(s string) { v[i] = s })
+			}
+		case string:
+			if len(v) > len(longest) {
+				longest, set = v, put
+			}
+		}
+	}
+	search(out, nil)
+	if len(longest) <= cutRoom+cutRoom {
+		return false
+	}
+	keep := max(cutRoom, len(longest)-excess-cutRoom)
+	set(strings.ToValidUTF8(longest[:keep], "") + cutNote + strconv.Itoa(len(longest)-keep) + " bytes left out]")
+	return true
 }
 
 func halveOutput(out map[string]any) bool {
