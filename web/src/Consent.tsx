@@ -182,7 +182,12 @@ function ConsentForm({
             open={unfolded || !end.dated || name.trim() === ""}
             onToggle={(e) => setUnfolded(e.currentTarget.open)}
           >
-            <summary>Name and end date</summary>
+            <summary>
+              <span>Name and end date</span>{" "}
+              {end.dated && (
+                <span className="muted">{end.ends === undefined ? "No end date" : `Ends ${dateOnly(end.ends)}`}</span>
+              )}
+            </summary>
             <Field label="Name">
               {(field) => (
                 <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
@@ -191,7 +196,6 @@ function ConsentForm({
             {end.field}
           </details>
           <p className="muted">Requests appear under Approvals. Stop it under Assistants.</p>
-          <p className="muted">{end.ends === undefined ? "No end date." : `Ends ${dateOnly(end.ends)}.`}</p>
           <p className="muted">Do not give it a shell where you are signed in to Kubehenge.</p>
         </>
       ) : (

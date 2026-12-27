@@ -87,9 +87,10 @@ const untilStart = "It can do nothing until you press Start.";
 const cancelled = "Everything waiting or delayed is cancelled.";
 
 // A kubeconfig already fetched is past anything a stop reaches.
-const stillWorks = (actions: AssistantActions, grants: Grant[]): string[] =>
+const theyUntilStart = "They can do nothing until you press Start.";
+const stillWorks = (actions: AssistantActions, grants: Grant[], who = "it"): string[] =>
   grants.some((g) => g.stopped !== true && holdsKubeconfig(actions, g.switches))
-    ? ["A kubeconfig it fetched keeps working."]
+    ? [`A kubeconfig ${who} fetched keeps working.`]
     : [];
 
 const removing = (g: Grant): Stopping => ({
@@ -174,10 +175,11 @@ export function Assistants(): JSX.Element {
                             verb: "Stop",
                             lines: [
                               cancelled,
-                              "They can do nothing until you press Start.",
+                              theyUntilStart,
                               ...stillWorks(
                                 actions,
                                 list.grants.filter((g) => g.mine),
+                                "they",
                               ),
                             ],
                             stop: async () => stopAll(false),
@@ -196,9 +198,9 @@ export function Assistants(): JSX.Element {
                             verb: "Stop",
                             lines: [
                               cancelled,
-                              untilStart,
+                              theyUntilStart,
                               "Other people's assistants stop too.",
-                              ...stillWorks(actions, list.grants),
+                              ...stillWorks(actions, list.grants, "they"),
                             ],
                             stop: async () => stopAll(true),
                           })

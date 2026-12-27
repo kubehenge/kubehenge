@@ -428,7 +428,7 @@ describe("the list of assistants", () => {
     await stop("Stop my assistants");
     await user.click(await screen.findByRole("button", { name: "Stop every assistant" }));
     const every = await screen.findByRole("dialog", { name: "Stop every assistant" });
-    expect(every).toHaveTextContent("It can do nothing until you press Start.");
+    expect(every).toHaveTextContent("They can do nothing until you press Start.");
     expect(every).toHaveTextContent("Other people's assistants stop too.");
     expect(every).not.toHaveTextContent("kubeconfig");
     await user.click(within(every).getByRole("button", { name: "Cancel" }));
@@ -444,6 +444,14 @@ describe("the list of assistants", () => {
     ]);
     expect(calls.find((c) => c.key === "PUT /api/assistants/g1/stopped")?.body).toStrictEqual({ stopped: true });
     expect(calls.map((c) => c.key)).toContain("DELETE /api/assistants/g1");
+  });
+
+  it("says of several assistants that they fetched kubeconfigs", async () => {
+    const held: Grant = { ...grant, switches: { ...grant.switches, get_kubeconfig: "on" } };
+    const { user } = show("/assistants", assistants({ administrator: true, grants: [held] }));
+    await user.click(await screen.findByRole("button", { name: "Stop every assistant" }));
+    const every = await screen.findByRole("dialog", { name: "Stop every assistant" });
+    expect(every).toHaveTextContent("A kubeconfig they fetched keeps working.");
   });
 
   it("starts a stopped assistant and says what a restore and an old node need", async () => {
@@ -669,7 +677,7 @@ describe("the consent page", () => {
     expect(screen.getByRole("radio", { name: /^Ask me first/u })).toBeChecked();
     expect(screen.getByText("Do not give it a shell where you are signed in to Kubehenge.")).toBeInTheDocument();
     expect(screen.getByText("Requests appear under Approvals. Stop it under Assistants.")).toBeInTheDocument();
-    expect(screen.getByText("No end date.")).toBeInTheDocument();
+    expect(screen.getByText("Name and end date").closest("summary")).toHaveTextContent("Name and end date No end date");
     await user.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(window.location.hash).toBe("#sent"));
     expect(calls.find((c) => c.key === "POST /api/assistants/consent/r1")?.body).toMatchObject({
