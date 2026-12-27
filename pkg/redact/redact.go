@@ -40,7 +40,9 @@ var (
 	keyWrapped = regexp.MustCompile(`(?:^|[\s"'|:=>\]])[A-Za-z0-9+/]{16,}={0,2}(?:\\[rn])*["',]*\s*$`)
 	keyAlone   = regexp.MustCompile(`^\s*["']?[A-Za-z0-9+/]+={0,2}(?:\\[rn])*["',]*\s*$`)
 	keyShort   = regexp.MustCompile(`[\s"'|:>\]](?:[A-Za-z0-9+/]*[0-9+/][A-Za-z0-9+/]*={0,2}|[A-Za-z0-9+/]+={1,2})(?:\\[rn])*["',]*\s*$`)
-	keyHeader  = regexp.MustCompile(`^\s*$|(?:^|\s)(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID): |(?:^|\s)=[A-Za-z0-9+/]{4}\s*$`)
+	// The end of a line that a marker may be cut off in.
+	keyCut    = regexp.MustCompile(`(-+[A-Z -]*)\r?$`)
+	keyHeader = regexp.MustCompile(`^\s*$|(?:^|\s)(?:Proc-Type|DEK-Info|Version|Comment|Charset|Hash|MessageID): |(?:^|\s)=[A-Za-z0-9+/]{4}\s*$`)
 	// kubeadm prints its certificate key on the line after the one that says so.
 	certificateKeyNext = regexp.MustCompile(`(?i)certificate key:\s*$`)
 	hexKey             = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
@@ -50,6 +52,8 @@ var (
 	// The first line of base64 that wraps, and a line that carries it on.
 	wrapStart = regexp.MustCompile(`^(\s*)((?:.*?[^A-Za-z0-9+/])?)([A-Za-z0-9+/]{16,})\s*$`)
 	wrapNext  = regexp.MustCompile(`^(\s*)([A-Za-z0-9+/]+={0,2})\s*$`)
+	// One that carries it on behind what a log puts before every line.
+	wrapBehind = regexp.MustCompile(`\s([A-Za-z0-9+/]+={0,2})\s*$`)
 	// A private key, or a kubeconfig's key, inside a larger text in base64.
 	encodedKeys = slices.Concat(inBase64("PRIVATE KEY-----"), inBase64("client-key-data: "))
 	// An image's tag, which follows a name such as external-secrets as a value would.
@@ -263,6 +267,11 @@ type Lines struct {
 	left int
 	// full is set when the line before was a full line of the key's body.
 	full bool
+	// grace is set after a key's marker or header: the line after may be an empty one behind a log's
+	// prefix, so it does not close the key.
+	grace, strict bool
+	// cut is the end of the line before, where it may hold the start of a marker.
+	cut string
 	// hexNext is set when the line before announced a certificate key.
 	hexNext bool
 	// width is the length of a line of the wrapped base64 that holds a key, zero outside one.
@@ -270,10 +279,14 @@ type Lines struct {
 	// indent is what its lines start with, not yet known while anyIndent is set.
 	indent    string
 	anyIndent bool
+	// behind is set when the block started behind a prefix.
+	behind bool
 }
 
 // Add redacts the next line.
 func (k *Lines) Add(line string) {
+	cut := k.cut
+	k.cut = ""
 	if k.width > 0 && k.wrapped(line) {
 		return
 	}
@@ -282,9 +295,9 @@ func (k *Lines) Add(line string) {
 	}
 	k.left = 0
 	switch {
-	case keyOpens.MatchString(line):
+	case keyOpens.MatchString(line), joinsMarker(cut, line):
 		if !privateKeyEnd.MatchString(line) {
-			k.left, k.full = maxKeyLines, false
+			k.left, k.full, k.grace = maxKeyLines, false, true
 		}
 		k.Out = append(k.Out, KeyLeftOut)
 	case privateKeyEnd.MatchString(line) && !privateKey.MatchString(line):
@@ -296,8 +309,12 @@ func (k *Lines) Add(line string) {
 		}
 		k.hexNext = certificateKeyNext.MatchString(line)
 		k.Out = append(k.Out, redacted)
+		if m := keyCut.FindStringSubmatch(line); m != nil {
+			k.cut = m[1]
+		}
 		if m := wrapStart.FindStringSubmatch(line); len(m) > 0 && holdsKey(m[3]) {
 			k.width, k.indent, k.anyIndent = len(m[3]), m[1], m[2] != ""
+			k.behind = m[2] != ""
 		}
 	}
 }
@@ -306,8 +323,7 @@ func (k *Lines) Add(line string) {
 func (k *Lines) wrapped(line string) bool {
 	m := wrapNext.FindStringSubmatch(line)
 	if len(m) == 0 || !k.anyIndent && m[1] != k.indent {
-		k.width = 0
-		return false
+		return k.wrappedBehind(line)
 	}
 	k.indent, k.anyIndent = m[1], false
 	// A shorter line, or padding, ends the block.
@@ -317,6 +333,32 @@ func (k *Lines) wrapped(line string) bool {
 	return true
 }
 
+// wrappedBehind is wrapped for a log that puts a prefix before every line. Only a full line, or a
+// last one that no word looks like, is taken, so the line after the block stays.
+func (k *Lines) wrappedBehind(line string) bool {
+	m := wrapBehind.FindStringSubmatch(line)
+	full := k.behind && len(m) > 0 && len(m[1]) == k.width
+	last := k.behind && !full && len(m) > 0 && len(m[1]) < k.width && keyShort.MatchString(line)
+	if !full {
+		k.width = 0
+	}
+	return full || last
+}
+
+// joinsMarker tells whether the line finishes a key's marker that the line before started, with or
+// without a log's prefix before the rest.
+func joinsMarker(cut, line string) bool {
+	if cut == "" || !strings.Contains(line, "-") {
+		return false
+	}
+	for i := range line {
+		if keyHeld.MatchString(cut+line[i:]) && !keyHeld.MatchString(line[i:]) {
+			return true
+		}
+	}
+	return false
+}
+
 func holdsKey(run string) bool {
 	return slices.ContainsFunc(encodedKeys, func(key string) bool { return strings.Contains(run, key) })
 }
@@ -324,13 +366,21 @@ func holdsKey(run string) bool {
 // takes tells whether the line belongs to the open key.
 func (k *Lines) takes(line string) bool {
 	full := keyWrapped.MatchString(line)
+	strict := k.strict
+	k.strict = false
 	switch {
 	case privateKeyEnd.MatchString(line):
 		k.left = 0
 	case keyOpens.MatchString(line):
-		k.left, k.full = maxKeyLines, false
+		k.left, k.full, k.grace = maxKeyLines, false, true
+	// Past the line grace let through, only what is surely the key's goes.
+	case strict && !full && !keyHeader.MatchString(line):
+		return false
 	case full, keyAlone.MatchString(line), keyHeader.MatchString(line), k.full && keyShort.MatchString(line):
-		k.left, k.full = k.left-1, full
+		k.left, k.full, k.grace = k.left-1, full, keyHeader.MatchString(line)
+	case k.grace:
+		k.left, k.grace, k.strict = k.left-1, false, true
+		k.Out = append(k.Out, Line(line))
 	default:
 		return false
 	}
