@@ -992,7 +992,7 @@ body_has "they are not on" --arg u "${upgrader}" '.on and .user == $u'
 upgrader_is present "switching them on made no ${upgrader}"
 expect 200 "replacing their token" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management/token" ''
 tokens=$(list 'map(.tokenid) | join(",")' "/access/users/${upgrader}/token")
-[ "${tokens}" = apply-2 ] || fail "${upgrader} does not hold the new token alone: ${tokens}"
+[ "${tokens}" = "apply-${ctid}-2" ] || fail "${upgrader} does not hold the new token alone: ${tokens}"
 # The passphrase sealed, with its key on a volume Proxmox VE's backups leave out.
 if pct exec "${ctid}" -- cat /var/lib/kubehenge/unattended.json | grep -qF "${passphrase}"; then
     fail "the appliance keeps the passphrase in the open"
