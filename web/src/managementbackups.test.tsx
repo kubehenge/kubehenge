@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AppliancePage } from "./AppliancePage";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
-import { ExportBox, FleetBackupWarning } from "./ManagementRecovery";
+import { ExportBox, FleetBackupWarning, SnapshotKey } from "./ManagementRecovery";
 import type { ManagementBackups as Backups } from "./types";
 import { StatePassphrase } from "./ui";
 
@@ -208,6 +208,7 @@ describe("management cluster backups", () => {
     render(
       <StatePassphrase value={false}>
         <ExportBox backups={on} onChanged={vi.fn<() => void>()} />
+        <SnapshotKey />
       </StatePassphrase>,
     );
 

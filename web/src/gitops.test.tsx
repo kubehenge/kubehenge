@@ -248,7 +248,9 @@ describe("a cluster's GitOps options", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Edit GitOps" }));
     const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
-    expect(within(dialog).getByText("ssh-ed25519 SHA256:ghi")).toBeInTheDocument();
+    expect(screen.getByText("Host key changed", { selector: ".option-hint" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("list", { name: "Old host keys" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("list", { name: "New host keys" })).toHaveTextContent("ssh-ed25519 SHA256:ghi");
     await user.click(within(dialog).getByRole("button", { name: "Trust new key" }));
     await expect(within(dialog).findByText("New key trusted")).resolves.toBeInTheDocument();
     expect(calls.filter((c) => c.key === trust).map((c) => c.body)).toStrictEqual([

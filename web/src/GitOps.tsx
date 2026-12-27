@@ -393,7 +393,11 @@ export function GitOpsFields({
             </Field>
           )}
           {g.url.startsWith("ssh://") && (
-            <Field label="SSH host keys" hint="known_hosts lines, or empty to read them" error={problems.knownHosts}>
+            <Field
+              label="SSH host keys"
+              hint="Left empty, Kubehenge reads them from the server"
+              error={problems.knownHosts}
+            >
               {(id) => (
                 <textarea
                   id={id}
@@ -523,7 +527,6 @@ function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; u
         ) : (
           <p className="muted">Host keys shown here once saved</p>
         ))}
-      {url.startsWith("ssh://") && <NewHostKeys cluster={cluster} />}
     </fieldset>
   );
 }
@@ -554,13 +557,21 @@ function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
     return error === undefined ? null : <ErrorBox message={error} />;
   }
   return (
-    <>
-      <p className="hint">Host key changed to</p>
-      <ul className="key">
-        {shown.map((k) => (
-          <li key={k}>{k}</li>
-        ))}
-      </ul>
+    <div className="warning">
+      <strong>Host key changed</strong>
+      {[
+        { label: "Old", keys: c.gitops?.hostKeys ?? [] },
+        { label: "New", keys: shown },
+      ].map(({ label, keys }) => (
+        <div key={label}>
+          <p className="hint">{label}</p>
+          <ul className="key" aria-label={`${label} host keys`}>
+            {keys.map((k) => (
+              <li key={k}>{k}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
       <ErrorBox message={error} />
       <div className="actions">
         <button
@@ -573,7 +584,7 @@ function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
           Trust new key
         </button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -713,6 +724,7 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
         </>
       }
     >
+      <NewHostKeys cluster={c} />
       {!off && (
         <GitOpsFields
           value={value}

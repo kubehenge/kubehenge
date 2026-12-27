@@ -221,11 +221,11 @@ function CreateDialog({
       </fieldset>
       {separate && (
         <p className="muted">
-          Starts with no rights. Grant{" "}
+          None until you{" "}
           <a href={`${docsHome}/clusters#who-may-do-what`} target="_blank" rel="noreferrer">
-            the privileges needed
+            give it some
           </a>{" "}
-          under Datacenter, Permissions.
+          in Proxmox VE
         </p>
       )}
       <ErrorBox message={error} />
@@ -258,7 +258,7 @@ function SecretDialog({ token, onClose }: { token: CreatedApiToken; onClose: () 
       </div>
       {token.privsep && (
         <p>
-          Grant it roles under Datacenter, Permissions, API Token Permissions in Proxmox VE. Grant only what you hold.
+          Give it rights under Datacenter, Permissions, API Token Permissions in Proxmox VE. Give only what you hold.
         </p>
       )}
     </Dialog>

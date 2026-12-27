@@ -32,8 +32,8 @@ describe("api tokens", () => {
     expect(within(create).getByRole("radio", { name: "Same rights as me" })).toBeChecked();
     expect(within(create).getByText(/^Until /u)).toBeInTheDocument();
     await user.click(within(create).getByRole("radio", { name: "Own rights" }));
-    expect(within(create).getByText(/^Starts with no rights/u)).toHaveTextContent("Datacenter, Permissions");
-    expect(within(create).getByRole("link", { name: "the privileges needed" })).toHaveAttribute(
+    expect(within(create).getByText(/^None until you/u)).toHaveTextContent("give it some in Proxmox VE");
+    expect(within(create).getByRole("link", { name: "give it some" })).toHaveAttribute(
       "href",
       "https://kubehenge.dev/docs/clusters#who-may-do-what",
     );

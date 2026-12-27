@@ -193,7 +193,7 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	if len(wanted) > 0 && !in.Earlier && spec.Annotations[provisioner.ClusterUIDAnnotation] != string(c.UID) {
-		writeError(w, http.StatusPreconditionFailed, earlierCluster(c, spec, wanted))
+		writeCertificateError(w, http.StatusPreconditionFailed, "earlierCluster", earlierCluster(c, spec, wanted), secretNames(wanted))
 		return
 	}
 	opened, lost := s.openSpecSecrets(r.Context(), u, c.Name, wanted, in.Opened, ids...)
@@ -220,21 +220,25 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 	writeJSON(w, http.StatusOK, map[string][]string{"restored": names, "skipped": append(skipped, refused...)})
 }
 
+func secretNames(secrets []provisioner.SpecSecret) []string {
+	names := make([]string, len(secrets))
+	for i := range secrets {
+		names[i] = secrets[i].Name
+	}
+	return names
+}
+
 // earlierCluster is what a restore from the spec of an earlier cluster of the name asks to confirm.
 func earlierCluster(c, spec *clusterv1.Cluster, wanted []provisioner.SpecSecret) string {
-	names := make([]string, len(wanted))
-	for i := range wanted {
-		names[i] = wanted[i].Name
-	}
 	made := func(at time.Time, err error) string {
 		if err != nil || at.IsZero() {
 			return ""
 		}
 		return ", made " + at.UTC().Format("2006-01-02 15:04 UTC") + ","
 	}
-	return fmt.Sprintf("the file is the spec of an earlier cluster %s/%s%s not of the one there now%s. Restoring puts back %s. Secrets that are there and whole stay, and so does what their keys encrypted. Confirm (--earlier on the command line) to restore",
+	return fmt.Sprintf("the file is the spec of an earlier cluster %s/%s%s not of the one there now%s. Restoring puts back %s. Secrets that are there and whole stay, and so does what their keys encrypted",
 		c.Namespace, c.Name, cmp.Or(made(time.Parse(time.RFC3339, spec.Annotations[provisioner.ClusterMadeAnnotation])), ","),
-		strings.TrimSuffix(made(c.CreationTimestamp.Time, nil), ","), strings.Join(names, ", "))
+		strings.TrimSuffix(made(c.CreationTimestamp.Time, nil), ","), strings.Join(secretNames(wanted), ", "))
 }
 
 // missingSecrets are the spec's Secrets the cluster lacks, with those it holds empty or damaged.

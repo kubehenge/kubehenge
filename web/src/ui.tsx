@@ -17,7 +17,7 @@ import {
   type RefObject,
 } from "react";
 
-import { ApiError, api, referenceMark } from "./api";
+import { ApiError, httpUnauthorised, api, referenceMark } from "./api";
 import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache } from "./poll-cache";
@@ -265,7 +265,10 @@ export function usePoll<T>(
         setLate(false);
       }
     } catch (err) {
-      if (n > shown.current) {
+      // An ended session is the sign-in dialog's to say: the page behind it stays as it was.
+      if (err instanceof ApiError && err.status === httpUnauthorised) {
+        answered.current = Date.now();
+      } else if (n > shown.current) {
         shown.current = n;
         setError(errorMessage(err));
         setErrorStatus(err instanceof ApiError ? err.status : undefined);
@@ -936,6 +939,10 @@ export function ErrorBox({
 }
 
 const waitPattern = /in (?<seconds>\d+) s\b/u;
+
+/** waitMillis is how long a refusal asks to wait before the next try. */
+export const waitMillis = (message: string): number =>
+  Number(waitPattern.exec(message)?.groups?.["seconds"] ?? 0) * msPerSecond;
 
 // CountedError is ErrorText that counts down the seconds a refusal asks to wait.
 function CountedError({ message }: { message: string }): JSX.Element {

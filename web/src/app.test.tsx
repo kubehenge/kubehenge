@@ -425,6 +425,21 @@ describe("sign-in", () => {
     });
   });
 
+  it("keeps Sign in off while the server asks to wait", async () => {
+    fakeServer({
+      "GET /api/session": { status: 401 },
+      "GET /api/realms": { body: [{ realm: "pve", type: "pve" }] },
+      "POST /api/session": { status: 429, body: { error: "too many failed sign-ins. Try again in 32 s" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await waitFor(() => expect(screen.getByLabelText("Realm")).toHaveValue("pve"));
+    await user.type(screen.getByLabelText("User name"), "alice");
+    await user.type(screen.getByLabelText("Password"), "wrong{Enter}");
+    await expect(screen.findByText(/Try again in 32 s/u)).resolves.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+  });
+
   it("offers the realm last signed in with, while Proxmox VE still has it", async () => {
     const realms = [
       { realm: "pam", type: "pam" },
@@ -525,6 +540,21 @@ describe("a session that ends under an open page", () => {
     await signIn(user, dialog);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in" })).not.toBeInTheDocument());
     expect(screen.getByLabelText("Name")).toHaveValue("half-done");
+  });
+
+  it("shows no refusal on the page behind the sign-in", async () => {
+    window.history.replaceState(null, "", "/");
+    const routes: Record<string, Route> = { ...setup("alice@pve"), "GET /api/clusters": { body: [web] } };
+    fakeServer(routes);
+    render(<App />);
+    await screen.findByRole("link", { name: "web" });
+    routes["GET /api/clusters"] = { status: 401, body: { error: "not signed in" } };
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByRole("dialog", { name: "Sign in" });
+    expect(screen.queryByText("Not signed in.")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "web" })).toBeInTheDocument();
   });
 
   it("listens for changes again after signing in again", async () => {

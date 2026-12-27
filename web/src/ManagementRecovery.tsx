@@ -61,9 +61,9 @@ export function SnapshotKey(): JSX.Element {
   };
   return (
     <>
-      <p className="muted">
-        Opens the etcd snapshots without this appliance. Download again after changing the target.
-      </p>
+      <h4 className="subsection">Snapshot key</h4>
+      <p className="muted">Opens etcd snapshots without this appliance. Keep it in your password manager.</p>
+      <p className="hint">Download it again after changing the target</p>
       <div className="actions">
         <button
           type="button"
@@ -127,7 +127,7 @@ export function BackupWarning({
   }
   return (
     <div className="warning backup-warning">
-      <p>Not backed up. Every cluster&apos;s CAs, kubeconfigs and backup keys live only in this etcd.</p>
+      <p>Not backed up. If the management cluster is lost, so is access to every cluster.</p>
       <div className="actions">
         {setUp}
         <button
@@ -242,7 +242,6 @@ export function ExportBox({
         </p>
       )}
       <ErrorBox message={error} />
-      {b.snapshotKey === true && <SnapshotKey />}
       {open && <ExportDialog onClose={() => setOpen(false)} />}
     </div>
   );
@@ -280,11 +279,11 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
           </button>
         }
       >
-        <p>Exported. Keep this passphrase, the export opens only with it.</p>
+        <p>Exported. It opens only with this passphrase.</p>
         <p>
-          <code>{exportPassphrase}</code>
+          <code>{exportPassphrase}</code> <Copy text={exportPassphrase} label="Copy" />
         </p>
-        <Copy text={exportPassphrase} label="Copy" />
+        <p>Keep the file and the passphrase apart.</p>
       </Dialog>
     );
   }
@@ -308,17 +307,20 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
     >
       {ask && <Field label="State passphrase">{password(state, setState)}</Field>}
       <Field label="Export passphrase" hint="The export opens only with it, so keep it.">
-        {(id) => (
-          <input
-            id={id}
-            autoComplete="off"
-            spellCheck={false}
-            value={exportPassphrase}
-            onChange={(e) => setExportPassphrase(e.target.value)}
-          />
+        {(id, aria) => (
+          <div className="beside">
+            <input
+              id={id}
+              aria-describedby={aria["aria-describedby"]}
+              autoComplete="off"
+              spellCheck={false}
+              value={exportPassphrase}
+              onChange={(e) => setExportPassphrase(e.target.value)}
+            />
+            <Copy key={exportPassphrase} text={exportPassphrase} label="Copy" />
+          </div>
         )}
       </Field>
-      <Copy key={exportPassphrase} text={exportPassphrase} label="Copy" />
       <ErrorBox message={error} />
     </Dialog>
   );

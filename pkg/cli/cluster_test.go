@@ -162,7 +162,7 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST /api/clusters/clusters/web/secrets":
 		if !strings.Contains(string(body), `"earlier":true`) {
 			w.WriteHeader(http.StatusPreconditionFailed)
-			_, _ = io.WriteString(w, `{"error":"the spec of an earlier cluster: confirm with --earlier"}`)
+			_, _ = io.WriteString(w, `{"error":"the spec of an earlier cluster","code":"earlierCluster"}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"restored":["web-token"],"skipped":[]}`)

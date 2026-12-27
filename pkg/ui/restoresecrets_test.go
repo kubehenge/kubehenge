@@ -187,7 +187,7 @@ func TestASpecOfAnEarlierClusterOfTheNameRestoresOnceConfirmed(t *testing.T) {
 
 	asked := dev.do("POST", webRestorePath, secretsRequest(t, spec))
 	expect(t, asked, http.StatusPreconditionFailed)
-	for _, want := range []string{"earlier cluster default/web", "web-backup-keys", "--earlier", "what their keys encrypted"} {
+	for _, want := range []string{"earlier cluster default/web", "web-backup-keys", "what their keys encrypted", `"code":"earlierCluster"`} {
 		if !strings.Contains(asked.Body.String(), want) {
 			t.Errorf("the question does not say %q: %s", want, asked.Body)
 		}

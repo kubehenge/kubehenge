@@ -93,7 +93,7 @@ export class ApiError extends Error {
 /** referenceMark sets a request's id apart from the message an error shows it under. */
 export const referenceMark = "\nReference: ";
 
-const httpUnauthorised = 401;
+export const httpUnauthorised = 401;
 const httpForbidden = 403;
 
 // The session's CSRF token, which every change has to carry in a header, and its user.

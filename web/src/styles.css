@@ -1719,6 +1719,10 @@ button.go {
   background: color-mix(in srgb, var(--warning) 8%, var(--surface));
 }
 
+.lost-secrets > strong {
+  display: block;
+}
+
 .pinned-error.stalled strong {
   color: var(--warning);
 }
@@ -2442,6 +2446,21 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin-inline-end: 6px;
   padding-inline-end: 0;
   vertical-align: middle;
+}
+
+/* A group of fields is no wider than its dialog, so its keys wrap in it. */
+fieldset.group {
+  min-inline-size: 0;
+}
+
+.beside {
+  display: flex;
+  gap: 8px;
+}
+
+.beside > input {
+  flex: 1;
+  min-inline-size: 0;
 }
 
 .addon-card > fieldset.group > .check:first-of-type {
@@ -3695,6 +3714,10 @@ details.detail[open] > .detail-text {
 }
 
 /* The choices sit closer together, so their notes need no pulling up. */
+fieldset.group .hint {
+  overflow-wrap: anywhere;
+}
+
 fieldset.choices .check + .hint {
   margin-block-start: 0;
 }
@@ -4090,6 +4113,11 @@ form.box > *,
 
 .not-set-up {
   margin: 10vb auto;
+}
+
+.signin .error,
+.signin-over .error {
+  margin-inline: 0;
 }
 
 .signin .field,
@@ -4533,10 +4561,18 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 
 /* The health page */
 
+.lost-secrets ul {
+  margin: 4px 0 8px;
+  padding-inline-start: 18px;
+  overflow-wrap: anywhere;
+}
+
 .verdict {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+
   margin: 0 0 12px;
 }
 
@@ -5576,6 +5612,33 @@ span.state {
   flex: 0 0 min(30rem, 100% - 100px);
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+/* In a narrow box a value takes the whole width, under its label, switch and button. */
+@container grid (width <= 480px) {
+  .grid.options tr,
+  .grid.options :is(th, td) {
+    display: block;
+  }
+
+  .grid.options tr {
+    border-block-end: 1px solid var(--line);
+  }
+
+  .grid.options :is(th, td) {
+    inline-size: auto;
+    block-size: auto;
+    border-block-end: 0;
+  }
+
+  .grid.options td .option-body > .option-text {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .grid.options td .option-body > :is(.option-hint, .staged-value) {
+    order: 2;
+  }
 }
 
 /* The switch and its gap take 44px of the value's column. */
