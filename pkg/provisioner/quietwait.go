@@ -74,7 +74,7 @@ func changedMeanwhile(err error) bool {
 
 // Passing reports whether err is a state that passes by itself: a peer or a Proxmox VE node that
 // does not answer, or a write or request the API server asks to repeat. A refusal of credentials, a
-// right or a certificate is not.
+// right or a certificate by this side is not, while a 596, a failed handshake between nodes, is.
 func Passing(err error) bool {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		return !slices.ContainsFunc(joined.Unwrap(), func(e error) bool { return !Passing(e) })

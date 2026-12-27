@@ -93,11 +93,13 @@ func (s quietSink) Error(err error, msg string, keysAndValues ...any) {
 	}
 }
 
-func (s quietSink) WithValues(keysAndValues ...any) logr.LogSink {
+func (s quietSink) WithValues(keysAndValues ...any) logr.LogSink { //nolint:ireturn // logr.LogSink demands it
 	return quietSink{s.next.WithValues(keysAndValues...)}
 }
 
-func (s quietSink) WithName(name string) logr.LogSink { return quietSink{s.next.WithName(name)} }
+func (s quietSink) WithName(name string) logr.LogSink { //nolint:ireturn // logr.LogSink demands it
+	return quietSink{s.next.WithName(name)}
+}
 
 // controllerLogMu serialises setControllerLogger. controller-runtime's logger is one per process,
 // and two commands run in the same process, as tests run them in parallel, race inside SetLogger.
