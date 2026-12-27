@@ -85,4 +85,5 @@ if ! grep -qF "${image}" "${alma}/CHECKSUM"; then
     cp "${work}/CHECKSUM" "${work}/CHECKSUM.asc" "${alma}/"
 fi
 
-pkg/templates/node/sigstore-root.sh pkg/templates/node/sigstore-trusted-root.json
+pkg/templates/node/sigstore-root.sh pkg/templates/node/sigstore-trusted-root.json ||
+    echo "renovate-refresh: kept the shipped trusted root" >&2
