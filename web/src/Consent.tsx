@@ -1,6 +1,6 @@
 import { useEffect, useState, type JSX } from "react";
 
-import { Access, LossChoice, allows, grantProblem, useEndDate, useFullControl } from "./AssistantAccess";
+import { Access, LossChoice, allows, askMeFirst, grantProblem, useEndDate, useFullControl } from "./AssistantAccess";
 import {
   answerConsent,
   assistantActions,
@@ -74,7 +74,7 @@ function ConsentForm({
   // oxlint-disable-next-line react/hook-use-state -- read once as the form opens, and never set
   const [draft] = useState(() => draftOf(id));
   const [name, setName] = useState(draft.name ?? request.client);
-  const [switches, setSwitches] = useState(draft.switches);
+  const [switches, setSwitches] = useState(() => draft.switches ?? askMeFirst(actions));
   const [loss, setLoss] = useState<Loss>(draft.loss ?? "wait");
   const [fresh, setFresh] = useState(draft.fresh === true);
   const [busy, setBusy] = useState(false);
@@ -147,13 +147,25 @@ function ConsentForm({
       )}
       {again === undefined ? (
         <>
-          <Field label="Name">
-            {(field) => <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
-          </Field>
-          <Access actions={actions} value={switches} forbidAllowed={request.forbidAllowed} onChange={setSwitches} />
+          <Access
+            actions={actions}
+            value={switches}
+            forbidAllowed={request.forbidAllowed}
+            folded
+            onChange={setSwitches}
+          />
           {allows(switches) && <LossChoice value={loss} onChange={setLoss} />}
           {full.field}
-          {end.field}
+          <details className="detail fold">
+            <summary>Name and end date</summary>
+            <Field label="Name">
+              {(field) => (
+                <input id={field} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+              )}
+            </Field>
+            {end.field}
+          </details>
+          <p className="muted">With your saved Kubehenge login, it could approve itself.</p>
         </>
       ) : (
         <p>{`Signs back in to ${again}, with its switches`}</p>
@@ -171,7 +183,7 @@ function ConsentForm({
           Refuse
         </button>
         <Submit busy={busy} problem={problem}>
-          Allow
+          Connect
         </Submit>
       </div>
     </form>

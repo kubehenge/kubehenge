@@ -6166,12 +6166,35 @@ fieldset.plain {
 }
 
 .access-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 9.5em;
   gap: 8px 16px;
   align-items: center;
-  justify-content: space-between;
 
   padding-block: 3px;
+  border-block-end: 1px solid var(--line);
+}
+
+.access-name {
+  flex: 1;
+
+  padding-inline: 0;
+  border: 0;
+
+  text-align: start;
+
+  background: none;
+}
+
+.access-name::before {
+  content: "▸";
+  display: inline-block;
+  margin-inline-end: 8px;
+  color: var(--dim);
+}
+
+.access-name[aria-expanded="true"]::before {
+  transform: rotate(90deg);
 }
 
 .access-controls {
@@ -6399,4 +6422,43 @@ fieldset.plain {
     grid-column: 1 / -1;
     grid-row: 1;
   }
+}
+
+.connect {
+  margin-block-start: 16px;
+}
+
+.connect-prompt {
+  user-select: all;
+
+  max-inline-size: 72ch;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.connect-actions,
+.connect-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.connect-address code {
+  overflow-wrap: anywhere;
+}
+
+.access-choice {
+  margin-block-end: 6px;
+}
+
+.access-choice > span {
+  display: block;
+  padding-inline-start: 24px;
+  font-size: 13px;
 }

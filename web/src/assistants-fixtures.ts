@@ -60,6 +60,8 @@ export const listing: Assistants = {
   key: true,
   oauth: true,
   address: "https://kubehenge.example",
+  version: "0.9.0",
+  fingerprint: "3F:A2:9C:41:7B:0E:55:D8:12:6A:F4:90:3C:BB:27:E1:88:5D:04:9A:C6:73:1F:EE:42:B5:60:0D:97:2C:A8:14",
   privateCA: false,
   administrator: false,
   forbidAllowed: false,

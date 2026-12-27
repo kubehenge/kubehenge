@@ -16,6 +16,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 const (
@@ -197,6 +198,8 @@ type assistantsView struct {
 	OAuth         bool         `json:"oauth"`
 	Why           string       `json:"why,omitempty"`
 	Address       string       `json:"address"`
+	Version       string       `json:"version"`
+	Fingerprint   string       `json:"fingerprint,omitempty"`
 	PrivateCA     bool         `json:"privateCA"`
 	Administrator bool         `json:"administrator"`
 	ForbidAllowed bool         `json:"forbidAllowed"`
@@ -215,7 +218,7 @@ func (s *Server) listAssistants(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	v := assistantsView{
 		Address: strings.TrimSuffix(s.PublicAddress(), "/"), PrivateCA: s.privateCA(), Administrator: admin,
-		Grants: []grantView{},
+		Grants: []grantView{}, Version: release.Version, Fingerprint: s.pinned(r),
 	}
 	if v.Address == "" {
 		v.Address = "https://" + r.Host

@@ -52,6 +52,9 @@ export interface Assistants {
   oauth: boolean;
   why?: string;
   address: string;
+  version: string;
+  /** fingerprint is of the certificate served, absent behind a proxy. */
+  fingerprint?: string;
   privateCA: boolean;
   administrator: boolean;
   forbidAllowed: boolean;
