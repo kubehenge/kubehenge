@@ -1,6 +1,7 @@
 package pve
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,6 +26,8 @@ type fakeUsersAPI struct {
 	failToken bool
 	// failSignIn has a token's calls refused.
 	failSignIn bool
+	// refuseUsers has the caller lack the right on the users there.
+	refuseUsers bool
 }
 
 func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
@@ -52,9 +55,18 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 			reply(w, data)
 			return
 		}
+		user := strings.TrimPrefix(path, "/access/users/")
+		index, isIndex := strings.CutSuffix(user, "/token")
+		root := strings.Contains(r.Header.Get("Cookie"), "root@pam")
 		switch {
+		case r.Method == http.MethodGet && isIndex && !root && (!f.users[index] || f.refuseUsers):
+			http.Error(w, "Permission check failed", http.StatusForbidden)
+		case r.Method == http.MethodGet && isIndex && f.users[index]:
+			reply(w, []any{})
+		case r.Method == http.MethodGet && f.refuseUsers && f.users[user]:
+			http.Error(w, "Permission check failed", http.StatusForbidden)
 		case (r.Method == http.MethodDelete || r.Method == http.MethodGet) && strings.HasPrefix(path, "/access/users/"):
-			user := strings.TrimPrefix(path, "/access/users/")
+			user = cmp.Or(index, user)
 			if !f.users[user] {
 				// Proxmox VE puts its message in the status line, which net/http cannot write.
 				conn, _, err := http.NewResponseController(w).Hijack()
@@ -336,5 +348,26 @@ func TestCreateUpgraderLeavesNoUserWhenItFails(t *testing.T) {
 	}
 	if f.users["upgrader@pve"] {
 		t.Fatal("the user stayed without its token")
+	}
+}
+
+func TestListTokensTellsAnAbsentUserFromARefusal(t *testing.T) {
+	t.Parallel()
+	for _, admin := range []*Ticket{alice, {Username: "root@pam", Ticket: "PVE:root@pam:1", CSRF: "csrf"}} {
+		f := &fakeUsersAPI{users: map[string]bool{}}
+		a := f.accounts(t)
+		if _, err := a.ListTokens(t.Context(), admin, testUpgrader.User); !IsNoSuchUser(err) {
+			t.Fatalf("%s listing an absent user's tokens: %v", admin.Username, err)
+		}
+		if _, err := a.CreateUpgrader(t.Context(), admin, testUpgrader); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.ListTokens(t.Context(), admin, testUpgrader.User); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &fakeUsersAPI{users: map[string]bool{testUpgrader.User: true}, refuseUsers: true}
+	if _, err := f.accounts(t).ListTokens(t.Context(), alice, testUpgrader.User); !errors.Is(err, ErrForbidden) || IsNoSuchUser(err) {
+		t.Fatalf("a refusal: %v", err)
 	}
 }
