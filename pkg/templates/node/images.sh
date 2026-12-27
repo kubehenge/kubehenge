@@ -60,13 +60,14 @@ curl --fail --silent --show-error --location --proto '=https' --retry 2 --retry-
 echo "${COSIGN_SHA256}  ${work}/cosign" | sha256sum --check --strict --quiet
 chmod 0755 "${work}/cosign"
 
-# Sigstore's trusted root is fetched once, before any pull, and every verify reads it from disk. A
-# dropped connection to Sigstore is then never read as a missing signature and never costs a pulled
-# image.
+# Sigstore's trusted root is read once, before any pull, and every verify reads it from disk. It is
+# fetched first, for the newest keys, and the shipped one serves a site that cannot reach Sigstore.
 trusted_root=${work}/trusted_root.json
-HOME="${work}" PATH="${work}:${PATH}" "$(dirname "$0")/sigstore-root.sh" "${trusted_root}" || {
-    echo "kubehenge-images: could not fetch Sigstore's trusted root" >&2
-    exit 1
+shipped=
+SIGSTORE_ATTEMPTS=2 SIGSTORE_LIMIT=20 HOME="${work}" PATH="${work}:${PATH}" "$(dirname "$0")/sigstore-root.sh" "${trusted_root}" || {
+    echo "kubehenge-images: using the trusted root this version of Kubehenge ships" >&2
+    cp "$(dirname "$0")/sigstore-trusted-root.json" "${trusted_root}"
+    shipped=", checked with the trusted root Kubehenge ships, as Sigstore's could not be fetched"
 }
 
 # A pull or a verify is tried up to five times, 5 s longer apart each time (50 s in all). Only a
@@ -97,7 +98,7 @@ for image in ${images}; do
             continue
         fi
         crictl rmi "${image}" > /dev/null
-        echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release (attempt ${attempt} of ${attempts})" >&2
+        echo "kubehenge-images: ${pulled} has no signature of Kubernetes' release (attempt ${attempt} of ${attempts})${shipped}" >&2
         exit 1
     done
 done
