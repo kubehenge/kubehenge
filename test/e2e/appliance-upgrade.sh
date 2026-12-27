@@ -408,7 +408,7 @@ expect 202 "the removal" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/set
 until_true 3600 "the removal to end" job_ended
 job_was remove succeeded false
 pvesh get "/access/users/${admin}/token" --output-format json |
-    jq -e 'any(.[]; .tokenid | startswith("kubehenge-mcp-")) | not' >/dev/null ||
+    jq -e 'any(.[]; .tokenid | startswith("kubehenge-mcp-")) | not' > /dev/null ||
     fail "the removal left an assistant's API token"
 
 step "remove the appliance"
