@@ -25,9 +25,9 @@ func TestNamespacesInUsePastTheFirstPage(t *testing.T) {
 		}
 		meta := metav1.ListMeta{Continue: more}
 		if action.GetResource().Resource == "pods" {
-			return true, &corev1.PodList{ListMeta: meta, Items: []corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Namespace: ns + "-pod"}}}}, nil
+			return true, &corev1.PodList{ListMeta: meta, Items: []corev1.Pod{{Namespace: ns + "-pod"}}}, nil
 		}
-		return true, &corev1.PersistentVolumeClaimList{ListMeta: meta, Items: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Namespace: ns + "-claim"}}}}, nil
+		return true, &corev1.PersistentVolumeClaimList{ListMeta: meta, Items: []corev1.PersistentVolumeClaim{{Namespace: ns + "-claim"}}}, nil
 	})
 	got := namespacesInUse(t.Context(), &Workload{Kube: kube}, backupAt("b", "default", "Completed", "2026-10-09T02:00:00Z"))
 	if want := []string{"first-claim", "first-pod", "later-claim", "later-pod"}; !slices.Equal(got, want) {
