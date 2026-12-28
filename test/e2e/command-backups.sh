@@ -62,7 +62,11 @@ until_true 300 "kubehenge starts a backup" backed_up
 cli_backup=$(printf '%s' "${cli_said}" | sed -n 's/^backup \([^ ]*\) of .*/\1/p')
 [ -n "${cli_backup}" ] || fail "the command names no backup: ${cli_said}"
 until_true 900 "backup ${cli_backup} completed" velero_phase "${work}/workload" backup "${cli_backup}" Completed
-s3 -o /dev/null "${s3_endpoint}/${bucket}/${prefix}/backups/${cli_backup}/velero-backup.json"
+sse_key=$(kubectl -n "${ns}" get secret "${name}-backup-keys" -o jsonpath='{.data.sse-c-key}')
+sse_md5=$(printf '%s' "${sse_key}" | base64 -d | openssl dgst -md5 -binary | base64)
+s3 -H 'x-amz-server-side-encryption-customer-algorithm: AES256' -H "x-amz-server-side-encryption-customer-key: ${sse_key}" \
+    -H "x-amz-server-side-encryption-customer-key-MD5: ${sse_md5}" \
+    -o /dev/null "${s3_endpoint}/${bucket}/${prefix}/backups/${cli_backup}/velero-backup.json"
 kh backups list "${name}" -o json | jq -e --arg b "${cli_backup}" 'any(.backups[]; .name == $b and .phase == "Completed")' > /dev/null ||
     fail "the command does not list backup ${cli_backup}"
 web "backups/${cli_backup}/namespaces" | jq -e '.present | index("e2e-command")' > /dev/null ||
