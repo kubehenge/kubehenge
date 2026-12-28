@@ -309,6 +309,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 6. Scale workers to two and back.
    - On the k3s run it goes through the interface with `kubehenge cluster`, signed in with a Proxmox VE API token. It lists the cluster, fetches its kubeconfig and scales the pool to two.
    - A worker is cordoned and uncordoned, rebooted and still the same machine, replaced and deleted with its pool one smaller.
+   - The same run then reads the cluster's health, events, a pod's log, a boot log and the support bundle. It silences, keeps a machine marked for replacement, stores and deletes a credential, checks the exported spec and reads the cluster's activity.
    - Nothing may restart meanwhile, the control planes' distribution service included. The rebooted worker is the one replaced, which takes its restarts with it.
 7. Upgrade by one minor version.
    - On RKE2 and k3s the old servers refuse the first new server until its cloud-init has ended. Its first start fails and the roll survives it.

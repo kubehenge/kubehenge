@@ -14,9 +14,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationInterfaceMarksMachines holds the interface's account to Cluster API's remediation
-// and deletion marks on Machines: it sets and takes back those annotations, and changes nothing
-// else of them.
+// TestIntegrationInterfaceMarksMachines holds the interface's account to its marks on Machines:
+// it sets and takes back those annotations, and changes nothing else of them.
 func TestIntegrationInterfaceMarksMachines(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()
@@ -25,14 +24,15 @@ func TestIntegrationInterfaceMarksMachines(t *testing.T) { //nolint:paralleltest
 		t.Fatal(err)
 	}
 	m := poolMachine("one", "one-cp-1")
-	m.Annotations = map[string]string{"kept": "yes"}
+	m.Annotations = map[string]string{"kept": "yes", ForgetRefusedAnnotation: "its VM runs"}
 	if err := admin.Create(ctx, m); err != nil {
 		t.Fatal(err)
 	}
 	patch := func(c client.Client, body string) error {
 		return c.Patch(ctx, m.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(body)))
 	}
-	const outside = "changes nothing of a Machine but the " + clusterv1.RemediateMachineAnnotation + " and " + clusterv1.DeleteMachineAnnotation + " annotations"
+	const outside = "changes nothing of a Machine but the " + clusterv1.RemediateMachineAnnotation + ", " +
+		clusterv1.DeleteMachineAnnotation + ", " + SilenceAnnotation + " and " + ForgetAnnotation + " annotations"
 
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		err := patch(ui, `{"metadata":{"annotations":{"probe":"x"}}}`)
@@ -50,8 +50,15 @@ func TestIntegrationInterfaceMarksMachines(t *testing.T) { //nolint:paralleltest
 		}
 	}
 
-	for _, mark := range []string{clusterv1.RemediateMachineAnnotation, clusterv1.DeleteMachineAnnotation} {
-		if err := patch(ui, `{"metadata":{"annotations":{"`+mark+`":""}}}`); err != nil {
+	if err := patch(ui, `{"metadata":{"annotations":{"`+ForgetRefusedAnnotation+`":null}}}`); err != nil {
+		t.Fatalf("taking a refusal to forget away: %v", err)
+	}
+	until := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	for mark, value := range map[string]string{
+		clusterv1.RemediateMachineAnnotation: "", clusterv1.DeleteMachineAnnotation: "",
+		SilenceAnnotation: until, ForgetAnnotation: m.Name,
+	} {
+		if err := patch(ui, `{"metadata":{"annotations":{"`+mark+`":"`+value+`"}}}`); err != nil {
 			t.Fatalf("marking a machine with %s: %v", mark, err)
 		}
 		if err := patch(ui, `{"metadata":{"annotations":{"`+mark+`":null}}}`); err != nil {
@@ -61,6 +68,7 @@ func TestIntegrationInterfaceMarksMachines(t *testing.T) { //nolint:paralleltest
 
 	for what, body := range map[string]string{
 		"changing another annotation":   `{"metadata":{"annotations":{"kept":"no"}}}`,
+		"writing a refusal to forget":   `{"metadata":{"annotations":{"` + ForgetRefusedAnnotation + `":"x"}}}`,
 		"removing another annotation":   `{"metadata":{"annotations":{"kept":null}}}`,
 		"changing a label":              `{"metadata":{"labels":{"` + clusterv1.ClusterNameLabel + `":"two"}}}`,
 		"adding a finalizer":            `{"metadata":{"finalizers":["kubehenge.dev/held"]}}`,
