@@ -4312,6 +4312,7 @@ if [ "${replaces_machines}" = true ]; then
             curl -sS --fail-with-body --cacert "${work}/interface.crt" -H "Authorization: PVEAPIToken=${token}" "https://127.0.0.1:18443$1"
         }
         KUBEHENGE_E2E_APPLIANCE_PAGES=false interface_checks
+        . "$(dirname "$0")/command-cluster.sh"
         kill "${interface_pid}" 2> /dev/null || true
         interface_pid=
     else

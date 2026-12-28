@@ -160,6 +160,7 @@ need=
         test/e2e/providers-behind.sh) need="${need} management-cluster-upgrade rke2-machines k3s-machines kubeadm talos" ;;
         test/e2e/appliance-upgrade.sh) need="${need} appliance-upgrade" ;;
         test/e2e/interface-checks.sh | test/e2e/log-scan.sh) need="${need} appliance appliance-upgrade ${workload}" ;;
+        test/e2e/command-cluster.sh) need="${need} k3s-machines" ;;
         test/e2e/management-grow.sh) need="${need} management-grow" ;;
         test/e2e/rancher.sh) need="${need} rancher" ;;
         test/e2e/control-plane-ha.sh) need="${need} control-plane-ha" ;;
