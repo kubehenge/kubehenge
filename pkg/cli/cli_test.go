@@ -83,7 +83,7 @@ func TestReleaseKeySignsAnIndex(t *testing.T) {
 		t.Fatal("keygen overwrote an existing key")
 	}
 
-	index, err := run(t, "release", "index", "--version", "1.0.0", "--url", "https://example.org/kubehenge-1.0.0.tar.gz", "--sha256", archiveSHA)
+	index, err := run(t, "release", "index", "--version", "1.0.0", "--url", "https://example.org/kubehenge-1.0.0.tar.gz", "--sha256", archiveSHA, "--keeps-machines")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestReleaseKeySignsAnIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ix.Releases) != 1 || ix.Releases[0].Version != "1.0.0" || ix.Releases[0].Tofu != nil {
+	if len(ix.Releases) != 1 || ix.Releases[0].Version != "1.0.0" || ix.Releases[0].Tofu != nil || !ix.Releases[0].KeepsMachines {
 		t.Fatalf("index = %+v", ix)
 	}
 	if d := time.Until(ix.Expires); d <= release.Validity-time.Minute || d > release.Validity {

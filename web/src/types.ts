@@ -1757,7 +1757,7 @@ export interface ManagementAutomatic {
   left?: string;
 }
 
-export type UpgradePolicy = "off" | "patch" | "minor";
+export type UpgradePolicy = "off" | "keep-machines" | "patch";
 
 /** The Kubernetes versions a distribution offers: the newest of each minor, newest first. */
 export interface Versions {
@@ -1937,6 +1937,8 @@ export interface Upgrades {
   available: string[];
   error?: string;
   warning?: string;
+  /** The patch release that waits for a click because it rebuilds cluster machines. */
+  rebuilds?: string;
   /** Why the saved automatic upgrade settings could not be read, when they could not. */
   settingsError?: string;
   /** When the releases were last looked for, whether that worked or not. */

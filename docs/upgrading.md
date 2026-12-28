@@ -26,11 +26,15 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 | Setting | Upgrades to |
 | --- | --- |
-| off | nothing (the default) |
-| patch releases | the newest release of the installed minor version, such as 0.1.x |
-| minor releases | the newest release of the installed major version, such as 0.x |
+| off | nothing |
+| patches without rebuilds | the newest release of the installed minor version, such as 0.1.x, up to the first that rebuilds cluster machines (the default) |
+| all patches | the newest release of the installed minor version |
 
-**Hour** picks the hour of the day (03:00 by default), in the **Time zone** below it. The zone starts out as the browser's when automatic upgrades are switched on. The interface checks once a day in that hour, never during a run of the management cluster or a template build.
+A new minor version always waits for **Upgrade to `<version>`**. The first set-up offers the same three settings.
+
+Whether a release rebuilds cluster machines is marked in the signed [release index](#the-release-index) by the release build, which compares the ClusterClasses, and the minor versions of the providers that make machines, with the release before. A release without the mark counts as one that rebuilds. So does an upgrade across several releases of which one rebuilds. While a release waits for this reason, the box and `kubehenge appliance upgrades` say so, and [notifications](install-settings.md#notifications) tell it once.
+
+**Hour** picks the hour of the day (03:00 by default), in the **Time zone** below it. The zone is UTC until you choose one. A choice made in set-up, or switching automatic upgrades on from off, takes the browser's. The interface checks once a day in that hour, never during a run of the management cluster or a template build.
 
 Only Kubehenge's own software is upgraded, never the workload clusters. The management cluster follows an appliance upgrade at once, with the automatic upgrader or the next session of a user who may set it up ([below](#automatically-after-kubehenge)).
 

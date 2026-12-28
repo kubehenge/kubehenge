@@ -501,7 +501,7 @@ func routeCases() []routeCase {
 			t.Helper()
 			h := newHarness(t)
 			withUpgrades(t, h)
-			return h, []routeCall{call("set_appliance_upgrades", bodied(`{"policy":"minor","hour":4}`))}
+			return h, []routeCall{call("set_appliance_upgrades", bodied(`{"policy":"patch","hour":4}`))}
 		}},
 		{name: "stop automatic upgrades", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()

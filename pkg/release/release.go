@@ -58,6 +58,8 @@ type Release struct {
 	SHA256 string `json:"sha256"`
 	// Tofu is the OpenTofu release the appliance runs the management-cluster module with.
 	Tofu *Artefact `json:"tofu,omitempty"`
+	// KeepsMachines says an upgrade to this release from the one before rebuilds no cluster machine.
+	KeepsMachines bool `json:"keepsMachines,omitempty"`
 }
 
 // Artefact is a download pinned by its checksum.
@@ -236,25 +238,36 @@ type Policy string
 const (
 	// PolicyOff upgrades nothing by itself.
 	PolicyOff Policy = "off"
+	// PolicyKeepMachines upgrades to patch releases that rebuild no cluster machine.
+	PolicyKeepMachines Policy = "keep-machines"
 	// PolicyPatch upgrades within the installed minor version.
 	PolicyPatch Policy = "patch"
-	// PolicyMinor upgrades within the installed major version.
-	PolicyMinor Policy = "minor"
 )
 
-// Newest returns the newest release above current that policy allows, or nil. A manual upgrade
-// asks with PolicyMinor and may then name a newer major itself through Find.
+// Newest returns the newest release above current that policy allows, or nil. One release on the
+// way that rebuilds machines ends what PolicyKeepMachines reaches.
 func (ix *Index) Newest(current string, policy Policy) *Release {
 	cur, err := ParseVersion(current)
 	if err != nil || policy == PolicyOff {
 		return nil
 	}
+	newer := func(r *Release) (SemVer, bool) {
+		v, _ := ParseVersion(r.Version)
+		return v, cur.Less(v) && v.Major == cur.Major && v.Minor == cur.Minor
+	}
+	var rebuilds *SemVer
+	for i := range ix.Releases {
+		r := &ix.Releases[i]
+		if v, ok := newer(r); ok && policy == PolicyKeepMachines && !r.KeepsMachines && (rebuilds == nil || v.Less(*rebuilds)) {
+			rebuilds = &v
+		}
+	}
 	var best *Release
 	var bestV SemVer
 	for i := range ix.Releases {
 		r := &ix.Releases[i]
-		v, _ := ParseVersion(r.Version)
-		if !cur.Less(v) || v.Major != cur.Major || (policy == PolicyPatch && v.Minor != cur.Minor) {
+		v, ok := newer(r)
+		if !ok || rebuilds != nil && !v.Less(*rebuilds) {
 			continue
 		}
 		if best == nil || bestV.Less(v) {
@@ -262,6 +275,16 @@ func (ix *Index) Newest(current string, policy Policy) *Release {
 		}
 	}
 	return best
+}
+
+// Held returns the newest patch release that an upgrade keeping machines leaves for a person, or
+// nil.
+func (ix *Index) Held(current string) *Release {
+	all := ix.Newest(current, PolicyPatch)
+	if all == ix.Newest(current, PolicyKeepMachines) {
+		return nil
+	}
+	return all
 }
 
 // Find returns the release version names if it is newer than current. An upgrade never goes

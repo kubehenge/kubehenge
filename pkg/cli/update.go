@@ -359,6 +359,7 @@ result with "kubehenge release sign".`,
 	f.StringVar(&tofu.Version, "tofu-version", "", "the OpenTofu release the new release's appliance runs")
 	f.StringVar(&tofu.URL, "tofu-url", "", "https URL of that OpenTofu archive")
 	f.StringVar(&tofu.SHA256, "tofu-sha256", "", "SHA-256 of the OpenTofu archive, in hex")
+	f.BoolVar(&add.KeepsMachines, "keeps-machines", false, "upgrading to the new release from the previous one rebuilds no cluster machine")
 	for _, name := range []string{"version", "url", "sha256"} {
 		_ = cmd.MarkFlagRequired(name)
 	}

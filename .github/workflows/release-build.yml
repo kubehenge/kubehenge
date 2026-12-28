@@ -341,12 +341,15 @@ jobs:
           make dist VERSION="$VERSION" CONTROLLER_IMAGE="$CONTROLLER_REPOSITORY@$CONTROLLER"
           make client VERSION="$VERSION"
           previous=
-          if gh release view --json tagName >/dev/null 2>&1; then
+          keeps=
+          if tag=$(gh release view --json tagName --jq .tagName 2>/dev/null); then
+            git fetch --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
+            keeps=$(sh scripts/keeps-machines.sh "$tag")
             gh release download --pattern index.json --pattern index.json.sig \
               --dir "$RUNNER_TEMP/previous"
             previous=$RUNNER_TEMP/previous/index.json
           fi
-          make index VERSION="$VERSION" PREVIOUS="$previous"
+          make index VERSION="$VERSION" PREVIOUS="$previous" KEEPS_MACHINES="$keeps"
           (cd dist && sha256sum --check --strict "kubehenge_${VERSION}_SHA256SUMS")
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

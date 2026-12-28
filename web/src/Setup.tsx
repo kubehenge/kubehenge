@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
+import { SetupUpgrades } from "./ApplianceUpgrades";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { settingsApplied } from "./consequences";
@@ -4342,6 +4343,9 @@ function setupFields({
                 onChange={(v) => set("backupTargets", v)}
               />
               {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
+            </WizardGroup>
+            <WizardGroup title="Automatic upgrades" id="automatic-upgrades">
+              <SetupUpgrades />
             </WizardGroup>
             <WizardGroup title="Identity providers" id="identity-providers">
               <OIDCProviders

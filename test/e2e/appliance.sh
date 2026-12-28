@@ -1371,6 +1371,18 @@ until_true 60 "the upgrades as the interface shows them" upgrade_status
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the interface does not offer the index's releases" --arg n "${newer_version}" --arg b "${broken_version}" \
     '.available == [$n, $b] and (.error // "") == ""'
+# The index marks neither release as one that rebuilds no machine, so keeping machines takes none.
+# The hour is half a day away, so that nothing starts, and off again afterwards.
+hour=$((($(date -u +%H | sed 's/^0//') + 12) % 24))
+body=$(jq -n --argjson h "${hour}" '{policy: "keep-machines", hour: $h, timeZone: "UTC"}')
+expect 200 "upgrades that rebuild no machine" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/settings" "${body}"
+until_true 60 "the upgrades as the interface shows them" upgrade_status
+# shellcheck disable=SC2016 # jq's variables, not the shell's.
+body_has "the interface does not say which release waits" --arg b "${broken_version}" '.rebuilds == $b'
+cli "${admin}" upgrades
+cli_says true "rebuilds cluster machines" "the shell does not say why a release waits"
+body=$(printf '%s' "${body}" | jq '.policy = "off"')
+expect 200 "upgrades off again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/settings" "${body}"
 expect 202 "the upgrade to the release that does not start" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades" \
     "{\"version\":\"${broken_version}\"}"
 until_true 600 "the updater to end the upgrade to ${broken_version}" updater_done "${broken_version}"

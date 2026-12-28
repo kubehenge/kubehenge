@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { ApplianceUpgrades } from "./ApplianceUpgrades";
+import { ApplianceUpgrades, SetupUpgrades } from "./ApplianceUpgrades";
 import { fakeServer, type Answer, type Route } from "./fake-server";
 
 const upgrades = (settings: unknown): Answer => ({
@@ -25,7 +25,9 @@ describe("appliance upgrades", () => {
     const user = userEvent.setup({ delay: null });
     render(<ApplianceUpgrades />);
 
-    await expect(screen.findByRole("option", { name: "Patch releases (0.1.x)" })).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByRole("option", { name: "Patches without rebuilds (0.1.x)" }),
+    ).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Upgrade to 0.2.0" }));
     expect(calls.map((c) => c.key)).not.toContain("POST /api/appliance/upgrades");
     await user.click(
@@ -40,13 +42,55 @@ describe("appliance upgrades", () => {
     await expect(screen.findByText("Upgrading to 0.2.0")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/u })).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Kubehenge"), "minor");
-    await waitFor(() => expect(saved()).toStrictEqual({ policy: "minor", hour: 3, timeZone: browser }));
+    await user.selectOptions(screen.getByLabelText("Kubehenge"), "patch");
+    await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 3, timeZone: browser }));
     await expect(screen.findByText("Saved")).resolves.toBeInTheDocument();
     await user.selectOptions(await screen.findByLabelText("Hour"), "4");
-    await waitFor(() => expect(saved()).toStrictEqual({ policy: "minor", hour: 4, timeZone: browser }));
+    await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 4, timeZone: browser }));
     await user.selectOptions(screen.getByLabelText("Time zone"), "Asia/Tokyo");
-    await waitFor(() => expect(saved()).toStrictEqual({ policy: "minor", hour: 4, timeZone: "Asia/Tokyo" }));
+    await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 4, timeZone: "Asia/Tokyo" }));
+  });
+
+  it("says a release waits because it rebuilds machines", async () => {
+    fakeServer({
+      "GET /api/appliance/upgrades": {
+        body: {
+          appliance: true,
+          version: "0.1.0",
+          available: ["0.1.4"],
+          rebuilds: "0.1.4",
+          settings: { policy: "keep-machines", hour: 3, timeZone: "UTC" },
+        },
+      },
+    });
+    render(<ApplianceUpgrades />);
+    await expect(screen.findByText("0.1.4 rebuilds machines, so it waits.")).resolves.toBeInTheDocument();
+  });
+
+  it("offers the automatic upgrades during set-up with the default filled in", async () => {
+    const browser = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const calls = fakeServer({
+      "GET /api/appliance/upgrades": {
+        body: {
+          appliance: true,
+          version: "0.1.0",
+          available: [],
+          settings: { policy: "keep-machines", hour: 3, timeZone: "UTC" },
+        },
+      },
+      "PUT /api/appliance/upgrades/settings": (settings) => ({ body: settings }),
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<SetupUpgrades />);
+    await expect(screen.findByLabelText("Kubehenge")).resolves.toHaveValue("keep-machines");
+    await user.selectOptions(screen.getByLabelText("Kubehenge"), "off");
+    await waitFor(() =>
+      expect(calls.find((c) => c.key === "PUT /api/appliance/upgrades/settings")?.body).toStrictEqual({
+        policy: "off",
+        hour: 3,
+        timeZone: browser,
+      }),
+    );
   });
 
   it("offers nothing when the installed release is the newest", async () => {

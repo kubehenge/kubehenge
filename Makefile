@@ -270,13 +270,15 @@ release-pins: web gateway-api
 	go run ./cmd/kubehenge release pins pkg/provisioner/releasepins.txt
 
 # The release index to sign: the previous release's (PREVIOUS, its .sig beside it), checked against
-# the release keys, with this release added. Run after dist.
+# the release keys, with this release added. KEEPS_MACHINES marks one that rebuilds no cluster
+# machine (scripts/keeps-machines.sh). Run after dist.
 TOFU_VERSION = $(patsubst v%,%,$(shell sed -n 's/^TOFU_TAG=//p' appliance/install.sh))
 TOFU_SHA256 = $(shell sed -n 's/^TOFU_SHA256=//p' appliance/install.sh)
 .PHONY: index
 index: gateway-api
 	CGO_ENABLED=0 go build -trimpath -ldflags='$(RELEASE_LDFLAGS)' -o dist/kubehenge-release ./cmd/kubehenge
 	dist/kubehenge-release release index $(if $(PREVIOUS),--previous $(PREVIOUS)) --version $(VERSION) \
+		$(if $(KEEPS_MACHINES),--keeps-machines) \
 		--url https://github.com/kubehenge/kubehenge/releases/download/v$(VERSION)/kubehenge_$(VERSION)_linux_amd64.tar.gz \
 		--sha256 $$(sed -n 's/  kubehenge_$(VERSION)_linux_amd64.tar.gz$$//p' dist/kubehenge_$(VERSION)_SHA256SUMS) \
 		--tofu-version $(TOFU_VERSION) \
