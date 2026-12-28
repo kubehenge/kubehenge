@@ -25,4 +25,5 @@ image: ""
 
 # How long the release waits, before its changes, for the operator's webhooks to answer, and after
 # them for the providers' manifests to be stored and every provider to be installed and rolled out.
+# That last wait starts again with each provider that is ready, and lasts three times this at most.
 waitTimeoutSeconds: 600
