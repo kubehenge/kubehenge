@@ -58,6 +58,7 @@ const form: SetupForm = {
   offerHARules: false,
   backupTargets: [],
   etcdRestore: true,
+  restoreLeftOff: false,
   refresh: true,
   refreshWeekday: "Sun",
   refreshTime: "01:00",
@@ -576,6 +577,12 @@ describe("setup", () => {
     expect(saved).toHaveProperty("extraClusterNamespaces", ["team-a"]);
     expect(settings(formOf(saved))).toHaveProperty("extraClusterNamespaces", ["team-a"]);
     expect(settings(form)).not.toHaveProperty("extraClusterNamespaces");
+  });
+
+  it("leaves restores unchosen where the user's apply leaves them off", () => {
+    const leftOff = formOf(settings(form), true);
+    expect(leftOff).toMatchObject({ etcdRestore: false });
+    expect(settings(leftOff)).not.toHaveProperty("etcdRestore");
   });
 
   it("sends restores through the guest agent only when they are switched off", () => {

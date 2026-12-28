@@ -301,6 +301,32 @@ func TestUnattendedApply(t *testing.T) {
 	}
 }
 
+// Restores left off for someone without the right they take stay off unattended, and unchosen.
+func TestUnattendedApplyKeepsEtcdRestoreLeftOff(t *testing.T) {
+	t.Parallel()
+	a, ready := newAppliance(t)
+	first := settings("pve1")
+	first.LeaveEtcdRestoreOff()
+	if err := a.Apply(first, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	<-ready
+	if err := a.KeepUnattended(Unattended{Passphrase: "correct horse battery staple", Token: upgraderAPI}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ApplyUnattended(func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" {
+		t.Fatalf("job = %+v", j)
+	}
+	<-ready
+	if got := a.LastApplied(); got.EtcdRestore == nil || *got.EtcdRestore || a.SavedSettings().EtcdRestore != nil {
+		t.Errorf("applied %+v, saved %+v", got, a.SavedSettings())
+	}
+}
+
 // An automatic run that cannot go ahead says why in its record, which the interface shows.
 func TestUnattendedApplyWithoutAManagementCluster(t *testing.T) {
 	t.Parallel()

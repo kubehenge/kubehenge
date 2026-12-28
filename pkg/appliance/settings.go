@@ -91,7 +91,8 @@ type Settings struct {
 	// EtcdRestore has the controller restore clusters' etcd through the VMs' guest agents, with a
 	// controller token of its own that holds VM.GuestAgent.Unrestricted on the workload pool. Unset,
 	// it is on.
-	EtcdRestore *bool `json:"etcdRestore,omitempty"`
+	EtcdRestore    *bool `json:"etcdRestore,omitempty"`
+	restoreLeftOff bool
 	// HeadlampSignIn has the shared Headlamp sign those who may download a cluster's admin
 	// kubeconfig in as cluster-admin. Unset, it is on.
 	HeadlampSignIn *bool `json:"headlampSignIn,omitempty"`
@@ -171,8 +172,15 @@ func (s *Settings) GivesClusterSysAudit() bool {
 
 // RestoresEtcd tells whether the settings have the controller restore clusters' etcd itself.
 func (s *Settings) RestoresEtcd() bool {
-	return s.EtcdRestore == nil || *s.EtcdRestore
+	return !s.restoreLeftOff && (s.EtcdRestore == nil || *s.EtcdRestore)
 }
+
+// LeaveEtcdRestoreOff keeps restores off for one run of settings that do not choose them. They stay
+// unchosen.
+func (s *Settings) LeaveEtcdRestoreOff() { s.restoreLeftOff = s.EtcdRestore == nil }
+
+// EtcdRestoreLeftOff tells whether LeaveEtcdRestoreOff holds them off.
+func (s *Settings) EtcdRestoreLeftOff() bool { return s.restoreLeftOff }
 
 // SignsInToHeadlamp tells whether the settings have the shared Headlamp sign administrators in.
 func (s *Settings) SignsInToHeadlamp() bool {
@@ -872,4 +880,10 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	hostBits := p.Addr().BitLen() - p.Bits()
 	binary.BigEndian.PutUint32(b[:], binary.BigEndian.Uint32(b[:])|(uint32(1)<<hostBits-1))
 	return netip.AddrFrom4(b)
+}
+
+func (s *Settings) change(changes []func(*Settings)) {
+	for _, change := range changes {
+		change(s)
+	}
 }

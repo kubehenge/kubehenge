@@ -183,6 +183,7 @@ export interface SetupForm {
   offerHARules: boolean;
   backupTargets: BackupTarget[];
   etcdRestore: boolean;
+  restoreLeftOff: boolean;
   // The weekly build of the node OS VM templates.
   refresh: boolean;
   refreshWeekday: string;
@@ -426,7 +427,7 @@ export function settings(f: SetupForm): ManagementSettings {
   if (f.backupTargets.length > 0) {
     s.backupTargets = cleanTargets(f.backupTargets);
   }
-  if (!f.etcdRestore) {
+  if (!f.etcdRestore && !f.restoreLeftOff) {
     s.etcdRestore = false;
   }
   s.templateRefresh = refreshSettings(f);
@@ -541,7 +542,7 @@ const proxyFields = (
 });
 
 /** formOf fills the form from saved settings, or with nothing chosen yet. */
-export function formOf(saved: ManagementSettings = unsaved): SetupForm {
+export function formOf(saved: ManagementSettings = unsaved, restoreLeftOff = false): SetupForm {
   return {
     nodes: saved.nodes,
     imageDatastore: saved.imageDatastore,
@@ -569,7 +570,8 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     proxmoxHA: saved.proxmoxHA === true,
     offerHARules: saved.offerHARules === true,
     backupTargets: saved.backupTargets ?? [],
-    etcdRestore: saved.etcdRestore !== false,
+    etcdRestore: !restoreLeftOff && saved.etcdRestore !== false,
+    restoreLeftOff,
     ...refreshFields(saved.templateRefresh),
     clusterSysAudit: saved.clusterSysAudit !== false,
     nodeBootLogs: saved.nodeBootLogs !== false,
@@ -1574,6 +1576,10 @@ function networkRows(s: ManagementSettings): [string, string][] {
 
 const noneOr = (items: string[] | undefined): string => (items && items.length > 0 ? items.join(", ") : "None");
 
+// reviewed are the settings as the review shows them, which names what an apply leaves off.
+const reviewed = (f: SetupForm): ManagementSettings =>
+  f.restoreLeftOff ? { ...settings(f), etcdRestore: false } : settings(f);
+
 /** summaryGroups are the saved settings under the setup form's own groups, each setting shown. */
 function summaryGroups(s: ManagementSettings, applied: string | undefined): [string, [string, ReactNode][]][] {
   // The groups of the setup form, so that a saved setting is found where it is changed.
@@ -1847,7 +1853,7 @@ function ManagedSummary({
   const [applying, setApplying] = useState(false);
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
-  const groups = summaryGroups(s, undefined);
+  const groups = summaryGroups(status.etcdRestoreLeftOff === true ? { ...s, etcdRestore: false } : s, undefined);
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
   const nodeWhy = cut.length === 0 ? undefined : silentNodes(cut);
   const againWhy = applyWhy ?? nodeWhy;
@@ -2305,6 +2311,7 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
   return (
     <SwitchRow
       checked={form.etcdRestore}
+      disabled={form.restoreLeftOff}
       onChange={(on) => {
         if (on) {
           onAsk();
@@ -2313,7 +2320,7 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
         }
       }}
       label="Restore through guest agent"
-      hint="Grants a root shell in every cluster VM."
+      hint={form.restoreLeftOff ? "Needs VM.GuestAgent.Unrestricted on /." : "Grants a root shell in every cluster VM."}
     />
   );
 }
@@ -3039,7 +3046,7 @@ function SetupWizard({
   const [chosenCount, setChosenCount] = useState<number | undefined>(() => savedNodeCount(status.settings));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [form, setForm] = useState<SetupForm>(() => formOf(status.settings));
+  const [form, setForm] = useState<SetupForm>(() => formOf(status.settings, status.etcdRestoreLeftOff));
   // The stamp of the settings the form was filled from, which stays as the status is read again.
   const stamp = useRef(status.settingsStamp);
   // The first run goes step by step. The Administration page shows every step at once.
@@ -3272,7 +3279,7 @@ function SetupWizard({
     },
     sharedNodes: sharedNodesOf(findings),
     nodeFaults: nodeFaultsOf(stepped, findings),
-    review: settings(effective),
+    review: reviewed(effective),
     siteRoots: findings?.missingRoots ?? [],
     sitePlaces: status.siteCAPlaces,
     handleAdvanced: setAdvancedOpen,

@@ -3,7 +3,9 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -375,5 +377,42 @@ func TestASessionsStartWaitsBeforeItIsRecorded(t *testing.T) {
 	}
 	if lines != 1 || recorded != 0 || a.SessionStarts("0.2.0") != 0 {
 		t.Fatalf("logged %d times, recorded %d during the check", lines, recorded)
+	}
+}
+
+// Someone who could upgrade before restores were on by default still does, with them left off.
+func TestManagementUpgradeLeavesEtcdRestoreOffWithoutTheRight(t *testing.T) {
+	t.Parallel()
+	for name, running := range map[string]bool{"a cluster without restores": false, "a cluster with restores": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			withUpgrades(t, h)
+			a := withManagementCluster(t, h)
+			writeManagement(t, a, "applied.json", fmt.Sprintf(`{"release":"0.1.0","etcdRestore":%t}`, running))
+			withoutRestoreRight(h)
+			released(t, a)
+			before := a.Current().Started
+			h.clock = time.Now()
+			b := h.browser()
+			b.signIn("admin@pve")
+			rec := b.do("GET", "/api/setup", "")
+			expect(t, rec, http.StatusOK)
+			if got := strings.Contains(rec.Body.String(), `"etcdRestoreLeftOff":true`); got == running {
+				t.Errorf("left off = %v: %s", got, rec.Body)
+			}
+			if running {
+				if a.Followed() != "" || !a.Current().Started.Equal(before) {
+					t.Fatalf("started without the right: %+v", a.Current())
+				}
+				return
+			}
+			if j := followed(t, a, before); j.State != "succeeded" {
+				t.Fatalf("the run: %+v", j)
+			}
+			if got := a.LastApplied(); got.EtcdRestore == nil || *got.EtcdRestore || a.SavedSettings().EtcdRestore != nil {
+				t.Errorf("applied %+v, saved %+v", got, a.SavedSettings())
+			}
+		})
 	}
 }

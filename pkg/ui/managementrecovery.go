@@ -162,11 +162,11 @@ func (s *Server) recreateManagement(w http.ResponseWriter, r *http.Request, u us
 	if !ok {
 		return
 	}
-	ticket, done, ok := s.recreationTicket(w, r, u)
-	if !ok {
+	ticket, adjust, done := s.recreationTicket(w, r, u)
+	if done == nil {
 		return
 	}
-	err := a.RecreateManagement(r.Context(), r.PathValue("name"), req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
+	err := a.RecreateManagement(r.Context(), r.PathValue("name"), req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase), adjust...)
 	if jobConflict(err) {
 		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())
@@ -212,26 +212,37 @@ func (s *Server) recreationPlacement(w http.ResponseWriter, r *http.Request, u u
 
 // recreationTicket checks that the user may make the management cluster again and reserves the
 // passphrase's tries, then renews the user's ticket for the run, which needs its whole life.
-func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user) (*pve.Ticket, func(wrong, right bool), bool) {
+func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user) (*pve.Ticket, []func(*appliance.Settings), func(wrong, right bool)) {
 	saved := s.Appliance.SavedSettings()
 	if saved == nil {
 		writeError(w, http.StatusConflict, "there is no management cluster to recreate")
-		return nil, nil, false
+		return nil, nil, nil
 	}
-	if !s.require(w, r, u, "/", runPrivileges(saved.ProxmoxHA, saved.RestoresEtcd())...) {
-		return nil, nil, false
+	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
+	if err != nil {
+		s.proxmoxError(w, r, err)
+		return nil, nil, nil
+	}
+	run := *saved
+	s.leaveEtcdRestoreOff(&run, privs)
+	if !s.require(w, r, u, "/", runPrivileges(saved.ProxmoxHA, run.RestoresEtcd())...) {
+		return nil, nil, nil
+	}
+	var adjust []func(*appliance.Settings)
+	if run.EtcdRestoreLeftOff() {
+		adjust = append(adjust, (*appliance.Settings).LeaveEtcdRestoreOff)
 	}
 	done, ok := s.reservePassphrase(w, u)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, nil
 	}
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
 		done(false, false)
 		s.proxmoxError(w, r, err)
-		return nil, nil, false
+		return nil, nil, nil
 	}
-	return ticket, done, true
+	return ticket, adjust, done
 }
 
 // recoverManagement makes a lost management cluster again from the backup volume, or the
@@ -248,11 +259,11 @@ func (s *Server) recoverManagement(w http.ResponseWriter, r *http.Request, u use
 	if !ok {
 		return
 	}
-	ticket, done, ok := s.recreationTicket(w, r, u)
-	if !ok {
+	ticket, adjust, done := s.recreationTicket(w, r, u)
+	if done == nil {
 		return
 	}
-	err := s.Appliance.RecoverManagement(req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase))
+	err := s.Appliance.RecoverManagement(req.Passphrase, req.Nodes, placed, ticket, s.applied(ticket, req.Passphrase), adjust...)
 	if jobConflict(err) {
 		done(false, false)
 		writeError(w, http.StatusConflict, err.Error())

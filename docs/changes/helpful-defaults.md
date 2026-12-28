@@ -5,3 +5,4 @@
 ### Changed
 
 - etcd restores, the Headlamp sign-in for those who may download the admin kubeconfig, and Headlamp's app catalogue are now on by default.
+- Without `VM.GuestAgent.Unrestricted` on `/`, you can still set up and upgrade: etcd restores stay off until someone who holds it applies.

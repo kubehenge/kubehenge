@@ -45,7 +45,7 @@ Restoring a cluster's etcd from a snapshot ([clusters.md](clusters.md#restore-et
 
 That privilege amounts to a root shell in every cluster's VMs. Whoever reads its Secret (`kubehenge-proxmox-restore`) or holds the admin kubeconfig can read every Secret of every cluster and change any workload. It reaches no Proxmox VE node and no VM outside the workload pool.
 
-The controller never holds it. A short-lived Job holds it for each step that someone with `Sys.Modify` on the cluster's pool asked for ([architecture.md](architecture.md#tokens-kept-out-of-the-controller)). An apply with the setting on needs `VM.GuestAgent.Unrestricted` on `/` in your own account too. With it off, you run the same steps by hand from the list the interface shows.
+The controller never holds it. A short-lived Job holds it for each step that someone with `Sys.Modify` on the cluster's pool asked for ([architecture.md](architecture.md#tokens-kept-out-of-the-controller)). An apply with the setting on needs `VM.GuestAgent.Unrestricted` on `/` in your own account too. Where nobody chose the setting and the management cluster runs without it, an apply by someone without that privilege leaves it off and unchosen. The setup shows why, and the next apply by someone who holds it switches it on. With it off, you run the same steps by hand from the list the interface shows.
 
 ## Backup targets
 
