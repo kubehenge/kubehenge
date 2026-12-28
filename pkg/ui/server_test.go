@@ -314,6 +314,9 @@ func (*fakeAccounts) OpenIDAuthURL(_ context.Context, realm, redirect string) (s
 }
 
 func (f *fakeAccounts) OpenIDLogin(_ context.Context, code, state, _ string) (*pve.Ticket, error) {
+	if code == "outage" {
+		return nil, errors.New("asking proxmox VE: context deadline exceeded")
+	}
 	if code != "good" || state != `"st-sso"` {
 		return nil, pve.ErrAuthentication
 	}
@@ -2161,18 +2164,31 @@ func TestSessionTellsWhoMayCreate(t *testing.T) {
 	}
 }
 
-func TestSessionTellsWhetherTheSharedBackupKeyIsStored(t *testing.T) {
+func TestSessionTellsWhichBackupTargetsHaveAKey(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	b := h.browser()
-	b.signIn("dev@pve")
-	if got := b.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"sharedBackupKeys":{"default":false}`) {
-		t.Errorf("session without the key = %s", got)
-	}
-	if err := h.kube.Create(t.Context(), &corev1.Secret{Namespace: "default", Name: provisioner.CredentialName("", "backup")}); err != nil {
+	class := &clusterv1.ClusterClass{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"sharedBackupKeys":{"default":true}`) {
+	metav1.SetMetaDataAnnotation(&class.ObjectMeta, provisioner.BackupTargetsAnnotation, `[{"name":"store","bucket":"backups"}]`)
+	if err := h.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
+	key := &corev1.Secret{Namespace: "default", Name: provisioner.TargetKeySecretName("store"), Labels: map[string]string{
+		provisioner.CredentialLabel: "backup", provisioner.BackupTargetLabel: "store",
+	}}
+	b := h.browser()
+	b.signIn("dev@pve")
+	if got := b.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"canUseTargetKeys":false,"targetKeys":{}`) {
+		t.Errorf("session without a key = %s", got)
+	}
+	if err := h.kube.Create(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	if got := admin.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"canUseTargetKeys":true,"targetKeys":{"store":true}`) {
 		t.Errorf("session with the key = %s", got)
 	}
 }

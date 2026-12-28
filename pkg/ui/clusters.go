@@ -27,10 +27,12 @@ import (
 	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/redact"
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
@@ -1118,9 +1120,18 @@ type createRequest struct {
 	// BackupKey is the cluster's own access key for its backup target. It is stored before the
 	// cluster, which then owns it.
 	BackupKey map[string]string `json:"backupKey,omitempty"`
+	// spec is set only by a create from an exported spec.
+	spec *clusterv1.Cluster
+	// brought names the Secrets that spec's file holds, which a dry run counts as there.
+	brought []string
 }
 
 func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
+	s.create(w, r, u, nil)
+}
+
+// create checks a create request, the body's when req is nil, and makes its cluster.
+func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *createRequest) {
 	ctx, cancel := context.WithTimeout(r.Context(), createTimeout)
 	defer cancel()
 	ctx = context.WithValue(ctx, nodesReadKey{}, &nodesRead{})
@@ -1128,23 +1139,25 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if s.refuseCreate(w, r, u) {
 		return
 	}
-	var req createRequest
-	if !readJSON(w, r, &req) {
-		return
+	if req == nil {
+		req = &createRequest{}
+		if !readObjectJSON(w, r, req) {
+			return
+		}
 	}
 	if msg := req.invalid(); msg != "" {
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	fresh, ok := s.createNamespace(w, r, &req, u)
+	fresh, ok := s.createNamespace(w, r, req, u)
 	if !ok {
 		return
 	}
-	class, ok := s.createClass(w, r, u, &req)
+	class, ok := s.createClass(w, r, u, req)
 	if !ok {
 		return
 	}
-	if !ciliumNameFits(w, &req, class) {
+	if !ciliumNameFits(w, req, class) {
 		return
 	}
 	pool, err := s.poolPath(req.Namespace, req.Name)
@@ -1152,10 +1165,13 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
 		return
 	}
-	if !s.mayCreate(w, r, u, class, &req) {
+	if !s.mayCreate(w, r, u, class, req) {
 		return
 	}
-	c := s.newCluster(u, &req)
+	c := s.newCluster(u, req)
+	if !s.specPoolsAllowed(w, r, u, class, req, c) {
+		return
+	}
 	if !s.machinesFit(w, r, u, class, c) {
 		return
 	}
@@ -1163,16 +1179,25 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if fresh && !dryRun && !s.makeNamespace(ctx, w, &u, c.Namespace) {
 		return
 	}
-	key, ok := s.storeKeyAhead(w, r, u, &req, pool, c)
+	key, ok := s.storeKeyAhead(w, r, u, req, pool, c)
 	if !ok {
 		return
 	}
 	if dryRun {
+		if len(req.brought) > 0 {
+			metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.BroughtSecretsAnnotation, strings.Join(req.brought, ","))
+		}
 		s.checkCreate(w, r, u, c)
 		return
 	}
+	s.writeCreate(w, r, u, req, pool, c, key)
+}
+
+// writeCreate makes a checked request's cluster and answers with it.
+func (s *Server) writeCreate(w http.ResponseWriter, r *http.Request, u user, req *createRequest, pool string, c *clusterv1.Cluster, key *corev1.Secret) {
+	ctx := r.Context()
 	warnCtx, warned := collectWarnings(ctx)
-	if err = u.kube.Create(warnCtx, c); err != nil {
+	if err := u.kube.Create(warnCtx, c); err != nil {
 		s.dropKeyAhead(r, u, key)
 		s.kubeError(w, r, err)
 		return
@@ -1344,7 +1369,8 @@ func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class
 		return false
 	}
 	if !s.allowGitOps(w, r, u, s.workloadPoolPath(), req.Variables[gitopsVariable], nil) ||
-		!s.allowBackupSources(w, r, u, req.Namespace, req.Variables["backups"], nil) {
+		!s.allowBackupSources(w, r, u, req.Namespace, req.Variables["backups"], nil) ||
+		!s.allowTargetKeys(w, r, u, nil, clusterWith(req.Variables, "backups", "etcdSnapshots")) {
 		return false
 	}
 	raw, ok := req.Variables[oidcVariable]
@@ -1504,6 +1530,9 @@ func (s *Server) newCluster(u user, req *createRequest) *clusterv1.Cluster {
 			Name: name, Value: apiextensionsv1.JSON{Raw: req.Variables[name]},
 		})
 	}
+	if req.spec != nil {
+		keepSpec(c, req.spec)
+	}
 	return c
 }
 
@@ -1600,7 +1629,7 @@ type changed struct {
 // request is answered as such. It tells whether write succeeded. Otherwise the request is answered.
 func (s *Server) writeChange(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, write func(context.Context, *changed) error) (*changed, bool) {
 	var req changeRequest
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return nil, false
 	}
 	var ch *changed
@@ -1718,16 +1747,20 @@ type writtenCluster struct {
 }
 
 func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
-	var settings []string
+	var names, settings []string
+	var values []valueChange
 	ctx, warned := collectWarnings(r.Context())
 	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {
 			return err
 		}
-		settings = settings[:0]
+		names, settings, values = names[:0], settings[:0], values[:0]
 		for _, change := range changes {
-			settings = append(settings, changeText(ch, change.Setting))
+			text, long := changeText(ch, change.Setting)
+			names = append(names, camelWords(change.Setting))
+			settings = append(settings, text)
+			values = append(values, long...)
 		}
 		if len(changes) > 0 {
 			from := ""
@@ -1742,34 +1775,88 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	c, access := ch.c, ch.access
-	s.Log.InfoContext(r.Context(), "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "settings", strings.Join(settings, ", "))
+	kept, more := bounded(values)
+	// The log line, which the journal and a support bundle hold, names the settings only.
+	logged := withChangedValues(r.Context(), changedValuesOf{line: strings.Join(settings, ", "), changes: kept, more: more})
+	s.Log.InfoContext(logged, "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, detailSettings, strings.Join(names, ", "))
 	writeJSON(w, http.StatusOK, writtenCluster{s.view(c, access.path, access.held, u.namespaces), *warned})
 }
 
 // changeText names a changed setting for the activity log, with its old and new values where they
-// are short and hold no secret.
-func changeText(ch *changed, setting string) string {
-	name := camelWords(setting)
+// hold no secret. Those too long for the line come apart from it.
+func changeText(ch *changed, setting string) (string, []valueChange) {
+	name, count := camelWords(setting), ""
 	before, after := ch.before.Spec.Topology, ch.c.Spec.Topology
 	switch setting {
 	case settingVersion:
-		return fmt.Sprintf("%s %s to %s", name, before.Version, after.Version)
+		return fmt.Sprintf("%s %s to %s", name, before.Version, after.Version), nil
 	case "controlPlaneReplicas":
-		return fmt.Sprintf("%s %d to %d", name, ptr.Deref(before.ControlPlane.Replicas, 0), ptr.Deref(after.ControlPlane.Replicas, 0))
+		return fmt.Sprintf("%s %d to %d", name, ptr.Deref(before.ControlPlane.Replicas, 0), ptr.Deref(after.ControlPlane.Replicas, 0)), nil
 	case settingWorkerPools, settingPools:
 		if was, is := poolReplicas(&before), poolReplicas(&after); was != is {
-			return fmt.Sprintf("workers %d to %d", was, is)
+			count = fmt.Sprintf("workers %d to %d", was, is)
+			if setting == settingWorkerPools {
+				return count, nil
+			}
+			// The workerPools setting of the same change says it already.
+			if len(ch.req.WorkerPools) > 0 {
+				count = ""
+			}
 		}
-	case "nodeCustomisation":
-		return name
 	}
-	was, is := map[string]any{}, map[string]any{}
-	leaves(was, "", settingValue(ch.before, setting))
-	leaves(is, "", settingValue(ch.c, setting))
-	if values := changedValues(was, is); values != "" {
-		return name + " " + values
+	// What a person writes in free text stands apart from the line, however short.
+	values, long := changedValues(sidesOf(ch.before, setting), sidesOf(ch.c, setting), setting == "nodeCustomisation")
+	for i := range long {
+		long[i].Name = strings.TrimSpace(name + " " + long[i].Name)
 	}
-	return name
+	switch {
+	case values != "":
+		name += " " + values
+	case count != "" && len(long) == 0:
+		return count, nil
+	}
+	if count != "" {
+		name = count + ", " + name
+	}
+	return name, long
+}
+
+// classReferences are the class's fields named like a secret that hold a Secret's name or a choice.
+var classReferences = []string{"clientSecret", "existingSecret", "secret", "tlsSecret"}
+
+// sides are a setting's single values, as they are and as they may be shown.
+type sides struct{ raw, shown map[string]any }
+
+func sidesOf(c *clusterv1.Cluster, setting string) sides {
+	v := sides{raw: map[string]any{}, shown: map[string]any{}}
+	leaves(v.raw, "", settingValue(c, setting))
+	leaves(v.shown, "", shownSetting(setting, settingValue(c, setting)))
+	return v
+}
+
+// shownSetting takes the secrets out of a setting's value, in place, by the key each text stands
+// under. A node's argument carries its name beside its value.
+func shownSetting(key string, value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for k, x := range v {
+			field := k
+			if name, named := v["name"].(string); named && k == "value" {
+				field = name
+			}
+			v[k] = shownSetting(field, x)
+		}
+	case []any:
+		for i := range v {
+			v[i] = shownSetting(key, v[i])
+		}
+	case string:
+		if slices.Contains(classReferences, key) {
+			return redact.Text(v)
+		}
+		return redact.Field(key, v)
+	}
+	return value
 }
 
 // settingValue is a setting of the cluster as plain JSON values.
@@ -1811,7 +1898,7 @@ func settingValue(c *clusterv1.Cluster, setting string) any {
 }
 
 // leaves lays out a value's single values under the words that lead to each. A list's entries go
-// by their names, and a list without names is one value.
+// by their name, their path or their place.
 func leaves(into map[string]any, path string, value any) {
 	at := func(key string) string {
 		if key == "enabled" {
@@ -1826,17 +1913,19 @@ func leaves(into map[string]any, path string, value any) {
 		}
 	case []any:
 		plain := make([]string, 0, len(v))
-		for _, x := range v {
+		for i, x := range v {
 			entry, ok := x.(map[string]any)
 			if !ok {
 				plain = append(plain, fmt.Sprint(x))
 				continue
 			}
-			key, named := entry["name"].(string)
-			if !named {
-				key = ""
+			if key, named := entry["name"].(string); named {
+				leaves(into, at(key), entry)
+			} else if file, ok := entry["path"].(string); ok {
+				leaves(into, strings.TrimSpace(path+" "+file), entry)
+			} else {
+				leaves(into, at(strconv.Itoa(i+1)), entry)
 			}
-			leaves(into, at(key), entry)
 		}
 		if len(plain) > 0 {
 			into[path] = strings.Join(plain, " ")
@@ -1849,37 +1938,89 @@ func leaves(into map[string]any, path string, value any) {
 
 const (
 	namedValues = 3
-	longValue   = 60
+	// longValue is the longest value the entry's own line takes.
+	longValue = 60
+	// shownBytes bounds each side of a value an entry keeps, entryBytes all of its values.
+	shownBytes = 2000
+	entryBytes = 16 << 10
 )
 
-var secretWords = regexp.MustCompile(`(?i)secret|password|token|key|credential`)
+// userPassword is a user name and password that redaction left in an address.
+var userPassword = regexp.MustCompile(`[^\s/:@"']+:[^\s/@"']+@`)
 
-// changedValues says what each value that differs was and is.
-func changedValues(was, is map[string]any) string {
-	all := maps.Clone(was)
-	maps.Copy(all, is)
+// valueChange is a value too long for the entry's line, as it was and is.
+type valueChange struct {
+	Name string `json:"name"`
+	Was  string `json:"was"`
+	Is   string `json:"is"`
+	Cut  bool   `json:"cut,omitempty"`
+}
+
+// bounded keeps the values that fit in one entry, and counts the others.
+func bounded(values []valueChange) ([]valueChange, int) {
+	size := 0
+	for i, v := range values {
+		size += len(v.Name) + len(v.Was) + len(v.Is)
+		if size > entryBytes {
+			return values[:i], len(values) - i
+		}
+	}
+	return values, 0
+}
+
+// changedValues says what each value that differs was and is. With apart set, no value goes on the
+// line.
+func changedValues(was, is sides, apart bool) (string, []valueChange) {
+	all := maps.Clone(was.raw)
+	maps.Copy(all, is.raw)
 	var texts []string
+	var long []valueChange
 	for _, path := range slices.Sorted(maps.Keys(all)) {
-		a, b := was[path], is[path]
+		a, b := was.raw[path], is.raw[path]
 		if a == b {
 			continue
 		}
-		from, to := valueText(a, b), valueText(b, a)
-		if secretWords.MatchString(path) || from == "" || to == "" {
-			texts = append(texts, strings.TrimSpace(path+" changed"))
+		from, to := valueText(a, was.shown[path], b), valueText(b, is.shown[path], a)
+		switch {
+		case from == "" || to == "" || from == to:
+		case !apart && len(texts) < namedValues && short(from) && short(to):
+			texts = append(texts, strings.TrimSpace(fmt.Sprintf("%s %s to %s", path, from, to)))
 			continue
+		default:
+			long = append(long, cutChange(path, from, to))
 		}
-		texts = append(texts, strings.TrimSpace(fmt.Sprintf("%s %s to %s", path, from, to)))
+		texts = append(texts, strings.TrimSpace(path+" changed"))
 	}
 	if more := len(texts) - namedValues; more > 0 {
 		texts = append(texts[:namedValues], fmt.Sprintf("%d more", more))
 	}
-	return strings.Join(texts, " and ")
+	return strings.Join(texts, " and "), long
 }
 
-// valueText is a value as the log shows it, or "" for one too long to show or one that may carry
-// a password, as an address with a user does. A switch that is missing is off.
-func valueText(value, other any) string {
+func short(text string) bool { return len(text) <= longValue && !strings.Contains(text, "\n") }
+
+// cutChange keeps at most shownBytes of each side, from near where the two first differ.
+func cutChange(name, was, is string) valueChange {
+	start := 0
+	if max(len(was), len(is)) > shownBytes {
+		same := 0
+		for same < min(len(was), len(is)) && was[same] == is[same] {
+			same++
+		}
+		start = max(strings.LastIndexByte(was[:same], '\n')+1, same-shownBytes/2)
+	}
+	part := func(s string) string {
+		s = s[start:]
+		return strings.ToValidUTF8(s[:min(len(s), shownBytes)], "")
+	}
+	c := valueChange{Name: name, Was: part(was), Is: part(is)}
+	c.Cut = c.Was != was || c.Is != is
+	return c
+}
+
+// valueText is a value as the log shows it, or "" for one that is secret or may be: a field that
+// names one, or an address with a password. A switch that is missing is off.
+func valueText(value, shown, other any) string {
 	switch v := value.(type) {
 	case bool:
 		if v {
@@ -1892,8 +2033,8 @@ func valueText(value, other any) string {
 		}
 		return "none"
 	}
-	text := fmt.Sprint(value)
-	if len(text) > longValue || strings.ContainsAny(text, "\n@") {
+	text := fmt.Sprint(shown)
+	if text == redact.Mark || userPassword.MatchString(strings.ReplaceAll(text, ":"+redact.Mark+"@", "@")) {
 		return ""
 	}
 	return cmp.Or(text, "none")
@@ -1976,6 +2117,7 @@ func setWorkerReplicas(c *clusterv1.Cluster, name string, n int32) bool {
 // applyVariables sets the variables a change asks for. It checks the rights each needs. It answers
 // the request when one fails.
 func (s *Server) applyVariables(w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, access poolAccess, vars map[string]json.RawMessage) bool {
+	before := c.DeepCopy()
 	for name, value := range vars {
 		if provisioner.VariableFixed(name) || !changeableVariables[name] {
 			writeError(w, http.StatusUnprocessableEntity, provisioner.FixedVariableRefusal(name))
@@ -1986,7 +2128,26 @@ func (s *Server) applyVariables(w http.ResponseWriter, r *http.Request, u user, 
 		}
 		setVariable(c, name, value)
 	}
-	return true
+	return s.allowTargetKeys(w, r, u, before, c)
+}
+
+// allowTargetKeys checks that a change which has a backup target's key put into a cluster comes
+// from someone who may store that key.
+func (s *Server) allowTargetKeys(w http.ResponseWriter, r *http.Request, u user, old, c *clusterv1.Cluster) bool {
+	// A variable that cannot be read is refused by the webhook.
+	targets, err := provisioner.NewTargetKeys(old, c)
+	return err != nil || len(targets) == 0 || s.require(w, r, u, "/", setupPrivileges...)
+}
+
+// clusterWith is a cluster holding only the named variables of vars.
+func clusterWith(vars map[string]json.RawMessage, names ...string) *clusterv1.Cluster {
+	c := &clusterv1.Cluster{}
+	for _, name := range names {
+		if v := vars[name]; v != nil {
+			setVariable(c, name, v)
+		}
+	}
+	return c
 }
 
 // allowVariable checks the rights a change of the cluster's variable name to value needs: those of
@@ -2148,8 +2309,24 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	s.resumeDeleted(context.WithoutCancel(ctx), u, c)
 	s.Log.InfoContext(r.Context(), "deleted cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// resumeDeleted resumes a cluster whose delete was accepted, as Cluster API deletes nothing of a
+// paused one. It runs after the delete, so nothing is built in between. A failure is only logged:
+// the deletion's status then says how to resume it.
+func (s *Server) resumeDeleted(ctx context.Context, u user, c *clusterv1.Cluster) {
+	fresh := &clusterv1.Cluster{}
+	err := u.kube.Get(ctx, client.ObjectKeyFromObject(c), fresh)
+	if err == nil && fresh.UID == c.UID && annotations.IsPaused(fresh, fresh) {
+		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q,"annotations":{%q:null}},"spec":{"paused":null}}`, c.UID, clusterv1.PausedAnnotation)
+		err = u.kube.Patch(ctx, fresh, client.RawPatch(types.MergePatchType, patch))
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		s.Log.ErrorContext(ctx, "resuming a deleted cluster", "cluster", c.Namespace+"/"+c.Name, "error", err)
+	}
 }
 
 // deletionAnnotations are what lets a cluster be deleted, and what the request asks to go with it.

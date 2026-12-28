@@ -78,6 +78,8 @@ type Proxmox struct {
 	// runs.
 	mu     sync.Mutex
 	region string
+	// unanswered are the nodes already logged as not answering for their bridges.
+	unanswered sync.Map
 	// probes are the last answer of each node's own status, kept for ProbeTTL.
 	probes map[string]nodeProbe
 	// siteCache keeps where each template's disks are, so a look at the templates reads one
@@ -152,7 +154,7 @@ func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storage
 		return nil, err
 	}
 	// Read before the holders go: their configuration names storages that the owner's may not.
-	used, err := p.usedStorages(ctx, n, storages, owners)
+	used, unread, err := p.usedStorages(ctx, n, storages, owners)
 	if err != nil {
 		return nil, err
 	}
@@ -160,9 +162,8 @@ func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storage
 	if err != nil {
 		return nil, err
 	}
-	if err = p.removeVolumeHolders(ctx, n); err != nil {
-		return nil, err
-	}
+	// A holder on a node that is down fails the removal only after the rest is done.
+	holdersErr := p.removeVolumeHolders(ctx, n, unread)
 	kept := false
 	for vmid, created := range owners {
 		skipped, err := p.removeVolumeOwner(ctx, vmid, created, used, force)
@@ -175,6 +176,9 @@ func (p *Proxmox) Remove(ctx context.Context, n Names, held Credentials, storage
 	// Deleting the user takes its token and ACLs with it.
 	if err := p.Client.Delete(ctx, "/access/users/"+url.PathEscape(n.User), nil); err != nil && !isMissing(err) {
 		return nil, fmt.Errorf("deleting user %s: %w", n.User, err)
+	}
+	if holdersErr != nil {
+		return nil, holdersErr
 	}
 	// A kept owner VM is still in the pool.
 	if !found || kept {
@@ -304,11 +308,19 @@ func (p *Proxmox) volumeOwners(ctx context.Context, n Names, held Credentials, m
 // goneOwnerNode turns a failed call to the owner VM's node into an error that names the fix when
 // the cluster no longer lists that node. It reads the cluster's nodes only after a failure.
 func (p *Proxmox) goneOwnerNode(ctx context.Context, node string, vmid int, cause error) error {
-	removed, err := removedNodes(ctx, p.Client, map[int64]pveGuest{int64(vmid): {Node: node}})
-	if err != nil || !removed[node] {
-		return cause
+	if fix := p.removedNodeFix(ctx, "volume owner VM", node, vmid, cause); fix != nil {
+		return fix
 	}
-	return fmt.Errorf("volume owner VM %d is on node %s, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/%s/qemu-server/%d.conf /etc/pve/nodes/<node>/qemu-server/: %w", vmid, node, node, vmid, cause)
+	return cause
+}
+
+// removedNodeFix is the error that names the fix for a VM on a removed node, or nil.
+func (p *Proxmox) removedNodeFix(ctx context.Context, kind, node string, vmid int, cause error) error {
+	removed, err := removedNodes(ctx, p.Client, map[int64]pveGuest{int64(vmid): {Node: node}})
+	if err == nil && removed[node] {
+		return fmt.Errorf("%s %d is on node %s, which was removed from the Proxmox VE cluster. Move its configuration to a live node: mv /etc/pve/nodes/%s/qemu-server/%d.conf /etc/pve/nodes/<node>/qemu-server/: %w", kind, vmid, node, node, vmid, cause)
+	}
+	return nil
 }
 
 // removeVolumeOwner destroys a volume owner VM with every volume it owns. When the sweep could not
@@ -553,7 +565,7 @@ func (p *Proxmox) nodeStorages(ctx context.Context, node string) (map[string]nod
 
 // usedStorages are the storages the cluster's volumes can be on: the given ones and those
 // named by the disks of its volume owner and holder VMs.
-func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, owners map[int]string) ([]string, error) {
+func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, owners map[int]string) ([]string, map[int]error, error) {
 	used := map[string]bool{}
 	for _, s := range storages {
 		used[s] = true
@@ -564,30 +576,40 @@ func (p *Proxmox) usedStorages(ctx context.Context, n Names, storages []string, 
 	}
 	holders, err := p.volumeHolders(ctx, n)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	unread := map[int]error{}
 	for _, vm := range append(vms, holders...) {
 		var config map[string]any
-		err = p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(vm.node), vm.vmid), &config)
-		if isMissing(err) {
+		err := vm.unread
+		if err == nil {
+			err = p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(vm.node), vm.vmid), &config)
+		}
+		if p.vmGone(ctx, vm.vmid, err) {
 			continue
 		}
 		if _, owner := owners[vm.vmid]; owner && err != nil {
-			return nil, p.goneOwnerNode(ctx, vm.node, vm.vmid, fmt.Errorf("reading VM %d: %w", vm.vmid, err))
+			return nil, nil, p.goneOwnerNode(ctx, vm.node, vm.vmid, fmt.Errorf("reading VM %d: %w", vm.vmid, err))
 		}
 		if err != nil {
-			return nil, fmt.Errorf("reading VM %d: %w", vm.vmid, err)
+			unread[vm.vmid] = err
+			continue
 		}
-		for k, v := range config {
-			if !isDiskKey(k) {
-				continue
-			}
-			if storage, _, ok := strings.Cut(fmt.Sprint(v), ":"); ok && storage != "" {
-				used[storage] = true
-			}
+		addDiskStorages(used, config)
+	}
+	return slices.Sorted(maps.Keys(used)), unread, nil
+}
+
+// addDiskStorages adds the storages a VM configuration's disks name.
+func addDiskStorages(used map[string]bool, config map[string]any) {
+	for k, v := range config {
+		if !isDiskKey(k) {
+			continue
+		}
+		if storage, _, ok := strings.Cut(fmt.Sprint(v), ":"); ok && storage != "" {
+			used[storage] = true
 		}
 	}
-	return slices.Sorted(maps.Keys(used)), nil
 }
 
 // removeVolumesOn deletes the owner VM's volumes on one node's storage.
@@ -1439,6 +1461,11 @@ func isMissing(err error) bool {
 	// pve.Connect's client turns a 404 into its own APIError before go-proxmox reads it.
 	var answered *pve.APIError
 	return errors.As(err, &answered) && strings.HasPrefix(answered.Status, "404")
+}
+
+// vmGone tells whether reading VM vmid failed because the VM no longer exists.
+func (p *Proxmox) vmGone(ctx context.Context, vmid int, err error) bool {
+	return isMissing(err) || pve.VMDeleted(ctx, p.Client, vmid, err)
 }
 
 // Proxmox VE reports an existing object as a 500 with the reason in the status line, which

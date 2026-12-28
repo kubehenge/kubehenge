@@ -24,6 +24,7 @@ type refusingAccounts struct {
 	poolMembers error
 	reboot      error
 	recovery    []int
+	noTOTP      bool
 	signIns     atomic.Int32
 }
 
@@ -35,6 +36,7 @@ func (f *refusingAccounts) SignIn(ctx context.Context, username, password string
 	ticket, challenge, err := f.fakeAccounts.SignIn(ctx, username, password)
 	if challenge != nil {
 		challenge.Recovery = f.recovery
+		challenge.TOTP = !f.noTOTP
 	}
 	return ticket, challenge, err
 }
@@ -246,5 +248,18 @@ func TestAPoolListingThatFailsIsNotTakenForMissingPrivileges(t *testing.T) {
 	expect(t, rec, http.StatusBadGateway)
 	if !strings.Contains(rec.Body.String(), "Proxmox VE refused: cluster not ready - no quorum?") {
 		t.Errorf("reboot answered %s", rec.Body)
+	}
+}
+
+func TestUsedUpRecoveryKeysAreNamed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	f := refusing(h)
+	f.recovery = []int{}
+	f.noTOTP = true
+	rec := h.browser().do("POST", "/api/session", `{"username":"otp@pve","password":"secret"}`)
+	expect(t, rec, http.StatusUnauthorized)
+	if !strings.Contains(rec.Body.String(), "every recovery key is used") {
+		t.Errorf("answered %s", rec.Body)
 	}
 }

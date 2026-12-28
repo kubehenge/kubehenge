@@ -218,8 +218,12 @@ func (r *Reconciler) copyProxyFor(ctx context.Context, cluster *clusterv1.Cluste
 	if proxy.copied, err = r.copiesRemain(ctx, cluster); err != nil || proxy.copied {
 		return proxy, err
 	}
-	if err = r.Cloud.RemoveEmptyVolumeHolders(ctx, names); err != nil {
+	all, err := r.Cloud.RemoveEmptyVolumeHolders(ctx, names)
+	if err != nil {
 		return proxy, fmt.Errorf("removing the cluster's empty holder VMs: %w", err)
+	}
+	if !all {
+		return proxy, nil
 	}
 	return proxy, r.removeCopyRecords(ctx, cluster)
 }

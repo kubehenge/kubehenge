@@ -5,7 +5,6 @@ import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, RecoverDialog, RecreateDialog, SnapshotKey } from "./ManagementRecovery";
 import { Link } from "./router";
-import { SharedBackupKey } from "./SharedBackupKey";
 import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
   dateTime,
@@ -92,15 +91,12 @@ export function ManagementBackups({
   blocked,
   targetsEditor,
   busy: busyClusters,
-  sharedKey = false,
 }: {
   blocked?: Blocked | undefined;
   /** The backup targets, which are edited where they are listed. */
   targetsEditor?: ReactNode;
   /** The clusters being changed now, which a restore would take back to the snapshot. */
   busy?: string[] | undefined;
-  /** The backup targets have a key shared by all clusters, shown here. */
-  sharedKey?: boolean;
 }): JSX.Element {
   const read = usePoll(api.managementBackups, (v) => (v?.taking === true ? pollRunning : pollIdle));
   const { data: b, error, reload } = read;
@@ -147,6 +143,7 @@ export function ManagementBackups({
         ) : (
           <>
             <StateLine backups={b} settings={b.settings} unread={noRead !== undefined} />
+            {b.lastKey === true && <p className="muted">Using the last key</p>}
             <div className="actions">
               <GateButton
                 type="button"
@@ -183,7 +180,6 @@ export function ManagementBackups({
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} busy={busyClusters} />}
       {targetsEditor}
-      {sharedKey && <SharedBackupKey />}
       {editing && (
         <SetUpDialog
           backups={b}
@@ -423,9 +419,13 @@ export function Snapshots({
   );
 }
 
-// KeyFields asks for the S3 key, or says it is stored: the one key every backup of the appliance uses.
+// KeyFields asks for an S3 key of the backups' own, or says which key they take.
 function KeyFields({
+  taken,
   stored,
+  offersTarget,
+  own,
+  onOwn,
   accessKeyID,
   secretAccessKey,
   errors,
@@ -433,7 +433,13 @@ function KeyFields({
   onSecret,
   onTouch,
 }: {
+  /** What the backups take with nothing typed. */
+  taken: "target" | "stored" | undefined;
+  /** A key of the backups' own is stored. */
   stored: boolean;
+  offersTarget: boolean;
+  own: boolean;
+  onOwn: (own: boolean) => void;
   accessKeyID: string;
   secretAccessKey: string;
   errors: { keyID: string | undefined; secret: string | undefined };
@@ -441,16 +447,21 @@ function KeyFields({
   onSecret: (v: string) => void;
   onTouch: (k: string) => () => void;
 }): JSX.Element {
-  const [replacing, setReplacing] = useState(false);
-  if (stored && !replacing) {
+  const useTarget = (
+    <button type="button" onClick={() => onOwn(false)}>
+      Use target's key
+    </button>
+  );
+  if (!own && taken !== undefined) {
     return (
       <Field label="Access key">
         {() => (
           <span className="state-row">
-            <span className="muted">Stored</span>
-            <button type="button" onClick={() => setReplacing(true)}>
-              Replace
+            <span className="muted">{taken === "target" ? "Target's key" : "Stored"}</span>
+            <button type="button" onClick={() => onOwn(true)}>
+              {taken === "target" ? "Use own key" : "Replace"}
             </button>
+            {taken === "stored" && offersTarget && useTarget}
           </span>
         )}
       </Field>
@@ -483,8 +494,61 @@ function KeyFields({
           />
         )}
       </Field>
+      {offersTarget && <div className="actions">{useTarget}</div>}
     </>
   );
+}
+
+interface KeyChoice {
+  taken: "target" | "stored" | undefined;
+  stored: boolean;
+  offersTarget: boolean;
+  own: boolean;
+  /** Whether a key is there, so none has to be typed. */
+  keep: boolean;
+  accessKeyID: string;
+  secretAccessKey: string;
+  setAccessKeyID: (v: string) => void;
+  setSecretAccessKey: (v: string) => void;
+  choose: (own: boolean) => void;
+  sent: { accessKeyID: string; secretAccessKey: string; useTargetKey: boolean };
+}
+
+// useKeyChoice is which key the backups take: a typed one, the stored one or the target's.
+function useKeyChoice(b: Backups, target: string): KeyChoice {
+  const [accessKeyID, setAccessKeyID] = useState("");
+  const [secretAccessKey, setSecretAccessKey] = useState("");
+  // Whether the person asked for a key of the backups' own, or for the target's.
+  const [own, setOwn] = useState<boolean>();
+  const offersTarget = (b.targetKeys ?? []).includes(target);
+  const ownStored = b.keysStored && b.followsTarget !== true;
+  const followed = b.followsTarget === true && target === b.settings?.target;
+  const takesTarget = own === false || (!ownStored && (offersTarget || followed));
+  let taken: KeyChoice["taken"] = ownStored ? "stored" : undefined;
+  if (takesTarget) {
+    taken = "target";
+  }
+  const typed = own !== false && (accessKeyID !== "" || secretAccessKey !== "");
+  return {
+    taken,
+    stored: ownStored,
+    offersTarget,
+    own: own === true,
+    keep: taken !== undefined && own !== true && !typed,
+    accessKeyID,
+    secretAccessKey,
+    setAccessKeyID,
+    setSecretAccessKey,
+    choose: (v) => {
+      setOwn(v);
+      setAccessKeyID("");
+      setSecretAccessKey("");
+    },
+    sent:
+      own === false
+        ? { accessKeyID: "", secretAccessKey: "", useTargetKey: true }
+        : { accessKeyID, secretAccessKey, useTargetKey: false },
+  };
 }
 
 function SetUpDialog({
@@ -500,15 +564,14 @@ function SetUpDialog({
   const [target, setTarget] = useState(s?.target ?? (b.targets.length === 1 ? (b.targets[0] ?? "") : ""));
   const [everyHours, setEveryHours] = useState(s?.everyHours ?? defaults.everyHours);
   const [keep, setKeep] = useState(s?.keep ?? defaults.keep);
-  const [accessKeyID, setAccessKeyID] = useState("");
-  const [secretAccessKey, setSecretAccessKey] = useState("");
+  const key = useKeyChoice(b, target);
+  const { accessKeyID, secretAccessKey } = key;
   const [passphrase, setPassphrase] = useState("");
   const [recipients, setRecipients] = useState(recipientText(s));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
-  const keepKeys = b.keysStored && accessKeyID === "" && secretAccessKey === "";
-  const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, keepKeys);
+  const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, key.keep);
   // An empty field says nothing until it has been left, as the passphrase dialog does.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const touch = (k: string) => (): void => setTouched((t) => new Set([...t, k]));
@@ -526,8 +589,7 @@ function SetUpDialog({
         target,
         everyHours,
         keep,
-        accessKeyID,
-        secretAccessKey,
+        ...key.sent,
         passphrase,
         specRecipients: recipientLines(recipients),
       });
@@ -583,12 +645,16 @@ function SetUpDialog({
         )}
       </Field>
       <KeyFields
-        stored={b.keysStored}
+        taken={key.taken}
+        stored={key.stored}
+        offersTarget={key.offersTarget}
+        own={key.own}
+        onOwn={(v) => key.choose(v)}
         accessKeyID={accessKeyID}
         secretAccessKey={secretAccessKey}
         errors={{ keyID: shown("keyID"), secret: shown("secret") }}
-        onID={setAccessKeyID}
-        onSecret={setSecretAccessKey}
+        onID={(v) => key.setAccessKeyID(v)}
+        onSecret={(v) => key.setSecretAccessKey(v)}
         onTouch={touch}
       />
       {ask && (

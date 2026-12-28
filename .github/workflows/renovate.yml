@@ -113,6 +113,7 @@ jobs:
         run: |
           patch="$RUNNER_TEMP/refresh/refresh.patch"
           allowed='^(pkg/provisioner/releasepins\.txt|charts/kubehenge/values\.yaml'
+          allowed="$allowed|pkg/templates/node/sigstore-trusted-root\.json"
           allowed="$allowed|pkg/templates/testdata/almalinux-10/CHECKSUM(\.asc)?)$"
           if git apply --numstat "$patch" | cut -f3 | grep -Ev "$allowed"; then
             echo "the patch changes files the refresh never writes" >&2

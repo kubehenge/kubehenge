@@ -107,6 +107,7 @@ describe("the site time zone in the wizard", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: /kubeadm/iu })).toBeInTheDocument());
     await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-kubeadm");
     await user.type(screen.getByLabelText("Kubernetes version"), "v1.36.1");
+    await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.1"));
     await user.click(screen.getByRole("button", { name: "Next" }));
     await waitFor(() => expect(screen.getByLabelText("Bridge")).toHaveValue("vmbr0"));
     await user.clear(screen.getByLabelText("Gateway"));

@@ -81,6 +81,30 @@ describe("management cluster backups", () => {
     expect(calls.at(-1)?.body).toStrictEqual({ passphrase, confirm: true });
   });
 
+  it("takes the target's key with nothing typed", async () => {
+    const calls = fakeServer({
+      "GET /api/appliance/etcd-backups": { body: { ...off, targetKeys: ["minio"] } },
+      "PUT /api/appliance/etcd-backups": { body: on },
+      "GET /api/appliance/etcd-backups/snapshots": { body: snapshots },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ManagementBackups />);
+
+    await user.click(await screen.findByRole("button", { name: "Set up" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Set up etcd backups" }));
+    await user.selectOptions(dialog.getByLabelText("Target"), "minio");
+    expect(dialog.getByText("Target's key")).toBeInTheDocument();
+    expect(dialog.queryByLabelText("Access key ID")).not.toBeInTheDocument();
+    await user.type(dialog.getByLabelText("State passphrase"), passphrase);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.find((c) => c.key === "PUT /api/appliance/etcd-backups")?.body).toMatchObject({
+      accessKeyID: "",
+      secretAccessKey: "",
+    });
+  });
+
   it("sets backups up with a target, the keys and the passphrase", async () => {
     const routes: Record<string, Route> = {
       "GET /api/appliance/etcd-backups": { body: off },
@@ -113,6 +137,7 @@ describe("management cluster backups", () => {
       secretAccessKey: "secret",
       passphrase,
       specRecipients: [],
+      useTargetKey: false,
     });
     await expect(screen.findByText(/^Every 6 h, newest 28 kept/u)).resolves.toBeInTheDocument();
     await expect(screen.findAllByRole("button", { name: /^Restore from /u })).resolves.toHaveLength(2);

@@ -377,7 +377,7 @@ func TestCheckEtcdSnapshotsOnTheVolume(t *testing.T) {
 	if err := checkEtcdSnapshots(nil, etcdCluster(`{"enabled":true,"distributionUpload":true}`), &clusterv1.ClusterClass{}); err == nil || !strings.Contains(err.Error(), "needs a target") {
 		t.Errorf("the distribution's upload to the volume: %v", err)
 	}
-	if missing, err := etcdCredentialMissing(t.Context(), newEtcdFixture(t).kube, etcdCluster(`{"enabled":true}`)); missing != "" || err != nil {
+	if missing, err := etcdCredentialMissing(t.Context(), newEtcdFixture(t).kube, "", etcdCluster(`{"enabled":true}`)); missing != "" || err != nil {
 		t.Errorf("the volume waits for a key: %q %v", missing, err)
 	}
 }

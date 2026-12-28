@@ -756,7 +756,8 @@ Kubehenge's controller holds a cluster's backups back, neither installing nor re
 | --- | --- |
 | `BackupTargetMissing`, "backup target … does not exist" | An administrator removed or renamed it. Choose another under the cluster's **Options**, or have an administrator add it again ([install-settings.md](install-settings.md#backup-targets)). What the cluster already runs stays meanwhile. |
 | `BackupsInvalid` | The backup settings are ones Velero would not take, such as a schedule it cannot read. The event says which. Correct them under **Options**, or in the `backups` variable. |
-| `BackupCredentialMissing`, `"no credential of the cluster's own for the backup target, for which the one for every cluster never stands in: type one in for it in the interface, or name a Secret of the cluster's velero namespace in existingSecret"` | Store the cluster's own key, or name such a Secret. Backups wait until then. |
+| `BackupCredentialMissing`, `"no access key of the cluster's own for the backup target: type one in for it, or set backups.sharedCredential to take the target's"` | Store the cluster's own key, or take the target's. Backups wait until then. |
+| `BackupCredentialMissing`, `"backup target … has no key: set one on the target"` | Store the key under **Administration**, **Backups**, **Edit** on the target. Backups wait until then. |
 | "Secret … holds no accessKeyID and secretAccessKey" | The credential named lacks one or both of its keys. Store it again. |
 | Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back, from the cluster's stored spec with `kubehenge cluster restore-secrets --from <file>` ([clusters.md](clusters.md#putting-back-a-lost-secret)). The spec's values are sealed, so applying it with kubectl or GitOps does not restore them. Use the command, or apply the Secret from your own copy. The condition clears on the next reconcile. |
 | Condition `EncryptionKeyGone` or `IngressCAGone` | The Secret `<cluster>-encryption` or `<cluster>.ingress-ca` was deleted, or its content is unreadable. Restore it the same way. With the reason `SecretUnreadable`, which `BackupKeysGone` can have too, restore it the same way: the controller marks the Secret `kubehenge.dev/unreadable` and the restore puts its value back. |
@@ -1190,6 +1191,7 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 
 | Waits on | Cause and fix |
 | --- | --- |
+| Cluster … the cluster is paused | A paused cluster was deleted with kubectl or GitOps, or was paused while being deleted. Cluster API deletes nothing until it is resumed. Run the command the reason gives. |
 | Hook BeforeClusterDelete | A cluster registered with Rancher leaves it first, while its VMs still run. The reason is Rancher's. |
 | Machine … Drain not completed | A PodDisruptionBudget, or a pod that does not stop, holds up the eviction. The drain timeout ends the wait after 60 minutes by default ([upgrading.md](upgrading.md#what-holds-an-upgrade-back)). With 0 it never ends. Delete the pod, set a timeout, or abandon the deletion. |
 | Machine … Waiting for Node volumes to be detached | The volume detach timeout bounds this the same way, 10 minutes by default. |

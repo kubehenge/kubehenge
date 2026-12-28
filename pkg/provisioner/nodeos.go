@@ -434,6 +434,8 @@ type pveReads struct {
 	h      *Hooks
 	online memo[[]Node]
 	sites  memo[*Sites]
+	// skipped is set once admission let a cluster in without a check of Proxmox VE.
+	skipped bool
 }
 
 // lookAtSites is where the storages and templates are. Callers check that the hooks have Sites.
@@ -497,7 +499,7 @@ func (r *pveReads) allowedOnline(ctx context.Context, c *clusterv1.Cluster) ([]N
 }
 
 // pveReadError is a failed or late read of Proxmox VE, as against a cluster that is wrong.
-// Admission lets the cluster in then, and the creation hook, which retries, judges it.
+// Admission lets the cluster in then. The creation hook, which retries, judges a new one.
 type pveReadError struct{ err error }
 
 func (e *pveReadError) Error() string { return e.err.Error() }
@@ -511,10 +513,11 @@ func (h *Hooks) admissionContext(ctx context.Context) (context.Context, context.
 	return context.WithTimeout(ctx, cmp.Or(h.AdmissionBudget, defaultAdmissionBudget))
 }
 
-// admitOnReadFailure drops a failed read of Proxmox VE, logging it, and keeps every other error.
-func admitOnReadFailure(ctx context.Context, err error) error {
+// admit drops a failed read of Proxmox VE, logging it, and keeps every other error.
+func (r *pveReads) admit(ctx context.Context, err error) error {
 	if _, ok := errors.AsType[*pveReadError](err); ok {
-		ctrl.LoggerFrom(ctx).Error(err, "admitting a cluster without the Proxmox VE checks; the creation hook judges it")
+		r.skipped = true
+		ctrl.LoggerFrom(ctx).Info("admitting a cluster without the Proxmox VE checks", "reason", err.Error())
 		return nil
 	}
 	return err

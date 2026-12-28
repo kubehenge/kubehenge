@@ -200,7 +200,7 @@ func RunPlain(ctx context.Context, s *Session, newRunner func(emit func(Event)) 
 	runner.Emit = func(e Event) {
 		switch e.State {
 		case StepRunning:
-			_, _ = fmt.Fprintf(out, "...  %s\n", labels[e.Step])
+			_, _ = fmt.Fprintf(out, "...  %s%s\n", labels[e.Step], suffix(e.Detail))
 		case StepDone:
 			_, _ = fmt.Fprintf(out, "ok   %s%s\n", labels[e.Step], suffix(e.Detail))
 		case StepSkipped:

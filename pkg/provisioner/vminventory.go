@@ -233,7 +233,7 @@ func (v *VMInventory) publishUnowned(ctx context.Context, unowned []pveGuest) er
 		return fmt.Errorf("encoding the unowned VMs: %w", err)
 	}
 	cm := &corev1.ConfigMap{Namespace: v.ClassNamespace, Name: UnownedVMsName}
-	err = v.Client.Get(ctx, client.ObjectKeyFromObject(cm), cm)
+	err = v.Reader.Get(ctx, client.ObjectKeyFromObject(cm), cm)
 	switch {
 	case apierrors.IsNotFound(err):
 		cm.Data = map[string]string{UnownedVMsKey: string(raw)}

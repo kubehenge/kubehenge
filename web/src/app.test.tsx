@@ -795,6 +795,7 @@ describe("clusters", () => {
   });
 
   it("lets a skipped automatic upgrade go ahead from the Health page", async () => {
+    const year = new Date().getFullYear();
     window.history.replaceState(null, "", "/clusters/default/web/health");
     const calls = fakeServer({
       ...signedIn,
@@ -808,7 +809,7 @@ describe("clusters", () => {
               severity: "warning",
               section: "cluster-api",
               what: "Automatic upgrade waiting",
-              message: "The automatic upgrade to v1.37.1+rke2r1 waits, last requested 2026-10-12.",
+              message: `The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${year}-10-12.`,
               accept: "v1.37.1+rke2r1",
             },
           ],
@@ -820,7 +821,7 @@ describe("clusters", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    const day = new Date("2026-10-12T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    const day = new Date(`${year}-10-12T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
     await expect(
       screen.findByText(`The automatic upgrade to v1.37.1+rke2r1 waits, last requested ${day}.`),
     ).resolves.toBeInTheDocument();
@@ -1333,8 +1334,9 @@ async function openNetwork(user: UserEvent): Promise<HTMLElement> {
   await waitFor(() => expect(screen.getByRole("option", { name: "RKE2" })).toBeInTheDocument());
   await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-rke2");
   await user.type(screen.getByLabelText("Kubernetes version"), "v1.36.5+rke2r1");
+  await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5+rke2r1"));
   await user.click(screen.getByRole("button", { name: "Next" }));
-  await waitFor(() => expect(screen.getByLabelText("Bridge")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getAllByRole("option", { name: /^vmbr[0-2]/u })).toHaveLength(3));
   await user.selectOptions(screen.getByLabelText("Bridge"), "vmbr0");
   const search = screen.getByLabelText("Search domains");
   await waitFor(() => expect(search).toHaveValue("corp.example"));
@@ -1426,7 +1428,6 @@ describe("create", () => {
     rancherHostname: "",
     rancherRegister: false,
     rancherExists: true,
-    noSharedKey: false,
     taken: [],
     certificates: newForm().certificates,
     namespaceLabels: "",
@@ -1438,6 +1439,9 @@ describe("create", () => {
     upgradeMode: "off",
     siteZone: newForm().siteZone,
     nodeImages: true,
+    mayUseTargetKey: false,
+    useTargetKey: true,
+    targetKeys: undefined,
     upgradeWindow: {},
     backups: false,
     backupFields: {

@@ -357,6 +357,15 @@ func (r *Runner) updateEntry(ctx context.Context, address string, out io.Writer)
 	r.sayf(out, "On every other node with the entry, run: kubehenge-pve-entry --url %s", address)
 }
 
+func (r *Runner) updateAfterUpgrade(ctx context.Context, out io.Writer) {
+	r.Emit = func(e Event) {
+		if e.State == StepRunning {
+			r.sayf(out, "== %s", e.Detail)
+		}
+	}
+	_ = r.stepUpdates(ctx)
+}
+
 // stageSoftware pushes the binaries, the module and the service units into the container beside
 // their places. The upgrade script, or the swap on install, renames them over the old ones.
 func (r *Runner) stageSoftware(ctx context.Context, tofu tofuPlan) error {
@@ -448,7 +457,7 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 		return nil, r.upgradeFailure(ctx, err, strings.TrimSpace(reason), installed)
 	}
 	r.address, r.address6 = r.addresses(ctx)
-	_ = r.stepUpdates(ctx)
+	r.updateAfterUpgrade(ctx, out)
 	// An appliance installed before the installer protected it gets its protection here.
 	if err = r.Protect(ctx); err != nil {
 		r.warnings = append(r.warnings, "container "+c.CTID+" is not protected against deletion ("+err.Error()+"). Protect it with: pct set "+c.CTID+" --protection 1")

@@ -465,7 +465,8 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	// A cancelled create is removed by Proxmox VE itself, so the destroy finds nothing. A fresh read
 	// decides whether anything is left. Its empty /var/lib/lxc/<id>/rootfs is Proxmox VE's own, and a
 	// later create works over it.
-	if err != nil && r.S.Node.IDFree(ctx, id) {
+	// An id that was used or is out of range has no guest either.
+	if err != nil && r.noGuest(ctx, id) {
 		err = nil
 	}
 	r.removed, r.stuck = err == nil, err != nil
@@ -473,6 +474,13 @@ func (r *Runner) Cleanup(ctx context.Context) {
 	for _, s := range []string{"create", "start", "address", "network", "certificate", "install", "service", "updates", "entry"} {
 		delete(r.done, s)
 	}
+}
+
+// noGuest reports whether no guest has the id: Proxmox VE takes it, or refuses it for its range or
+// an earlier use.
+func (r *Runner) noGuest(ctx context.Context, id string) bool {
+	reason := r.S.Node.IDRefusal(ctx, id)
+	return reason == "" || strings.Contains(reason, "was used before") || strings.Contains(reason, "next-id range")
 }
 
 // forgetNeighbour drops the node's neighbour entry for the removed container's address, so a retry
@@ -681,8 +689,8 @@ func (r *Runner) needSpace(ctx context.Context, dir string, kib int64, what, fix
 
 func (r *Runner) stepCreate(ctx context.Context) error {
 	c := &r.S.Cfg
-	if !r.S.Node.IDFree(ctx, c.CTID) {
-		return settingErr(settingCTID, fmt.Sprintf("ID %s was taken by another guest during the install", c.CTID), "Run it again, or name a free ID with --ctid")
+	if reason := r.S.Node.IDRefusal(ctx, c.CTID); reason != "" {
+		return settingErr(settingCTID, fmt.Sprintf("Proxmox VE refuses ID %s: %s", c.CTID, reason), "Run it again, or name a free ID with --ctid")
 	}
 	args := []string{
 		"create", c.CTID, c.TemplateStorage + ":vztmpl/" + r.template,
@@ -1170,15 +1178,15 @@ func (r *Runner) stepUpdates(ctx context.Context) error {
 		conf := fmt.Sprintf("Acquire::http::Proxy %q;\nAcquire::https::Proxy %q;\n", proxy, proxy)
 		_ = r.pushData(ctx, "apt-proxy.conf", []byte(conf), "/etc/apt/apt.conf.d/80kubehenge-proxy", "0600")
 	}
-	_, err := r.inCT(ctx, "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
+	// The lock of appliance/apt-proxy.sh, which an upgrade's restart can start beside this.
+	if _, err := r.inCT(ctx, "flock", "-n", "/run/kubehenge-apt.lock", "true"); err != nil {
+		r.emit(Event{Step: stepUpdatesName, State: StepRunning, Detail: "waiting for the appliance's own apt run"})
+	}
+	_, err := r.inCT(ctx, "flock", "-w", "900", "/run/kubehenge-apt.lock", "sh", "-c", "apt-get -q "+aptTimeouts+" update && DEBIAN_FRONTEND=noninteractive apt-get -q "+aptTimeouts+" -y install unattended-upgrades")
 	if err != nil {
-		via := "Debian's mirrors"
-		if r.Proxy != "" {
-			via += " through the proxy " + ProxyLabel(r.Proxy)
-		}
-		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from "+via+" ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
+		r.warnings = append(r.warnings, "container "+r.S.Cfg.CTID+" could not install unattended-upgrades from Debian's mirrors ("+err.Error()+"). Update it with: pct exec "+r.S.Cfg.CTID+" -- sh -c 'apt-get update && apt-get -y upgrade'")
 		r.emit(Event{Step: stepUpdatesName, State: StepSkipped, Detail: "not installed"})
-		return nil // the appliance works without automatic updates, so this is a warning.
+		return nil //nolint:nilerr // the appliance works without automatic updates, so this is a warning.
 	}
 	_ = r.pushData(ctx, "auto-upgrades.conf", []byte("APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n"), "/etc/apt/apt.conf.d/20auto-upgrades", "0644")
 	r.finish("updates", "daily")

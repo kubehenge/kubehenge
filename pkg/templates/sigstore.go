@@ -31,8 +31,8 @@ const (
 	releaseIdentity    = "krel-trust@k8s-releng-prod.iam.gserviceaccount.com"
 	releaseIssuer      = "https://accounts.google.com"
 	sigstoreTUF        = "https://tuf-repo-cdn.sigstore.dev"
-	sigstoreAttempts   = 5
-	sigstoreFetchLimit = 60 * time.Second
+	sigstoreAttempts   = 2
+	sigstoreFetchLimit = 20 * time.Second
 	sigstoreWait       = 5 * time.Second
 )
 
@@ -60,7 +60,7 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 	if err = s.fetchCosign(ctx, cosign); err != nil {
 		return err
 	}
-	root, err := sigstoreRoot(ctx, s, cosign, dir)
+	trust, err := trustedRoot(ctx, s, cosign, dir)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		// The release's signature is the image's .sig tag. Images promoted since late 2026 also
 		// carry a verification summary as an OCI referrer, signed by another account, and cosign
 		// reads only the referrers once it finds one, so it is told to read the tag.
-		cmd := exec.CommandContext(ctx, cosign, "verify", "--new-bundle-format=false", "--trusted-root", root, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
+		cmd := exec.CommandContext(ctx, cosign, "verify", "--new-bundle-format=false", "--trusted-root", trust.path, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
 			"--certificate-oidc-issuer", releaseIssuer, ref)
 		env, err := s.cosignEnv("HOME=" + dir)
 		if err != nil {
@@ -76,7 +76,11 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		}
 		cmd.Env = env
 		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("%s has no signature of Kubernetes' release: %w: %s", ref, err, strings.TrimSpace(string(out)))
+			err = fmt.Errorf("%s has no signature of Kubernetes' release: %w: %s", ref, err, strings.TrimSpace(string(out)))
+			if trust.unfetched != nil {
+				err = fmt.Errorf("%w. Checked with the trusted root Kubehenge ships, as %w", err, trust.unfetched)
+			}
+			return err
 		}
 	}
 	return nil
@@ -134,6 +138,34 @@ func (s *Sources) fetchCosign(ctx context.Context, name string) error {
 		return nil
 	})
 	return err
+}
+
+// trust is the file every check reads Sigstore's trusted root from. unfetched is why that is the
+// shipped one.
+type trust struct {
+	path      string
+	unfetched error
+}
+
+// trustedRoot fetches Sigstore's trusted root first, for the newest keys, and takes the shipped one
+// where Sigstore cannot be reached.
+func trustedRoot(ctx context.Context, s *Sources, cosign, dir string) (trust, error) {
+	root, unfetched := sigstoreRoot(ctx, s, cosign, dir)
+	if unfetched == nil {
+		return trust{path: root}, nil
+	}
+	if ctx.Err() != nil {
+		return trust{}, ctx.Err() //nolint:wrapcheck // the build was cancelled
+	}
+	shipped, err := recipeFiles.ReadFile("node/sigstore-trusted-root.json")
+	if err != nil {
+		return trust{}, fmt.Errorf("reading the shipped trusted root: %w", err)
+	}
+	root = filepath.Join(dir, "trusted_root.json")
+	if err = os.WriteFile(root, shipped, privateFile); err != nil {
+		return trust{}, fmt.Errorf("writing the trusted root: %w", err)
+	}
+	return trust{path: root, unfetched: unfetched}, nil
 }
 
 // sigstoreRoot fetches Sigstore's trusted root once, before any image is checked, so that every

@@ -51,7 +51,7 @@ type CredentialPurpose struct {
 // credentialPurposes are those the chart's admission policy lets the interface store. The two lists
 // change together.
 var credentialPurposes = []CredentialPurpose{
-	{Name: "backup", Keys: []string{"accessKeyID", "secretAccessKey"}, Appliance: true},
+	{Name: "backup", Keys: []string{"accessKeyID", "secretAccessKey"}},
 	{Name: "dns01", Keys: []string{"token"}, Appliance: true},
 	// One ACME account's key is no other cluster's, so there is none for every cluster.
 	{Name: eabPurpose, Keys: []string{eabKey}},

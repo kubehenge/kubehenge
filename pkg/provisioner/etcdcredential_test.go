@@ -22,22 +22,22 @@ func TestEtcdSnapshotsNeedKeys(t *testing.T) {
 	t.Parallel()
 	const on = `{"enabled":true,"target":"store"}`
 	own := storeKeys("web.backup", "web", backupKeysData)
-	shared := storeKeys("kubehenge-backup", "", backupKeysData)
+	shared := targetKeys()
 	for _, tc := range []struct {
 		name string
 		raw  string
 		objs []client.Object
 		want string
 	}{
-		{"shared key", on, []client.Object{shared}, ""},
+		{"target's key", on, []client.Object{shared}, ""},
 		{"own key", on, []client.Object{own}, ""},
-		{"neither", on, nil, "no credential for the backup target"},
-		{"another cluster's only", on, []client.Object{storeKeys("db.backup", "db", backupKeysData)}, "no credential for the backup target"},
+		{"neither", on, nil, "has no key"},
+		{"another cluster's only", on, []client.Object{storeKeys("db.backup", "db", backupKeysData)}, "has no key"},
 		{"snapshots off", `{"enabled":false,"target":"store"}`, nil, ""},
 	} {
 		r, _ := newReconciler(t, &fakeCloud{}, tc.objs...)
 		c := etcdCluster(tc.raw)
-		missing, err := etcdCredentialMissing(context.Background(), r.Client, c)
+		missing, err := etcdCredentialMissing(context.Background(), r.Client, "kubehenge-system", c)
 		if err != nil || (tc.want == "") != (missing == "") || !strings.Contains(missing, tc.want) {
 			t.Errorf("%s: missing %q, %v", tc.name, missing, err)
 		}

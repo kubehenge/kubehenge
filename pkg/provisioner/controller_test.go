@@ -42,9 +42,9 @@ func (f *fakeCloud) EnsureVolumeHolders(_ context.Context, _ Names, nodes []stri
 	return f.holderErr
 }
 
-func (f *fakeCloud) RemoveEmptyVolumeHolders(context.Context, Names) error {
+func (f *fakeCloud) RemoveEmptyVolumeHolders(context.Context, Names) (bool, error) {
 	f.emptied++
-	return nil
+	return true, nil
 }
 
 func (f *fakeCloud) Ensure(_ context.Context, n Names, access Access, held Credentials, record func(Credentials) error) (Credentials, error) {

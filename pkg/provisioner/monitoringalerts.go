@@ -498,7 +498,7 @@ func (r *Reconciler) monitoringCredentials(ctx context.Context, cluster *cluster
 	}
 	if missing := state.missing(m); len(missing) > 0 {
 		slices.Sort(missing)
-		ctrl.LoggerFrom(ctx).Info("monitoring waits for stored credentials", "credentials", missing)
+		ctrl.LoggerFrom(ctx).V(1).Info("monitoring waits for stored credentials", "credentials", missing)
 		if r.Events != nil {
 			r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "MonitoringWaiting", "SendAlerts",
 				"monitoring leaves out what needs a credential not stored for the cluster yet: %s", strings.Join(missing, ", "))

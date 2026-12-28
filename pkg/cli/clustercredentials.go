@@ -91,7 +91,7 @@ checks the values.`,
 			if err != nil {
 				return err
 			}
-			if _, err := o.call(cmd.Context(), http.MethodPut, path+"/credentials/"+url.PathEscape(args[1]), map[string]any{"values": values}); err != nil {
+			if _, err := o.call(cmd.Context(), http.MethodPut, path+"/credentials/"+url.PathEscape(args[1]), map[string]any{valuesField: values}); err != nil {
 				return err
 			}
 			return say(cmd, fmt.Sprintf("%s credential of %s is set", args[1], args[0]))
@@ -121,6 +121,9 @@ func (o *clusterOptions) credentialDeleteCommand() *cobra.Command {
 	o.namespaceFlag(cmd.Flags())
 	return cmd
 }
+
+// valuesField names a credential's values in a request.
+const valuesField = "values"
 
 // credentialValues reads the values of the --from-file flags. A flag without a KEY is the value of
 // the only key a known purpose holds.

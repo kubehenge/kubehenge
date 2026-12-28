@@ -115,7 +115,7 @@ func veleroRunOf(ctx context.Context, v dynamic.Interface, kind, name string) (s
 // writeVeleroLog answers with the end of the log behind Velero's link, read from the folder of the
 // cluster of in the target.
 func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string) {
-	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace}
+	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace, CredentialNamespace: s.Namespace}
 	body, err := targets.VeleroDownload(ctx, c, of, link)
 	if err != nil {
 		s.Log.InfoContext(ctx, "reading a Velero log", "cluster", c.Namespace+"/"+c.Name, "of", name, "error", err)

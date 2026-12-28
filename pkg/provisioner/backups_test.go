@@ -226,6 +226,13 @@ func storeKeys(name, cluster string, data map[string]string) *corev1.Secret {
 
 var backupKeysData = map[string]string{"accessKeyID": "AKID", "secretAccessKey": "secret"}
 
+// targetKeys is the key of the target store, as the interface stores it.
+func targetKeys() *corev1.Secret {
+	s := storeKeys(TargetKeySecretName("store"), "", backupKeysData)
+	s.Namespace = "kubehenge-system"
+	return s
+}
+
 func TestBackupCredential(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -237,16 +244,20 @@ func TestBackupCredential(t *testing.T) {
 	}{
 		{"the cluster's own", `{"enabled":true}`, []client.Object{
 			storeKeys("web.backup", "web", map[string]string{"accessKeyID": "OWN", "secretAccessKey": "s"}),
-			storeKeys("kubehenge-backup", "", backupKeysData),
+			targetKeys(),
 		}, "OWN", ""},
-		{"the appliance's", `{"enabled":true}`, []client.Object{storeKeys("kubehenge-backup", "", backupKeysData)}, "AKID", ""},
-		{"none", `{"enabled":true}`, nil, "", "no credential"},
-		{"another cluster's", `{"enabled":true}`, []client.Object{storeKeys("db.backup", "db", backupKeysData)}, "", "no credential"},
+		{"the target's", `{"enabled":true}`, []client.Object{targetKeys()}, "AKID", ""},
+		{"the target's, taken over an own key", `{"enabled":true,"sharedCredential":true}`, []client.Object{
+			storeKeys("web.backup", "web", map[string]string{"accessKeyID": "OWN", "secretAccessKey": "s"}),
+			targetKeys(),
+		}, "AKID", ""},
+		{"none", `{"enabled":true}`, nil, "", "has no key"},
+		{"another cluster's", `{"enabled":true}`, []client.Object{storeKeys("db.backup", "db", backupKeysData)}, "", "has no key"},
 		{"without keys", `{"enabled":true}`, []client.Object{storeKeys("web.backup", "web", map[string]string{"token": "x"})}, "", "holds no"},
 	} {
 		r, _ := newReconciler(t, &fakeCloud{}, tc.objs...)
 		c := backupsCluster(tc.raw)
-		data, missing, err := backupCredential(context.Background(), r.Client, c)
+		data, missing, err := backupCredential(context.Background(), r.Client, "kubehenge-system", c, "store")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -256,31 +267,55 @@ func TestBackupCredential(t *testing.T) {
 	}
 }
 
-// The keys that go into the cluster are only its own: the appliance's reach every cluster's backups.
-func TestClusterBackupCredentialIsOnlyTheClusters(t *testing.T) {
+// The keys that go into the cluster are its own unless it records that it takes the target's.
+func TestHandedCredential(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
+		shared  bool
 		objs    []client.Object
 		key     string
 		missing string
 	}{
-		{"the cluster's own", []client.Object{
+		{"the cluster's own", false, []client.Object{
 			storeKeys("web.backup", "web", map[string]string{"accessKeyID": "OWN", "secretAccessKey": "s"}),
-			storeKeys("kubehenge-backup", "", backupKeysData),
+			targetKeys(),
 		}, "OWN", ""},
-		{"the appliance's alone", []client.Object{storeKeys("kubehenge-backup", "", backupKeysData)}, "", "never stands in"},
-		{"another cluster's", []client.Object{storeKeys("db.backup", "db", backupKeysData)}, "", "of the cluster's own"},
-		{"without keys", []client.Object{storeKeys("web.backup", "web", map[string]string{"token": "x"})}, "", "holds no"},
+		{"the target's alone, not taken", false, []client.Object{targetKeys()}, "", "of the cluster's own"},
+		{"the target's, taken", true, []client.Object{targetKeys()}, "AKID", ""},
+		{"the target's, none stored", true, nil, "", "has no key"},
+		{"another cluster's", false, []client.Object{storeKeys("db.backup", "db", backupKeysData)}, "", "of the cluster's own"},
+		{"without keys", false, []client.Object{storeKeys("web.backup", "web", map[string]string{"token": "x"})}, "", "holds no"},
 	} {
 		r, _ := newReconciler(t, &fakeCloud{}, tc.objs...)
-		data, missing, err := r.clusterBackupCredential(context.Background(), backupsCluster(`{"enabled":true}`))
+		r.CredentialNamespace = "kubehenge-system"
+		data, missing, err := r.handedCredential(context.Background(), backupsCluster(`{"enabled":true}`), &Backups{SharedCredential: tc.shared}, "store")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		if string(data[backupAccessKeyID]) != tc.key || (tc.missing == "") != (missing == "") || !strings.Contains(missing, tc.missing) {
 			t.Errorf("%s: key %q, missing %q", tc.name, data[backupAccessKeyID], missing)
 		}
+	}
+}
+
+func TestTheHandedKeyIsRecordedOnTheCluster(t *testing.T) {
+	t.Parallel()
+	c := backupsCluster(`{"enabled":true,"target":"store","sharedCredential":true}`)
+	r, kube := newReconciler(t, &fakeCloud{}, c, targetKeys())
+	r.CredentialNamespace = "kubehenge-system"
+	creds, _, err := r.handedCredential(context.Background(), c, &Backups{SharedCredential: true}, "store")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.noteTargetKey(context.Background(), c, &Backups{SharedCredential: true}, creds); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(c), c); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Annotations[TargetKeyHandedAnnotation]; got == "" || got != string(creds[credentialVersion]) || !HandedTargetKey(c, "store") {
+		t.Errorf("recorded %q of %+v", got, c.Annotations)
 	}
 }
 

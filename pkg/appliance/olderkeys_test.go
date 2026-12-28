@@ -76,7 +76,7 @@ func TestAPostQuantumRecipientReplacesAnOlderRecoveryKey(t *testing.T) {
 		Target: "minio", EveryHours: 6, Keep: 3, By: "root@pam", Since: *at,
 		SpecRecipients: []string{extra.Recipient().String()},
 	}
-	if err = a.ConfigureEtcdBackups(t.Context(), &s, "AKID", "secret", passphrase); err != nil {
+	if err = a.ConfigureEtcdBackups(t.Context(), &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	requireOpensOnlyWith(t, store, specKeyOf(t, a), x)

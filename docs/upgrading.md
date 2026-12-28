@@ -140,7 +140,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node and checks again a minute later.
 
-A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once. A run that stopped because it [needs an administrator](#what-the-appliance-keeps) also starts by itself with the session of the next signed-in user with the [setup privileges](install.md#who-may-set-it-up). It waits for the nodes and busy clusters as the automatic run does. A restart of the appliance in the middle, or a later automatic run that needs an administrator, lets the next such user start it again, three times in all.
+A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once. A run that stopped because it [changes users, roles or ACLs](#what-the-appliance-keeps) also starts by itself with the session of the next signed-in user with the [setup privileges](install.md#who-may-set-it-up). It waits for the nodes and busy clusters as the automatic run does. A restart of the appliance in the middle, or a later automatic run that stops for the same reason, lets the next such user start it again, three times in all.
 
 Set to **By hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
 
@@ -162,7 +162,7 @@ The user holds four roles of its own, never Administrator:
 | `KubehengeUpgraderImages` | the image storage | writing the VM templates the release brings |
 | `KubehengeUpgraderTokens` | the group `kubehenge-tokens` | reading the module's own API tokens |
 
-It cannot change users, roles or ACLs. A release that does stops before applying and says so. It then runs with the session of the next signed-in user with the setup privileges, or with yours through **Upgrade…**.
+It cannot change users, roles or ACLs, and has no `Sys.Modify`, which Proxmox VE asks of whoever sets a VM's start order. A run that changes access or makes a management node VM, one deleted by hand for example, stops before applying and says so. A change of access then runs with the session of the next signed-in user with the setup privileges, or with yours through **Upgrade…**. A node VM needs **Upgrade…**.
 
 **Renew token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. An old token that may be another appliance's is left and named, for you to delete in Proxmox VE. Needs the same setup privileges.
 

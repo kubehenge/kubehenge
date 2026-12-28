@@ -16,6 +16,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -51,9 +52,10 @@ type sessionView struct {
 	// Namespaces are every namespace the interface creates and changes clusters in, Namespace
 	// first. Unset when not known.
 	Namespaces []string `json:"namespaces,omitempty"`
-	// SharedBackupKeys tells, for each namespace the user can read it in, whether the access key for
-	// every cluster is stored there. A namespace left out is one it could not be read in.
-	SharedBackupKeys map[string]bool `json:"sharedBackupKeys,omitempty"`
+	// CanUseTargetKeys tells whether the user may have a backup target's key put into a cluster.
+	// TargetKeys are the backup targets with a stored key. Unset when not known.
+	CanUseTargetKeys *bool           `json:"canUseTargetKeys,omitempty"`
+	TargetKeys       map[string]bool `json:"targetKeys,omitzero"`
 	// Version is the release this server runs.
 	Version string `json:"version,omitempty"`
 }
@@ -147,6 +149,11 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !challenge.TOTP && !challenge.Yubico && len(challenge.Recovery) == 0 {
+		// Recovery keys that are all used leave an empty list, none set up leave none.
+		if !challenge.WebAuthn && challenge.Recovery != nil {
+			writeError(w, http.StatusUnauthorized, "every recovery key is used. Get new ones from an administrator, or use an API token")
+			return
+		}
 		writeError(w, http.StatusUnauthorized, "security keys work only in Proxmox VE. Sign in with an API token instead")
 		return
 	}
@@ -273,31 +280,61 @@ func (s *Server) whoAmI(w http.ResponseWriter, r *http.Request, u user) {
 		create, trust := held.Has(privChange), held.Has(privKubeconfig)
 		v.CanCreate, v.CanTrust = &create, &trust
 	}
-	namespaces := v.Namespaces
-	if len(namespaces) == 0 {
-		namespaces = []string{v.Namespace}
+	if held, err := s.Accounts.Privileges(r.Context(), u.ticket, "/"); err == nil {
+		may := !slices.ContainsFunc(setupPrivileges, func(p string) bool { return !held[p] })
+		v.CanUseTargetKeys = &may
 	}
-	v.SharedBackupKeys = sharedBackupKeys(r.Context(), s.currentKube(), namespaces)
+	v.TargetKeys = s.targetKeys(r.Context())
 	writeJSON(w, http.StatusOK, v)
 }
 
-// sharedBackupKeys reads, under the user's own rights, whether each namespace holds the access key
-// the controller falls back to for a cluster without one of its own.
-func sharedBackupKeys(ctx context.Context, kube client.Client, namespaces []string) map[string]bool {
+// targetKeys tells, for each backup target with a stored key, that it has one. Nil when not known.
+func (s *Server) targetKeys(ctx context.Context) map[string]bool {
+	kube := s.currentKube()
 	if kube == nil {
 		return nil
 	}
+	names, err := s.targetNames(ctx, kube)
+	if err != nil {
+		return nil
+	}
 	found := map[string]bool{}
-	for _, ns := range namespaces {
-		err := kube.Get(ctx, client.ObjectKey{Namespace: ns, Name: provisioner.CredentialName("", "backup")}, &corev1.Secret{})
+	for _, name := range names {
+		// By name: the interface's account may not list Secrets.
+		err := kube.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(name)}, &corev1.Secret{})
 		switch {
 		case err == nil:
-			found[ns] = true
-		case apierrors.IsNotFound(err):
-			found[ns] = false
+			found[name] = true
+		case !apierrors.IsNotFound(err):
+			return nil
 		}
 	}
 	return found
+}
+
+// targetNames are the appliance's backup targets and the classes'.
+func (s *Server) targetNames(ctx context.Context, kube client.Client) ([]string, error) {
+	var names []string
+	if s.Appliance != nil {
+		if saved := s.Appliance.SavedSettings(); saved != nil {
+			for _, t := range saved.BackupTargets {
+				names = append(names, t.Name)
+			}
+		}
+	}
+	var classes clusterv1.ClusterClassList
+	if err := kube.List(ctx, &classes, client.InNamespace(s.ClassNamespace)); err != nil {
+		return nil, fmt.Errorf("listing the classes: %w", err)
+	}
+	for i := range classes.Items {
+		// A class whose targets do not read has no cluster backing up to them.
+		targets, _ := provisioner.BackupTargets(&classes.Items[i])
+		for _, t := range targets {
+			names = append(names, t.Name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }
 
 // signOutUnsaved is the code of a sign-out that holds only until a restart.

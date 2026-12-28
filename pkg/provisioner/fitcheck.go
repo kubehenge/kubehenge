@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -28,7 +29,17 @@ func (v *ClusterValidator) validateFits(ctx context.Context, reads *pveReads, ol
 	}
 	online, sites, err := reads.allowedOnline(ctx, c)
 	if err != nil {
-		_ = admitOnReadFailure(ctx, err)
+		_ = reads.admit(ctx, err)
+		return nil
+	}
+	wanted, _, _ := optionalVariable[[]string](c, allowedNodesVariable)
+	if len(wanted) == 0 && sites != nil {
+		wanted = sites.Nodes
+	}
+	// A node that is away may be the one with room. NodesLackMemory waits for the memory.
+	if slices.ContainsFunc(wanted, func(name string) bool {
+		return !slices.ContainsFunc(online, func(n Node) bool { return n.Name == name })
+	}) {
 		return nil
 	}
 	totals := make([]int64, len(online))

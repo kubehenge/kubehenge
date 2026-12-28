@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,7 +72,9 @@ type Hooks struct {
 	// they make no request to the API server that is waiting for their answer. Empty, they use Reader.
 	Classes        client.Reader
 	ClassNamespace string
-	Registrar      *Registrar
+	// CredentialNamespace is the interface's, which holds the targets' keys.
+	CredentialNamespace string
+	Registrar           *Registrar
 	// RancherKubernetes is what the Rancher release Kubehenge installs runs on.
 	RancherKubernetes KubernetesMinors
 	// Nodes is asked which Proxmox VE nodes are online for a cluster the Placer has not marked yet.
@@ -306,6 +309,16 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 		func() error { return h.checkNUMA(ctx, reads, cluster, class) },
 		func() error { return h.checkTemplateNode(cluster, class) },
 		func() error { return h.checkPlacement(ctx, reads, cluster) },
+		func() error {
+			v := &ClusterValidator{Hooks: h}
+			firewall, _ := v.validateFirewall(ctx, reads, nil, cluster)
+			err := slices.Concat(v.validateNodeNIC(ctx, nil, cluster), firewall, v.validateAllowedNodes(ctx, reads, nil, cluster),
+				v.validateVLAN(ctx, reads, nil, cluster), v.validateFits(ctx, reads, nil, cluster, class)).ToAggregate()
+			if err == nil && reads.skipped {
+				return errors.New("waits for Proxmox VE to answer before it checks the cluster")
+			}
+			return err //nolint:wrapcheck // the fields' own refusals, shown as admission words them
+		},
 		func() error { return checkStorageListed(cluster, class) },
 		func() error { return checkRanges(cluster, class) },
 		func() error { return checkVMIDRange(cluster) },
