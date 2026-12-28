@@ -94,15 +94,16 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 	if err := c.Create(ctx, annotated); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Patch(ctx, annotated, client.RawPatch(types.MergePatchType,
-		[]byte(`{"metadata":{"annotations":{"`+DeleteEtcdSnapshotsAnnotation+`":"false"}}}`))); err != nil {
+	err := c.Patch(ctx, annotated, client.RawPatch(types.MergePatchType,
+		[]byte(`{"metadata":{"annotations":{"`+DeleteEtcdSnapshotsAnnotation+`":"false"}}}`)))
+	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, name := range []string{"domain", "secret", "snapshots"} {
 		cluster := clusterOf("kubehenge-k3s", name, 1, nil)
 		cluster.ObjectMeta = metav1.ObjectMeta{Namespace: cluster.Namespace, Name: name}
-		err := c.Patch(ctx, cluster, client.RawPatch(types.MergePatchType, []byte(`{"spec":{"topology":{"controlPlane":{"replicas":3}}}}`)))
+		err = c.Patch(ctx, cluster, client.RawPatch(types.MergePatchType, []byte(`{"spec":{"topology":{"controlPlane":{"replicas":3}}}}`)))
 		if err != nil {
 			t.Errorf("a later write to %s: %v", name, err)
 		}

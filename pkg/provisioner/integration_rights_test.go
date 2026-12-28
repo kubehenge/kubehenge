@@ -23,7 +23,7 @@ import (
 func TestIntegrationRestoreIdentityReads(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()
-	if err := admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: VeleroNamespace}}); err != nil {
+	if err := admin.Create(ctx, &corev1.Namespace{Name: VeleroNamespace}); err != nil {
 		t.Fatal(err)
 	}
 	id := identityOf(IdentityRestores)

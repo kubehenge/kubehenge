@@ -186,9 +186,9 @@ var workloadIdentities = []workloadIdentity{
 		rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{veleroAPIGroup}, Resources: []string{
 				"backups", "restores", "schedules", "backupstoragelocations", "podvolumebackups", "podvolumerestores",
-				"deletebackuprequests", "downloadrequests",
+				veleroDeleteRequests, "downloadrequests",
 			}, Verbs: []string{"get", "list"}},
-			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"backups", "deletebackuprequests", "downloadrequests"}, Verbs: []string{"create"}},
+			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"backups", veleroDeleteRequests, "downloadrequests"}, Verbs: []string{"create"}},
 		},
 	},
 	{
@@ -197,7 +197,7 @@ var workloadIdentities = []workloadIdentity{
 		rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"backups", "restores", "backupstoragelocations"}, Verbs: []string{"get", "list"}},
 			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"restores"}, Verbs: []string{"create"}},
-			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"deletebackuprequests"}, Verbs: []string{"list"}},
+			{APIGroups: []string{veleroAPIGroup}, Resources: []string{veleroDeleteRequests}, Verbs: []string{"list"}},
 		},
 	},
 	{

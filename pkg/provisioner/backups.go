@@ -826,7 +826,10 @@ func (r *Reconciler) removeBackups(ctx context.Context, cluster *clusterv1.Clust
 }
 
 // veleroAPIGroup is the API group of Velero's resources.
-const veleroAPIGroup = "velero.io"
+const (
+	veleroAPIGroup       = "velero.io"
+	veleroDeleteRequests = "deletebackuprequests"
+)
 
 // removeVelero deletes Velero's resource definitions, with their resources once their finalizers
 // are taken off, which nothing would take off with Velero gone, and the velero namespace. It

@@ -50,7 +50,7 @@ type credentialTarget struct {
 }
 
 func (t *credentialTarget) logged(u user) []any {
-	attrs := []any{"user", u.ticket.Username, "credential", t.describe()}
+	attrs := []any{userKey, u.ticket.Username, "credential", t.describe()}
 	if t.cluster != nil {
 		attrs = append(attrs, "cluster", t.cluster.Namespace+"/"+t.cluster.Name)
 	}

@@ -66,15 +66,15 @@ func TestIntegrationVMInventoryRecordsAgain(t *testing.T) { //nolint:paralleltes
 		Client: controller, Reader: live, ClassNamespace: classNamespace, WorkloadPool: "kubehenge",
 		Proxmox: guests, Now: time.Now,
 	}
-	if err := inventory.Check(ctx); err != nil {
+	if err = inventory.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
 	guests["/cluster/resources?type=vm"] = "[" + guestIn(301, "later", inventoryPool) + "]"
-	if err := inventory.Check(ctx); err != nil {
+	if err = inventory.Check(ctx); err != nil {
 		t.Fatalf("looking again: %v", err)
 	}
 	cm := &corev1.ConfigMap{}
-	if err := admin.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: UnownedVMsName}, cm); err != nil {
+	if err = admin.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: UnownedVMsName}, cm); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ParseUnownedVMs(cm)

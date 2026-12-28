@@ -563,7 +563,7 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 		return err
 	}
 	out := clientcmdapi.NewConfig()
-	out.AuthInfos["user"] = clientcmdapi.NewAuthInfo()
+	out.AuthInfos[userKey] = clientcmdapi.NewAuthInfo()
 	var classes map[string]*clusterv1.ClusterClass
 	now := time.Now()
 	siteCA := ""
@@ -590,7 +590,7 @@ func (s *Server) writeHeadlampKubeconfig(ctx context.Context, kube client.Client
 		cluster.Server, cluster.CertificateAuthorityData = endpoint.server, endpoint.ca
 		out.Clusters[name] = cluster
 		kctx := clientcmdapi.NewContext()
-		kctx.Cluster, kctx.AuthInfo = name, "user"
+		kctx.Cluster, kctx.AuthInfo = name, userKey
 		if classes == nil {
 			if classes, err = s.classesByName(ctx, kube); err != nil {
 				return err
