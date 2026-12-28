@@ -636,6 +636,7 @@ func (s *Server) setupChecks(w http.ResponseWriter, r *http.Request, u user, set
 		return appliance.Findings{}, nil, false
 	}
 	s.leaveEtcdRestoreOff(settings, privs)
+	settings.KeepsSwitches(a.SavedSettings())
 	if !s.require(w, r, u, "/", runPrivileges(settings.ProxmoxHA || releasing, settings.RestoresEtcd())...) {
 		return appliance.Findings{}, nil, false
 	}

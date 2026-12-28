@@ -26,6 +26,15 @@ const (
 	proxyAuthKey  = "auth"
 )
 
+// node-site.sh's proxy.env ends at proxyEnvEnd. useProxyAuth follows it only where there are
+// credentials, so that no other node's script changes and no machine is replaced for it.
+const (
+	proxyEnvEnd  = "\nKUBEHENGE_PROXY\n"
+	useProxyAuth = `sed -i "s#://#://$(cat ` + proxyAuthFile + `)@#" "${site}/proxy.env"
+chmod 600 "${site}/proxy.env"
+`
+)
+
 // prepareNamespaces readies the namespaces the add-ons install into: their labels, then the Secrets
 // their settings refer to. It reports whether each waits for the cluster's API.
 func (r *Reconciler) prepareNamespaces(ctx context.Context, cluster *clusterv1.Cluster, proxies []*unstructured.Unstructured, addons *Addons) (bool, bool, error) {
@@ -114,11 +123,16 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 	if outside {
 		ops = apiServerProxyOps(object, spec+"/clusterConfiguration/apiServer/extraEnvs", env.auth.userinfo)
 	}
-	if !slices.ContainsFunc(listAt(object, spec+"/files"), func(f any) bool {
+	files := listAt(object, spec+"/files")
+	at := slices.IndexFunc(files, func(f any) bool {
 		m, ok := f.(map[string]any)
 		return ok && m["path"] == "/etc/kubehenge/node-site.sh"
-	}) {
+	})
+	if at < 0 {
 		return ops, nil
+	}
+	if script, ok := files[at].(map[string]any)["content"].(string); ok {
+		ops = append(ops, replaceOp(spec+"/files/"+strconv.Itoa(at)+"/content", strings.Replace(script, proxyEnvEnd, proxyEnvEnd+useProxyAuth, 1)))
 	}
 	name := cluster.Name + "-proxy-" + nameSuffix(cluster, env.auth.userinfo)
 	secret := &corev1.Secret{Namespace: cluster.Namespace, Name: name, Labels: map[string]string{clusterv1.ClusterNameLabel: cluster.Name}}
