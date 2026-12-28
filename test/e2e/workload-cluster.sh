@@ -4454,7 +4454,7 @@ if [ "${replaces_machines}" = true ]; then
             cloud_init_ended() {
                 # shellcheck disable=SC2310 # polled until cloud-init has ended; a failed attempt is tried again.
                 state=$(guest "${joining_node}" "${joining_vmid}" 'cloud-init status 2>&1 || true' 2> /dev/null | sed -n 's/^status: //p') || return 1
-                [ -n "${state}" ] && [ "${state}" != running ]
+                [ -n "${state}" ] && [ "${state}" != running ] && [ "${state}" != 'not started' ]
             }
             until_true 900 "a new control-plane machine" found_joining
             until_true 900 "${joining}'s address" found_address
