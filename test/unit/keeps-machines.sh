@@ -59,5 +59,11 @@ if sh "${script}" v0 2> /dev/null; then
     failures=$((failures + 1))
 fi
 
+# The repository's own files, so that a pattern which no longer matches them fails here.
+if [ "$(cd "$(dirname "${script}")" && sh "${script}" HEAD)" != true ]; then
+    echo "FAIL: the repository's own files were not read"
+    failures=$((failures + 1))
+fi
+
 [ "${failures}" -eq 0 ]
 echo "keeps-machines: passed"

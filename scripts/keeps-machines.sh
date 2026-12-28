@@ -38,6 +38,6 @@ inputs() {
         printf '%s %s\n' "${provider}" "${minor}"
     done
 }
-before=$(inputs "${since}")
 now=$(inputs HEAD)
+before=$(inputs "${since}") || exit 0
 [ "${before}" != "${now}" ] || echo true

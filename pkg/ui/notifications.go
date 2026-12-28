@@ -557,7 +557,7 @@ func (s *Server) findHeldRelease(ctx context.Context, found *notifyFound) {
 	if v := up.held(ix, settings); v != "" {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyUpgradeRebuildsKey, Severity: notify.Warning, Title: "Kubehenge " + v + " is waiting",
-			Text: "It rebuilds cluster machines. Upgrade in Administration when that suits you.", Link: s.notifyLink("/administration"),
+			Text: "Upgrading to " + v + " may rebuild cluster machines, so it waits. Upgrade in Administration when that suits you.", Link: s.notifyLink("/administration"),
 		})
 	}
 }

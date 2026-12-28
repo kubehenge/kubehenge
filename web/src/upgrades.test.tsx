@@ -51,7 +51,7 @@ describe("appliance upgrades", () => {
     await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 4, timeZone: "Asia/Tokyo" }));
   });
 
-  it("says a release waits because it rebuilds machines", async () => {
+  it("says a release waits because it may rebuild machines", async () => {
     fakeServer({
       "GET /api/appliance/upgrades": {
         body: {
@@ -64,7 +64,9 @@ describe("appliance upgrades", () => {
       },
     });
     render(<ApplianceUpgrades />);
-    await expect(screen.findByText("0.1.4 rebuilds machines, so it waits.")).resolves.toBeInTheDocument();
+    await expect(
+      screen.findByText("Upgrading to 0.1.4 may rebuild cluster machines, so it waits."),
+    ).resolves.toBeInTheDocument();
   });
 
   it("offers the automatic upgrades during set-up with the default filled in", async () => {
