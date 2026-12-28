@@ -63,6 +63,13 @@ GET "https://github.com/siderolabs/talos/releases/download/v1/talosctl-linux-amd
 check "an image pull answered 503 by quay.io" outage 'Error: pulling image
 GET https://quay.io/v2/x/manifests/latest: unexpected status code 503 Service Unavailable'
 
+check "a chart fetch whose download host broke the TLS connection" outage 'Error: Error locating chart
+Unable to locate chart
+oci://quay.io/jetstack/charts/cert-manager@sha256:dbc23aaa:
+failed to perform "Fetch" on source: Get
+"https://cdn01.quay.io/quayio-production-s3/sha256/a3/a37cabcc":
+remote error: tls: internal error'
+
 check "an image pull that timed out reaching Docker Hub" outage 'Warning  Failed  pod/istiod-1  Failed to pull image "docker.io/istio/pilot:1.32.0": Head "https://registry-1.docker.io/v2/istio/pilot/manifests/1.32.0": dial tcp 98.86.33.17:443: i/o timeout
 FAIL: timed out: istiod available'
 check "an image pull of an image that does not exist" test 'Warning  Failed  pod/istiod-1  Failed to pull image "docker.io/istio/nope:1": rpc error: manifest unknown: not found
