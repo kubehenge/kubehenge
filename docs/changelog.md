@@ -8,7 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Before you upgrade
 
-- Applying the management cluster replaces control planes of clusters without CIS or `restricted`. It starts on **Upgrade…**, or a sign-in with [setup rights](install.md#who-may-set-it-up) if no passphrase holds it.
+- The management upgrade replaces control planes of clusters without CIS or `restricted`. It starts on **Upgrade…**, or once someone with [setup rights](install.md#who-may-set-it-up) signs in and no passphrase is needed.
 - If Setup has a proxy with a password, clusters without a proxy of their own now use it, which replaces all their machines.
 - Replacing goes one machine at a time and needs [spare addresses](install.md#network-and-addresses). To choose when, pause a cluster before you upgrade Kubehenge (**More**, **Pause**).
 - A cluster with no Pod Security level set now allows every pod, where `baseline` refused privileged and host-access pods. CIS clusters stay `restricted`.
