@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimev1 "sigs.k8s.io/cluster-api/api/runtime/v1beta2"
 	capiadmission "sigs.k8s.io/cluster-api/core/webhooks/admission"
@@ -42,6 +43,9 @@ const AllowDeletionAnnotation = "kubehenge.dev/allow-deletion"
 // DeletionStatusAnnotation holds what a cluster being deleted waits for, as a JSON DeletionStatus,
 // for kubectl and the interface alike.
 const DeletionStatusAnnotation = "kubehenge.dev/deletion-status"
+
+// PausedDeletion starts the reason of a deletion that waits because its cluster is paused.
+const PausedDeletion = "the cluster is paused"
 
 // DeletionStalledCondition on a Cluster says that its deletion has waited longer than it should.
 const DeletionStalledCondition = "DeletionStalled"
@@ -286,7 +290,14 @@ func beforeDeleteWaits(c *clusterv1.Cluster) bool {
 func (r *Reconciler) deletionStatus(cluster *clusterv1.Cluster, objects []*unstructured.Unstructured, removeErr error) DeletionStatus {
 	before := DeletionStatusOf(cluster)
 	st := DeletionStatus{Waiting: waitsOf(objects), Abandoned: before.Abandoned, LeftBehind: before.LeftBehind}
+	stopped := paused(cluster) && controllerutil.ContainsFinalizer(cluster, clusterv1.ClusterFinalizer)
+	if stopped {
+		st.Waiting = append([]DeletionWait{pausedWait(cluster)}, st.Waiting...)
+	}
 	if beforeDeleteWaits(cluster) {
+		st.MayLeave = append(st.MayLeave, "Rancher registration")
+	}
+	if beforeDeleteWaits(cluster) && !stopped {
 		// Kubehenge's hook is the one that holds a deletion: until the cluster has left Rancher.
 		reason := "leaving Rancher"
 		if c := meta.FindStatusCondition(cluster.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition); c != nil &&
@@ -294,7 +305,6 @@ func (r *Reconciler) deletionStatus(cluster *clusterv1.Cluster, objects []*unstr
 			reason = shorten(strings.Join(strings.Fields(c.Message), " "), deletionReasonMax)
 		}
 		st.Waiting = append([]DeletionWait{{Kind: "Hook", Name: "BeforeClusterDelete", Reason: reason}}, st.Waiting...)
-		st.MayLeave = append(st.MayLeave, "Rancher registration")
 	}
 	if removeErr != nil {
 		st.MayLeave = append(st.MayLeave, "the volume owner VM with the cluster's volumes")
@@ -321,6 +331,22 @@ func (r *Reconciler) deletionStatus(cluster *clusterv1.Cluster, objects []*unstr
 		}
 	}
 	return st
+}
+
+// pausedWait is what a paused cluster's deletion waits on, with the commands that resume it.
+func pausedWait(c *clusterv1.Cluster) DeletionWait {
+	kubectl := "kubectl --namespace " + c.Namespace + " "
+	var resume []string
+	if ptr.Deref(c.Spec.Paused, false) {
+		resume = append(resume, kubectl+"patch cluster "+c.Name+` --type merge --patch '{"spec":{"paused":false}}'`)
+	}
+	if _, annotated := c.Annotations[clusterv1.PausedAnnotation]; annotated {
+		resume = append(resume, kubectl+"annotate cluster "+c.Name+" "+clusterv1.PausedAnnotation+"-")
+	}
+	return DeletionWait{
+		Kind: clusterv1.ClusterKind, Name: c.Name, Finalizers: []string{clusterv1.ClusterFinalizer},
+		Reason: PausedDeletion + ", so Cluster API deletes nothing. Resume it with: " + strings.Join(resume, " and "),
+	}
 }
 
 // recordDeletion writes a deletion's status on the Cluster when it changed.

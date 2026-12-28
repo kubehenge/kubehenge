@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,8 @@ type waitAPI struct {
 	reads  int
 	// gone is how many list reads still hold the cluster.
 	gone int
+	// held is what those list reads hold, clusterReady unless set.
+	held string
 }
 
 const (
@@ -55,7 +58,7 @@ func (a *waitAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.reads++
 		if a.gone > 0 {
 			a.gone--
-			_, _ = fmt.Fprint(w, `[`+clusterReady+`]`)
+			_, _ = fmt.Fprint(w, `[`+cmp.Or(a.held, clusterReady)+`]`)
 			return
 		}
 		_, _ = fmt.Fprint(w, `[]`)
@@ -141,6 +144,15 @@ func TestClusterDeleteWaitsUntilTheClusterIsGone(t *testing.T) {
 	out, errOut, err := runWait(t, api, "delete", "web", "--yes", "-n", "clusters")
 	if err != nil || !strings.Contains(out, "deleting") || !strings.Contains(errOut, "gone") {
 		t.Errorf("delete = %q, %q, %v", out, errOut, err)
+	}
+}
+
+func TestClusterWaitDeletedSaysThatAPausedClusterWaits(t *testing.T) {
+	t.Parallel()
+	paused := `{"namespace":"clusters","name":"web","phase":"Deleting","deleting":true,"deletion":{"waiting":[{"kind":"Cluster","name":"web","reason":"the cluster is paused, so nothing is deleted"}]}}`
+	_, errOut, err := runWait(t, &waitAPI{states: []string{paused}, held: paused, gone: 1}, "wait", "web", "--for", "deleted", "-n", "clusters")
+	if err != nil || !strings.Contains(errOut, "cluster web: Deleting, paused\n") || !strings.Contains(errOut, "so nothing is deleted") {
+		t.Errorf("wait = %q, %v", errOut, err)
 	}
 }
 
