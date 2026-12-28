@@ -86,7 +86,19 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 	}
 	checked(true)
 
-	for _, name := range []string{"domain", "secret"} {
+	// Only the spec's changes and the listed annotations reach the webhook, so this one is stored as
+	// written.
+	annotated := clusterOf("kubehenge-k3s", "snapshots", 3, nil)
+	annotated.Annotations = map[string]string{}
+	if err := c.Create(ctx, annotated); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Patch(ctx, annotated, client.RawPatch(types.MergePatchType,
+		[]byte(`{"metadata":{"annotations":{"`+DeleteEtcdSnapshotsAnnotation+`":"false"}}}`))); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"domain", "secret", "snapshots"} {
 		cluster := clusterOf("kubehenge-k3s", name, 1, nil)
 		cluster.ObjectMeta = metav1.ObjectMeta{Namespace: cluster.Namespace, Name: name}
 		err := c.Patch(ctx, cluster, client.RawPatch(types.MergePatchType, []byte(`{"spec":{"topology":{"controlPlane":{"replicas":3}}}}`)))
@@ -96,8 +108,8 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 	}
 	// A value that comes now is still refused.
 	err := c.Patch(ctx, clusterOf("kubehenge-k3s", "domain", 1, nil), client.RawPatch(types.MergePatchType,
-		[]byte(`{"spec":{"topology":{"variables":[{"name":"certificates","value":{"enabled":true,"issuer":"ca","domain":"büro.example"}}]}}}`)))
-	if err == nil || !strings.Contains(err.Error(), "punycode") {
-		t.Errorf("a new domain: %v, want it refused", err)
+		[]byte(`{"metadata":{"annotations":{"`+DeleteEtcdSnapshotsAnnotation+`":"no"}},"spec":{"topology":{"controlPlane":{"replicas":5}}}}`)))
+	if err == nil || !strings.Contains(err.Error(), DeleteEtcdSnapshotsAnnotation) {
+		t.Errorf("a new value of the annotation: %v, want it refused", err)
 	}
 }
