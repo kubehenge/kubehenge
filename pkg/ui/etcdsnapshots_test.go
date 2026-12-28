@@ -389,6 +389,7 @@ func TestDownloadEtcdSnapshot(t *testing.T) {
 // pauses halfway, and breaks there when told to.
 type boundStore struct {
 	*uiStore
+
 	pause  time.Duration
 	breaks bool
 }
@@ -432,7 +433,7 @@ func (r *boundReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (r *boundReader) Close() error { return nil }
+func (*boundReader) Close() error { return nil }
 
 func TestDownloadEtcdSnapshotOverHTTP(t *testing.T) {
 	t.Parallel()
@@ -458,7 +459,7 @@ func TestDownloadEtcdSnapshotOverHTTP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: b.cookie})
+			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: b.cookie, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			res, err := srv.Client().Do(req)
 			if err != nil {
 				if !broken {

@@ -25,7 +25,10 @@ func TestDeletingAPausedClusterResumesItOnceTheDeleteIsAccepted(t *testing.T) {
 	pausedAtDelete := false
 	h.server.setKube(interceptor.NewClient(admitted, interceptor.Funcs{
 		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
-			was := storedCluster(t, h, "one")
+			was := &clusterv1.Cluster{}
+			if err := c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "one"}, was); err != nil {
+				return err
+			}
 			pausedAtDelete = was.Spec.Paused != nil && *was.Spec.Paused
 			return c.Delete(ctx, obj, opts...)
 		},
