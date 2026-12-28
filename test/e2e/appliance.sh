@@ -161,7 +161,7 @@ cli() {
     shift
     cli_ok=true
     {
-        pct exec "${ctid}" -- kubehenge login https://127.0.0.1 --ca /etc/kubehenge/tls.crt \
+        pct exec "${ctid}" -- kubehenge login https://127.0.0.1 --ca "${cli_ca:-/etc/kubehenge/tls.crt}" \
             --user "${who}" --password-file /root/e2e-password &&
             pct exec "${ctid}" -- kubehenge appliance "$@"
     } > "${work}/cli" 2>&1 < /dev/null || cli_ok=false
@@ -290,7 +290,7 @@ s3_key=e2e$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
 s3_secret=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 # Anyone may read the releases bucket, as anyone may download a published release.
 jq -n --arg k "${s3_key}" --arg s "${s3_secret}" '{identities: [
-    {name: "e2e", credentials: [{accessKey: $k, secretKey: $s}], actions: ["Admin", "Read", "Write", "List", "Tagging"]},
+    {name: "e2e", credentials: [{accessKey: $k, secretKey: $s}, {accessKey: ($k + "next"), secretKey: ($s + "next")}], actions: ["Admin", "Read", "Write", "List", "Tagging"]},
     {name: "anonymous", actions: ["Read:releases"]}]}' > "${work}/s3/s3.json"
 seaweedfs_server "${work}" 8333 "${work}/s3/s3.json" "${work}/s3/tls.crt" "${work}/s3/tls.key"
 s3_pid=$!
@@ -1197,6 +1197,9 @@ esac
 # through the module. The others keep it, which takes it out of the module's state.
 remove_backups=false
 [ -z "${KUBEHENGE_E2E_RECREATE:-}" ] || remove_backups=true
+
+# shellcheck source=appliance-care.sh
+. "${here}/appliance-care.sh"
 
 sign_in "${work}/admin.jar" "${admin}"
 admin_csrf=${csrf}
