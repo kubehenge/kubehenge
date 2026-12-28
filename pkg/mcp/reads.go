@@ -175,7 +175,7 @@ var reads = map[string][]view{
 			spec: "answers ~error nodes[name ready ~message kubelet os] controllers[namespace name ready wanted] " +
 				"proxmox{ok ~error blind tokens[name problem ~message] unreachable[node reason] noQuorum checked} " +
 				"etcd{healthy members} unowned{checked vms[vmid name node pool]} backupWarning " +
-				"backups{where last ~error sameHost} slowStorage proxmoxNote verdict",
+				"backups{where last ~error sameHost} specsUnstored{clusters ~reason since} slowStorage proxmoxNote verdict",
 		},
 		{
 			name: "upgrades", path: "/api/appliance/upgrades",
@@ -189,7 +189,8 @@ var reads = map[string][]view{
 		},
 		{
 			name: "backups", path: "/api/appliance/etcd-backups",
-			spec: "last next ~error failed taking warning exportDue exportedAt summary{where last ~error sameHost}",
+			spec: "last next ~error failed taking warning exportDue exportedAt summary{where last ~error sameHost} " +
+				"specsUnstored{clusters ~reason since}",
 		},
 		{name: "notifications", path: "/api/notifications", wrap: "notifications", spec: "notifications[kind at ~title ~error]"},
 		{
