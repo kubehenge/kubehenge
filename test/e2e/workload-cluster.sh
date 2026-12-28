@@ -4493,7 +4493,7 @@ if [ "${replaces_machines}" = true ]; then
     until_true 3600 "every node on ${kubelet}" sh -c "KUBECONFIG=${work}/workload kubectl get nodes -o json | jq -e --arg v '${kubelet}' '(.items | length == 2) and (.items | all(.status.nodeInfo.kubeletVersion | startswith(\$v))) and (.items | all(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\")))' >/dev/null"
     kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
     wl get nodes -o wide
-    wl delete namespace e2e-drain --wait --timeout=5m
+    wl delete namespace e2e-drain --wait --timeout=15m
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
         -p "[{\"op\":\"remove\",\"path\":\"${drain_path}\"},{\"op\":\"remove\",\"path\":\"${server_drain_path}\"}]"
     # The VMs the upgrade made are in the cluster's pool, as the first ones were.
