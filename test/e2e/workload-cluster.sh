@@ -349,8 +349,14 @@ worker_calm() {
     [ -n "${worker_machines}" ] || return 1
     on_machines "${worker_machines}" "awk '/^some/ { split(\$2, a, \"=\"); exit a[2] >= 10 }' /proc/pressure/cpu"
 }
-# vm_cpuunits <set|restore>: sets each of the cluster's VMs to the highest CPU weight, keeping its
-# earlier one in a file ("node vmid weight" lines, weight empty when unset), or puts that back.
+# vm_weigh <node> <vmid>: sets the VM to the highest CPU weight and records its earlier one.
+vm_weigh() {
+    before=$(pve_get "nodes/$1/qemu/$2/config" | jq -r '.data.cpuunits // ""')
+    printf '%s %s %s\n' "$1" "$2" "${before}" >> "${work}/cpuunits"
+    pve -X PUT -d cpuunits=10000 "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/$1/qemu/$2/config" > /dev/null
+}
+# vm_cpuunits <set|restore>: sets each VM of the cluster and the management cluster to the highest CPU
+# weight, keeping its earlier one in a file ("node vmid weight" lines, weight empty when unset), or puts that back.
 vm_cpuunits() {
     if [ "$1" = set ]; then
         for m in $(kubectl -n "${ns}" get machines -o jsonpath='{.items[*].metadata.name}'); do
@@ -358,10 +364,19 @@ vm_cpuunits() {
             pm_node=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.status.proxmoxNode}')
             pm_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.spec.virtualMachineID}')
             [ -n "${pm_node}" ] && [ -n "${pm_vmid}" ] || fail "Machine ${m} has no VM to weigh"
-            before=$(pve_get "nodes/${pm_node}/qemu/${pm_vmid}/config" | jq -r '.data.cpuunits // ""')
-            printf '%s %s %s\n' "${pm_node}" "${pm_vmid}" "${before}" >> "${work}/cpuunits"
-            pve -X PUT -d cpuunits=10000 "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${pm_node}/qemu/${pm_vmid}/config" > /dev/null
+            vm_weigh "${pm_node}" "${pm_vmid}"
         done
+        # A management node's VM has its name and SMBIOS UUID. One on another host matches nothing.
+        all_vms=$(pve_get "cluster/resources?type=vm")
+        mgmt_nodes=$(kubectl get nodes -o json | jq -r '.items[] | "\(.metadata.name) \(.status.nodeInfo.systemUUID | ascii_downcase)"')
+        while read -r mgmt_name mgmt_uuid; do
+            for vm in $(printf '%s' "${all_vms}" | jq -r --arg n "${mgmt_name}" '.data[] | select(.type == "qemu" and .name == $n) | "\(.node)/\(.vmid)"'); do
+                smbios=$(pve_get "nodes/${vm%/*}/qemu/${vm#*/}/config" | jq -r '.data.smbios1 // "" | ascii_downcase')
+                case "${smbios}" in *"uuid=${mgmt_uuid}"*) vm_weigh "${vm%/*}" "${vm#*/}" ;; *) ;; esac
+            done
+        done << EOF
+${mgmt_nodes}
+EOF
         return 0
     fi
     [ -f "${work}/cpuunits" ] || return 0

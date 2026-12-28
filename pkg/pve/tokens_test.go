@@ -2,11 +2,8 @@ package pve
 
 import (
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -44,14 +41,7 @@ func TestOwnTokens(t *testing.T) {
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := newAccountsFor(t, srv)
 	ticket := &Ticket{Username: "web@pve", Ticket: "PVE:web@pve:1", CSRF: "csrf"}
 
 	got, err := a.ListTokens(t.Context(), ticket, "web@pve")
@@ -68,7 +58,7 @@ func TestOwnTokens(t *testing.T) {
 	}
 	wantCalls := []string{
 		"GET /api2/json/access/users/web@pve/token",
-		"POST /api2/json/access/users/web@pve/token/ci true 1800000000 pipeline",
+		"POST /api2/json/access/users/web@pve/token/ci 1 1800000000 pipeline",
 		"DELETE /api2/json/access/users/web@pve/token/ci   ",
 	}
 	if !reflect.DeepEqual(calls, wantCalls) {

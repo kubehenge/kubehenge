@@ -2,13 +2,10 @@ package pve
 
 import (
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -93,15 +90,7 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
+	return newAccountsFor(t, srv)
 }
 
 // listOrAccept answers the calls that only list or are accepted as they are: a token deleting
@@ -256,19 +245,6 @@ func TestRevokeToken(t *testing.T) {
 	}
 }
 
-func newAccountsFor(t *testing.T, srv *httptest.Server) *Accounts {
-	t.Helper()
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
-}
-
 // A token that is gone is refused as unauthenticated, which counts as revoked. A refusal of
 // privileges does not.
 func TestRevokeTokenAlreadyGone(t *testing.T) {
@@ -311,14 +287,7 @@ func TestCreateOwnToken(t *testing.T) {
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := newAccountsFor(t, srv)
 	if got, err := a.CreateOwnToken(t.Context(), "web@pve", "pa55word", "cluster", "c"); err != nil || got != "5ec2e7" {
 		t.Fatalf("CreateOwnToken = %q, %v", got, err)
 	}

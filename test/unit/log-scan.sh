@@ -59,6 +59,8 @@ run "a panic another lane allows" fail 'other.sh | m:* | log: panic: boom | on p
 log='2026-01-01T00:00:00Z E0101 00:00:00.000000 1 main.go:1] "Lost connection"'
 run "an outside component's error" report
 run "an outside component's error the lane allows" pass 'lane.sh | m:* | log: .*Lost connection | on purpose'
+log='2026-01-01T00:00:00Z E0101 00:00:00.000000 1 main.go:1] "GRPC error" err="zone must be provided"'
+run "a capacity request for a node without its zone" fail
 kubehenge_pods=$(printf '%s' "${pods}" | sed 's/"namespace":"ns"/"namespace":"kubehenge-system"/')
 outside_pods=${pods}
 pods=${kubehenge_pods}
