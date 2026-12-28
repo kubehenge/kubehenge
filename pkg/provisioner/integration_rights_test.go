@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
@@ -64,5 +65,25 @@ func TestIntegrationInterfaceReadsAutoscaler(t *testing.T) { //nolint:parallelte
 	key := client.ObjectKey{Namespace: DefaultAutoscalerNamespace, Name: "clusters-one"}
 	if err := ui.Get(context.Background(), key, &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
 		t.Errorf("reading an autoscaler's Deployment: %v", err)
+	}
+}
+
+// TestIntegrationInterfaceReadsControlPlanes holds the interface's account to the control plane of
+// every distribution, in a namespace it does not manage too: it shows such a cluster's health.
+func TestIntegrationInterfaceReadsControlPlanes(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
+	cfg, admin := startAPIConfig(t)
+	ui, err := client.New(interfaceAccount(cfg), client.Options{Scheme: admin.Scheme()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, version := range map[string]string{
+		"KubeadmControlPlane": "v1beta2", "RKE2ControlPlane": "v1beta2",
+		"KThreesControlPlane": "v1beta2", "TalosControlPlane": "v1alpha3",
+	} {
+		cp := &unstructured.Unstructured{}
+		cp.SetGroupVersionKind(schema.GroupVersionKind{Group: "controlplane.cluster.x-k8s.io", Version: version, Kind: kind})
+		if err := ui.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "one"}, cp); !apierrors.IsNotFound(err) {
+			t.Errorf("reading a %s: %v", kind, err)
+		}
 	}
 }

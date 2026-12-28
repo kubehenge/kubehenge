@@ -102,7 +102,7 @@ rules:
     resources: [machinedeployments, machinehealthchecks]
     verbs: [get, list]
   - apiGroups: [controlplane.cluster.x-k8s.io]
-    resources: [kubeadmcontrolplanes, rke2controlplanes, kthreescontrolplanes]
+    resources: [kubeadmcontrolplanes, rke2controlplanes, kthreescontrolplanes, taloscontrolplanes]
     verbs: [get]
   - apiGroups: [addons.cluster.x-k8s.io]
     resources: [helmreleaseproxies]
