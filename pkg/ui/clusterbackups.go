@@ -40,8 +40,7 @@ const (
 	// veleroTimeout bounds each request to a workload cluster's API, so that a cluster that does
 	// not answer holds up the view for no longer.
 	veleroTimeout = 10 * time.Second
-	// veleroListLimit bounds what one list reads: with a backup a day kept a week, far more than
-	// a cluster holds.
+	// veleroListLimit is one page of a list. Backups are read to the last page.
 	veleroListLimit = 500
 	// requestedBy on a backup, restore or deletion names the Proxmox VE user who asked for it.
 	requestedBy = "kubehenge.dev/requested-by"
@@ -302,16 +301,32 @@ func readBackupRuns(ctx context.Context, v dynamic.Interface) (*unstructured.Uns
 	case err != nil:
 		return nil, nil, fmt.Errorf("reading the schedule: %w", err)
 	}
-	backups, err := v.Resource(veleroBackups).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+	backups, err := listBackups(ctx, v)
 	if err != nil {
 		return nil, nil, fmt.Errorf("listing the backups: %w", err)
 	}
-	out := make([]backupView, 0, len(backups.Items))
-	for i := range backups.Items {
-		out = append(out, backupOf(&backups.Items[i]))
+	out := make([]backupView, 0, len(backups))
+	for i := range backups {
+		out = append(out, backupOf(&backups[i]))
 	}
 	slices.SortFunc(out, func(a, b backupView) int { return newest(a.Started, b.Started, a.Name, b.Name) })
 	return schedule, out, nil
+}
+
+// listBackups reads every backup. The API lists them by name, so one page alone holds the oldest.
+func listBackups(ctx context.Context, v dynamic.Interface) ([]unstructured.Unstructured, error) {
+	var all []unstructured.Unstructured
+	opts := metav1.ListOptions{Limit: veleroListLimit}
+	for {
+		page, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).List(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page.Items...)
+		if opts.Continue = page.GetContinue(); opts.Continue == "" {
+			return all, nil
+		}
+	}
 }
 
 // newest orders the newest first, then by name. One not yet started goes first.
@@ -527,12 +542,12 @@ func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
-	backups, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+	backups, err := listBackups(ctx, v)
 	if err != nil {
 		s.veleroError(w, r, c, err)
 		return
 	}
-	if name := unfinished(backups.Items, veleroDeleting); name != "" {
+	if name := unfinished(backups, veleroDeleting); name != "" {
 		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is still running. Back up again once it has finished", name))
 		return
 	}
