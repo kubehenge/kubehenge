@@ -4,6 +4,111 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-31
+
+### Before you upgrade
+
+- Applying the management cluster replaces control planes in every cluster neither CIS nor `restricted`. The apply starts at an administrator's next session, or by **Upgrade…** in Administration.
+- Every machine of a kubeadm, RKE2 or k3s cluster is replaced if it uses a proxy, a site CA, trusted CAs or registry mirrors. The management proxy counts too.
+- Clusters that take a management proxy with a password now use it, which also replaces their machines. Talos clusters are among them.
+- Clusters roll one machine at a time in each control plane and pool, and need [spare addresses](install.md#network-and-addresses). To choose when, pause them before you upgrade Kubehenge (**More**, **Pause**).
+- Clusters with no Pod Security level set now allow every pod, not `baseline`. A CIS cluster stays `restricted`.
+- To keep `baseline`, set it before you upgrade Kubehenge. The 0.7.2 interface saves nothing for a cluster already on it, so use `kubectl` on the management cluster.
+- Command: `kubectl -n <ns> patch cluster <name> --type=json -p '[{"op":"add","path":"/spec/topology/variables/-","value":{"name":"podSecurity","value":{"admission":"baseline"}}}]'`.
+- **Key for etcd snapshots** is gone. Store each backup target's key again with **Edit** on the target, or etcd snapshots without a key of their own stop.
+- Then delete the Secret `kubehenge-backup` in Kubehenge's namespace. It still holds a live key.
+- Everyone is signed out once, and later upgrades keep sign-ins. A rollback asks for a new sign-in.
+- etcd restores, Headlamp sign-in, actions and app catalogue switch on, also where you had switched them off. Switch off what you do not want.
+- The appliance now installs patch releases that rebuild no cluster machine by itself, at 03:00 UTC, unless you saved another choice under Automatic upgrades.
+- A saved choice of minor releases installs this release by itself. From then on it installs patch releases only, and a new minor release waits for a click.
+- Argo CD gets its local `admin` on clusters without an identity provider, and k3s opens the ports of `LoadBalancer` Services that its firewall kept closed.
+- Automatic upgrades' user gets `Sys.Modify` on `/`, which also [changes datacenter settings](upgrading.md#what-the-appliance-keeps). The controller gets `SDN.Audit` on workload VNets.
+- From 0.7.1 or older, also read **Before you upgrade** of each release you skip.
+
+### Highlights
+
+- **AI assistants:** connect one over MCP. It works within your Proxmox VE rights, and you approve or refuse its changes.
+- **Lost Secrets:** a cluster that lost a Secret of its spec gets it back with **Restore Secrets…** or `kubehenge cluster restore-secrets`.
+- **Fewer chores:** browser sign-ins survive upgrades, and an appliance that was off for over 30 days reconnects by itself.
+- **Less setting up:** Git over SSH needs no host keys first, and new RKE2 and k3s patches work at once.
+- **Your own computer:** the `kubehenge` command line now comes for Linux on arm64, Windows and macOS.
+
+### Added
+
+- AI assistants connect over MCP from one prompt or with an API key, and act within your Proxmox VE rights and your switches. See [AI assistants](assistants.md).
+- An assistant asks you in the chat when a decision is missing. You approve or refuse its changes, with what each does, in the interface or with `kubehenge approve`.
+- Stop an assistant at once, remove it with **Remove** or `kubehenge mcp remove`, or mark a cluster [read only for assistants](assistants.md#keep-one-cluster-read-only).
+- An assistant can search logs and read a cluster's settings, with secrets left out. The appliance's own reads still work while the management cluster is down.
+- An assistant can create a cluster from an exported spec and set up backup target keys and etcd backups. You enter keys on the approval card, never in the chat.
+- **Restore Secrets…** and `kubehenge cluster restore-secrets` put back empty or damaged Secrets of a cluster's spec. They need only the right to manage the cluster.
+- The command line for your own computer comes with checksums, an SBOM and attestations.
+- **etcd snapshots:** download the snapshot key, or run `kubehenge appliance etcd-backups key`. Download it again after you change the target.
+- **Backups:** `backups.sharedCredential` and `kubehenge appliance target-key` give a cluster the target's key through kubectl, GitOps and the command line.
+- **Backup targets:** two settings allow a store that cannot take SSE-C or only speaks http. Both are off by default and strongly advised against.
+- Notification mail can go to a server without STARTTLS by ticking **Allow unencrypted**. It is off by default and strongly discouraged.
+- **Search** finds a machine by name, address or VM ID, and a Proxmox VE node by name. A cluster's **More** menu has **Clone…**.
+
+### Changed
+
+- New clusters allow privileged and host-access pods. Stricter Pod Security is chosen per cluster, and `kubectl` warns only at the level the cluster enforces.
+- **Sign-in:** a browser sign-in lasts while in use, ending after 8 hours unused or 30 days in all. Administration shows both, and [you can change them](install.md#sign-in).
+- **Failed sign-ins:** repeated ones wait 1 s to one minute, not up to 15 minutes. The wait of a whole address spares people who have signed in from there.
+- **API tokens:** a new one has your own rights and shows its expiry date. Choose **Own rights**, or `--same-privileges=false`, for one that starts with none.
+- **CIS hardening:** it can be switched off again, which rebuilds every machine. A script that sends `cis: false` to the interface's API now gives the cluster's name in `confirm`.
+- **GitOps:** an SSH repository's host keys are read on first use if you give none. A changed key is named, and taken with **Trust new key** or `cluster gitops trust-host-key`.
+- **Argo CD:** the local `admin` of a cluster without an identity provider signs in with a [generated password](clusters.md#argo-cd-and-flux-interfaces).
+- **RKE2 and k3s:** a new patch release is checked and pinned on first use, and stays in use after an upgrade ([how](upgrading.md#releases-kubehenge-does-not-pin)).
+- **Upgrading Kubehenge:** the appliance now upgrades from a release list older than 14 days, automatically too, and warns with its date.
+- **Management upgrades:** a release that changes Proxmox VE roles upgrades the management cluster at an administrator's next session, with no button to press.
+- **Restored appliances:** the next administrator to sign in turns automatic upgrades back on. A required passphrase is still asked for.
+- **etcd restores:** without `VM.GuestAgent.Unrestricted` on `/`, set-up and upgrades still work. Restores stay off until someone who holds it applies.
+- **SDN:** a VNet saved but not applied, and a cluster spanning nodes in a simple zone, are refused. So is a VLAN tag on a tagged VNet or a node MTU above its zone's.
+- **Export:** the appliance's export offers a generated passphrase, ready to copy. `kubehenge appliance export` prints one on standard error when given none.
+- The management cluster and new Talos templates move to Talos 1.14.9, and the k3s Cluster API provider to 0.6.0.
+- **Local releases:** a release archive needs no `--sha256` when the release's `SHA256SUMS` file is beside it.
+- **Activity:** long and free-text values are behind **Show**, only secrets are hidden, and values show only to those who may read the cluster's settings.
+- **Health:** workload problems and their alerts have a group of their own and do not degrade the cluster. The fleet table warns of a cluster without backups.
+- **New clusters:** they start on Talos, marked as recommended. **Confirm** names each **Edit** button, shows the node OS and load balancer, and asks once for a missing access key.
+- **Upgrade review:** it shows the last backup and health problems, and names pods that stricter Pod Security would refuse. `kubectl` and the command line warn too.
+- **Restores:** the namespaces the cluster has now are checkboxes, with the backup's item count. The command palette restores the newest backup.
+- **Interface:** faults and certificate refusals read the same everywhere. Buttons that are off say why, and a risk tick box names what you accept.
+
+### Fixed
+
+- **Proxy:** a proxy that needs a user name and password now reaches the clusters' nodes and add-ons. Setup says how many clusters replace their nodes before it saves a change.
+- **Appliance:** Debian security updates use the proxy saved in Setup, with its exceptions and certificate. Where they never installed, saving a proxy installs them.
+- **Reconnecting:** an appliance off for over 30 days reaches its management cluster again by itself. With a required passphrase, press **Reconnect…**.
+- **Certificates:** a later certificate error no longer locks you out of the interface or Headlamp, after one visit to the upgraded interface with a valid certificate.
+- **Headlamp:** it takes changes and exec behind a reverse proxy that rewrites `Host`, at the public address.
+- **Sign-in:** a cancelled or refused sign-in at the identity provider says so, and a Proxmox VE outage no longer counts as a failed sign-in.
+- **Sign-in:** `kubehenge login` and the sign-in page say what to do for a second factor they cannot take. A sign-out on a full disk is saved once there is space.
+- **Sessions:** an ended session leaves the page behind the sign-in as it was. A late answer is no longer kept after you sign out or in.
+- **Cluster specs:** restoring one can create its Secrets, keeps log output credentials, and names each Secret it cannot open before asking to go on.
+- **Cluster specs:** a labelled Secret is kept whatever its name ends with. A Secret lost by accident stays in the stored spec until it is back or removed through Kubehenge.
+- **Cluster specs:** a spec of an earlier cluster of the same name can be restored after one confirmation. `--without-secrets` is deprecated.
+- **Lost Secrets:** the cluster reads as Degraded, with a warning that names each missing Secret.
+- **Backups:** the management backups say when and why a cluster's spec cannot be stored in the backup target.
+- **Proxmox VE HA:** a change that fails now shows on the cluster and the **Health** page.
+- **Management cluster:** an apply that finds fewer than half of the node VMs gone makes them again before any version changes. Automatic upgrades can do so too.
+- **Templates:** a kubeadm template builds on a site that cannot reach Sigstore. The new cluster form offers a node OS or Talos release once its template is built.
+- **Templates:** `kubehenge template list` says which templates it leaves out, on a node that is down or unread.
+- **Older Proxmox VE:** boot logs and the search for a duplicate address work with a `qemu-server` older than 9.1.5.
+- **Volume snapshots:** a holder VM renamed by hand or on a node that is down is found, so no second one is made or left behind.
+- **Installing:** the installer shows why Proxmox VE refuses a container ID, and an interrupted download leaves no temporary directory.
+- **CA file:** a refused `--proxmox-ca` file now names the CA it lacks.
+- **Health:** **Ready for reboot** names every cluster a node would stop, and the management verdict turns red with a red fault.
+- **Upgrades:** a draining machine names what holds it and when it times out. A cluster mid-upgrade shows both versions.
+- **Cluster list:** it names the management cluster's first fault, search shows **Upgrade** as paused, and a crash-looping pod takes one row on **Health**.
+- **Messages:** a missing privilege names the role, path and user to grant. Messages on deleting with Rancher, webhooks and proxies say what applies.
+- **Backup times:** schedules without a time zone show the site's zone, and etcd snapshots read **None yet** or **Overdue**.
+- **Phones:** **Activity**, **Options** and the GitOps keys fit the screen.
+- **Forms:** a tip closes on Esc, an empty node timeout shows its default, and Edit GitOps and placement mark only what needs you.
+
+### Security
+
+- **Cluster specs:** sealed Secrets in specs stored from now on open under another name only for an offline key, an administrator or a manager of their cluster.
+- **Logs and reports:** more kinds of secrets are left out, such as private keys split over lines, while ordinary lines stay readable.
+
 ## [0.7.2] - 2026-12-29
 
 ### Before you upgrade
