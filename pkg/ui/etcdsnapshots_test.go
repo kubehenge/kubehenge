@@ -3,13 +3,16 @@ package ui
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -98,6 +101,8 @@ type etcdHarness struct {
 	store *uiStore
 	plain []byte
 	name  string
+	// identity is the key the cluster's snapshots are sealed to.
+	identity *age.HybridIdentity
 }
 
 // etcdSnapshotting is cluster one with etcd snapshots to the class's target, its credential and
@@ -139,6 +144,7 @@ func etcdSnapshotting(t *testing.T) *etcdHarness {
 		}
 		return h.store, nil
 	}
+	h.identity = identity
 	h.plain = []byte("an etcd database")
 	h.name = h.put(identity, "20261013T060000Z-v1.36.5-rke2r1.db.age", "v1.36.5+rke2r1", h.plain)
 	h.put(identity, "20261012T060000Z-v1.36.5-rke2r1.db.age", "v1.36.5+rke2r1", []byte("older"))
@@ -377,6 +383,102 @@ func TestDownloadEtcdSnapshot(t *testing.T) {
 	}
 	expect(t, b.do("GET", "/api/clusters/default/one/etcd-snapshots/notes.txt", ""), http.StatusNotFound)
 	expect(t, b.do("GET", "/api/clusters/default/one/etcd-snapshots/20260101T000000Z-v1.db.age", ""), http.StatusNotFound)
+}
+
+// boundStore reads as S3 and the backup volume do: on the context the object was opened with. It
+// pauses halfway, and breaks there when told to.
+type boundStore struct {
+	*uiStore
+	pause  time.Duration
+	breaks bool
+}
+
+func (s boundStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	r, err := s.uiStore.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := io.ReadAll(r)
+	return &boundReader{ctx: ctx, store: s, sealed: sealed, half: len(sealed) / 2}, err
+}
+
+type boundReader struct {
+	ctx    context.Context //nolint:containedctx // a body lives on its request's context
+	store  boundStore
+	sealed []byte
+	half   int
+	read   int
+}
+
+func (r *boundReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if r.read == r.half {
+		if r.store.breaks {
+			return 0, errors.New("the target hung up")
+		}
+		time.Sleep(r.store.pause)
+	}
+	end := len(r.sealed)
+	if r.read < r.half {
+		end = r.half
+	}
+	if r.read == end {
+		return 0, io.EOF
+	}
+	n := copy(p, r.sealed[r.read:end])
+	r.read += n
+	return n, nil
+}
+
+func (r *boundReader) Close() error { return nil }
+
+func TestDownloadEtcdSnapshotOverHTTP(t *testing.T) {
+	t.Parallel()
+	for name, broken := range map[string]bool{"whole": false, "broken": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := etcdSnapshotting(t)
+			plain := make([]byte, 12<<20)
+			_, _ = rand.Read(plain)
+			snapshot := h.put(h.identity, "20261014T060000Z-v1.36.5-rke2r1.db.age", "v1.36.5+rke2r1", plain)
+			// The pause outlasts the server's write timeout.
+			h.server.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) {
+				return boundStore{uiStore: h.store, pause: 3 * time.Second, breaks: broken}, nil
+			}
+			b := h.browser()
+			b.address = "127.0.0.1"
+			b.signIn("dev@pve")
+			srv := httptest.NewUnstartedServer(h.server.Handler())
+			srv.Config.WriteTimeout = 2 * time.Second
+			srv.Start()
+			t.Cleanup(srv.Close)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/clusters/default/one/etcd-snapshots/"+snapshot, http.NoBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: b.cookie})
+			res, err := srv.Client().Do(req)
+			if err != nil {
+				if !broken {
+					t.Fatal(err)
+				}
+				return
+			}
+			defer func() { _ = res.Body.Close() }()
+			sum := sha256.New()
+			n, err := io.Copy(sum, res.Body)
+			switch {
+			case res.StatusCode != http.StatusOK:
+				t.Fatalf("status %d", res.StatusCode)
+			case broken && err == nil:
+				t.Errorf("a broken download ended cleanly after %d bytes", n)
+			case !broken && (err != nil || n != int64(len(plain)) || [32]byte(sum.Sum(nil)) != sha256.Sum256(plain)):
+				t.Errorf("downloaded %d of %d bytes: %v", n, len(plain), err)
+			}
+		})
+	}
 }
 
 func TestEtcdRestorePlan(t *testing.T) {

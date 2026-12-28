@@ -173,9 +173,13 @@ func (c *listedCluster) failure() string {
 	return ""
 }
 
-// retrying is what the interface shows as wrong that may still mend: a machine that a health check
-// replaces, or the last reconcile error, which the controller keeps until a reconcile succeeds.
+// retrying is what the interface shows as wrong that may still mend: a deletion of a paused
+// cluster, a machine that a health check replaces, or the last reconcile error, which the
+// controller keeps until a reconcile succeeds.
 func (c *listedCluster) retrying() string {
+	if why := c.pausedDeletion(); why != "" {
+		return why
+	}
 	for _, m := range c.Machines {
 		if m.Phase == "Failed" {
 			return fmt.Sprintf("machine %s failed: %s", m.Name, cmp.Or(m.Waiting, "no reason given"))

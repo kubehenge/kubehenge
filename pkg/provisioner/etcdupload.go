@@ -229,7 +229,7 @@ func (r *Reconciler) patchKeys(ctx context.Context, keys *corev1.Secret, change 
 
 // holdEtcdUpload reports on the cluster why its servers are given no target to upload to.
 func (r *Reconciler) holdEtcdUpload(ctx context.Context, cluster *clusterv1.Cluster, message string) {
-	ctrl.LoggerFrom(ctx).Info("holding the distribution's etcd upload: " + message)
+	ctrl.LoggerFrom(ctx).V(1).Info("holding the distribution's etcd upload: " + message)
 	if r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "EtcdUploadHeld", "UploadEtcdSnapshots", "%s", message)
 	}

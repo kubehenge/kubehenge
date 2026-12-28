@@ -863,8 +863,8 @@ func TestVMFirewallRetriesAfterAnEditInBetween(t *testing.T) {
 		vm.rulesDigest++
 		vm.config["digest"] = "other"
 	}
-	if _, err := fx.run(); err == nil {
-		t.Fatal("a refused write was not reported")
+	if result, err := fx.run(); err != nil || result.RequeueAfter != firewallUnsettled {
+		t.Fatalf("a refused write gave %v, %v; want a later look", result, err)
 	}
 	fx.mustRun()
 	fx.mustRun()

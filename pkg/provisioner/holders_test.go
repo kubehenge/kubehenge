@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -25,7 +26,9 @@ type fakeHolders struct {
 	vms map[int]*fakeVM
 	// unlisted VMs exist but are not in the pool's listing yet.
 	unlisted map[int]bool
-	next     int
+	// forbidden VMs answer 403, gone ones too and are no longer in the cluster's resources.
+	forbidden, gone map[int]bool
+	next            int
 	// created are the VMs created, as "<vmid>@<node>"; deleted those destroyed, with their query.
 	created, deleted []string
 	// failDeletes is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
@@ -75,6 +78,14 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		reply([]any{map[string]any{"members": members}})
+	case r.URL.Path == "/api2/json/cluster/resources":
+		var list []map[string]any
+		for vmid, vm := range f.vms {
+			if !f.gone[vmid] {
+				list = append(list, map[string]any{"type": "qemu", "vmid": vmid, "node": vm.node})
+			}
+		}
+		reply(list)
 	case r.URL.Path == "/api2/json/cluster/nextid":
 		reply(strconv.Itoa(f.next))
 	case len(path) == 3 && path[2] == "qemu" && r.Method == http.MethodPost:
@@ -88,6 +99,10 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]any{"status": "stopped", "exitstatus": "OK"})
 	case len(path) >= 4 && path[2] == "qemu":
 		vmid, _ := strconv.Atoi(path[3])
+		if f.forbidden[vmid] || f.gone[vmid] {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		vm, ok := f.vms[vmid]
 		if !ok || vm.node != path[1] {
 			http.Error(w, fmt.Sprintf("Configuration file 'nodes/%s/qemu-server/%d.conf' does not exist", path[1], vmid), http.StatusInternalServerError)
@@ -181,6 +196,38 @@ func TestRemoveEmptyVolumeHoldersLeavesThoseWithDisks(t *testing.T) {
 	}
 	if _, ok := f.vms[4242]; !ok {
 		t.Error("the volume owner went with the holders")
+	}
+}
+
+func TestAGoneHolderIsLeftOutButNotAForbiddenOne(t *testing.T) {
+	t.Parallel()
+	reads := map[string]func(*Proxmox) error{
+		"room": func(p *Proxmox) error {
+			return p.EnsureVolumeHolders(t.Context(), webNames, []string{"pve1"})
+		},
+		"empty": func(p *Proxmox) error { return p.RemoveEmptyVolumeHolders(t.Context(), webNames) },
+		"storages": func(p *Proxmox) error {
+			_, err := p.usedStorages(t.Context(), webNames, nil, map[int]string{4242: "pve1"})
+			return err
+		},
+	}
+	for name, read := range reads {
+		for _, gone := range []bool{true, false} {
+			f := newFakeHolders(webNames)
+			f.holder(100, "pve1", 0, webNames)
+			if gone {
+				f.gone = map[int]bool{100: true}
+			} else {
+				f.forbidden = map[int]bool{100: true}
+			}
+			err := read(holdersProxmox(t, f))
+			if gone && err != nil {
+				t.Errorf("%s: a gone holder gave %v", name, err)
+			}
+			if !gone && !errors.Is(err, proxmox.ErrNotAuthorized) {
+				t.Errorf("%s: a forbidden holder gave %v, want the refusal", name, err)
+			}
+		}
 	}
 }
 

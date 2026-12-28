@@ -194,6 +194,9 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 		if changes {
 			return ErrNeedsAdministrator
 		}
+		if err := refuseNewNodeVMs(shown); err != nil {
+			return err
+		}
 	}
 	deleted, unprotectedVMs, err := plannedNodeVMs(shown)
 	if err != nil {
