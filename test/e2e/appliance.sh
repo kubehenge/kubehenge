@@ -1,12 +1,14 @@
 #!/bin/sh
-# End-to-end test of the appliance on a Proxmox VE node: stop an install with Ctrl+C, install it from
-# a release archive, sign in with Proxmox VE users, set the management cluster up from the interface,
+# End-to-end test of the appliance on a Proxmox VE node: stop an install with Ctrl+C, meet an API
+# certificate without its intermediate, close the terminal of an install, install it from a release
+# archive, sign in with Proxmox VE users, set the management cluster up from the interface,
 # place by an HA rule offered to a cluster creator, reach the shared Headlamp behind the interface's
 # sign-in, with the plugins it ships and its Helm routes' limits, and log out of a cluster in it,
 # snapshot the management cluster's etcd into an S3 store on the node and restore it from the
 # appliance, look after both from the appliance's shell, switch automatic upgrades of the management
-# cluster on and off, upgrade the appliance under the running management cluster through its own
-# updater and through install.sh, each rolling back a release whose interface does not start first,
+# cluster on and off, sign in with an API token, restart the service during an apply, start it over an
+# upgrade cut off in its swap, upgrade the appliance under the running management cluster through its
+# own updater and through install.sh, each rolling back a release whose interface does not start first,
 # and then see the management cluster follow on its own, remove the management cluster from the
 # interface, restore the appliance from a backup of its container and then remove it, and check that
 # Proxmox VE is left as it was. With KUBEHENGE_E2E_DEAD_HOST set (a second node joined, three
@@ -15,7 +17,8 @@
 #
 #   test/e2e/appliance.sh <release> <newer release> <newest release> <settings>
 #
-# Runs as root on the node, as appliance/install.sh does, and needs jq. The releases are archives
+# Runs as root on the node, as appliance/install.sh does, and needs jq and tmux. The releases are
+# archives
 # `make dist` built with three versions, in order, and with RELEASE_PUBLIC_KEYS the public half of the
 # Ed25519 key in KUBEHENGE_E2E_RELEASE_KEY, as `kubehenge release keygen` wrote it, which signs the
 # index the test serves the appliance's updater; <settings> is a JSON file of the management
@@ -52,11 +55,16 @@ ca=/etc/pve/pve-root-ca.pem
 admin=kubehenge-e2e-admin@pve user=kubehenge-e2e-user@pve upgrader=kubehenge-upgrader@pve
 # The HA rule offered to cluster creators, and the guest it needs: Proxmox VE takes a rule only for
 # HA resources, and a resource only for a guest that exists.
-ha_rule=kubehenge-e2e-placement ha_vmid=
+ha_rule=kubehenge-e2e-placement ha_vmid='' spec_vmid=
 password=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 passphrase=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
 work=$(mktemp -d)
 audit_waiting=
+api_replaced=
+# Where Proxmox VE's API takes a certificate of the administrator's own, and where this node's
+# trust store takes a CA.
+api_certificate=/etc/pve/local/pveproxy-ssl trusted=/usr/local/share/ca-certificates/kubehenge-e2e-api
+notify_pids=
 
 finish() {
     status=$?
@@ -71,12 +79,18 @@ finish() {
     fi
     [ "${status}" -eq 0 ] || seaweedfs_errors "${work}"
     [ "${status}" -eq 0 ] || stuck_state
+    # shellcheck disable=SC2310 # there is a server only when a step left one.
+    terminal kill-server > /dev/null 2>&1 || true
+    [ -z "${api_replaced}" ] || own_api_certificate
     if [ -n "${ha_vmid}" ]; then
         pvesh delete "/cluster/ha/rules/${ha_rule}" > /dev/null 2>&1 || true
         pvesh delete "/cluster/ha/resources/vm:${ha_vmid}" > /dev/null 2>&1 || true
         qm destroy "${ha_vmid}" --purge > /dev/null 2>&1 || true
     fi
-    for u in "${admin}" "${user}"; do
+    [ -z "${spec_vmid}" ] || qm destroy "${spec_vmid}" --purge > /dev/null 2>&1 || true
+    # shellcheck disable=SC2086 # a list of process IDs.
+    [ -z "${notify_pids}" ] || kill ${notify_pids} || true
+    for u in "${admin}" "${user}" kubehenge-e2e-totp@pve; do
         pvesh delete "/access/users/${u}" > /dev/null 2>&1 || true
     done
     [ -z "${s3_pid}" ] || seaweedfs_stop "${s3_pid}"
@@ -160,7 +174,7 @@ cli() {
     shift
     cli_ok=true
     {
-        pct exec "${ctid}" -- kubehenge login https://127.0.0.1 --ca /etc/kubehenge/tls.crt \
+        pct exec "${ctid}" -- kubehenge login https://127.0.0.1 --ca "${cli_ca:-/etc/kubehenge/tls.crt}" \
             --user "${who}" --password-file /root/e2e-password &&
             pct exec "${ctid}" -- kubehenge appliance "$@"
     } > "${work}/cli" 2>&1 < /dev/null || cli_ok=false
@@ -172,6 +186,27 @@ cli_says() {
         head -c 2000 "${work}/cli" >&2
         fail "$3"
     fi
+}
+
+# pool_made: whether OpenTofu has made the management cluster's pool. A run that ended first fails.
+pool_made() {
+    setup_status
+    job_was apply running false
+    list '.[] | .poolid' /pools | grep -qx kubehenge-management
+}
+
+# token_refused <true|false>: whether the interface says the management cluster refuses its token.
+token_refused() {
+    setup_status
+    jq -e --argjson r "$1" '(.tokenRefused // false) == $r' "${work}/body" > /dev/null
+}
+
+# classes_read: whether the interface reads the management cluster's ClusterClasses.
+# shellcheck disable=SC2310 # a refused read is the poll's answer
+classes_read() {
+    request "${work}/admin.jar" "${ui}/api/classes" || return 1
+    got=$(cat "${work}/status")
+    [ "${got}" = 200 ]
 }
 
 # upgrade_status: the updater's last result as the interface shows it, in $work/body, signing in
@@ -267,6 +302,91 @@ rules_offered() {
             '.readable and .offered and .rules == [{rule: $r, nodes: [$n], allowed: [$n]}]' "${work}/body" > /dev/null
 }
 
+# terminal <tmux arguments...>: the terminal the full-screen installer runs in, with no status line
+# to take a row, and kept open once the installer ends so that its last screen can be read.
+terminal() {
+    printf 'set -g status off\nset -g remain-on-exit on\n' > "${work}/tmux.conf"
+    tmux -u -L kubehenge-e2e -f "${work}/tmux.conf" "$@"
+}
+
+# summary_shown: whether the installer in the terminal shows its summary, else answers the screen
+# it shows with Enter. The screen is left in $work/screen.
+summary_shown() {
+    terminal capture-pane -p -t installer > "${work}/screen"
+    seen=$(cat "${work}/screen")
+    if grep -q 'If it fails' "${work}/screen"; then
+        return 0
+    fi
+    if grep -q 'enter ' "${work}/screen"; then
+        terminal send-keys -t installer Enter
+    fi
+    return 1
+}
+
+# flat: its input on one line, a value the installer wrapped at a space or after a hyphen whole
+# again, and one it wrapped inside a word not.
+flat() {
+    tr '\n' ' ' | tr -s ' ' | sed 's/- /-/g'
+}
+
+# unpacking: waits until Proxmox VE unpacks the appliance's template.
+unpacking() {
+    # shellcheck disable=SC2016 # the inner shell's argument.
+    timeout 600 sh -c 'until pgrep -f "$1" > /dev/null; do sleep 0.1; done' sh "^tar xpf .*/lxc/${ctid}/rootfs"
+}
+
+installer_ended() {
+    ! pgrep -f "bin/kubehenge install --ctid ${ctid} " > /dev/null
+}
+
+# installer_dirs: the directories install.sh and the installer make for a run.
+installer_dirs() {
+    find "${TMPDIR:-/tmp}" -maxdepth 1 \( -name 'tmp.*' -o -name 'kubehenge-install-*' \) | sort
+}
+
+# nothing_left <what stopped the install>: no container, and no lock on its configuration.
+nothing_left() {
+    [ ! -e "/etc/pve/lxc/${ctid}.conf" ] || fail "$1 left container ${ctid}"
+    # Proxmox VE keeps the lock's file after every use, so what counts is that nothing holds it.
+    flock -n "/run/lock/lxc/pve-config-${ctid}.lock" true || fail "$1 left container ${ctid}'s configuration locked"
+}
+
+# api_serves <CA file>: whether Proxmox VE's API answers with a certificate the file vouches for.
+api_serves() {
+    curl -sS --cacert "$1" -o /dev/null "https://$(hostname):8006/" 2> /dev/null
+}
+
+# own_api_certificate: the API and the trust store as Proxmox VE left them.
+own_api_certificate() {
+    rm -f "${api_certificate}.pem" "${api_certificate}.key" "${trusted}"-*.crt
+    update-ca-certificates --fresh > /dev/null
+    systemctl restart pveproxy
+    api_replaced=
+}
+
+# signed <name> <CA's name> <extensions>: a key and a certificate of the CA's for it, in $work/api.
+signed() {
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=kubehenge-e2e-api-$1" \
+        -keyout "${work}/api/$1.key" -out "${work}/api/$1.csr" 2> /dev/null
+    printf '%s\n' "$3" > "${work}/api/$1.cnf"
+    openssl x509 -req -in "${work}/api/$1.csr" -CA "${work}/api/$2.crt" -CAkey "${work}/api/$2.key" \
+        -CAcreateserial -days 2 -extfile "${work}/api/$1.cnf" -out "${work}/api/$1.crt" 2> /dev/null
+}
+
+# dry_run <true|false> <what the output says> [flags...]: checks whether install.sh --dry-run
+# succeeds and that it says the text.
+dry_run() {
+    want=$1 text=$2 got=true
+    shift 2
+    # shellcheck disable=SC2310 # its status is what the check below compares.
+    with_install_flags "${release}" sh "${install}" --dry-run "$@" < /dev/null > "${work}/dry-run" 2>&1 || got=false
+    # shellcheck disable=SC2310 # flat joins lines, and grep's status is the answer.
+    if [ "${got}" != "${want}" ] || ! flat < "${work}/dry-run" | grep -qF -- "${text}"; then
+        cat "${work}/dry-run" >&2
+        fail "with a leaf-only API certificate, install.sh --dry-run $* did not end ${want} saying: ${text}"
+    fi
+}
+
 if pct status "${ctid}" > /dev/null 2>&1; then
     fail "container ${ctid} exists already"
 fi
@@ -289,7 +409,7 @@ s3_key=e2e$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
 s3_secret=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 # Anyone may read the releases bucket, as anyone may download a published release.
 jq -n --arg k "${s3_key}" --arg s "${s3_secret}" '{identities: [
-    {name: "e2e", credentials: [{accessKey: $k, secretKey: $s}], actions: ["Admin", "Read", "Write", "List", "Tagging"]},
+    {name: "e2e", credentials: [{accessKey: $k, secretKey: $s}, {accessKey: ($k + "next"), secretKey: ($s + "next")}], actions: ["Admin", "Read", "Write", "List", "Tagging"]},
     {name: "anonymous", actions: ["Read:releases"]}]}' > "${work}/s3/s3.json"
 seaweedfs_server "${work}" 8333 "${work}/s3/s3.json" "${work}/s3/tls.crt" "${work}/s3/tls.key"
 s3_pid=$!
@@ -350,8 +470,8 @@ if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEA
 else
     install_appliance "${install}" "${release}" > "${work}/cancelled" 2>&1 &
     installing=$!
-    # shellcheck disable=SC2016 # the inner shell's argument.
-    if ! timeout 600 sh -c 'until pgrep -f "$1" > /dev/null; do sleep 0.1; done' sh "^tar xpf .*/lxc/${ctid}/rootfs"; then
+    # shellcheck disable=SC2310 # a predicate, its status is the answer.
+    if ! unpacking; then
         kill "${installing}" 2> /dev/null || true
         cat "${work}/cancelled" >&2
         fail "Proxmox VE never unpacked the appliance's template"
@@ -366,9 +486,85 @@ else
         cat "${work}/cancelled" >&2
         fail "the installer did not stop cleanly on Ctrl+C"
     fi
-    [ ! -e "/etc/pve/lxc/${ctid}.conf" ] || fail "Ctrl+C left container ${ctid}"
-    # Proxmox VE keeps the lock's file after every use, so what counts is that nothing holds it.
-    flock -n "/run/lock/lxc/pve-config-${ctid}.lock" true || fail "Ctrl+C left container ${ctid}'s configuration locked"
+    nothing_left "Ctrl+C"
+
+    step "a node whose API sends its certificate without the intermediate is trusted, or told what is missing"
+    [ ! -e "${api_certificate}.pem" ] || fail "the node has an API certificate of its own already"
+    mkdir "${work}/api"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=kubehenge-e2e-api-root \
+        -keyout "${work}/api/root.key" -out "${work}/api/root.crt" 2> /dev/null
+    signed intermediate root 'basicConstraints = critical,CA:TRUE'
+    names="DNS:$(hostname),DNS:$(hostname -f)"
+    for own in $(hostname -I); do
+        names="${names},IP:${own}"
+    done
+    signed leaf intermediate "subjectAltName = ${names}
+extendedKeyUsage = serverAuth"
+    cat "${work}/api/intermediate.crt" "${work}/api/root.crt" > "${work}/api/chain.crt"
+    api_replaced=1
+    cp "${work}/api/leaf.key" "${api_certificate}.key"
+    cp "${work}/api/leaf.crt" "${api_certificate}.pem"
+    systemctl restart pveproxy
+    until_true 60 "the API to serve the leaf" api_serves "${work}/api/chain.crt"
+    dry_run false 'CN=kubehenge-e2e-api-leaf'
+    dry_run false 'Give the CA that signed it with --proxmox-ca'
+    dry_run false 'Add the certificate of CN=kubehenge-e2e-api-intermediate to the file' --proxmox-ca "${work}/api/root.crt"
+    dry_run true "API CA ${work}/api/chain.crt" --proxmox-ca "${work}/api/chain.crt"
+    cp "${work}/api/root.crt" "${trusted}-root.crt"
+    cp "${work}/api/intermediate.crt" "${trusted}-intermediate.crt"
+    update-ca-certificates > /dev/null
+    # OpenSSL may complete the served chain once the store holds it, so either CA may be named.
+    dry_run true 'trust store: CN=kubehenge-e2e-api-'
+    own_api_certificate
+    until_true 60 "the API to serve the node's own certificate again" api_serves "${ca}"
+
+    step "a terminal of 80x24 shows the installer's summary whole"
+    # shellcheck disable=SC2310 # its failure is the message below.
+    with_install_flags "${release}" sh "${install}" --dry-run < /dev/null > "${work}/plan" 2>&1 || {
+        cat "${work}/plan" >&2
+        fail "install.sh --dry-run failed"
+    }
+    installer_dirs > "${work}/dirs-before"
+    with_install_flags "${release}" terminal new-session -d -s installer -x 80 -y 24 sh "${install}"
+    until_true 300 "the installer's summary" summary_shown
+    size=$(terminal display-message -p -t installer '#{pane_width}x#{pane_height}')
+    [ "${size}" = 80x24 ] || fail "the installer ran in a terminal of ${size}"
+    flat < "${work}/screen" > "${work}/flat"
+    # The plain plan's rows, but the last, which says what a question would settle.
+    {
+        sed -n '/^Dry run, nothing changed/,$p' "${work}/plan" | grep '^  ' | grep -v '^  If it fails'
+        echo 'If it fails you choose to keep or remove the container'
+        echo 'Summary · Install · Done'
+        echo '← Install →'
+        echo 'enter confirm ctrl+c quit'
+    } > "${work}/rows"
+    while read -r row; do
+        row=$(printf '%s' "${row}" | flat)
+        if ! grep -qF -- "${row}" "${work}/flat"; then
+            cat "${work}/screen" >&2
+            fail "the summary in 80x24 does not show this whole: ${row}"
+        fi
+    done < "${work}/rows"
+
+    step "closing the terminal while Proxmox VE unpacks the appliance's template leaves no container"
+    terminal send-keys -t installer Enter
+    # shellcheck disable=SC2310 # a predicate, its status is the answer.
+    if ! unpacking; then
+        terminal capture-pane -p -t installer >&2
+        fail "Proxmox VE never unpacked the appliance's template"
+    fi
+    # The terminal hangs up, as when an SSH client is killed.
+    terminal kill-session -t installer
+    until_true 180 "the installer to end once its terminal closed" installer_ended
+    nothing_left "closing the terminal"
+    installer_dirs > "${work}/dirs-after"
+    if ! diff "${work}/dirs-before" "${work}/dirs-after" >&2; then
+        fail "closing the terminal left the installer's directories (< before, > after)"
+    fi
+    logged=$(find /var/log -maxdepth 1 -name 'kubehenge-install-*.log' -newer "${work}/dirs-before" -exec grep -l 'run failed: ' {} +)
+    [ -n "${logged}" ] || fail "the installer's log does not say that the run stopped"
+    # The answers it kept for the next run.
+    rm -f /var/lib/kubehenge-install/answers.json
 fi
 
 step "install the appliance"
@@ -460,6 +656,20 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     echo 3 > /proc/sys/vm/drop_caches
 fi
 
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    step "a running setup cancelled from the appliance's shell"
+    echo "skipped: the plain appliance lane covers it, and nothing this lane adds changes it"
+else
+    step "a running setup cancelled from the appliance's shell, which the setup below carries on from"
+    expect 202 "starting the setup to cancel" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
+    until_true 1200 "OpenTofu to make the management cluster's pool" pool_made
+    cli "${admin}" cancel
+    cli_says true "The run ended: failed" "the running setup was not cancelled"
+    setup_status
+    job_was apply failed false
+    body_has "the cancelled setup does not say it was cancelled" '.job.error | contains("the run was cancelled")'
+fi
+
 step "set the management cluster up from the interface"
 expect 202 "starting the setup" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
 expect 409 "a second setup beside it" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
@@ -476,6 +686,15 @@ body_is ".namespace == \"clusters\" and .namespaces == ${expected_namespaces}" "
 
 expect 200 "the release pins, as the interface's own account reads them" request "${work}/admin.jar" "${ui}/api/release-pins"
 body_is '.pins == []' "the release pins are not an empty list after the setup"
+
+step "a Proxmox VE API token signs in to the interface and sees the management cluster"
+pvesh create "/access/users/${admin}/token/e2e" --privsep 0 --output-format json > "${work}/token.json"
+body=$(jq '{id: ."full-tokenid", secret: .value}' "${work}/token.json")
+expect 200 "signing in with an API token" request "${work}/token.jar" -H 'Content-Type: application/json' -d "${body}" "${ui}/api/session/token"
+expect 200 "the setup's status for the token's session" request "${work}/token.jar" "${ui}/api/setup"
+body_is '.allowed and .ready' "the token's session does not see the management cluster ready"
+expect 200 "the clusters for the token's session" request "${work}/token.jar" "${ui}/api/clusters"
+pvesh delete "/access/users/${admin}/token/e2e"
 
 step "an HA rule offered to a cluster creator without Sys.Audit on /, by its name and nodes alone"
 expect 200 "the HA rules for a user who may place no cluster" request "${work}/user.jar" "${ui}/api/proxmox/ha-rules"
@@ -558,11 +777,14 @@ body_has "the credential's download is not on Activity with the administrator" -
     '.entries | any(.what == $w and .user == $u)'
 expect 403 "the appliance's activity for a user without Sys.Audit on /" request "${work}/user.jar" "${ui}/api/activity"
 
-# mapi <method> <path> [merge patch]: the management cluster's API with its admin kubeconfig, the
-# answer in $work/body.
+# mapi <method> <path> [object or merge patch]: the management cluster's API with its admin
+# kubeconfig, the answer in $work/body.
 mapi() {
+    rm -f "${work}/body"
+    type=application/merge-patch+json
+    [ "$1" != POST ] || type=application/json
     code=$(curl -sS --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" \
-        -o "${work}/body" -w '%{http_code}' -X "$1" -H 'Content-Type: application/merge-patch+json' \
+        -o "${work}/body" -w '%{http_code}' -X "$1" -H "Content-Type: ${type}" \
         ${3:+--data "$3"} "${management_api}$2")
     [ "${code}" -lt 300 ] || fail_with_body "$1 $2 answered ${code}"
 }
@@ -892,6 +1114,22 @@ if pct exec "${ctid}" -- test -e /var/lib/kubehenge/management/state.key; then
 fi
 expect 422 "the admin kubeconfig without the passphrase" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/credential" '{"name": "kubeconfig"}'
 
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    step "the interface's refused token replaced from the appliance's shell"
+    echo "skipped: the plain appliance lane covers it, and nothing this lane adds changes it"
+else
+    step "the interface's refused token replaced from the appliance's shell, with the state passphrase"
+    # What a token that ran out while the appliance was off is to the cluster: one it refuses.
+    pct exec "${ctid}" -- sh -c 'echo expired > /var/lib/kubehenge/interface.token'
+    until_true 180 "the interface to say its token is refused" token_refused true
+    cli "${admin}" reconnect --passphrase-file /root/e2e-wrong-passphrase
+    cli_says false "does not open the management cluster's state" "a wrong passphrase got the interface a new token"
+    cli "${admin}" reconnect --passphrase-file /root/e2e-passphrase
+    cli_says true "Reconnected to the management cluster" "the interface was not reconnected"
+    until_true 60 "the interface to take its new token" token_refused false
+    until_true 180 "the interface reading the management cluster again" classes_read
+fi
+
 step "the management cluster's etcd, snapshotted into the backup target"
 backups=${ui}/api/appliance/etcd-backups
 expect 403 "the etcd backups for a user without privileges" request "${work}/user.jar" "${backups}"
@@ -921,6 +1159,75 @@ expect 200 "the snapshots in the target" request "${work}/admin.jar" "${backups}
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the target does not list both snapshots" --arg a "${first}" --arg b "${second}" \
     '[.snapshots[].name] == [$b, $a] and (.error // "") == ""'
+
+step "a cluster's spec, written to the backup target with its Secrets sealed and read back"
+# Paused from the start, so no VM is made for it. Its addresses are documentation ones. A cluster is
+# admitted only with a VM template of its release, which an empty VM with a template's tags stands in for.
+talos=$(management_get /api/v1/nodes | jq -r '.items[0].status.nodeInfo.osImage | capture("\\((?<v>v[^)]+)\\)").v')
+kubernetes=$(management_get /api/v1/nodes | jq -r '.items[0].status.nodeInfo.kubeletVersion')
+spec_vmid=$(pvesh get /cluster/nextid --output-format json | jq -r .)
+qm create "${spec_vmid}" --name "kubehenge-talos-${talos}" --pool kubehenge-templates --memory 64 \
+    --tags "kubehenge;talos-${talos}" > /dev/null
+qm template "${spec_vmid}" > /dev/null
+template_offered() {
+    mapi GET /apis/cluster.x-k8s.io/v1beta2/namespaces/kubehenge-system/clusterclasses/kubehenge-talos
+    seen=$(jq -r '.metadata.annotations["kubehenge.dev/talos-templates"] // ""' "${work}/body")
+    [ "${seen}" = "${talos}" ]
+}
+until_true 600 "the Talos template offered to new clusters" template_offered
+spec_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+spec_secrets=/api/v1/namespaces/clusters/secrets
+spec_clusters=/apis/cluster.x-k8s.io/v1beta2/namespaces/clusters/clusters
+spec_path=${ui}/api/clusters/clusters/e2e-spec
+body=$(jq -n --arg m "${spec_marker}" '{apiVersion: "v1", kind: "Secret", type: "kubehenge.dev/user-credential",
+    metadata: {name: "e2e-spec.backup", labels: {"kubehenge.dev/user-credential": "backup", "kubehenge.dev/credential-cluster": "e2e-spec"}},
+    stringData: {accessKeyID: "e2e", secretAccessKey: $m}}')
+mapi POST "${spec_secrets}" "${body}"
+body=$(jq --arg t "${talos}" --arg k "${kubernetes}" '{apiVersion: "cluster.x-k8s.io/v1beta2", kind: "Cluster", metadata: {name: "e2e-spec"}, spec: {paused: true, topology: {
+    classRef: {name: "kubehenge-talos", namespace: "kubehenge-system"}, version: $k,
+    controlPlane: {replicas: 1}, variables: [
+        {name: "talosVersion", value: $t},
+        {name: "controlPlaneMachine", value: {cores: 4, memoryMiB: 6144}},
+        {name: "controlPlaneEndpoint", value: "192.0.2.10"},
+        {name: "storage", value: .workloadDatastores[0]},
+        {name: "network", value: {bridge: .workloadBridges[0], addresses: ["192.0.2.20-192.0.2.29"], prefix: 24,
+            gateway: "192.0.2.1", dnsServers: ["192.0.2.1"]}}]}}}' "${settings}")
+mapi POST "${spec_clusters}" "${body}"
+# spec_stored: whether the target holds the spec as the interface hands it out now, apart from the
+# sealed values, which age encrypts differently each time.
+spec_stored() {
+    # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
+    s3 -o "${work}/spec.yaml" "${s3_endpoint}/kubehenge-e2e/ci/clusters/clusters.e2e-spec/cluster.yaml" 2> /dev/null &&
+        request "${work}/admin.jar" "${spec_path}/spec" &&
+        grep -q '^# Secrets: sealed, [1-9]' "${work}/spec.yaml" &&
+        [ "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/spec.yaml")" = "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/body")" ]
+}
+until_true 300 "the cluster's spec in the target" spec_stored
+grep -q 'kubehenge.dev/sealed-data:' "${work}/spec.yaml" || fail "the stored spec holds no sealed values"
+encoded=$(printf '%s' "${spec_marker}" | base64)
+grep -r -q -F -e "${spec_marker}" -e "${encoded}" "${work}/s3-data" "${work}/spec.yaml" &&
+    fail "the target holds the Secret's value unencrypted"
+mapi DELETE "${spec_secrets}/e2e-spec.backup"
+body=$(jq -n --rawfile s "${work}/spec.yaml" '{spec: $s}')
+expect 200 "restoring the Secret from the stored spec" post "${work}/admin.jar" "${admin_csrf}" "${spec_path}/secrets" "${body}"
+body_is '.restored == ["e2e-spec.backup"]' "the stored spec did not give the Secret back"
+mapi GET "${spec_secrets}/e2e-spec.backup"
+body_is ".data.secretAccessKey == \"${encoded}\"" "the restored Secret does not hold the value it had"
+mapi PATCH "${spec_clusters}/e2e-spec" '{"metadata":{"annotations":{"kubehenge.dev/allow-deletion":"true"}}}'
+mapi DELETE "${spec_clusters}/e2e-spec"
+# Cluster API leaves a paused cluster it has seen before in its deletion, and has already let go of any other.
+mapi GET "${spec_clusters}?fieldSelector=metadata.name%3De2e-spec"
+if jq -e '.items | length > 0' "${work}/body" > /dev/null; then
+    mapi PATCH "${spec_clusters}/e2e-spec" '{"spec":{"paused":false}}'
+fi
+spec_cluster_gone() {
+    request "${work}/admin.jar" "${spec_path}"
+    got=$(cat "${work}/status")
+    [ "${got}" = 404 ]
+}
+until_true 300 "the cluster gone" spec_cluster_gone
+qm destroy "${spec_vmid}" --purge > /dev/null
+spec_vmid=
 
 step "the management cluster's etcd restored from the appliance"
 # A Secret in the management cluster made after the snapshot, which the restore takes back.
@@ -974,6 +1281,8 @@ upgrader_is absent "switching them off left ${upgrader}"
 body=$(jq -n --arg p "not-${passphrase}" '{passphrase: $p}')
 expect 403 "switching them on with a wrong passphrase" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${body}"
 upgrader_is absent "a wrong passphrase made ${upgrader}"
+# The fifth wrong one within 15 minutes, after which the next try waits.
+sleep 3
 # Left on, so that removing the management cluster has to take them away.
 on=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
 expect 200 "switching them on again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${on}"
@@ -995,6 +1304,61 @@ step "the appliance keeps the state's key again, which the restarts and upgrades
 body=$(jq -n --arg p "${passphrase}" '{required: false, passphrase: $p}')
 expect 200 "keeping the key again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/state-passphrase" "${body}"
 pct exec "${ctid}" -- test -s /var/lib/kubehenge/management/state.key || fail "the appliance keeps no state key again"
+
+step "a restart of the appliance's service during an apply stops it cleanly, and the next apply goes through"
+setup_status
+applied=$(jq -c --arg p "${passphrase}" '{passphrase: $p, settings: .settings}' "${work}/body")
+expect 202 "starting an apply" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${applied}"
+# The container's own shell restarts the service, since an apply that changes nothing ends within seconds.
+# shellcheck disable=SC2016 # expanded by the container's shell
+pct exec "${ctid}" -- sh -c 'for i in $(seq 1500); do
+    for pid in $(pidof tofu); do
+        if grep -qzx apply "/proc/${pid}/cmdline" 2> /dev/null; then exec systemctl restart kubehenge.service; fi
+    done
+    sleep 0.2
+done
+exit 1' || fail "OpenTofu did not apply within 5 minutes, or the service did not restart during it"
+until_true 120 "the interface to answer after the restart" answers
+sign_in "${work}/admin.jar" "${admin}"
+admin_csrf=${csrf}
+setup_status
+job_was apply failed true
+body_is '.job.error | contains("the appliance'\''s service stopped")' "the apply does not say that the service stopped under it"
+expect 202 "the apply after the restart" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${applied}"
+until_true 900 "the apply after the restart to end" job_ended
+job_was apply succeeded true
+
+step "an upgrade cut off in the middle of its swap is undone before the service starts"
+binary_before=$(pct exec "${ctid}" -- sha256sum /usr/local/bin/kubehenge)
+pct push "${ctid}" "${newer}" /root/e2e-cut-off.tar.gz
+# As a power cut leaves the swap: the old files aside, the new ones in place, the upgrade still
+# pending (pkg/appliance/update.go).
+# shellcheck disable=SC2016 # expanded by the container's shell
+pct exec "${ctid}" -- sh -ec 'systemctl stop kubehenge.service
+new=$(mktemp -d -p /var/tmp)
+tar -xzf /root/e2e-cut-off.tar.gz -C "${new}" ./bin/kubehenge ./share/kubehenge
+aside=/usr/local/share/.kubehenge-rollback
+mkdir -m 700 "${aside}"
+cp -p /usr/local/bin/kubehenge "${aside}/kubehenge"
+printf "{\"from\":\"%s\",\"to\":\"%s\"}" "$1" "$2" > "${aside}/pending.json"
+mv /usr/local/share/kubehenge "${aside}/share"
+mv "${new}/share/kubehenge" /usr/local/share/kubehenge
+install -m 755 "${new}/bin/kubehenge" /usr/local/bin/kubehenge
+rm -rf "${new}" /root/e2e-cut-off.tar.gz
+# The start that undoes the swap fails once, and systemd starts the service again.
+systemctl start kubehenge.service || true' sh "${first_version}" "${newer_version}"
+until_true 120 "the interface to answer after the cut off upgrade" answers
+runs "${first_version}"
+binary_after=$(pct exec "${ctid}" -- sha256sum /usr/local/bin/kubehenge)
+[ "${binary_after}" = "${binary_before}" ] || fail "the start after the cut off upgrade did not put the old binary back"
+pct exec "${ctid}" -- test ! -e /usr/local/share/.kubehenge-rollback || fail "the undone upgrade left its files aside"
+sign_in "${work}/admin.jar" "${admin}"
+admin_csrf=${csrf}
+expect 200 "the upgrades after the cut off one" request "${work}/admin.jar" "${ui}/api/appliance/upgrades"
+# shellcheck disable=SC2016 # jq's variables, not the shell's.
+body_has "the interface does not say the cut off upgrade was rolled back" --arg old "${first_version}" --arg new "${newer_version}" \
+    '.version == $old and .status.state == "failed" and .status.rolledBack and
+     (.status.error | contains("the appliance stopped during the upgrade to \($new)"))'
 
 step "the appliance's updater: a release that does not start rolled back, then one that does"
 # The appliance trusts the S3 store's CA and reads the test's index; the restart applies both.
@@ -1129,11 +1493,18 @@ esac
 remove_backups=false
 [ -z "${KUBEHENGE_E2E_RECREATE:-}" ] || remove_backups=true
 
+# shellcheck source=sign-in-and-notify.sh
+. "${here}/sign-in-and-notify.sh"
+# shellcheck source=appliance-care.sh
+. "${here}/appliance-care.sh"
+
 sign_in "${work}/admin.jar" "${admin}"
 admin_csrf=${csrf}
 interface_checks
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
+# Before the reboot below too, should the journal not survive it.
+scan_journal "${ctid}"
 scan_report "$(basename "$0" .sh)"
 
 step "the appliance's backup job, added again through the interface"
@@ -1210,6 +1581,9 @@ seen=$(announcements 120 3 reboot_until_answering)
 
 key_before=$(pct exec "${ctid}" -- sha256sum /var/lib/kubehenge-keys/sessions.key)
 
+scan_journal "${ctid}"
+scan_report "$(basename "$0" .sh)"
+
 step "remove the appliance"
 pct config "${ctid}" | grep -qx 'protection: 1' || fail "the installer left the appliance unprotected"
 pct stop "${ctid}"
@@ -1243,6 +1617,8 @@ ${keys}/sessions.key kubehenge:kubehenge 600"
     pct exec "${ctid}" -- systemctl restart kubehenge.service
     until_true 90 "the restored appliance to answer after its service restarted" answers
     expect 200 "the session kept under the new key" request "${work}/admin.jar" "${ui}/api/session"
+    scan_journal "${ctid}"
+    scan_report "$(basename "$0" .sh)"
     pct stop "${ctid}"
 fi
 

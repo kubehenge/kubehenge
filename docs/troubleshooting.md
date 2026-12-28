@@ -551,7 +551,7 @@ A Proxmox VE node that shows online but does not answer forwarded calls is left 
 
 A cluster is refused when none of the nodes it may use has its storage or bridge, or can clone its template. The message names the storage, bridge or template and the fix. A storage outside the management cluster's `workload_datastores` is refused too, because the clusters' tokens hold no rights there.
 
-A VNet counts as present on the nodes where its zone is applied. Where Kubehenge's token cannot see the zone, it counts the VNet as present on every node. A message saying "VNet … is saved but not applied" says it is in Proxmox VE's SDN configuration only. Apply the SDN configuration under Datacenter, SDN in Proxmox VE, then try again.
+A VNet counts as present on the nodes that list it among their bridges and on those where its zone is applied. A message saying "VNet … is saved but not applied" says it is in Proxmox VE's SDN configuration only. Apply the SDN configuration under Datacenter, SDN in Proxmox VE, then try again.
 
 #### A node is online but not reachable
 
@@ -1196,7 +1196,7 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 | Machine … Drain not completed | A PodDisruptionBudget, or a pod that does not stop, holds up the eviction. The drain timeout ends the wait after 60 minutes by default ([upgrading.md](upgrading.md#what-holds-an-upgrade-back)). With 0 it never ends. Delete the pod, set a timeout, or abandon the deletion. |
 | Machine … Waiting for Node volumes to be detached | The volume detach timeout bounds this the same way, 10 minutes by default. |
 | ProxmoxMachine … (a VM on an offline node) | capmox cannot delete the VM. Bring the node back. |
-| ProxmoxMachine … "protection flag set" | The VM has Proxmox VE's protection flag, which stops anyone destroying it. Kubehenge never clears an administrator's lock. Run `qm set <vmid> --protection 0` on the node. The deletion carries on within seconds. |
+| ProxmoxMachine … "protection flag set" | The VM has Proxmox VE's protection flag, which stops anyone destroying it. Kubehenge never clears an administrator's lock. Run `qm set <vmid> --protection 0` on the node. The deletion carries on within seconds. A volume cannot be detached from a protected node VM either, so its pod does not start elsewhere until the protection is off. |
 | ProxmoxMachine … "named …, not …" | A VM of another name holds the machine's VM ID and nothing proves it is not the machine's own. Rename it to the name given, or remove the ProxmoxMachine's finalizer if the machine's VM is gone. |
 | Cluster … removing the Proxmox VE objects, with an offline node | An offline node carries a storage the cluster used. The reason names the node and the storage. Its volumes are deleted once the node is online. Nodes and storages the cluster never used do not block. |
 | Cluster … removing the Proxmox VE objects, "removed from the Proxmox VE cluster" | The volume owner VM was on a node taken out with `pvecm delnode`. Run the `mv` command the reason gives on a live node, which moves the VM's configuration there. That needs its disks on shared storage. Otherwise abandon the deletion. |

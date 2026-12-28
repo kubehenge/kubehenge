@@ -46,7 +46,7 @@ Take every static address and virtual IP from outside your DHCP server's pool. Y
 
 - **The management cluster** needs one free address per node (one, or three or five for high availability) and one for its Kubernetes API's virtual IP. All are in one subnet on one bridge, with a gateway and DNS servers.
   - Its VMs can run on several Proxmox VE nodes. Each of those needs that bridge, in the same layer-2 network.
-  - The bridge can be an SDN VNet. Cluster API's token ([what it may do](architecture.md#what-cluster-apis-token-may-do)) gets `SDN.Use` (its network role) on `/sdn/zones/<zone>/<vnet>`, or on `/sdn/zones/localnetwork/<bridge>` for a node's bridge.
+  - The bridge can be an SDN VNet. Cluster API's token ([what it may do](architecture.md#what-cluster-apis-token-may-do)) gets `SDN.Use` (its network role) on `/sdn/zones/<zone>/<vnet>`, or on `/sdn/zones/localnetwork/<bridge>` for a node's bridge. For a VNet chosen for clusters, the controller's token also gets `SDN.Audit` on the VNet and its zone, to read them.
   - The appliance reaches its nodes on ports 50000 (Talos API) and 6443 (Kubernetes API).
   - Kubehenge sets no Proxmox VE firewall on these VMs. You can switch it on for a VM and its network card, and later applies keep it. Accept all traffic between the nodes and the virtual IP, and those two ports from the appliance and from wherever you run `kubectl`. A replaced VM needs it set again.
 

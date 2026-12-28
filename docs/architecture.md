@@ -1371,6 +1371,8 @@ Cluster API acts as `kubehenge-cluster-api@pve` with roles the module creates, e
 | the clusters' storages | `<name>-allocate-space` | `Datastore.AllocateSpace` |
 | `/` and `/nodes` | `<name>-audit` | `Sys.Audit` |
 
+The controller holds the `cluster-api-network` role on the same bridges and VNets. For a VNet it also holds `<name>-provisioner-network`, with `SDN.Audit` on the VNet and its zone, neither propagated. Proxmox VE lists a VNet or zone only to who holds it, and Kubehenge checks a cluster's network against both. A node's bridge needs no such role.
+
 `VM.GuestAgent.Unrestricted` serves kubeadm's cloud-init status check, which runs a command through the guest agent. `Datastore.Allocate` on the bootstrap storage is the only privilege that lets Proxmox VE delete a cloud-init ISO. Give that storage nothing else you need to keep.
 
 ### What the run creates

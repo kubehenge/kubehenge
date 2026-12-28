@@ -13,6 +13,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // PrivRealmAllocateUser is what the controller's token needs on the realm to make cluster users.
@@ -23,6 +25,8 @@ const (
 	privSysAudit       = "Sys.Audit"
 	privVMAudit        = "VM.Audit"
 	privSDNUse         = "SDN.Use"
+	privSDNAudit       = "SDN.Audit"
+	pathZones          = "/sdn/zones/"
 	privAllocateSpace  = "Datastore.AllocateSpace"
 	privDatastoreAudit = "Datastore.Audit"
 	pathRoot           = "/"
@@ -118,8 +122,13 @@ func ControllerNeeds(p *Places) []Need {
 	// to the bridge.
 	for _, b := range p.Bridges {
 		needs = append(needs, needsOn(b, privSDNUse)...)
+		// A VNet and its zone are listed only to who may audit them.
+		if zone, _, _ := strings.Cut(strings.TrimPrefix(b, pathZones), "/"); zone != pve.LocalZone {
+			needs = append(needs, needsOn(b, privSDNAudit)...)
+			needs = append(needs, needsOn(pathZones+zone, privSDNAudit)...)
+		}
 	}
-	return needs
+	return unique(needs)
 }
 
 // ControllerGrant names the role of the management cluster's configuration that holds each missing
@@ -132,7 +141,7 @@ func ControllerGrant(p *Places, missing []Need) string {
 	}
 	var grants []string
 	for _, n := range missing {
-		grant := "role " + prefix + "-" + controllerRole(p, n.Path) + " on " + n.Path
+		grant := "role " + prefix + "-" + controllerRole(p, n) + " on " + n.Path
 		if !slices.Contains(grants, grant) {
 			grants = append(grants, grant)
 		}
@@ -140,10 +149,13 @@ func ControllerGrant(p *Places, missing []Need) string {
 	return strings.Join(grants, " and ") + " to " + prefix + "-provisioner@pve"
 }
 
-// controllerRole is the module's role the controller holds on a path of ControllerNeeds, without
-// the cluster's name.
-func controllerRole(p *Places, path string) string {
+// controllerRole is the module's role that holds a privilege of ControllerNeeds, without the
+// cluster's name.
+func controllerRole(p *Places, n Need) string {
+	path := n.Path
 	switch {
+	case n.Privilege == privSDNAudit:
+		return "provisioner-network"
 	case path == pathPool+p.WorkloadPool:
 		return "provisioner-pools"
 	case path == pathPool+p.TemplatePool:

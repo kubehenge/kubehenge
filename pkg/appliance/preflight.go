@@ -108,6 +108,9 @@ func (s *Settings) moduleNames() moduleObjects {
 	if s.EtcdRestore {
 		roles, users = append(roles, "etcd-restore"), append(users, "etcd-restore")
 	}
+	if slices.ContainsFunc(s.WorkloadBridges, func(b string) bool { zone, _ := pve.SplitBridge(b); return zone != pve.LocalZone }) {
+		roles = append(roles, "provisioner-network")
+	}
 	if s.RefreshesTemplates() {
 		roles = append(roles, "template-builder-vms", "template-builder-files", "template-builder-network")
 		users = append(users, "template-builder")
