@@ -78,6 +78,8 @@ type Decision struct {
 	Verdict Verdict
 	Code    Code
 	Reason  string
+	// Action is the further action of a call that stops it, empty when the call's own does.
+	Action string
 }
 
 func actionNamed(name string) (*Action, bool) {
@@ -101,9 +103,13 @@ func loses(a *Action) bool { return a.Effect == Loses && a.Name != ActionReplace
 // State is a switch as it is set.
 func (g *Grant) State(name string) State { return cmp.Or(g.Switches[name], Off) }
 
-func refuse(code Code, reason string) Decision { return Decision{Refuse, code, reason} }
+func refuse(code Code, reason string) Decision {
+	return Decision{Verdict: Refuse, Code: code, Reason: reason}
+}
 
-func wait(code Code, reason string) Decision { return Decision{Wait, code, reason} }
+func wait(code Code, reason string) Decision {
+	return Decision{Verdict: Wait, Code: code, Reason: reason}
+}
 
 // Decide is the one policy for every call.
 func Decide(c *Call) Decision {
@@ -124,7 +130,7 @@ func Decide(c *Call) Decision {
 		return wait(CodeNeedsApproval, "Needs approval")
 	}
 	if !a.Switch {
-		return Decision{Run, CodeAllowed, "Always on"}
+		return Decision{Verdict: Run, Code: CodeAllowed, Reason: "Always on"}
 	}
 	state := cmp.Or(g.Switches[a.Name], Off)
 	if !validState(a, state) {
@@ -134,7 +140,7 @@ func Decide(c *Call) Decision {
 		return refuse(CodeSwitchOff, "Switched off")
 	}
 	if a.Effect == Reads {
-		return Decision{Run, CodeAllowed, "On"}
+		return Decision{Verdict: Run, Code: CodeAllowed, Reason: "On"}
 	}
 	if c.Facts == nil || c.ReadOnly == nil {
 		return refuse(CodeUnreadableCall, "Preview or read-only marks unreadable")
@@ -150,7 +156,7 @@ func Decide(c *Call) Decision {
 	}
 	switch state {
 	case On:
-		return Decision{Run, CodeAllowed, "On"}
+		return Decision{Verdict: Run, Code: CodeAllowed, Reason: "On"}
 	case Approval:
 		return wait(CodeNeedsApproval, "Needs approval")
 	case Allowed:
@@ -171,11 +177,11 @@ func decideAllowed(c *Call, a *Action) Decision {
 	case c.Facts.Warning != "":
 		return wait(CodeWarning, c.Facts.Warning)
 	case !c.Facts.Loses && !loses(a):
-		return Decision{Run, CodeAllowed, "Allowed"}
+		return Decision{Verdict: Run, Code: CodeAllowed, Reason: "Allowed"}
 	case c.Grant.Loss == LossAsk:
 		return wait(CodeNeedsApproval, "Needs approval")
 	case c.Grant.Loss == LossNow:
-		return Decision{Run, CodeAllowed, "Allowed"}
+		return Decision{Verdict: Run, Code: CodeAllowed, Reason: "Allowed"}
 	}
-	return Decision{Delay, CodeDelayed, "Waits 15 minutes"}
+	return Decision{Verdict: Delay, Code: CodeDelayed, Reason: "Waits 15 minutes"}
 }

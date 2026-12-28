@@ -2,8 +2,10 @@ package ui
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,7 +86,7 @@ func demoBackupDone(start time.Time, took time.Duration, items int64) map[string
 
 // finishDemoSnapshots records each etcd snapshot asked for demoRunTakes ago as taken, as the
 // controller does.
-func finishDemoSnapshots(ctx context.Context, kube client.Client, now time.Time, seen map[string]demoAsked) error {
+func finishDemoSnapshots(ctx context.Context, kube client.Client, volume provisioner.BackupVolume, now time.Time, seen map[string]demoAsked) error {
 	var clusters clusterv1.ClusterList
 	if err := kube.List(ctx, &clusters); err != nil {
 		return fmt.Errorf("the demo's clusters: %w", err)
@@ -104,6 +106,9 @@ func finishDemoSnapshots(ctx context.Context, kube client.Client, now time.Time,
 			continue
 		}
 		delete(seen, c.Name)
+		if err := storeDemoSnapshot(ctx, kube, volume, c, req.At); err != nil {
+			return err
+		}
 		taken, err := json.Marshal(provisioner.EtcdSnapshot{
 			Name: provisioner.EtcdSnapshotName(req.At, c.Spec.Topology.Version), Time: req.At, KubernetesVersion: c.Spec.Topology.Version,
 		})
@@ -116,6 +121,24 @@ func finishDemoSnapshots(ctx context.Context, kube client.Client, now time.Time,
 		if err := kube.Patch(ctx, c, patch); err != nil {
 			return fmt.Errorf("the demo's snapshot: %w", err)
 		}
+	}
+	return nil
+}
+
+// storeDemoSnapshot puts the snapshot where the lists read it, with the cluster's keys made first.
+func storeDemoSnapshot(ctx context.Context, kube client.Client, volume provisioner.BackupVolume, c *clusterv1.Cluster, at time.Time) error {
+	target, err := (&provisioner.ClusterTargets{Client: kube, Volume: volume}).Open(ctx, c, provisioner.VolumeTarget, true)
+	if err != nil {
+		return fmt.Errorf("the demo's snapshot: %w", err)
+	}
+	name := provisioner.EtcdSnapshotName(at, c.Spec.Topology.Version)
+	d, _ := distribution(c.Spec.Topology.ClassRef.Name)
+	_, err = target.Store.Put(ctx, target.Folder+"/"+name, strings.NewReader(""), map[string]string{
+		provisioner.SnapshotMetaKubernetes: c.Spec.Topology.Version, provisioner.SnapshotMetaDistribution: d,
+		provisioner.SnapshotMetaSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(name))),
+	})
+	if err != nil {
+		return fmt.Errorf("the demo's snapshot: %w", err)
 	}
 	return nil
 }

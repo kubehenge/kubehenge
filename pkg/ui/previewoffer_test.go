@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -91,6 +92,10 @@ func TestACreationNamingATrustedSettingGoesByBothSwitches(t *testing.T) {
 	}
 	if q.State == assist.Done || !strings.Contains(said, actionTitle(trustedAction)+" is switched off") {
 		t.Fatal(said)
+	}
+	var asked *assist.Question
+	if !errors.As(err, &asked) || !strings.Contains(asked.Options[0].Means, `"name":"`+trustedAction+`"`) {
+		t.Fatal("the option names another right: ", said)
 	}
 }
 

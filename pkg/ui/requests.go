@@ -272,6 +272,7 @@ func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action str
 			// The question to allow it names the action that stops the call.
 			if d.Code == assist.CodeSwitchOff {
 				d.Reason = actionTitle(also) + " is switched off for this assistant"
+				d.Action = also
 			}
 		}
 	}
