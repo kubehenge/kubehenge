@@ -100,3 +100,10 @@ for what in 'silence changed' 'machine changed' 'stored credential' 'removed cre
     jq -e --arg u "${token%%=*}" --arg w "${what}" 'any(.entries[]; .user == $u and .what == $w)' "${work}/activity.json" > /dev/null ||
         fail "the cluster's activity does not say that ${token%%=*} did: ${what}"
 done
+
+step "an add-on switched on and off with kubehenge cluster addon"
+kh addon enable "${name}" headlamp
+headlamp_runs() { wl -n headlamp rollout status deployment/headlamp --timeout=1s > /dev/null 2>&1; }
+until_true 600 "Headlamp running in the cluster" headlamp_runs
+kh addon disable "${name}" headlamp
+until_true 600 "Headlamp gone from the cluster" absent wl -n headlamp get deployment/headlamp
