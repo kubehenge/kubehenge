@@ -165,6 +165,13 @@ func openFake(t *testing.T, srv *httptest.Server, region string) ObjectStore { /
 	return store
 }
 
+// OpenFakeS3 is the store over a fake S3, for the tests outside this package.
+func OpenFakeS3(t *testing.T) ObjectStore { //nolint:ireturn // as openFake
+	t.Helper()
+	_, srv := newFakeS3(t, defaultBackupRegion)
+	return openFake(t, srv, "")
+}
+
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := f.verify(r); err != nil {
 		s3Error(w, http.StatusForbidden, "SignatureDoesNotMatch", err.Error())
