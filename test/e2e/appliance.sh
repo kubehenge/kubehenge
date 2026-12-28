@@ -983,8 +983,6 @@ mapi GET "${spec_secrets}/e2e-spec.backup"
 body_is ".data.secretAccessKey == \"${encoded}\"" "the restored Secret does not hold the value it had"
 mapi PATCH "${spec_clusters}/e2e-spec" '{"metadata":{"annotations":{"kubehenge.dev/allow-deletion":"true"}}}'
 mapi DELETE "${spec_clusters}/e2e-spec"
-# Cluster API ends a deletion only unpaused.
-mapi PATCH "${spec_clusters}/e2e-spec" '{"spec":{"paused":false}}'
 spec_cluster_gone() {
     request "${work}/admin.jar" "${spec_path}"
     got=$(cat "${work}/status")
