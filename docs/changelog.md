@@ -8,16 +8,16 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Before you upgrade
 
-- Applying the management cluster replaces control planes in every cluster not on CIS hardening or `restricted`. It starts when someone with the [setup privileges](install.md#who-may-set-it-up) signs in, or on **Upgrade…**.
+- Applying the management cluster replaces control planes of clusters without CIS or `restricted`. It starts on **Upgrade…**, or a [setup](install.md#who-may-set-it-up) sign-in if no passphrase holds it.
 - If Setup has a proxy with a password, clusters without a proxy of their own now use it, which replaces all their machines.
 - Replacing goes one machine at a time and needs [spare addresses](install.md#network-and-addresses). To choose when, pause a cluster before you upgrade Kubehenge (**More**, **Pause**).
 - A cluster with no Pod Security level set now allows every pod, where `baseline` refused privileged and host-access pods. CIS clusters stay `restricted`.
-- To keep `baseline`, set it on the management cluster before you upgrade Kubehenge. A cluster that has a `podSecurity` variable, as with Kyverno, takes `admission: baseline` inside it (`kubectl edit`).
+- To keep `baseline`, set it with `kubectl` before you upgrade Kubehenge. A cluster that has a `podSecurity` variable, as with Kyverno, takes `admission: baseline` inside it (`kubectl edit`).
 - Without that variable: `kubectl -n <ns> patch cluster <name> --type=json -p '[{"op":"add","path":"/spec/topology/variables/-","value":{"name":"podSecurity","value":{"admission":"baseline"}}}]'`.
 - **Key for etcd snapshots** is gone: enter it on each target with **Edit**, or clusters without their own key get no snapshots. Then delete the Secret `kubehenge-backup` in namespace `clusters`.
 - Everyone is signed out this once. A rollback asks for a new sign-in too.
 - etcd restores, Headlamp sign-in for kubeconfig admins and Headlamp's actions and app catalogue switch on, even where you had switched them off. Switch off what you do not want.
-- The appliance now installs patch releases that rebuild no machine by itself (03:00 UTC) unless you chose otherwise. If you chose minor releases, this one installs itself, and later ones wait for you.
+- Patch releases that rebuild no machine now install by themselves (03:00 UTC by default) unless you chose otherwise. A choice of minor releases installs 0.8.0, then means all patches, rebuilds too.
 - Automatic upgrades' user gets `Sys.Modify` on `/`, which also [changes datacenter settings](upgrading.md#what-the-appliance-keeps). The controller may now read workload VNets (`SDN.Audit`).
 - From 0.7.1 or older, also read **Before you upgrade** of each release you skip.
 
@@ -34,7 +34,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **AI assistants:** connect one over MCP (Model Context Protocol, how assistants use tools) from one prompt or with an API key. See [AI assistants](assistants.md).
 - An assistant searches logs and settings with secrets left out, creates clusters from exported specs and sets up backups. It asks when a decision is missing, and you type keys only on its card.
 - You approve an assistant's changes in the interface or with `kubehenge approve`, can stop or remove it at once, and can keep a cluster [read only](assistants.md#keep-one-cluster-read-only).
-- **Lost Secrets:** **Restore Secrets…** or `kubehenge cluster restore-secrets` puts [missing or damaged ones back](clusters.md#putting-back-a-lost-secret). Until then the cluster reads Degraded and names them.
+- **Lost Secrets:** **Restore Secrets…** or `kubehenge cluster restore-secrets` puts [lost or damaged ones back](clusters.md#putting-back-a-lost-secret). A lost backup key, etcd key or CA reads as Degraded.
 - **Command line:** the downloads come with checksums, an SBOM (a list of what is inside) and attestations of how they were built.
 - **etcd snapshots:** download the key that opens them, or run `kubehenge appliance etcd-backups key`. Download it again after you change the target.
 - **Backup keys:** `backups.sharedCredential` and `kubehenge appliance target-key` give a cluster its target's key through kubectl, GitOps and the command line.
@@ -44,14 +44,14 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Changed
 
-- **Pod Security** and **CIS hardening** are chosen per cluster, and CIS can be switched off again, which rebuilds every machine. A script sending `cis: false` now adds the cluster's name in `confirm`.
+- **Pod Security** and **CIS hardening** are chosen per cluster, and CIS can now be switched off, rebuilding every machine. A script sending `cis: false` needs the name in `confirm`, or is refused.
 - **Sign-in:** a browser sign-in ends after 8 hours unused or 30 days in all ([settings](install.md#sign-in)). Repeated failures wait at most a minute, not 15.
 - **API tokens:** a new one now has your own rights unless you tick **Own rights** (`--same-privileges=false`), which starts it with none. It shows its expiry date.
 - **GitOps:** an SSH repository's host keys are read on first use if you give none. A changed key is named, and taken with **Trust new key** or `cluster gitops trust-host-key`.
 - **Argo CD** without an identity provider signs in its local `admin` with a [generated password](clusters.md#argo-cd-and-flux-interfaces). k3s now opens the firewall ports of `LoadBalancer` Services.
 - **RKE2 and k3s:** a new patch release is checked and pinned on first use, and stays in use after an upgrade ([how](upgrading.md#releases-kubehenge-does-not-pin)).
-- **Cluster specs:** `cluster create --from` names each Secret it cannot open and asks first, and `--without-secrets` is deprecated. A spec of an earlier cluster of the name restores once confirmed.
-- **Management cluster:** a release that changes Proxmox VE roles now upgrades it at the next sign-in with the setup privileges. A restored appliance turns automatic upgrades back on the same way.
+- **Cluster specs:** `cluster create --from` names each Secret it cannot open and asks first, and `--without-secrets` is deprecated.
+- **Management cluster:** a release that changes Proxmox VE roles upgrades it at a sign-in with setup privileges. A restored appliance renews automatic upgrades so, unless it needs a passphrase.
 - **Lost node VMs:** an apply that finds fewer than half of them gone makes them again before any version changes, automatic upgrades included.
 - **etcd restores:** they need `VM.GuestAgent.Unrestricted` on `/`. An apply by someone without it still works and leaves them off until someone who holds it applies.
 - **SDN:** a VNet saved but not applied, a cluster spanning nodes in a simple zone, a VLAN tag on a tagged VNet and a node MTU above its zone's are now refused.
@@ -61,8 +61,8 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **New clusters** start on Talos. **Confirm** shows the node OS and load balancer, and asks once for a missing access key.
 - **Upgrades:** the review shows the last backup, health problems and pods that stricter Pod Security would refuse. A draining machine names what holds it and when it times out.
 - **Health:** workload problems have a group of their own and no longer degrade the cluster.
-- **Restores:** you tick namespaces from those the cluster has now and see the item count. The command palette restores the newest backup.
-- **Activity:** long values are behind **Show**, only secrets are hidden, and values show only to those who may read the cluster's settings.
+- **Restores:** you tick namespaces from those the cluster has now and see the item count. The command palette opens the restore of the newest backup.
+- **Activity:** long values are behind **Show**, with secrets masked. Only those who may read a cluster's settings see its values.
 
 ### Fixed
 
