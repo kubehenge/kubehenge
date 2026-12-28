@@ -291,6 +291,75 @@ func TestCreationHookHoldsAClusterAdmissionLetIn(t *testing.T) {
 	}
 }
 
+func TestCreationHookChecksWhatAdmissionCouldNot(t *testing.T) {
+	t.Parallel()
+	shared := StorageSite{Shared: true, Nodes: []string{"pve1"}, Active: []string{"pve1"}}
+	web := storedCluster("web", "ceph", variableOf(allowedNodesVariable, `["pve1","pve9"]`))
+	h, _ := hooksFor(t)
+	h.Nodes = &fakeNodes{online: []string{"pve1"}}
+	h.Sites = fakeSites{sites: &Sites{Nodes: []string{"pve1"}, Storages: map[string]StorageSite{"ceph": shared}, Templates: []TemplateSite{templateSiteOf(t, web, "pve1", "", "ceph")}}}
+	resp := callBeforeClusterCreate(t, h, web)
+	if resp.Status != runtimehooksv1.ResponseStatusFailure || !strings.Contains(resp.Message, "no Proxmox VE node pve9") {
+		t.Errorf("BeforeClusterCreate = %s %q, want the unknown node refused", resp.Status, resp.Message)
+	}
+}
+
+func TestUnreadSecurityGroupsWarnOnAChangeAndHoldACreation(t *testing.T) {
+	t.Parallel()
+	h, _ := hooksFor(t)
+	h.SecurityGroups = &fakeSecurityGroups{}
+	old := networkCluster("192.168.1.1", 24)
+	web := withSecurityGroups(networkCluster("192.168.1.1", 24), `["k8s"]`)
+	warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, web)
+	if got := slices.DeleteFunc(warnings, func(w string) bool { return w != uncheckedChange }); len(got) != 1 {
+		t.Errorf("ValidateUpdate = %v, %v; want the warning once", got, err)
+	}
+	resp := callBeforeClusterCreate(t, h, web)
+	if resp.Status != runtimehooksv1.ResponseStatusFailure || !strings.Contains(resp.Message, "waits for Proxmox VE") {
+		t.Errorf("BeforeClusterCreate = %s %q, want it to wait", resp.Status, resp.Message)
+	}
+}
+
+type sizedNodes []Node
+
+func (s sizedNodes) OnlineNodes(context.Context) ([]Node, error) { return s, nil }
+
+func TestSizeIsNotRefusedWhileAnAllowedNodeIsAway(t *testing.T) {
+	t.Parallel()
+	web := storedCluster("web", "ceph", variableOf("controlPlaneMachine", `{"cores": 4, "memoryMiB": 65536, "diskGiB": 32}`))
+	class := &clusterv1.ClusterClass{}
+	for name, tc := range map[string]struct {
+		online []string
+		refuse bool
+	}{
+		"every node here": {[]string{"small", "big"}, true},
+		"one away":        {[]string{"small"}, false},
+	} {
+		h, _ := hooksFor(t)
+		nodes := sizedNodes{}
+		for _, n := range tc.online {
+			nodes = append(nodes, Node{Name: n, TotalBytes: 8 * bytesPerGiB})
+		}
+		h.Nodes, h.Sites = nodes, fakeSites{sites: &Sites{Nodes: []string{"small", "big"}}}
+		errs := (&ClusterValidator{Hooks: h}).validateFits(t.Context(), h.reads(), nil, web, class)
+		if (len(errs) > 0) != tc.refuse {
+			t.Errorf("%s: validateFits = %v", name, errs)
+		}
+	}
+}
+
+func TestAnUncheckedChangeIsAdmittedWithAWarning(t *testing.T) {
+	t.Parallel()
+	old := storedCluster("web", "ceph")
+	web := storedCluster("web", "ceph", variableOf(allowedNodesVariable, `["pve1"]`))
+	h, _ := hooksFor(t)
+	h.Nodes, h.Sites = &fakeNodes{online: []string{"pve1"}}, fakeSites{err: errors.New("connection refused")}
+	warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, web)
+	if !slices.Contains(warnings, uncheckedChange) {
+		t.Errorf("ValidateUpdate = %v, %v; want the warning that nothing checked it", warnings, err)
+	}
+}
+
 func TestPlacementPatchFollowsTheSites(t *testing.T) {
 	t.Parallel()
 	c := cluster()

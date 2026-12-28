@@ -10,6 +10,11 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
+const (
+	localStorage     = "local"
+	storageAvailable = "available"
+)
+
 // storageResource is a storage on one node as Proxmox VE's resource list shows it.
 type storageResource struct {
 	Storage string `json:"storage"`
@@ -30,7 +35,7 @@ func (s *storageResource) takes(content string) bool {
 func mostRoom(list []storageResource, nodes []string, keep func(storageResource) bool) string {
 	free := map[string]int64{}
 	for _, s := range list {
-		if !keep(s) || s.Status != "available" || !s.takes("images") || !slices.Contains(nodes, s.Node) {
+		if !keep(s) || s.Status != storageAvailable || !s.takes("images") || !slices.Contains(nodes, s.Node) {
 			continue
 		}
 		free[s.Storage] = max(free[s.Storage], s.MaxDisk-s.Disk)
@@ -72,6 +77,38 @@ func sharedNote(list []storageResource, storage string, nodes []string) string {
 	}
 	return fmt.Sprintf("storage %s is not shared, so clones of this template can start only on node %s. "+
 		"Use shared storage to let clusters run on every node", storage, strings.Join(nodes, ", "))
+}
+
+// importStorageOf is "local" where it takes imports on one of the nodes, else the only storage that
+// does. With none it stays "local", for the build's pre-flight to refuse.
+func importStorageOf(list []storageResource, nodes []string) (string, error) {
+	var names []string
+	for _, s := range list {
+		if slices.Contains(nodes, s.Node) && s.Status == storageAvailable && slices.Contains(strings.Split(s.Content, ","), "import") {
+			names = append(names, s.Storage)
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	switch {
+	case len(names) == 0 || slices.Contains(names, localStorage):
+		return localStorage, nil
+	case len(names) == 1:
+		return names[0], nil
+	}
+	return "", fmt.Errorf("several storages take the import content type: %s. Name one with --import-storage", strings.Join(names, ", "))
+}
+
+// resolveImportStorage fills in the storage for the downloaded image when none was given.
+func resolveImportStorage(ctx context.Context, c *proxmox.Client, storage string, nodes []string) (string, error) {
+	if storage != "" {
+		return storage, nil
+	}
+	var list []storageResource
+	if err := c.Get(ctx, "/cluster/resources?type=storage", &list); err != nil {
+		return localStorage, nil //nolint:nilerr // The build's pre-flight reads the node's storages itself and reports what is wrong.
+	}
+	return importStorageOf(list, nodes)
 }
 
 // resolveStorage fills in the builder's storage when none was given, and returns a note when the

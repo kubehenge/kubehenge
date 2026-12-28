@@ -224,7 +224,7 @@ func (s *Server) setupCheck(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Settings appliance.Settings `json:"settings"`
 	}
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return
 	}
 	if !s.require(w, r, u, "/", setupPrivileges...) {

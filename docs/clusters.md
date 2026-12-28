@@ -1730,6 +1730,8 @@ The providers use a Secret that exists when the control plane is created. `creat
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
 
+`create --from` does not restore ConfigMaps. If the cluster names one, such as an audit policy, apply the file's ConfigMap documents with `kubectl apply -n <namespace>` first. For a new namespace, run `create --from` once: it makes the namespace and refuses the cluster. Then apply them and run it again.
+
 A labelled Secret is left out if Kubehenge makes its name for this cluster, such as `<cluster>-kubeconfig`, or if the name is another cluster's. The download names each one left out. A Secret of type `cluster.x-k8s.io/secret` under a name of your own is not restored.
 
 The controller makes the rest again. These are left out:
@@ -2027,6 +2029,8 @@ The annotation goes through even on a cluster that no longer meets a rule, such 
 ### A deletion that waits
 
 While the cluster is being deleted, its page lists what the deletion waits on. That is each object whose finalizer holds it, with what that object reports. Examples are a node drain a disruption budget refuses, or a VM on a node that is offline.
+
+Cluster API deletes nothing of a paused cluster. Deleting one in the interface or with `kubehenge cluster delete` therefore resumes it. A paused cluster deleted with kubectl or GitOps stays paused, and its page and annotation give the command that resumes it.
 
 A deletion still waiting after 20 minutes is reported stalled. One that can never finish can be abandoned ([troubleshooting.md](troubleshooting.md#a-cluster-does-not-finish-deleting)).
 

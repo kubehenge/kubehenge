@@ -653,7 +653,7 @@ func (b *Builder) config(ctx context.Context, r *proxmox.ClusterResource) (*prox
 	if err != nil {
 		// Proxmox VE puts this in the status line of its answer for a missing configuration, and
 		// the status line is all go-proxmox keeps of an error response.
-		if strings.Contains(err.Error(), "does not exist") {
+		if strings.Contains(err.Error(), "does not exist") || pve.VMDeleted(ctx, b.Client, id, err) {
 			return &proxmox.VirtualMachineConfig{}, nil
 		}
 		return nil, fmt.Errorf("reading VM %d's configuration: %w", id, err)

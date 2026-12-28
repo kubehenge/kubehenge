@@ -111,7 +111,7 @@ A restore downloads and decrypts the snapshot on the appliance and checks it aga
 
 ### Backup volume
 
-The module installs the Proxmox CSI plugin in the management cluster, from the workload add-on's chart and images. Its token holds `VM.Audit` and `VM.Config.Disk`, so it attaches and grows disks but deletes none. The storage class `kubehenge-management` keeps a released volume.
+The module installs the Proxmox CSI plugin in the management cluster, from the workload add-on's chart and images. Its token holds `VM.Audit` and `VM.Config.Disk`, so it attaches and grows disks but deletes none. The storage class `kubehenge-management` keeps a released volume. The plugin tracks no storage capacity here, so it makes no new volume for a claim.
 
 The backup volume is the disk of a stopped VM, `kubehenge-backups`, outside the management pool. The VM has protection on, and a static volume binds its disk, so deleting the management VMs leaves it. A small store in `kubehenge-system` serves it with a token from a Secret. The appliance reaches it through a port-forward to its pod, and the controller over the network, which a NetworkPolicy opens to the controller's pods alone. The snapshots and exports on it are encrypted to an age key sealed with the state's key.
 
@@ -1199,7 +1199,7 @@ A Talos node's log is read through its Talos API with the cluster's talosconfig.
 
 The interface logs each sign-in and change with its user. Each such line also goes into `activity.jsonl` in the appliance's folder, which the Activity pages read. It keeps 90 days and stays under 8 MiB by dropping its older half.
 
-**Administration, Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
+**Administration, Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. A change names each setting's old and new values. A long or multi-line value is behind **Show**, and so is all of node customisation, however short. `kubehenge appliance activity` prints these below the list. Each side is cut to 2000 bytes and an entry keeps 16 KiB of them, then says how many more settings there are. A secret is left out or marked `[REDACTED]`, but a bare password written in a file or command may stay. In **Administration, Activity** the values show only to those with `VM.Audit` on the cluster's pool, and for a deleted cluster only to those who may set up the appliance. Others see which settings changed. The journal and support bundles name the settings only. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
 
 Each cluster's **Activity** view lists what was done to that cluster, for everyone who sees it ([clusters.md](clusters.md#the-cluster-page)). Changes made with kubectl or through the management cluster's API show only when **kubectl changes** is on ([details](install-settings.md#kubectl-changes)).
 
@@ -1435,7 +1435,7 @@ Runs of the management-cluster module, the updater and `install.sh --upgrade` sh
 
 An apply needs the state's key and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps the key, unless a passphrase is required, and no credential by default.
 
-With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds four narrow roles of its own, never Administrator ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
+With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds [roles of its own](upgrading.md#automatically-after-kubehenge), never Administrator. A run that changes users, roles or ACLs, or makes a node VM, stops and needs an administrator's **Upgrade…**.
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 

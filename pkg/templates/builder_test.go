@@ -47,7 +47,9 @@ type fakeCluster struct {
 	// unreachable are VM IDs on a node that pveproxy cannot reach: the answer to their
 	// configuration is a 595, whatever the resource view says.
 	unreachable map[int]bool
-	reads       int // configuration reads served
+	// forbidden are VM IDs whose configuration answers 403.
+	forbidden map[int]bool
+	reads     int // configuration reads served
 	// late are VM IDs that /cluster/nextid?vmid= still calls free although a VM holds them, as when
 	// another client takes the ID between the check and the create.
 	late map[int]bool
@@ -178,6 +180,10 @@ func (f *fakeCluster) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.unreachable[vmid] {
 			w.WriteHeader(595)
+			return
+		}
+		if f.forbidden[vmid] {
+			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		c, ok := f.configs[vmid]
@@ -463,6 +469,28 @@ func TestLookupsSkipAVMRemovedSinceTheListing(t *testing.T) {
 	}
 	if id, err := b.Delete(ctx, &tmpl); err != nil || id != 0 {
 		t.Errorf("Delete gave %d, %v; want nothing to remove", id, err)
+	}
+}
+
+// A token without rights on / is refused, not told "does not exist", for a VM that is gone.
+func TestListLeavesOutAGoneVMButNotAForbiddenOne(t *testing.T) {
+	t.Parallel()
+	tmpl, tags := rke2(t)
+	refused := template(101, tmpl.Name, tags, testPool)
+	other := template(202, "kubehenge-talos", "kubehenge;talos-v1.14.4", testPool)
+	for name, gone := range map[string]bool{"gone": true, "forbidden": false} {
+		views := [][]map[string]any{{refused, other}}
+		if gone {
+			views = append(views, []map[string]any{other})
+		}
+		f := &fakeCluster{t: t, views: views, configs: configsOf(refused, other), forbidden: map[int]bool{101: true}}
+		list, err := (&Builder{Client: f.client(), Pool: testPool}).List(t.Context())
+		if gone && (err != nil || len(list) != 1 || list[0].VMID != 202) {
+			t.Errorf("%s: List gave %v, %v; want 202 alone", name, list, err)
+		}
+		if !gone && !errors.Is(err, proxmox.ErrNotAuthorized) {
+			t.Errorf("%s: List gave %v, %v; want the refusal", name, list, err)
+		}
 	}
 }
 

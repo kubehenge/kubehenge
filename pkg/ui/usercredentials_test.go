@@ -117,8 +117,10 @@ func TestClusterCredentials(t *testing.T) {
 			t.Fatalf("the log holds a value: %s", logged.String())
 		}
 	}
-	if !strings.Contains(logged.String(), `"credential":"backup of default/one"`) {
-		t.Fatalf("the log names no change: %s", logged.String())
+	for _, change := range []string{"stored credential", "removed credential"} {
+		if !strings.Contains(logged.String(), `"msg":"`+change+`","user":"dev@pve","credential":"backup of default/one","cluster":"default/one"`) {
+			t.Fatalf("the log names no %s of the cluster: %s", change, logged.String())
+		}
 	}
 }
 

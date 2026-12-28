@@ -5,7 +5,7 @@ import { clusterPath } from "./cluster-paths";
 import { useClusterLabel, useFleet } from "./fleet";
 import { Link } from "./router";
 import { runPath, runTitle } from "./Runs";
-import type { Activity, ActivityEntry, HealthEvent, HealthSection, RunInfo } from "./types";
+import type { Activity, ActivityEntry, HealthEvent, HealthSection, RunInfo, ValueChange } from "./types";
 import { dateTime, age, Detail, ErrorBox, filled, pollIdle, Said, Skeleton, Status, usePoll, ReadError } from "./ui";
 
 const windows = [
@@ -232,6 +232,7 @@ function Entries({
                 </div>
               )}
               <Details details={e.details} />
+              <Values changes={e.changes} more={e.more} />
             </td>
             {withCluster && <td>{filled(e.cluster) && <ClusterLink at={e.cluster} />}</td>}
           </tr>
@@ -272,6 +273,39 @@ function Details({ details }: { details: Record<string, string> | undefined }): 
     return null;
   }
   return <div className="hint message">{shown.map(([k, v]) => detailText(k, v)).join(", ")}</div>;
+}
+
+// Values keeps a setting's long values out of the list until asked for.
+function Values({
+  changes,
+  more,
+}: {
+  changes: ValueChange[] | undefined;
+  more: number | undefined;
+}): JSX.Element | null {
+  if (changes === undefined) {
+    return null;
+  }
+  return (
+    <details className="detail values">
+      <summary>Show</summary>
+      {changes.map((c) => (
+        <dl key={c.name}>
+          <dt>
+            {c.name.charAt(0).toUpperCase() + c.name.slice(1)}
+            {c.cut === true && <span className="muted"> (cut)</span>}
+          </dt>
+          <dd>
+            Before<pre>{c.was}</pre>
+          </dd>
+          <dd>
+            After<pre>{c.is}</pre>
+          </dd>
+        </dl>
+      ))}
+      {more !== undefined && <p className="muted">{`and ${more} more ${more === 1 ? "setting" : "settings"}`}</p>}
+    </details>
+  );
 }
 
 function ClusterLink({ at }: { at: string }): JSX.Element {

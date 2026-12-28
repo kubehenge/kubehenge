@@ -25,7 +25,7 @@ getter() {
         /api/v1/pods) printf '%s' "${pods}" ;;
         /api/v1/events) printf '%s' "${events}" ;;
         /api/v1/nodes) printf '%s' "${nodes}" ;;
-        *) printf '%s\n' "${log}" ;;
+        *) [ -z "${log}" ] || printf '%s\n' "${log}" ;;
     esac
 }
 passes=0 failures=0
@@ -59,6 +59,8 @@ run "a panic another lane allows" fail 'other.sh | m:* | log: panic: boom | on p
 log='2026-01-01T00:00:00Z E0101 00:00:00.000000 1 main.go:1] "Lost connection"'
 run "an outside component's error" report
 run "an outside component's error the lane allows" pass 'lane.sh | m:* | log: .*Lost connection | on purpose'
+log='2026-01-01T00:00:00Z E0101 00:00:00.000000 1 main.go:1] "GRPC error" err="zone must be provided"'
+run "a capacity request for a node without its zone" fail
 kubehenge_pods=$(printf '%s' "${pods}" | sed 's/"namespace":"ns"/"namespace":"kubehenge-system"/')
 outside_pods=${pods}
 pods=${kubehenge_pods}
@@ -118,6 +120,15 @@ run "a replaced pod the kubelet ended for a node shutdown" pass
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.reason = "Error" | .items[0].status.message = "x"')
 run "a pod failed for another reason" fail
 run "its reason in the allow-list" pass 'lane.sh | m:* | notready: pod .* is Failed and not Ready: Error | on purpose'
+pods='{"items":[{"metadata":{"namespace":"kubehenge-system","name":"kubehenge-controller-abcde-fghij","ownerReferences":[{"kind":"ReplicaSet","name":"kubehenge-controller-abcde"}]},
+  "status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"controller","restartCount":0}]}}]}'
+prefix=management
+log=ok
+run "the management cluster's controller with a log" pass
+log=
+run "the management cluster's controller with an empty log" fail
+prefix=m
+run "another cluster's empty log" pass
 # The mode: warn lists the findings and passes, and an unset switch fails.
 log='2026-01-01T00:00:00Z panic: boom'
 work=$(mktemp -d -p "${base}")

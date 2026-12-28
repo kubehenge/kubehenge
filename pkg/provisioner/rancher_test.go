@@ -2,6 +2,8 @@ package provisioner
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"regexp"
 	"slices"
@@ -9,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/rest"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -438,5 +442,33 @@ func TestDeregisterAllLeavesRanchersOwn(t *testing.T) {
 	}
 	if err := api.Get(ctx, client.ObjectKey{Namespace: rancherWorkspace, Name: "by-hand"}, registered("by-hand", "")); err != nil {
 		t.Error("deleted a cluster Kubehenge did not register")
+	}
+}
+
+func TestAFailedManifestFetchNamesNoToken(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	t.Cleanup(slow.Close)
+	t.Cleanup(func() { close(release) })
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	token := &unstructured.Unstructured{Object: map[string]any{"status": map[string]any{
+		"manifestUrl": "https://rancher.example/v3/import/{token}_c-m-abc.yaml", "tokenSecretName": "token",
+	}}}
+	token.SetGroupVersionKind(registrationTokenGVK)
+	token.SetNamespace("c-m-abc")
+	token.SetName("default-token")
+	secret := &corev1.Secret{Namespace: "c-m-abc", Name: "token", Data: map[string][]byte{"token": []byte("sesame")}}
+	api := fake.NewClientBuilder().WithScheme(newRemoteScheme()).WithObjects(token, secret).Build()
+	for name, host := range map[string]string{"timeout": slow.URL, "refused": gone.URL} {
+		rs := &rancherSide{client: api, config: &rest.Config{Host: host, Timeout: 200 * time.Millisecond}}
+		_, err := rs.agentManifest(t.Context(), "c-m-abc")
+		if err == nil || strings.Contains(err.Error(), "sesame") || strings.Contains(err.Error(), "/v3/import") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !Passing(err) {
+			t.Errorf("%s is not taken as passing: %v", name, err)
+		}
 	}
 }

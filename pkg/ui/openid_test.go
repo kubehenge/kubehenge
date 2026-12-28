@@ -155,3 +155,34 @@ func TestOpenIDFromAnotherNameStartsAtThePublicURL(t *testing.T) {
 		t.Errorf("a start already moved: %s", loc)
 	}
 }
+
+func TestOpenIDRefusalAtTheProviderIsNamed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.server.PublicURL = "https://kubehenge.example"
+	state := cookie(get(t, h, "/api/openid/start?realm=sso"), openIDCookie)
+	st := url.QueryEscape(`"st-sso"`)
+	rec := get(t, h, "/api/openid/callback?error=access_denied&state="+st, state)
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "signin-error=the+identity+provider+refused%3A+access_denied") {
+		t.Errorf("a cancelled sign-in: %s", loc)
+	}
+	rec = get(t, h, "/api/openid/callback?error=access_denied&state="+st)
+	if loc := rec.Header().Get("Location"); !strings.Contains(loc, "signin-error=this+sign-in") {
+		t.Errorf("a refusal without the cookie: %s", loc)
+	}
+}
+
+func TestAProxmoxOutageCountsAsNoWrongOpenIDSignIn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.server.PublicURL = "https://kubehenge.example"
+	state := cookie(get(t, h, "/api/openid/start?realm=sso"), openIDCookie)
+	st := url.QueryEscape(`"st-sso"`)
+	for range addressFailuresAllowed + 1 {
+		get(t, h, "/api/openid/callback?code=outage&state="+st, state)
+	}
+	rec := get(t, h, "/api/openid/callback?code=good&state="+st, state)
+	if loc := rec.Header().Get("Location"); loc != "/" {
+		t.Errorf("after an outage: %s", loc)
+	}
+}
