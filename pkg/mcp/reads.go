@@ -189,7 +189,8 @@ var reads = map[string][]view{
 		},
 		{
 			name: "backups", path: "/api/appliance/etcd-backups",
-			spec: "last next ~error failed taking warning exportDue exportedAt summary{where last ~error sameHost}",
+			spec: "last next ~error failed taking warning exportDue exportedAt summary{where last ~error sameHost} " +
+				"specsUnstored{clusters ~reason since}",
 		},
 		{name: "notifications", path: "/api/notifications", wrap: "notifications", spec: "notifications[kind at ~title ~error]"},
 		{
