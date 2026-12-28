@@ -13,8 +13,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -85,5 +87,57 @@ func TestIntegrationInterfaceReadsControlPlanes(t *testing.T) { //nolint:paralle
 		if err := ui.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: "one"}, cp); !apierrors.IsNotFound(err) {
 			t.Errorf("reading a %s: %v", kind, err)
 		}
+	}
+}
+
+// TestIntegrationInterfaceOffersTemplates holds the interface's account to the offer it writes on the
+// ClusterClasses after a template build, and to nothing else of them.
+func TestIntegrationInterfaceOffersTemplates(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
+	cfg, admin := startAPIConfig(t)
+	ctx := context.Background()
+	ui, err := client.New(interfaceAccount(cfg), client.Options{Scheme: admin.Scheme()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	class := &clusterv1.ClusterClass{}
+	if err := admin.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: ClassPrefix + "talos"}, class); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(c client.Client, body string) error {
+		return c.Patch(ctx, class.DeepCopy(), client.RawPatch(types.MergePatchType, []byte(body)))
+	}
+
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		err := patch(ui, `{"metadata":{"annotations":{"probe":"x"}}}`)
+		if apierrors.IsInvalid(err) {
+			break
+		}
+		if err != nil && !apierrors.IsForbidden(err) {
+			t.Fatalf("an annotation of its own: %v", err)
+		}
+		if err := patch(admin, `{"metadata":{"annotations":{"probe":null}}}`); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no policy holds the interface's changes to ClusterClasses after 30 seconds: %v", err)
+		}
+	}
+
+	offer := &TemplateVersions{Client: ui, ClassNamespace: classNamespace}
+	if err := offer.offer(ctx, &poolTemplates{talos: []string{"v1.11.0"}}); err != nil {
+		t.Fatalf("offering templates: %v", err)
+	}
+	for what, body := range map[string]string{
+		"changing another annotation": `{"metadata":{"annotations":{"` + SnapshotStoragesAnnotation + `":"x"}}}`,
+		"changing a label":            `{"metadata":{"labels":{"kubehenge.dev/probe":"x"}}}`,
+		"adding a finalizer":          `{"metadata":{"finalizers":["kubehenge.dev/held"]}}`,
+		"changing the spec":           `{"spec":{"variables":null}}`,
+	} {
+		if err := patch(ui, body); !apierrors.IsInvalid(err) {
+			t.Errorf("%s: %v, want refused", what, err)
+		}
+	}
+	if err := patch(admin, `{"metadata":{"annotations":{"probe":"x"}}}`); err != nil {
+		t.Errorf("the administrator changing an annotation: %v", err)
 	}
 }
