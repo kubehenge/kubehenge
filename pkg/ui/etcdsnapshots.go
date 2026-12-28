@@ -194,24 +194,35 @@ func (s *Server) downloadEtcdSnapshot(w http.ResponseWriter, r *http.Request, u 
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), etcdStoreTimeout)
+	// The snapshot is read on the context it was opened with, so only the opening has a time limit.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	limit := time.AfterFunc(etcdStoreTimeout, cancel)
 	t, err := s.etcdTarget(ctx, u, c, target)
 	var plain io.ReadCloser
 	if err == nil {
 		plain, err = t.OpenEtcdSnapshot(ctx, name)
 	}
-	cancel()
+	if plain != nil {
+		defer func() { _ = plain.Close() }()
+	}
+	if !limit.Stop() {
+		err = fmt.Errorf("target %s did not answer in time: %w", target, context.DeadlineExceeded)
+	}
 	if err != nil {
 		s.snapshotError(w, r, c, err)
 		return
 	}
-	defer func() { _ = plain.Close() }()
 	s.Log.InfoContext(r.Context(), "downloading an etcd snapshot", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "snapshot", name)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+c.Name+"-"+strings.TrimSuffix(name, ".age")+`"`)
 	w.Header().Set("Cache-Control", "no-store")
+	// A large snapshot on a slow link outlasts the server's write timeout.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	if _, err := io.Copy(w, plain); err != nil {
 		s.Log.InfoContext(r.Context(), "an etcd snapshot download ended early", "cluster", c.Namespace+"/"+c.Name, "snapshot", name, "error", err)
+		// Ending the answer as usual would pass the cut file off as whole.
+		panic(http.ErrAbortHandler)
 	}
 }
 
