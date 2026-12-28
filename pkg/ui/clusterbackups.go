@@ -296,15 +296,28 @@ func (s *Server) backupNamespaces(w http.ResponseWriter, r *http.Request, u user
 // namespaces takes in. A read that fails adds none.
 func namespacesInUse(ctx context.Context, health *Workload, backup *unstructured.Unstructured) []string {
 	var names []string
-	list := metav1.ListOptions{Limit: veleroListLimit}
-	if pods, err := health.Kube.CoreV1().Pods(metav1.NamespaceAll).List(ctx, list); err == nil {
+	for opts := (metav1.ListOptions{Limit: veleroListLimit}); ; {
+		pods, err := health.Kube.CoreV1().Pods(metav1.NamespaceAll).List(ctx, opts)
+		if err != nil {
+			break
+		}
 		for i := range pods.Items {
 			names = append(names, pods.Items[i].Namespace)
 		}
+		if opts.Continue = pods.Continue; opts.Continue == "" {
+			break
+		}
 	}
-	if claims, err := health.Kube.CoreV1().PersistentVolumeClaims(metav1.NamespaceAll).List(ctx, list); err == nil {
+	for opts := (metav1.ListOptions{Limit: veleroListLimit}); ; {
+		claims, err := health.Kube.CoreV1().PersistentVolumeClaims(metav1.NamespaceAll).List(ctx, opts)
+		if err != nil {
+			break
+		}
 		for i := range claims.Items {
 			names = append(names, claims.Items[i].Namespace)
+		}
+		if opts.Continue = claims.Continue; opts.Continue == "" {
+			break
 		}
 	}
 	included, _, _ := unstructured.NestedStringSlice(backup.Object, "spec", "includedNamespaces")

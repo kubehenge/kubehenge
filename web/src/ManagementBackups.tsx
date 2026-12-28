@@ -147,6 +147,7 @@ export function ManagementBackups({
         ) : (
           <>
             <StateLine backups={b} settings={b.settings} unread={noRead !== undefined} />
+            {b.specsUnstored !== undefined && <SpecsUnstored specs={b.specsUnstored} />}
             <div className="actions">
               <GateButton
                 type="button"
@@ -297,6 +298,17 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
         </button>
       )}
     </div>
+  );
+}
+
+function SpecsUnstored({ specs }: { specs: NonNullable<Backups["specsUnstored"]> }): JSX.Element {
+  const n = specs.clusters.length;
+  return (
+    <p className="warning" role="alert">
+      {n === 1
+        ? sentence(`The spec of 1 cluster is not in the backup target: ${specs.reason}`)
+        : sentence(`The specs of ${n} clusters are not in the backup target: ${specs.reason}`)}
+    </p>
   );
 }
 

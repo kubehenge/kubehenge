@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -431,6 +432,66 @@ func (s *Server) storeClusterSpecs(ctx context.Context) {
 	}
 }
 
+// shownAfter is the failed looks in a row from which a spec's failure is shown, since one may pass by itself.
+const shownAfter = 2
+
+// specFailures are the clusters whose specs the last look could not store.
+type specFailures struct {
+	mu        sync.Mutex
+	byCluster map[string]specFailure
+}
+
+type specFailure struct {
+	reason string
+	since  time.Time
+	looks  int
+}
+
+// unstoredSpecs are the clusters whose specs are not in the target.
+type unstoredSpecs struct {
+	Clusters []string  `json:"clusters"`
+	Reason   string    `json:"reason"`
+	Since    time.Time `json:"since"`
+}
+
+// keep takes what a look could not store. A cluster that is not in failed is forgotten.
+func (f *specFailures) keep(failed map[string]error, now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	next := make(map[string]specFailure, len(failed))
+	for key, err := range failed {
+		was, ok := f.byCluster[key]
+		if !ok {
+			was.since = now
+		}
+		next[key] = specFailure{reason: problem(err), since: was.since, looks: was.looks + 1}
+	}
+	f.byCluster = next
+}
+
+// shown are the failures to show, or nil.
+func (f *specFailures) shown() *unstoredSpecs {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var u unstoredSpecs
+	for _, key := range slices.Sorted(maps.Keys(f.byCluster)) {
+		failure := f.byCluster[key]
+		if failure.looks < shownAfter {
+			continue
+		}
+		if len(u.Clusters) == 0 {
+			u.Reason, u.Since = failure.reason, failure.since
+		} else if failure.since.Before(u.Since) {
+			u.Since = failure.since
+		}
+		u.Clusters = append(u.Clusters, key)
+	}
+	if len(u.Clusters) == 0 {
+		return nil
+	}
+	return &u
+}
+
 // storeSpecsOnce writes the specs that differ from stored, which it updates.
 func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 	kube := s.currentKube()
@@ -439,6 +500,7 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 	}
 	backups := s.Appliance.EtcdBackups().Settings
 	if backups == nil {
+		s.specFailures.keep(nil, s.now())
 		return
 	}
 	// The bucket holds the specs of one set-up of the backups and one definition of its target.
@@ -452,6 +514,7 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 		s.Log.Warn("listing the clusters to store their specs", "error", err)
 		return
 	}
+	failed := map[string]error{}
 	for i := range list.Items {
 		c := &list.Items[i]
 		if !provisioner.Owns(c, s.ClassNamespace) || !c.DeletionTimestamp.IsZero() {
@@ -461,11 +524,13 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 		objects, err := provisioner.ClusterSpecObjects(ctx, kube, c)
 		if err != nil {
 			s.Log.Warn("reading a cluster's spec", "cluster", key, "error", err)
+			failed[key] = err
 			continue
 		}
 		sum, err := provisioner.ClusterSpecSum(c, objects)
 		if err != nil {
 			s.Log.Warn("reading a cluster's spec", "cluster", key, "error", err)
+			failed[key] = err
 			continue
 		}
 		sum += "|" + string(setUp)
@@ -481,10 +546,12 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 		}
 		if err := s.Appliance.StoreClusterSpec(ctx, c.Namespace, c.Name, build); err != nil {
 			s.Log.Warn("storing a cluster's spec", "cluster", key, "error", err)
+			failed[key] = err
 			continue
 		}
 		stored[key] = sum
 	}
+	s.specFailures.keep(failed, s.now())
 }
 
 // unownedVMs reads the controller's list of the VMs in Kubehenge's pools that no Cluster owns.
