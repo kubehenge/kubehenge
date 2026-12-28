@@ -293,6 +293,7 @@ func TestUpgraderNeverOverwritesAChangeMadeMeanwhile(t *testing.T) {
 				return err
 			}
 			changed.Spec.Topology.Version = "v1.35.9+rke2r1"
+			changed.Generation++ // as the API server does on a change of the spec
 			return w.Update(ctx, changed)
 		}}).Build()
 	if err := kube.Status().Update(context.Background(), c.DeepCopy()); err != nil {
@@ -311,6 +312,66 @@ func TestUpgraderNeverOverwritesAChangeMadeMeanwhile(t *testing.T) {
 	}
 	if got.Spec.Topology.Version != "v1.35.9+rke2r1" || got.Annotations[autoUpgraded] != "" {
 		t.Errorf("version %s, annotation %q: the user's change was overwritten", got.Spec.Topology.Version, got.Annotations[autoUpgraded])
+	}
+}
+
+// duringCheck is an UpgradeChecker and TalosImages that writes to the cluster between the
+// upgrader's read and its patch.
+type duringCheck struct {
+	fakeTalosImages
+
+	write func()
+}
+
+func (d duringCheck) Check(context.Context, *clusterv1.Cluster, string) UpgradeFindings {
+	d.write()
+	return UpgradeFindings{}
+}
+
+func (d duringCheck) TalosReleases(ctx context.Context) ([]string, error) {
+	d.write()
+	return d.fakeTalosImages.TalosReleases(ctx)
+}
+
+func TestUpgraderStartsPastAWriteMadeDuringTheCheck(t *testing.T) {
+	t.Parallel()
+	const from, to = "v1.36.2+rke2r1", "v1.36.5+rke2r1"
+	for _, c := range []struct {
+		name, want string
+		write      func(*testing.T, client.Client, *clusterv1.Cluster)
+	}{
+		{"a condition", to, func(t *testing.T, kube client.Client, got *clusterv1.Cluster) {
+			t.Helper()
+			meta.SetStatusCondition(&got.Status.Conditions, metav1.Condition{Type: "Watched", Status: metav1.ConditionTrue, Reason: "Seen"})
+			if err := kube.Status().Update(context.Background(), got); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a version set by a person", "v1.36.3+rke2r1", func(t *testing.T, kube client.Client, got *clusterv1.Cluster) {
+			t.Helper()
+			got.Spec.Topology.Version = "v1.36.3+rke2r1"
+			got.Generation++
+			if err := kube.Update(context.Background(), got); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a pause", from, func(t *testing.T, kube client.Client, got *clusterv1.Cluster) {
+			t.Helper()
+			got.Annotations = map[string]string{clusterv1.PausedAnnotation: ""}
+			if err := kube.Update(context.Background(), got); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		u := &Upgrader{Releases: fixedReleases{"rke2": channels(36, to)}}
+		u.Checker = duringCheck{write: func() { c.write(t, u.Client, clusterAfter(t, u.Client, "c")) }}
+		got := clusterAfter(t, upgradeRound(t, u, settledCluster("c", from, map[string]string{"upgrades": `{"mode":"patch"}`})), "c")
+		if got.Spec.Topology.Version != c.want || (got.Annotations[autoUpgraded] != "") != (c.want == to) {
+			t.Errorf("%s: version %s, annotation %q, want %s", c.name, got.Spec.Topology.Version, got.Annotations[autoUpgraded], c.want)
+		}
+		if c.want == to && meta.FindStatusCondition(got.Status.Conditions, "Watched") == nil {
+			t.Errorf("%s: the condition written meanwhile is gone", c.name)
+		}
 	}
 }
 
