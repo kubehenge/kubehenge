@@ -18,22 +18,25 @@ here=$(cd "$(dirname "$0")" && pwd)
 install=${here}/../../appliance/install.sh
 ctid=900
 work=$(mktemp -d)
+current=
 
+# The last line names what failed, below the node's state.
 finish() {
     status=$?
     if [ "${status}" -ne 0 ]; then
         ip addr >&2 || true
         ip route >&2 || true
-        pct config "${ctid}" >&2 || true
+        if pct status "${ctid}" > /dev/null 2>&1; then
+            pct config "${ctid}" >&2 || true
+        fi
+        printf 'FAIL: %s failed with status %s, its error is above the node'"'"'s state\n' "${current}" "${status}" >&2
     fi
     rm -rf "${work}"
 }
 trap finish EXIT
 
-step "Open vSwitch, and a gateway in a network namespace behind a veth pair"
-apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openvswitch-switch > /dev/null
-ovs-vsctl show > /dev/null
+current="a gateway in a network namespace behind a veth pair"
+step "${current}"
 runtime_gateway=$(ip -4 route show default | awk '{ print $3; exit }')
 ip netns add kh-gw
 ip link add kh-port type veth peer name kh-lan netns kh-gw
@@ -74,9 +77,9 @@ has_mtu() {
 # layout <name> <subnet's first three numbers> <tag, or none> <MTU> <interfaces...>: adds the stanzas
 # on stdin to the node's network, installs the appliance, checks it and takes both away again.
 layout() {
-    name=$1 net=$2 tag=$3 mtu=$4
+    current=$1 net=$2 tag=$3 mtu=$4
     shift 4
-    step "${name}"
+    step "${current}"
     cat "${work}/interfaces" - > /etc/network/interfaces
     ip route del default
     ifup "$@"
@@ -105,7 +108,7 @@ layout() {
     pct stop "${ctid}"
     pct destroy "${ctid}" --purge
     ifdown "$@"
-    ovs-vsctl --if-exists del-br vmbr1
+    if command -v ovs-vsctl > /dev/null; then ovs-vsctl --if-exists del-br vmbr1; fi
     if ip link show vmbr1 > /dev/null 2>&1; then ip link del vmbr1; fi
     ip link set kh-port mtu 1500
     cp "${work}/interfaces" /etc/network/interfaces
@@ -146,6 +149,20 @@ iface vmbr1 inet static
 	bridge-fd 0
 	mtu 9000
 EOF
+
+current="installing and starting Open vSwitch"
+step "${current}"
+apt-get update -qq
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openvswitch-switch > /dev/null
+# The image's policy-rc.d keeps a package from starting its services.
+if ! { timeout 120 systemctl start openvswitch-switch && systemctl is-active --quiet ovs-vswitchd &&
+    ovs-vsctl --retry --timeout=60 show > /dev/null; }; then
+    for unit in openvswitch-switch ovsdb-server ovs-vswitchd; do
+        systemctl status "${unit}" --no-pager >&2 || true
+        journalctl -u "${unit}" -n 30 --no-pager >&2 || true
+    done
+    fail "Open vSwitch did not come up"
+fi
 
 layout "an Open vSwitch bridge, the node's address on an internal port" 172.20.98 20 1500 kh-port vmbr1 mgmt0 << 'EOF'
 
