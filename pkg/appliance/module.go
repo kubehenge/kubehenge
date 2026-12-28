@@ -201,7 +201,7 @@ func (a *Appliance) explainApply(ctx context.Context, j *Job, env []string, s *S
 		if reason != "" {
 			err = fmt.Errorf("%w. Last seen: %s", err, reason)
 		}
-		err = fmt.Errorf("%w. The wait ran out of time, so apply again: what is installed stays", err)
+		err = fmt.Errorf("%w. The wait ran out of time, so apply again", err)
 	}
 	a.explainBlockedNetwork(ctx, j, s, ticket, err)
 	return a.explainCertificates(ctx, j, env, s, err)
