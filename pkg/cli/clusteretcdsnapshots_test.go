@@ -39,6 +39,9 @@ func (f *etcdSnapshotsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/clusters/clusters/web/etcd-snapshots/cut.db.age":
 		w.Header().Set("Content-Length", "4096")
 		_, _ = io.WriteString(w, "etcd")
+	case "GET /api/clusters/clusters/web/etcd-snapshots/broken.db.age":
+		_, _ = io.WriteString(w, strings.Repeat("etcd", 1<<20))
+		panic(http.ErrAbortHandler)
 	case "GET /api/removed-etcd-snapshots/clusters":
 		_, _ = io.WriteString(w, `[{"namespace":"clusters","name":"old","keys":true,
 			"snapshots":[{"name":"b.db.age","time":"2026-11-02T06:00:00Z"},{"name":"a.db.age","time":"2026-11-01T06:00:00Z"}]}]`)
@@ -147,6 +150,13 @@ func TestClusterEtcdSnapshots(t *testing.T) {
 	}
 	if _, err := os.Stat(cut); !os.IsNotExist(err) {
 		t.Errorf("left a file for a download cut short: %v", err)
+	}
+	broken := filepath.Join(t.TempDir(), "broken.db")
+	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "download", "web", "broken.db.age", "--file", broken, "-n", "clusters"); err == nil {
+		t.Error("took a download the interface broke off")
+	}
+	if _, err := os.Stat(broken); !os.IsNotExist(err) {
+		t.Errorf("left a file for a download broken off: %v", err)
 	}
 	if _, err := runCluster(t, srv.URL, token, "etcd-snapshots", "restore", "web", "a.db.age", "-n", "clusters"); err == nil {
 		t.Error("restored without --yes")

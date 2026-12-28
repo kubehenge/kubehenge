@@ -1385,6 +1385,10 @@ func (*clusterOptions) open(ctx context.Context, method, path string, body any) 
 	if err != nil {
 		return nil, err
 	}
+	// A download takes as long as the link needs, so only the wait for the answer is bounded.
+	if t, ok := c.http.Transport.(*http.Transport); ok {
+		t.ResponseHeaderTimeout, c.http.Timeout = c.http.Timeout, 0
+	}
 	return c.open(ctx, method, path, body)
 }
 
