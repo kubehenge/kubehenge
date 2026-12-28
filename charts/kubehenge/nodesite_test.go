@@ -138,6 +138,13 @@ func TestEveryNodeTakesTheSiteSettings(t *testing.T) {
 					t.Errorf("script lacks %q:\n%s", want, script)
 				}
 			}
+			if strings.Contains(script, "proxy-auth") {
+				t.Errorf("a proxy without a password changes the script:\n%s", script)
+			}
+			// The controller adds a proxy's credentials after this line.
+			if !strings.Contains(script, "\nKUBEHENGE_PROXY\n") {
+				t.Errorf("script ends no proxy.env:\n%s", script)
+			}
 			checkMirrors(t, c.distribution, script)
 			for unit := range strings.FieldsSeq(c.units) {
 				if !strings.Contains(script, unit) {
