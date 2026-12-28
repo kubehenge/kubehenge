@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,12 +38,18 @@ func markedByRKE2(o metav1.Object) bool {
 	return false
 }
 
+// RKE2 writes this one with canal under its CIS profile, unmarked: it admits only the nodes' flannel addresses.
+const flannelHostPolicy = "rke2-flannel-host-networking"
+
 // removeCISLeftovers takes out of an RKE2 cluster without CIS hardening what stays in it after the
 // hardening is switched off: RKE2 removes none of what its CIS profile wrote.
 func (r *Reconciler) removeCISLeftovers(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) error {
 	if addons.CIS || distributionOf(cluster) != templates.RKE2 ||
 		!meta.IsStatusConditionTrue(cluster.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
 		return nil
+	}
+	if hardened, err := r.hardenedControlPlane(ctx, cluster); err != nil || hardened {
+		return err
 	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
@@ -51,6 +60,43 @@ func (r *Reconciler) removeCISLeftovers(ctx context.Context, cluster *clusterv1.
 		return fmt.Errorf("removing what CIS hardening left in the cluster: %w", err)
 	}
 	return nil
+}
+
+// hardenedControlPlane reports whether a server may still run with RKE2's CIS profile, and so write its
+// policies again.
+func (r *Reconciler) hardenedControlPlane(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
+	mapper := r.Client.RESTMapper()
+	cp, err := controlPlaneOf(ctx, r.Client, mapper, cluster)
+	if err != nil || cp == nil || hasCISProfile(cp) {
+		return true, err
+	}
+	var machines clusterv1.MachineList
+	err = r.Client.List(ctx, &machines, client.InNamespace(cluster.Namespace),
+		client.MatchingLabels{clusterv1.ClusterNameLabel: cluster.Name}, client.HasLabels{clusterv1.MachineControlPlaneLabel})
+	if err != nil {
+		return true, fmt.Errorf("listing the control-plane machines: %w", err)
+	}
+	mapping, err := mapper.RESTMapping(schema.GroupKind{Group: "bootstrap.cluster.x-k8s.io", Kind: "RKE2Config"})
+	if err != nil {
+		return true, fmt.Errorf("finding the bootstrap config's kind: %w", err)
+	}
+	configs := &unstructured.UnstructuredList{}
+	configs.SetGroupVersionKind(mapping.GroupVersionKind.GroupVersion().WithKind("RKE2ConfigList"))
+	if err = r.Client.List(ctx, configs, client.InNamespace(cluster.Namespace)); err != nil {
+		return true, fmt.Errorf("listing the bootstrap configs: %w", err)
+	}
+	plain := map[string]bool{}
+	for i := range configs.Items {
+		plain[configs.Items[i].GetName()] = !hasCISProfile(&configs.Items[i])
+	}
+	return slices.ContainsFunc(machines.Items, func(m clusterv1.Machine) bool {
+		return !plain[m.Spec.Bootstrap.ConfigRef.Name]
+	}), nil
+}
+
+func hasCISProfile(o *unstructured.Unstructured) bool {
+	profile, _, err := unstructured.NestedString(o.Object, "spec", "agentConfig", "cisProfile")
+	return err != nil || profile != ""
 }
 
 func removeRKE2Profile(ctx context.Context, workload client.Client) error {
@@ -97,16 +143,18 @@ func removeRKE2Policies(ctx context.Context, workload client.Client, namespace s
 	if err := workload.List(ctx, policies, client.InNamespace(namespace)); err != nil {
 		return fmt.Errorf("listing the network policies of %s: %w", namespace, err)
 	}
-	// Kubehenge's own goes first: alone, it lets nothing but metrics into CoreDNS.
-	slices.SortStableFunc(policies.Items, func(a, _ networkingv1.NetworkPolicy) int {
-		if a.Name == coreDNSMetricsPolicy {
-			return -1
+	// What restricts goes before what allows, so that no restriction is ever left alone.
+	first := []string{flannelHostPolicy, coreDNSMetricsPolicy, "default-network-policy"}
+	rank := func(p networkingv1.NetworkPolicy) int {
+		if i := slices.Index(first, p.Name); i >= 0 {
+			return i
 		}
-		return 0
-	})
+		return len(first)
+	}
+	slices.SortStableFunc(policies.Items, func(a, b networkingv1.NetworkPolicy) int { return cmp.Compare(rank(a), rank(b)) })
 	for i := range policies.Items {
 		p := &policies.Items[i]
-		if !markedByRKE2(p) && (namespace != metav1.NamespaceSystem || p.Name != coreDNSMetricsPolicy) {
+		if !markedByRKE2(p) && p.Name != flannelHostPolicy && (namespace != metav1.NamespaceSystem || p.Name != coreDNSMetricsPolicy) {
 			continue
 		}
 		if err := workload.Delete(ctx, p); err != nil && !apierrors.IsNotFound(err) {

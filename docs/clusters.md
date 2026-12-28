@@ -502,7 +502,7 @@ CIS hardening applies the CIS Kubernetes Benchmark beyond the baseline every clu
 
 - Switching it on or off replaces the control plane and the workers, one node at a time.
 - Switching it off makes the cluster weaker, so you confirm it: with a tick in the plan, or at the command line (`--yes` answers it). A change through kubectl or GitOps is accepted with a warning. An AI assistant's change waits for your approval.
-- Switched off, Secrets stay encrypted and readable. On RKE2, Kubehenge removes the network policies of the CIS profile, and the `default` ServiceAccounts it restricted mount their token again. Your own policies stay.
+- Switched off, Secrets stay encrypted and readable. On RKE2, Kubehenge removes the network policies of the CIS profile, and the `default` ServiceAccounts it restricted mount their token again. It does this within ten minutes of the last hardened control plane node going. Your own policies stay.
 - A `podSecurity` level saved on the cluster stays. A cluster created with CIS hardening in the web interface has `restricted` saved: change it under **Pod security**.
 - **Options** lists the running pods the `restricted` level would refuse, before you save, leaving out namespaces with a `pod-security.kubernetes.io/enforce` label of their own. They keep running until their node is replaced.
 - Pod Security Admission enforces `restricted` outside the exempt namespaces.

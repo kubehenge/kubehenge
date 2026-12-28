@@ -4798,10 +4798,21 @@ EOF
             # shellcheck disable=SC2310 # polled; a failed read is a no.
             policies=$(wl get networkpolicies -A -o json) && namespaces=$(wl get namespaces -o json) || return 1
             seen=$(printf '%s%s' "${policies}" "${namespaces}" |
-                jq -r '.items[] | select(.metadata.annotations // {} | keys | any(startswith("np.rke2.io"))) | "\(.kind) \(.metadata.name)"') || return 1
+                jq -r '.items[] | select(.metadata.name == "rke2-flannel-host-networking" or (.metadata.annotations // {} | keys | any(startswith("np.rke2.io")))) | "\(.kind) \(.metadata.name)"') || return 1
             [ -z "${seen}" ]
         }
-        until_true 300 "no network policy or namespace marked by RKE2's CIS profile" profile_gone
+        # The controller looks again every ten minutes once the last hardened server has gone.
+        until_true 900 "no network policy or namespace of RKE2's CIS profile left" profile_gone
+        new_namespace wl e2e-dns
+        agnhost_pod e2e-dns client pause
+        wl -n e2e-dns wait --for=condition=Ready pod/client --timeout=5m
+        cluster_dns_answers() {
+            # shellcheck disable=SC2310 # polled; a failed query is a no.
+            seen=$(wl -n e2e-dns exec client -- dig +short kubernetes.default.svc.cluster.local 2>&1) &&
+                printf '%s' "${seen}" | grep -q '^[0-9]'
+        }
+        until_true 120 "a pod of its own namespace resolving a name through cluster DNS" cluster_dns_answers
+        wl delete namespace e2e-dns --wait=false
         for account_ns in kube-system kube-public default kube-node-lease; do
             mounts=$(wl -n "${account_ns}" get serviceaccount default -o jsonpath='{.automountServiceAccountToken}')
             [ "${mounts}" != false ] || fail "the default ServiceAccount of ${account_ns} still mounts no token"
