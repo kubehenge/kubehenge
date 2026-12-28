@@ -45,7 +45,7 @@ RUN : "${PVE_VERSION:?build with --build-arg PVE_VERSION=<version>, as scripts/p
     # runner kernels lack, and then applies no rule at all (test/e2e/ci/up.sh turns it on).
     && apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus kmod procps iproute2 \
         ifupdown2 iptables dnsmasq "pve-manager=${PVE_VERSION}" qemu-server pve-container pve-cluster postfix socat \
-        openssh-server e2fsprogs openssl jq tcpdump proxmox-firewall \
+        openssh-server e2fsprogs openssl jq tcpdump tmux proxmox-firewall \
     # The version the cache key names, or the image would be cached under a key it does not match.
     && test "$(pveversion | cut -d/ -f1-2)" = "pve-manager/${PVE_VERSION}" \
     # Installing pve-manager adds the subscription-only repository, which answers 401 without a

@@ -143,6 +143,11 @@ variable "proxmox_fallback_endpoints" {
   default = []
 }
 
+variable "mtu" {
+  type    = number
+  default = null
+}
+
 module "management_cluster" {
   # The whole repository, as a published module source would fetch it: the module reads ../charts.
   source = "${var.repository}//management-cluster"
@@ -152,6 +157,7 @@ module "management_cluster" {
   proxmox_ca_certificate = var.proxmox_ca_certificate
   proxmox_nodes          = var.proxmox_nodes
   proxmox_ha             = var.proxmox_ha
+  mtu                    = var.mtu
 
   proxmox_fallback_endpoints = var.proxmox_fallback_endpoints
 

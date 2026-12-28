@@ -424,6 +424,8 @@ case "${test}" in
     management-cluster)
         # The volumes test needs the controller's API token, so it runs while the management cluster is up.
         export KUBEHENGE_E2E_LOCAL_STORAGE=local
+        # Less than the bridge's 1500, as on a VXLAN network, which management-cluster.sh checks.
+        export TF_VAR_mtu=1450
         exec sh "${repo}/test/e2e/management-cluster.sh" "${work}/mgmt" sh -ec '
             KUBEHENGE_E2E_CONTROLLER_TOKEN=$(kubectl -n kubehenge-system get secret kubehenge-proxmox \
                 -o jsonpath="{.data.token}" | base64 -d)
@@ -779,6 +781,12 @@ case "${test}" in
         ;;
     kubeadm | kubeadm-addons-?)
         export KUBEHENGE_E2E_CNI="${KUBEHENGE_E2E_CNI:-cilium}"
+        if [ "${test}" = kubeadm ]; then
+            export KUBEHENGE_E2E_UNSEEN_BRIDGE=vmbr99
+            ntp_rule='FORWARD -i vmbr0 -p udp --dport 123 -j DROP'
+            export KUBEHENGE_E2E_NTP_BLOCK="docker exec kubehenge-e2e-pve iptables-nft -I ${ntp_rule}"
+            export KUBEHENGE_E2E_NTP_UNBLOCK="docker exec kubehenge-e2e-pve iptables-nft -D ${ntp_rule}"
+        fi
         e2e e2e-workload-cluster CLASS=kubehenge-kubeadm VERSION="${from}" UPGRADE="${to}"
         ;;
     talos | talos-addons-?)
