@@ -158,7 +158,7 @@ var Actions = []Action{
 	{
 		Name: "propose_cluster", Category: Read, Switch: true, Effect: Reads,
 		Title:       "Propose a cluster",
-		Description: "Proposes the settings of a new cluster without creating it.",
+		Description: "Proposes a new cluster without creating it. A name and distribution are enough: choose them.",
 		Routes:      []string{"POST /api/clusters/proposal"},
 	},
 	{

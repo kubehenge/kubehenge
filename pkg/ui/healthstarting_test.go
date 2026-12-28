@@ -52,6 +52,18 @@ func TestAPodStillStartingIsProgress(t *testing.T) {
 	}
 }
 
+func TestAFailingPodIsListedWithItsNode(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	pod := startingPod(6*time.Minute, now, corev1.PodPending, corev1.ConditionFalse)
+	pod.Spec.NodeName = "demo-md-0-abc"
+	var a attention
+	podsSection(&workloadRead{pods: []corev1.Pod{*pod}}, now, &a)
+	if len(a) != 1 || a[0].Pod.Node != "demo-md-0-abc" {
+		t.Errorf("needing attention %+v", a)
+	}
+}
+
 func TestAPodPastItsStartupGraceIsJudgedAsBefore(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

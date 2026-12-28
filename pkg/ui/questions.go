@@ -617,7 +617,7 @@ func (s *Server) askBackup(ctx context.Context, u user, c *clusterv1.Cluster, a 
 		default:
 			question += " The last backup is from " + dated(list[0].Started) + "."
 		}
-		options = append([]assist.Option{option(assist.BackupTakeFirst, "Back up first")}, options...)
+		options = append([]assist.Option{option(assist.BackupTakeFirst, "Back up first, as part of this request")}, options...)
 	}
 	return mustAnswer(a, assist.AnswerBackup, question, options...)
 }
@@ -643,9 +643,14 @@ func allowQuestion(action string, d assist.Decision) error {
 	if d.Reason == "Switched off" {
 		why = actionTitle(action) + " is switched off for this assistant"
 	}
+	if i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool {
+		return d.Reason == a.Title+" is switched off for this assistant"
+	}); i >= 0 {
+		action = assist.Actions[i].Name
+	}
 	return &assist.Question{
 		Argument: assist.ActionChangeAccess, Question: why + ". Allow this?",
-		Options: []assist.Option{option(assist.ActionChangeAccess, "They allow it: call change_access")},
+		Options: []assist.Option{assist.AllowOption(action, d.Code)},
 	}
 }
 
