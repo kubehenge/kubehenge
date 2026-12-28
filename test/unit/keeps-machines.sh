@@ -32,6 +32,9 @@ echo 'spec: 1' > charts/kubehenge/templates/talos.yaml
 echo 'image: 1' > charts/kubehenge/templates/controller.yaml
 printf 'kubeVip:\n  image: 1\naddons:\n  version: 1\n' > charts/kubehenge/values.yaml
 printf 'locals {\n  image_signatures = [\n    "a",\n  ]\n  other = 1\n}\n' > management-cluster/talos.tf
+for provider in cluster_api capmox rke2 k3s talos_bootstrap talos_control_plane; do
+    printf '    %s = "v1.2.3"\n' "${provider}"
+done > management-cluster/versions.tf
 commit
 git tag v1
 
@@ -47,6 +50,10 @@ sed -i 's/image: 1/image: 2/' charts/kubehenge/values.yaml
 prints "" "a changed value of every class"
 sed -i 's/"a"/"b"/' management-cluster/talos.tf
 prints "" "changed image signatures"
+sed -i 's/capmox = "v1.2.3"/capmox = "v1.2.4"/' management-cluster/versions.tf
+prints true "a provider's patch"
+sed -i 's/capmox = "v1.2.3"/capmox = "v1.3.0"/' management-cluster/versions.tf
+prints "" "a provider's minor"
 if sh "${script}" v0 2> /dev/null; then
     echo "FAIL: an unknown tag passed"
     failures=$((failures + 1))

@@ -32,7 +32,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 A new minor version always waits for **Upgrade to `<version>`**. The first set-up offers the same three settings.
 
-Whether a release rebuilds cluster machines is marked in the signed [release index](#the-release-index) by the release build, which compares the ClusterClasses with the release before. A release without the mark counts as one that rebuilds. So does an upgrade across several releases of which one rebuilds. While a release waits for this reason, the box and `kubehenge appliance upgrades` say so, and [notifications](install-settings.md#notifications) tell it once.
+Whether a release rebuilds cluster machines is marked in the signed [release index](#the-release-index) by the release build, which compares the ClusterClasses, and the minor versions of the providers that make machines, with the release before. A release without the mark counts as one that rebuilds. So does an upgrade across several releases of which one rebuilds. While a release waits for this reason, the box and `kubehenge appliance upgrades` say so, and [notifications](install-settings.md#notifications) tell it once.
 
 **Hour** picks the hour of the day (03:00 by default), in the **Time zone** below it. The zone is UTC until you choose one. A choice made in set-up, or switching automatic upgrades on from off, takes the browser's. The interface checks once a day in that hour, never during a run of the management cluster or a template build.
 
