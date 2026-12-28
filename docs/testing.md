@@ -124,8 +124,8 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 10. Show the backups, list and take a snapshot and show the upgrades with `kubehenge appliance`. A user without privileges is refused in the interface's words.
 11. Switch automatic upgrades of the management cluster on, refused with a wrong passphrase, which makes their Proxmox VE user, holding `Sys.Modify` on `/` and not below it. Switch them off, which removes it, then on again.
 12. Have the updater read a release index signed with a key made for the run, served from the S3 store. It upgrades to a release whose interface does not start, rolls that back with the reason, then upgrades to the newer release.
-13. Upgrade the appliance with `install.sh --upgrade`, under the running management cluster, to a release whose interface does not start. It rolls that back with the reason, then upgrades to the newest release and refuses an older one.
-14. See that the management cluster runs what the first release applied, and upgrade it to what the newest one carries. A snapshot is still taken after that.
+13. In the plain lane, delete one management node's VM. Upgrade the appliance with `install.sh --upgrade`, under the running management cluster, to a release whose interface does not start. It rolls that back with the reason, then upgrades to the newest release and refuses an older one.
+14. See that the management cluster runs what the first release applied, and upgrade it to what the newest one carries. That run first makes the deleted VM again. A snapshot is still taken after that.
 15. Set a webhook, ntfy and email target with listeners on the node: each takes a test message and, after five minutes, an event. Sign in with a second factor and with an API token, sign out, and compare the set-up page's pickers with Proxmox VE.
 16. In the plain lane, look after the appliance with `kubehenge`.
     - An uploaded certificate is served, one that ends within a day is refused, and the installer's comes back.

@@ -92,6 +92,7 @@ module "management" {
 
   extra_cluster_namespaces = var.settings.extraClusterNamespaces
   api_audit_log            = var.settings.apiAuditLog
+  version_overrides        = try(var.settings.versionOverrides, {})
   proxy                    = var.settings.proxy
 }
 
@@ -146,8 +147,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 		return nil, err
 	}
 	a.keepTalosconfig(ctx, j, env, passphrase)
-	j.Add("Applying the management cluster")
-	if err = a.applyWatched(ctx, j, env, s, ticket); err != nil {
+	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change.vms); err != nil {
 		return nil, err
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
@@ -320,6 +320,9 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	}
 	if s.WorkloadVMIDRange != nil {
 		values["workloadVMIDRange"] = s.WorkloadVMIDRange
+	}
+	if len(s.held) > 0 {
+		values["versionOverrides"] = s.held
 	}
 	if s.HasIPv6() {
 		// An IPv4 cluster leaves these out, so its variables stay as they were and the module's

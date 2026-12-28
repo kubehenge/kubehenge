@@ -680,7 +680,7 @@ func (s *Server) managementNodesWait() string {
 			down = append(down, m.Machine)
 		}
 	}
-	if len(down) == 0 {
+	if len(down) == 0 || len(down) == 1 && len(set.Members) >= 3 && s.makesAgain(ctx, set, down[0]) {
 		return ""
 	}
 	verb := " does not."
@@ -692,6 +692,26 @@ func (s *Server) managementNodesWait() string {
 		s.Log.Warn("automatic management-cluster upgrade waits for its nodes", "nodes", down)
 	}
 	return wait
+}
+
+// makesAgain tells whether the upgrade makes the node again first: its VM is gone, or a run that
+// set out to make it did not see it come back.
+func (s *Server) makesAgain(ctx context.Context, set provisioner.EtcdSet, node string) bool {
+	a := s.Appliance
+	if node == a.Remaking() {
+		return true
+	}
+	token, err := a.UnattendedToken()
+	if err != nil {
+		return false
+	}
+	user, _, _ := strings.Cut(token, "!")
+	vms, err := s.Accounts.PoolMembers(ctx, &pve.Ticket{Username: user, Token: token}, managementPool)
+	if err != nil {
+		s.Log.Warn("reading the management VMs before the automatic upgrade", "error", err)
+		return false
+	}
+	return slices.Contains(appliance.GoneNodes(set, vms), node)
 }
 
 // waitForManagementUpgrade records and tells whether busy clusters or the management nodes hold the

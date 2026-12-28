@@ -175,6 +175,44 @@ func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
 	}
 }
 
+// A node whose VM is gone does not hold the run, which makes it again. A VM that is still listed, a
+// listing that lacks the others and one Proxmox VE refuses do.
+func TestAutomaticManagementUpgradeGoesAheadOnlyForAGoneVM(t *testing.T) {
+	t.Parallel()
+	all := []pve.Member{{Name: "kubehenge-cp-0"}, {Name: "kubehenge-cp-1"}, {Name: "kubehenge-cp-2"}}
+	without := []pve.Member{all[0], all[2]}
+	for name, c := range map[string]struct {
+		listed  []pve.Member
+		refused error
+		runs    bool
+	}{
+		"gone":            {without, nil, true},
+		"stopped":         {all, nil, false},
+		"partial listing": {all[:1], nil, false},
+		"listing refused": {without, pve.ErrForbidden, false},
+	} {
+		h := newHarness(t)
+		withUpgrades(t, h)
+		a := withManagementCluster(t, h)
+		released(t, a)
+		if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
+			t.Fatal(err)
+		}
+		controlPlane(t, h.kube, "kubehenge-cp-1")
+		h.accounts.members = c.listed
+		if c.refused != nil {
+			refusing(h).poolMembers = c.refused
+		}
+		h.server.applyDueManagement()
+		if ran := h.server.upgradeWait.Load() == nil; ran != c.runs {
+			t.Errorf("%s: ran %v, waiting %+v", name, ran, h.server.upgradeWait.Load())
+		}
+		if c.runs {
+			jobEnded(t, a)
+		}
+	}
+}
+
 // A wait shown for an earlier minute does not outlive a minute that returns before the wait check.
 func TestManagementWaitClearsOnEarlyReturn(t *testing.T) {
 	t.Parallel()

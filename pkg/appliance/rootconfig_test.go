@@ -178,7 +178,7 @@ func tofuCalls(t *testing.T, a *Appliance) [][]string {
 var notOffered = []string{
 	"cluster_name", "cpu_type", "management_pool", "node_cores", "node_cpu_units", "node_disk_gb", "node_memory_mb",
 	"node_memory_min_mb", "provider_images", "provider_manifests", "proxmox_api_token",
-	"template_pool", "version_overrides", "watch", "workload_pool",
+	"template_pool", "watch", "workload_pool",
 }
 
 func TestTheRootConfigPassesEveryModuleVariable(t *testing.T) {

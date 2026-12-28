@@ -4,4 +4,5 @@
 
 ### Fixed
 
+- An apply that finds one management node VM of three or more gone makes it again before any version changes. A failure leaves the versions as they were.
 - Automatic upgrades can make a lost management node VM again. Their user gets `Sys.Modify` on `/`, which also [changes datacenter settings](upgrading.md#what-the-appliance-keeps).

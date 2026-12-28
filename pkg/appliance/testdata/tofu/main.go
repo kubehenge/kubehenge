@@ -94,10 +94,16 @@ func run(dir string, args []string) int {
 	if err != nil {
 		return 3
 	}
-	rec, _ := json.Marshal(map[string]any{"args": args, "env": os.Environ()})
+	vars, _ := os.ReadFile(filepath.Join(dir, "terraform.tfvars.json"))
+	var given struct {
+		Settings struct {
+			VersionOverrides map[string]string `json:"versionOverrides"`
+		} `json:"settings"`
+	}
+	_ = json.Unmarshal(vars, &given)
+	rec, _ := json.Marshal(map[string]any{"args": args, "env": os.Environ(), "overrides": given.Settings.VersionOverrides})
 	_, _ = f.Write(append(rec, '\n'))
 	_ = f.Close()
-	vars, _ := os.ReadFile(filepath.Join(dir, "terraform.tfvars.json"))
 	switch args[0] {
 	case "init":
 		fmt.Println("OpenTofu has been initialised")

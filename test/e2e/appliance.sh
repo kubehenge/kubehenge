@@ -855,6 +855,11 @@ volume_backed_up() {
 }
 
 step "the appliance's addresses, recorded for the clusters' firewalls"
+# one_member_lost: whether etcd has lost one of its three members.
+one_member_lost() {
+    expect 200 "the management cluster's health" request "${work}/admin.jar" "${ui}/api/setup/health"
+    jq -e '.etcd.members == 3 and .etcd.healthy == 2' "${work}/body" > /dev/null
+}
 addresses_recorded() {
     mapi GET /api/v1/namespaces/kubehenge-system/configmaps/kubehenge-appliance-addresses
     seen=$(jq -r '.data.addresses // "nothing"' "${work}/body")
@@ -943,11 +948,6 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
         setup_status
         jq -e --arg n "${cp1}" '.managementMembers | any(.name == $n and .removed == true)' "${work}/body" > /dev/null
     }
-    # Kubernetes calls the killed node ready for some 40 seconds, and the check refuses while it does.
-    one_member_lost() {
-        expect 200 "the management cluster's health" request "${work}/admin.jar" "${ui}/api/setup/health"
-        jq -e '.etcd.members == 3 and .etcd.healthy == 2' "${work}/body" > /dev/null
-    }
     pve2_offline() {
         pvesh get /nodes --output-format json | jq -e '.[] | select(.node == "pve2" and .status == "offline")' > /dev/null
     }
@@ -997,6 +997,7 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     expect 200 "the interface while pve2 is offline" request "${work}/admin.jar" "${ui}/api/setup"
     body_is ".managementMembers | all(.name != \"${cp1}\" or .removed != true)" "the interface calls pve2 removed while it is only offline"
 
+    # Kubernetes calls the killed node ready for some 40 seconds, and the check refuses while it does.
     until_true 300 "the management cluster's etcd to show ${cp1} lost" one_member_lost
     pvecm delnode pve2
     until_true 120 "the interface to show ${cp1} on a removed node" removed_member
@@ -1408,6 +1409,23 @@ followed() {
 # updater's, and install.sh --upgrade refuses while that holds the appliance.
 until_true 3600 "the management cluster to follow to ${newer_version}" followed "${newer_version}"
 
+# The appliance's last upgrade finds a management node without its VM, which the automatic upgrade of
+# the management cluster makes again first. The plain lane alone, as above.
+node_deleted=
+if [ -z "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ] && [ "${management_vms}" -ge 3 ]; then
+    step "a management node's VM deleted before the appliance's last upgrade"
+    pvesh get /cluster/resources --type vm --output-format json |
+        jq -r '[.[] | select((.tags // "" | split(";")) as $t | ($t | index("management")) and ($t | index("backups") | not))] |
+            sort_by(.vmid) | last | "\(.node) \(.vmid)"' > "${work}/lost-node"
+    read -r lost_node lost_vmid < "${work}/lost-node"
+    until_true 300 "the backup volume's attachment, settled" volume_settled
+    lift_management_protection "${lost_node}" "${lost_vmid}"
+    pvesh create "/nodes/${lost_node}/qemu/${lost_vmid}/status/stop" > /dev/null
+    delete_management_vm "${lost_node}" "${lost_vmid}"
+    until_true 300 "the management cluster's etcd to show the member lost" one_member_lost
+    node_deleted=1
+fi
+
 step "install.sh --upgrade: a release that does not start rolled back, then one that does, with the management cluster up"
 upgrade_rolled_back "${broken}" "${newer_version}"
 upgrade "${newest}"
@@ -1429,6 +1447,10 @@ until_true 3600 "the management cluster to follow to ${version}" followed "${ver
 job_was apply succeeded true
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the upgrader did not start the management cluster's upgrade" --arg u "${upgrader}" '.job.automatic and .job.user == $u'
+if [ -n "${node_deleted}" ]; then
+    expect 200 "the management cluster's health after the upgrade" request "${work}/admin.jar" "${ui}/api/setup/health"
+    body_is '.etcd.members == 3 and .etcd.healthy == 3' "the upgrade did not make the deleted management node again"
+fi
 # The apply made the snapshots' talosconfig again, which takes one still. It is the snapshot the
 # recreation below starts from, since the target keeps only the newest two and the steps since
 # second took more.

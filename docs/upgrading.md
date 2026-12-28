@@ -140,6 +140,8 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 The run waits while a management node does not answer, because its upgrade reboots the nodes one by one. The page names the node and checks again a minute later.
 
+The VM of one node of three or more can be gone from Proxmox VE, for instance because it was deleted. The run then does not wait. It first applies with the Talos and Kubernetes versions from before, which makes the VM again, and waits for every node and etcd member to be healthy. Then it upgrades. If the node does not come back, the run fails with the versions unchanged, and the next run tries the node again first. **Upgrade…** and every other apply do the same. A VM that is only stopped is not made again, and with two or more gone the run stops and says so.
+
 A run that fails stays on the page with its error and log. It is tried again in the next day's hour, not before. **Upgrade…** runs it at once. A run that stopped because it [changes users, roles or ACLs](#what-the-appliance-keeps) also starts by itself with the session of the next signed-in user with the [setup privileges](install.md#who-may-set-it-up). It waits for the nodes and busy clusters as the automatic run does. A restart of the appliance in the middle, or a later automatic run that stops for the same reason, lets the next such user start it again, three times in all.
 
 Set to **By hand**, it stays off through later applies. After an appliance upgrade the next signed-in user with the [setup privileges](install.md#who-may-set-it-up) starts the run with their own session instead, unless the state's passphrase is required. **Upgrade…** then runs it. `kubehenge appliance management-upgrades --on` or `--off` does the same.
