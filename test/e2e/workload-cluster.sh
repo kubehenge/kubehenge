@@ -2326,6 +2326,9 @@ print(found["Version"] if "DeleteMarker" in found else "")' "${work}/versions.xm
         [ "${status}" = 403 ] || fail "the store answered ${status} to deleting a locked version"
     fi
 
+    # shellcheck disable=SC2310 # on only matches a word, nothing in it can fail.
+    if on backups; then . "$(dirname "$0")/command-backups.sh"; fi
+
     step "etcd snapshots: one taken onto the management cluster's backup volume"
     set_variable etcdSnapshots "{\"enabled\":true,\"keep\":2,\"schedule\":\"${etcd_schedule}\"}"
     # On RKE2 the change replaces the only control plane, so the workload API is gone for a while.

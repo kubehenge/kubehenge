@@ -197,6 +197,7 @@ var workloadIdentities = []workloadIdentity{
 		rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"backups", "restores", "backupstoragelocations"}, Verbs: []string{"get", "list"}},
 			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"restores"}, Verbs: []string{"create"}},
+			{APIGroups: []string{veleroAPIGroup}, Resources: []string{"deletebackuprequests"}, Verbs: []string{"list"}},
 		},
 	},
 	{
