@@ -170,9 +170,9 @@ sign_in "${work}/admin.jar" "${admin}"
 picker() {
     path=$1 ours=$2 theirs=$3
     shift 3
-    want=$(list "${theirs}" "$@")
+    said=$(list "${theirs}" "$@")
     expect 200 "${path}" request "${work}/admin.jar" "${ui}${path}"
-    body_has "${path} is not what Proxmox VE says: ${want}" --argjson want "${want}" "(${ours}) == \$want"
+    body_has "${path} is not what Proxmox VE says: ${said}" --argjson said "${said}" "(${ours}) == \$said"
 }
 
 picker /api/proxmox/storages \
