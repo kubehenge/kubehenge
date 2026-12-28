@@ -1,0 +1,52 @@
+//go:build integration
+
+package provisioner
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/rest"
+)
+
+// TestIntegrationRestoreIdentityReads holds the restores identity to what a restore reads before it
+// starts: an API server without Velero answers not found where the identity may read.
+func TestIntegrationRestoreIdentityReads(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
+	cfg, admin := startAPIConfig(t)
+	ctx := context.Background()
+	if err := admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: VeleroNamespace}}); err != nil {
+		t.Fatal(err)
+	}
+	id := identityOf(IdentityRestores)
+	for _, o := range id.ownObjects() {
+		o.mutate()
+		if err := admin.Create(ctx, o.obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	as := rest.CopyConfig(cfg)
+	as.Impersonate = rest.ImpersonationConfig{UserName: "system:serviceaccount:" + VeleroNamespace + ":" + id.account()}
+	restores, err := dynamic.NewForConfig(as)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range []string{"backups", "restores", "deletebackuprequests", "backupstoragelocations"} {
+		of := restores.Resource(schema.GroupVersionResource{Group: veleroAPIGroup, Version: "v1", Resource: resource}).Namespace(VeleroNamespace)
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+			_, err := of.List(ctx, metav1.ListOptions{})
+			if apierrors.IsNotFound(err) {
+				break
+			}
+			if !apierrors.IsForbidden(err) || time.Now().After(deadline) {
+				t.Errorf("listing %s: %v", resource, err)
+				break
+			}
+		}
+	}
+}
