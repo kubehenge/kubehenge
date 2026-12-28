@@ -22,7 +22,8 @@
 # etcd snapshot into the same store, read it back and restore etcd from it through the guest agent
 # (on Talos through the Talos API), on RKE2 and k3s have the servers upload a snapshot of their
 # own there and switch that off, switch the load balancer off, add a registry mirror,
-# scale its workers up and down, upgrade it by one minor version (for RKE2 and k3s with the first new server's join refused at
+# scale its workers up and down, upgrade it by one minor version (on kubeadm by the automatic
+# upgrade in its maintenance window, for RKE2 and k3s with the first new server's join refused at
 # first), replace a node that dies, delete it, and check that nothing of it is left on Proxmox VE.
 #
 #   test/e2e/workload-cluster.sh <ClusterClass> <version> <upgrade version>
@@ -4390,11 +4391,47 @@ if [ "${replaces_machines}" = true ]; then
     wl -n e2e-drain create poddisruptionbudget held --selector=app=held --min-available=1
     wl -n e2e-drain rollout status deployment/held --timeout=5m
     # The cluster has one control plane, so kubectl hears from the admission webhook what the
-    # interface's plan says before the same change.
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
+    # interface's plan says before the same change. kubeadm's version is only tried on, as the
+    # controller sets it below.
+    try_on=none
+    [ "${distribution}" != kubeadm ] || try_on=server
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --dry-run="${try_on}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
     cat "${work}/upgrade-warnings" >&2
     grep -q "Replaces the only control plane" "${work}/upgrade-warnings" ||
         fail "kubectl was not warned that the upgrade replaces the cluster's only control plane"
+    # Kubehenge's kubeadm releases are the templates built, so the channel's target is ${upgrade}.
+    if [ "${distribution}" = kubeadm ]; then
+        # set_window <hours from now>: minor upgrades in a window of two hours, in a zone twelve
+        # hours ahead of UTC, so that a zone read wrongly opens and closes it the wrong way round.
+        set_window() {
+            hour=$(date -u +%H)
+            start=$(printf '%02d:00' $(((${hour#0} + $1) % 24)))
+            vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
+                jq -c --arg s "${start}" '[.spec.topology.variables[] | select(.name != "upgrades")] +
+                    [{name: "upgrades", value: {mode: "minor", nodeImages: false, window: {start: $s, durationMinutes: 120, timeZone: "Etc/GMT-12"}}}]')
+            webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
+        }
+        step "no automatic upgrade outside the maintenance window"
+        set_window 0
+        until_true 600 "the cluster reconciled with its window" sh -c "kubectl -n ${ns} get cluster/${name} -o json | jq -e '.status.observedGeneration == .metadata.generation' >/dev/null"
+        until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
+        # The controller looks at a cluster as soon as its upgrades change or it settles.
+        sleep 60
+        kubectl -n "${ns}" get "cluster/${name}" -o json | jq -e --arg v "${version}" \
+            '.spec.topology.version == $v and (.metadata.annotations | has("kubehenge.dev/auto-upgraded") | not)' > /dev/null ||
+            fail "the cluster was upgraded outside its maintenance window"
+        step "the controller upgrades to ${upgrade} by itself once the window opens"
+        set_window 12
+        upgraded_by_itself() {
+            seen=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -r '"\(.spec.topology.version), \(.metadata.annotations["kubehenge.dev/auto-upgraded"] // "no automatic upgrade") \([.status.conditions[]? | select(.type == "AutoUpgradeSkipped") | .message] | join(" "))"') || return 1
+            case ${seen} in
+                "${upgrade}, ${version} to ${upgrade} at "*) ;;
+                *) return 1 ;;
+            esac
+        }
+        until_true 600 "an automatic upgrade to ${upgrade}, recorded on the cluster" upgraded_by_itself
+        echo "${seen}"
+    fi
     roll_stalled() {
         kubectl -n "${ns}" get "cluster/${name}" -o json |
             jq -e --arg r "$1" '.status.conditions // [] | any(.type == "ControlPlaneRollStalled" and .status == "True" and .reason == $r)' > /dev/null
