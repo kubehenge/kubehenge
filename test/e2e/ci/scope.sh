@@ -135,7 +135,7 @@ need=
         pkg/ui/* | pkg/cli/serve.go | pkg/cli/cluster.go) need="${need} ${interface_users}" ;;
         # Only the appliance's service and installer run the built web pages, and only the appliance's
         # test runs the installer.
-        appliance/* | pkg/appliance/* | pkg/installer/* | web/* | test/e2e/appliance.sh) need="${need} appliance" ;;
+        appliance/* | pkg/appliance/* | pkg/installer/* | web/* | test/e2e/appliance.sh | test/e2e/appliance-care.sh) need="${need} appliance" ;;
         pkg/cli/appliance.go | pkg/cli/activity.go | pkg/cli/notifications.go | pkg/cli/update.go) need="${need} appliance" ;;
         */testdata/* | test/integration/*) ;;
         # The support bundle is made by every workload test, and by the interface for a cluster.
@@ -161,11 +161,12 @@ need=
         test/e2e/providers-behind.sh) need="${need} management-cluster-upgrade rke2-machines k3s-machines kubeadm talos" ;;
         test/e2e/appliance-upgrade.sh) need="${need} appliance-upgrade" ;;
         test/e2e/interface-checks.sh | test/e2e/log-scan.sh) need="${need} appliance appliance-upgrade ${workload}" ;;
+        test/e2e/command-cluster.sh) need="${need} k3s-machines" ;;
         test/e2e/management-grow.sh) need="${need} management-grow" ;;
         test/e2e/rancher.sh) need="${need} rancher" ;;
         test/e2e/control-plane-ha.sh) need="${need} control-plane-ha" ;;
         test/e2e/two-nodes.sh | test/e2e/ci/second-node.sh | test/e2e/ci/lxcfs.sh) need="${need} two-nodes" ;;
-        test/e2e/workload-cluster.sh) need="${need} ${workload}" ;;
+        test/e2e/workload-cluster.sh | test/e2e/command-backups.sh) need="${need} ${workload}" ;;
         test/e2e/backups.sh) need="${need} ${workload} cluster-mesh" ;;
         test/e2e/cluster-mesh.sh) need="${need} cluster-mesh" ;;
         test/e2e/node-image-refresh.sh) need="${need} node-image-refresh" ;;

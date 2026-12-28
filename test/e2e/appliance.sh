@@ -64,6 +64,7 @@ api_replaced=
 # Where Proxmox VE's API takes a certificate of the administrator's own, and where this node's
 # trust store takes a CA.
 api_certificate=/etc/pve/local/pveproxy-ssl trusted=/usr/local/share/ca-certificates/kubehenge-e2e-api
+notify_pids=
 
 finish() {
     status=$?
@@ -87,7 +88,9 @@ finish() {
         qm destroy "${ha_vmid}" --purge > /dev/null 2>&1 || true
     fi
     [ -z "${spec_vmid}" ] || qm destroy "${spec_vmid}" --purge > /dev/null 2>&1 || true
-    for u in "${admin}" "${user}"; do
+    # shellcheck disable=SC2086 # a list of process IDs.
+    [ -z "${notify_pids}" ] || kill ${notify_pids} || true
+    for u in "${admin}" "${user}" kubehenge-e2e-totp@pve; do
         pvesh delete "/access/users/${u}" > /dev/null 2>&1 || true
     done
     [ -z "${s3_pid}" ] || seaweedfs_stop "${s3_pid}"
@@ -171,7 +174,7 @@ cli() {
     shift
     cli_ok=true
     {
-        pct exec "${ctid}" -- kubehenge login https://127.0.0.1 --ca /etc/kubehenge/tls.crt \
+        pct exec "${ctid}" -- kubehenge login https://127.0.0.1 --ca "${cli_ca:-/etc/kubehenge/tls.crt}" \
             --user "${who}" --password-file /root/e2e-password &&
             pct exec "${ctid}" -- kubehenge appliance "$@"
     } > "${work}/cli" 2>&1 < /dev/null || cli_ok=false
@@ -183,6 +186,27 @@ cli_says() {
         head -c 2000 "${work}/cli" >&2
         fail "$3"
     fi
+}
+
+# pool_made: whether OpenTofu has made the management cluster's pool. A run that ended first fails.
+pool_made() {
+    setup_status
+    job_was apply running false
+    list '.[] | .poolid' /pools | grep -qx kubehenge-management
+}
+
+# token_refused <true|false>: whether the interface says the management cluster refuses its token.
+token_refused() {
+    setup_status
+    jq -e --argjson r "$1" '(.tokenRefused // false) == $r' "${work}/body" > /dev/null
+}
+
+# classes_read: whether the interface reads the management cluster's ClusterClasses.
+# shellcheck disable=SC2310 # a refused read is the poll's answer
+classes_read() {
+    request "${work}/admin.jar" "${ui}/api/classes" || return 1
+    got=$(cat "${work}/status")
+    [ "${got}" = 200 ]
 }
 
 # upgrade_status: the updater's last result as the interface shows it, in $work/body, signing in
@@ -385,7 +409,7 @@ s3_key=e2e$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
 s3_secret=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
 # Anyone may read the releases bucket, as anyone may download a published release.
 jq -n --arg k "${s3_key}" --arg s "${s3_secret}" '{identities: [
-    {name: "e2e", credentials: [{accessKey: $k, secretKey: $s}], actions: ["Admin", "Read", "Write", "List", "Tagging"]},
+    {name: "e2e", credentials: [{accessKey: $k, secretKey: $s}, {accessKey: ($k + "next"), secretKey: ($s + "next")}], actions: ["Admin", "Read", "Write", "List", "Tagging"]},
     {name: "anonymous", actions: ["Read:releases"]}]}' > "${work}/s3/s3.json"
 seaweedfs_server "${work}" 8333 "${work}/s3/s3.json" "${work}/s3/tls.crt" "${work}/s3/tls.key"
 s3_pid=$!
@@ -630,6 +654,20 @@ if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     # The setup wants 12 GiB free for the three VMs, which this node has only without its file cache.
     sync
     echo 3 > /proc/sys/vm/drop_caches
+fi
+
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    step "a running setup cancelled from the appliance's shell"
+    echo "skipped: the plain appliance lane covers it, and nothing this lane adds changes it"
+else
+    step "a running setup cancelled from the appliance's shell, which the setup below carries on from"
+    expect 202 "starting the setup to cancel" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${setup}"
+    until_true 1200 "OpenTofu to make the management cluster's pool" pool_made
+    cli "${admin}" cancel
+    cli_says true "The run ended: failed" "the running setup was not cancelled"
+    setup_status
+    job_was apply failed false
+    body_has "the cancelled setup does not say it was cancelled" '.job.error | contains("the run was cancelled")'
 fi
 
 step "set the management cluster up from the interface"
@@ -1076,6 +1114,22 @@ if pct exec "${ctid}" -- test -e /var/lib/kubehenge/management/state.key; then
 fi
 expect 422 "the admin kubeconfig without the passphrase" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/credential" '{"name": "kubeconfig"}'
 
+if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
+    step "the interface's refused token replaced from the appliance's shell"
+    echo "skipped: the plain appliance lane covers it, and nothing this lane adds changes it"
+else
+    step "the interface's refused token replaced from the appliance's shell, with the state passphrase"
+    # What a token that ran out while the appliance was off is to the cluster: one it refuses.
+    pct exec "${ctid}" -- sh -c 'echo expired > /var/lib/kubehenge/interface.token'
+    until_true 180 "the interface to say its token is refused" token_refused true
+    cli "${admin}" reconnect --passphrase-file /root/e2e-wrong-passphrase
+    cli_says false "does not open the management cluster's state" "a wrong passphrase got the interface a new token"
+    cli "${admin}" reconnect --passphrase-file /root/e2e-passphrase
+    cli_says true "Reconnected to the management cluster" "the interface was not reconnected"
+    until_true 60 "the interface to take its new token" token_refused false
+    until_true 180 "the interface reading the management cluster again" classes_read
+fi
+
 step "the management cluster's etcd, snapshotted into the backup target"
 backups=${ui}/api/appliance/etcd-backups
 expect 403 "the etcd backups for a user without privileges" request "${work}/user.jar" "${backups}"
@@ -1437,11 +1491,18 @@ esac
 remove_backups=false
 [ -z "${KUBEHENGE_E2E_RECREATE:-}" ] || remove_backups=true
 
+# shellcheck source=sign-in-and-notify.sh
+. "${here}/sign-in-and-notify.sh"
+# shellcheck source=appliance-care.sh
+. "${here}/appliance-care.sh"
+
 sign_in "${work}/admin.jar" "${admin}"
 admin_csrf=${csrf}
 interface_checks
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
+# Before the reboot below too, should the journal not survive it.
+scan_journal "${ctid}"
 scan_report "$(basename "$0" .sh)"
 
 step "the appliance's backup job, added again through the interface"
@@ -1518,6 +1579,9 @@ seen=$(announcements 120 3 reboot_until_answering)
 
 key_before=$(pct exec "${ctid}" -- sha256sum /var/lib/kubehenge-keys/sessions.key)
 
+scan_journal "${ctid}"
+scan_report "$(basename "$0" .sh)"
+
 step "remove the appliance"
 pct config "${ctid}" | grep -qx 'protection: 1' || fail "the installer left the appliance unprotected"
 pct stop "${ctid}"
@@ -1551,6 +1615,8 @@ ${keys}/sessions.key kubehenge:kubehenge 600"
     pct exec "${ctid}" -- systemctl restart kubehenge.service
     until_true 90 "the restored appliance to answer after its service restarted" answers
     expect 200 "the session kept under the new key" request "${work}/admin.jar" "${ui}/api/session"
+    scan_journal "${ctid}"
+    scan_report "$(basename "$0" .sh)"
     pct stop "${ctid}"
 fi
 

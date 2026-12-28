@@ -495,6 +495,9 @@ expect 202 "the removal" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/set
 until_true 3600 "the removal to end" job_ended
 job_was remove succeeded false
 
+scan_journal "${ctid}"
+scan_report "$(basename "$0" .sh)"
+
 step "remove the appliance"
 remove_appliance
 delete_backups "${ctid}"

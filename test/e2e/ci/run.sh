@@ -750,6 +750,12 @@ case "${test}" in
     rke2 | k3s | kubeadm | talos) export KUBEHENGE_E2E_PART=lifecycle ;;
     *) ;;
 esac
+# k3s and every lane that runs command-backups.sh: in one of main.tf's extra_cluster_namespaces,
+# which the interface manages, created with the interface's own account.
+case "${test}" in
+    k3s | k3s-* | kubeadm-addons-b | rke2-addons-c | talos-addons-b) export KUBEHENGE_E2E_NAMESPACE=e2e-team ;;
+    *) ;;
+esac
 case "${test}" in
     rke2 | rke2-*)
         # MetalLB is the default the other distributions run; kube-vip gets a cluster of its own.
@@ -776,8 +782,6 @@ case "${test}" in
                 ;;
             *) ;;
         esac
-        # In one of main.tf's extra_cluster_namespaces, created with the interface's own account.
-        export KUBEHENGE_E2E_NAMESPACE=e2e-team
         e2e e2e-workload-cluster CLASS=kubehenge-k3s VERSION="${k3s_from}" UPGRADE="${k3s_to}"
         case "${built}:${test}" in
             true:k3s | true:k3s-machines)
