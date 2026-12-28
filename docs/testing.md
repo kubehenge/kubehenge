@@ -304,6 +304,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - A worker is cordoned and uncordoned, rebooted and still the same machine, replaced and deleted with its pool one smaller.
    - Nothing may restart meanwhile, the control planes' distribution service included. The rebooted worker is the one replaced, which takes its restarts with it.
 7. Upgrade by one minor version.
+   - On kubeadm the controller does it by itself. With minor upgrades and a closed maintenance window nothing changes. Once the window opens it moves to the new version and records that on the cluster (`kubehenge.dev/auto-upgraded`). The window is in a time zone other than UTC.
    - On RKE2 and k3s the old servers refuse the first new server until its cloud-init has ended. Its first start fails and the roll survives it.
    - On Talos the new machines are cloned from the template of the release the nodes were upgraded to and need no upgrade in place.
    - The worker pool replaces its machine without an extra one, so no fifth VM runs beside the rolling control plane. On k3s, whose workers are small, it keeps the default and adds one first.
