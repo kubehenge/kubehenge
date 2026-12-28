@@ -172,7 +172,7 @@ Signed in, the interface lists them. --pool takes the direct way, which needs a 
 				if listErr != nil {
 					return listErr
 				}
-				return printInterfaceTemplates(cmd, view.Templates)
+				return printInterfaceList(cmd, &view)
 			}
 			b, err := connectToPool(cmd, conn, pool)
 			if err != nil {

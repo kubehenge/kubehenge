@@ -33,7 +33,23 @@ type interfaceTemplate struct {
 
 type interfaceTemplates struct {
 	Templates []interfaceTemplate `json:"templates"`
+	Down      []leftOutTemplate   `json:"down"`
+	Unread    []leftOutTemplate   `json:"unread"`
 	Job       *appliance.JobView  `json:"job"`
+}
+
+// leftOutTemplate is a template the interface's list leaves out, with no Name where it has none.
+type leftOutTemplate struct {
+	VMID int    `json:"vmid"`
+	Node string `json:"node"`
+	Name string `json:"name"`
+}
+
+func (t leftOutTemplate) label() string {
+	if t.Name == "" {
+		return "VM " + strconv.Itoa(t.VMID)
+	}
+	return t.Name
 }
 
 func listInterfaceTemplates(ctx context.Context, c *interfaceClient) (interfaceTemplates, error) {
@@ -64,6 +80,25 @@ func printInterfaceTemplates(cmd *cobra.Command, list []interfaceTemplate) error
 		if _, err := fmt.Fprintln(cmd.OutOrStdout(), line); err != nil {
 			return fmt.Errorf("writing the list: %w", err)
 		}
+	}
+	return nil
+}
+
+// printInterfaceList prints the templates, then on stderr those left out, in the words of the
+// interface's page.
+func printInterfaceList(cmd *cobra.Command, view *interfaceTemplates) error {
+	if err := printInterfaceTemplates(cmd, view.Templates); err != nil {
+		return err
+	}
+	var lines strings.Builder
+	for _, t := range view.Down {
+		fmt.Fprintf(&lines, "Template %s is on node %s, which is down.\n", t.label(), t.Node)
+	}
+	for _, t := range view.Unread {
+		fmt.Fprintf(&lines, "Template %s on node %s is unread.\n", t.label(), t.Node)
+	}
+	if _, err := io.WriteString(cmd.ErrOrStderr(), lines.String()); err != nil {
+		return fmt.Errorf("writing the list: %w", err)
 	}
 	return nil
 }
