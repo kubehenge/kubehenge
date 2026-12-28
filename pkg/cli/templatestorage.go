@@ -10,6 +10,11 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
+const (
+	localStorage     = "local"
+	storageAvailable = "available"
+)
+
 // storageResource is a storage on one node as Proxmox VE's resource list shows it.
 type storageResource struct {
 	Storage string `json:"storage"`
@@ -30,7 +35,7 @@ func (s *storageResource) takes(content string) bool {
 func mostRoom(list []storageResource, nodes []string, keep func(storageResource) bool) string {
 	free := map[string]int64{}
 	for _, s := range list {
-		if !keep(s) || s.Status != "available" || !s.takes("images") || !slices.Contains(nodes, s.Node) {
+		if !keep(s) || s.Status != storageAvailable || !s.takes("images") || !slices.Contains(nodes, s.Node) {
 			continue
 		}
 		free[s.Storage] = max(free[s.Storage], s.MaxDisk-s.Disk)
@@ -79,15 +84,15 @@ func sharedNote(list []storageResource, storage string, nodes []string) string {
 func importStorageOf(list []storageResource, nodes []string) (string, error) {
 	var names []string
 	for _, s := range list {
-		if slices.Contains(nodes, s.Node) && s.Status == "available" && slices.Contains(strings.Split(s.Content, ","), "import") {
+		if slices.Contains(nodes, s.Node) && s.Status == storageAvailable && slices.Contains(strings.Split(s.Content, ","), "import") {
 			names = append(names, s.Storage)
 		}
 	}
 	slices.Sort(names)
 	names = slices.Compact(names)
 	switch {
-	case len(names) == 0 || slices.Contains(names, "local"):
-		return "local", nil
+	case len(names) == 0 || slices.Contains(names, localStorage):
+		return localStorage, nil
 	case len(names) == 1:
 		return names[0], nil
 	}
@@ -101,7 +106,7 @@ func resolveImportStorage(ctx context.Context, c *proxmox.Client, storage string
 	}
 	var list []storageResource
 	if err := c.Get(ctx, "/cluster/resources?type=storage", &list); err != nil {
-		return "local", nil //nolint:nilerr // The build's pre-flight reads the node's storages itself and reports what is wrong.
+		return localStorage, nil //nolint:nilerr // The build's pre-flight reads the node's storages itself and reports what is wrong.
 	}
 	return importStorageOf(list, nodes)
 }

@@ -156,7 +156,7 @@ func interfaceStorages(ctx context.Context, c *interfaceClient, body *interfaceB
 	var list []pve.Storage
 	if _, err := c.call(ctx, http.MethodGet, "/api/proxmox/storages", nil, &list); err != nil {
 		if body.Storage != "" {
-			body.ImportStorage = "local"
+			body.ImportStorage = localStorage
 			return nil
 		}
 		return fmt.Errorf("listing the storages to choose one for the template: %w. Name them with --storage and --import-storage", err)
@@ -169,7 +169,7 @@ func interfaceStorages(ctx context.Context, c *interfaceClient, body *interfaceB
 			r.Shared = 1
 		}
 		if s.Active {
-			r.Status = "available"
+			r.Status = storageAvailable
 		}
 		res = append(res, r)
 	}

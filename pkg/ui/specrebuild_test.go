@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -21,7 +20,8 @@ import (
 
 func TestCreateFromSpecInANewNamespaceRestoresItsSecrets(t *testing.T) {
 	t.Parallel()
-	h, _, _, spec := rebuilt(t, func(*clusterv1.Cluster) {})
+	h := newHarness(t)
+	_, _, spec := rebuilt(t, h, func(*clusterv1.Cluster) {})
 	if err := h.kube.Create(t.Context(), namespacesConfigMap()); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,8 @@ func TestCreateFromSpecInANewNamespaceRestoresItsSecrets(t *testing.T) {
 
 func TestCreateFromSpecCountsTheSecretsOfTheFile(t *testing.T) {
 	t.Parallel()
-	h, dev, _, spec := rebuilt(t, func(c *clusterv1.Cluster) {
+	h := newHarness(t)
+	dev, _, spec := rebuilt(t, h, func(c *clusterv1.Cluster) {
 		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables,
 			override(provisioner.NodeCustomisationVariable, `{"files":[{"path":"/etc/x","secret":{"name":"web-ca","key":"tls.crt"}}]}`))
 	})
@@ -72,9 +73,9 @@ func TestCreateFromSpecCountsTheSecretsOfTheFile(t *testing.T) {
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			if cluster, is := obj.(*clusterv1.Cluster); is {
 				dry := len((&client.CreateOptions{}).ApplyOptions(opts).DryRun) > 0
-				asked := admission.NewContextWithRequest(ctx, admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{DryRun: &dry}})
+				asked := admission.NewContextWithRequest(ctx, admission.Request{DryRun: &dry})
 				if err := provisioner.ValidateNodeCustomisation(asked, c, nil, cluster); err != nil {
-					return err //nolint:wrapcheck // the webhook's answer
+					return err
 				}
 			}
 			return c.Create(ctx, obj, opts...)
