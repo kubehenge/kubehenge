@@ -61,7 +61,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		// private key never reaches the appliance.
 		Opened []openedSecret `json:"opened"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readObjectJSON(w, r, &in) {
 		return
 	}
 	spec, err := provisioner.ParseClusterSpec([]byte(in.Spec))
