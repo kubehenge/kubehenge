@@ -14,6 +14,7 @@ import {
   setupProblems,
   siteCARollText,
   withRoots,
+  switchedBackOn,
   type SetupForm,
 } from "./Setup";
 
@@ -610,6 +611,13 @@ describe("setup", () => {
       formOf(settings({ ...form, headlampActions: false })).headlampActions,
       formOf(settings(form)).headlampActions,
     ]).toStrictEqual([false, true]);
+  });
+
+  it("names a switch that is switched back on", () => {
+    const off = settings({ ...form, etcdRestore: false, headlampSignIn: false, headlampActions: false });
+    expect(switchedBackOn(form, off)).toMatchObject({ etcdRestore: true, headlampSignIn: true, headlampActions: true });
+    expect(switchedBackOn(formOf(off), off)).toStrictEqual(settings(formOf(off)));
+    expect(switchedBackOn(form, settings(form))).toStrictEqual(settings(form));
   });
 
   it("passes the clusters' identity providers on, empty fields left to the defaults", () => {
@@ -2792,7 +2800,7 @@ describe("setup", () => {
     await user.click(wizard.getByRole("button", { name: "Apply" }));
     await confirmApply(user);
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/setup"));
-    expect(calls.find((c) => c.key === "POST /api/setup")?.body).not.toHaveProperty("settings.etcdRestore");
+    expect(calls.find((c) => c.key === "POST /api/setup")?.body).toHaveProperty("settings.etcdRestore", true);
   });
 
   it("says so for an address with no page, and tells of an upgrade under the page", async () => {

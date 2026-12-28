@@ -61,3 +61,29 @@ func TestSetupRefusesASaveMadeFromSettingsChangedMeanwhile(t *testing.T) {
 	expect(t, save("192.0.2.4"), http.StatusAccepted)
 	jobEnded(t, a)
 }
+
+// A client that does not know a switch leaves it out, which must not switch it back on.
+func TestSetupKeepsASwitchThatASaveLeavesOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := withManagementCluster(t, h)
+	b := h.browser()
+	b.signIn("admin@pve")
+	save := func(headlampActions *bool) bool {
+		s := *a.SavedSettings()
+		s.HeadlampActions = headlampActions
+		raw, err := json.Marshal(map[string]any{"settings": s, "passphrase": statePassphrase})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, b.do("POST", "/api/setup", string(raw)), http.StatusAccepted)
+		jobEnded(t, a)
+		return a.SavedSettings().OffersHeadlampActions()
+	}
+	if save(new(false)) || save(nil) {
+		t.Error("a save that leaves the actions out switched them on")
+	}
+	if !save(new(true)) {
+		t.Error("a save that switches the actions on left them off")
+	}
+}

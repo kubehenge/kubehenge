@@ -1,6 +1,7 @@
 package appliance
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -129,6 +130,15 @@ type Settings struct {
 func (s *Settings) KeepsProxySecret(saved *Settings) {
 	if saved != nil {
 		s.Proxy.KeepsSecret(saved.Proxy)
+	}
+}
+
+// KeepsSwitches keeps the saved value of each switch on by default that these settings leave out.
+func (s *Settings) KeepsSwitches(saved *Settings) {
+	if saved != nil {
+		s.EtcdRestore = cmp.Or(s.EtcdRestore, saved.EtcdRestore)
+		s.HeadlampSignIn = cmp.Or(s.HeadlampSignIn, saved.HeadlampSignIn)
+		s.HeadlampActions = cmp.Or(s.HeadlampActions, saved.HeadlampActions)
 	}
 }
 

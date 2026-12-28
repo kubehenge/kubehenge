@@ -629,6 +629,7 @@ func (s *Server) setupChecks(w http.ResponseWriter, r *http.Request, u user, set
 	}
 	// The interface never had the proxy's password, so it comes back empty unless typed anew.
 	settings.KeepsProxySecret(a.SavedSettings())
+	settings.KeepsSwitches(a.SavedSettings())
 	releasing := a.ReleasesHA(settings)
 	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
 	if err != nil {

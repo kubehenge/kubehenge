@@ -542,6 +542,17 @@ const proxyFields = (
   proxyCA: saved.proxy?.caBundle ?? "",
 });
 
+// The server keeps a switch that a save leaves out, so one switched back on is named.
+export function switchedBackOn(f: SetupForm, saved: ManagementSettings | undefined): ManagementSettings {
+  const sent = settings(f);
+  for (const name of ["etcdRestore", "headlampSignIn", "headlampActions"] as const) {
+    if (saved?.[name] === false && f[name]) {
+      sent[name] = true;
+    }
+  }
+  return sent;
+}
+
 /** formOf fills the form from saved settings, or with nothing chosen yet. */
 export function formOf(saved: ManagementSettings = unsaved, restoreLeftOff = false): SetupForm {
   return {
@@ -3218,7 +3229,7 @@ function SetupWizard({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(settings(effective), form.passphrase, { stamp: stamp.current });
+      await api.setup(switchedBackOn(effective, status.settings), form.passphrase, { stamp: stamp.current });
       discard.finish();
       setForm((f) => ({ ...f, passphrase: "" }));
       onStarted();
