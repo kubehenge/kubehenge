@@ -43,6 +43,8 @@ else
     cli_says true installer "the installer's certificate is not back"
     cli_ca=
     until_true 30 "the interface on the installer's certificate" answers
+    cli "${admin}" certificate
+    cli_says true installer "the login does not trust the installer's certificate again"
 
     step "a VM template listed, and the stored specs still opening with a rotated recovery key"
     # The stand-in template of the spec step, again: a spec is only admitted with one of its release.
