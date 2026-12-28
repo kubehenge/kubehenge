@@ -146,7 +146,11 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 4. Upgrade the appliance with `install.sh --upgrade` to the tree under test, built as the published version's next patch (an older release is refused). The interface finds the management cluster again and says it is behind.
 5. Upgrade the management cluster from the interface. It is no longer behind.
 6. Check the same VM IDs hold the same UUIDs and MAC addresses, with every node and Cluster API provider ready.
-7. An AI assistant with the approval choice reads the cluster over `/mcp` and asks to delete it. The person approves, then stops the assistant, and its key is refused.
+7. An AI assistant that does routine work on its own reads the cluster over `/mcp`:
+   - It silences one machine and lifts the silence, which the Machine's annotation shows.
+   - It asks for a backup of the cluster, which has no backup target, and is offered an etcd snapshot instead.
+   - It takes an etcd snapshot, which reaches the store, and gets the link to the cluster's Backups page.
+   - It asks to delete the cluster. The person approves, then stops the assistant, and its key is refused.
 8. Remove the management cluster and the appliance. Proxmox VE is left exactly as it was.
 
 ### What every lane checks after its steps
