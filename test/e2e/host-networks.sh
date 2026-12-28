@@ -105,6 +105,7 @@ layout() {
         until_true 180 "the interface answers after a restart" answers "${net}.40"
         has_mtu "${mtu}"
     fi
+    pct set "${ctid}" --protection 0
     pct stop "${ctid}"
     pct destroy "${ctid}" --purge
     ifdown "$@"
