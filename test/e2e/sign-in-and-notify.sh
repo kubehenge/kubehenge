@@ -153,7 +153,7 @@ cli_says true "Signed out" "signing the token out"
 printf '%s!e2e=wrong\n' "${admin}" > "${work}/token"
 pct push "${ctid}" "${work}/token" /root/e2e-token --perms 0600
 login --token-file /root/e2e-token
-cli_says false "the API token was refused" "signing in with a wrong token secret"
+cli_says false "Proxmox VE refused the API token" "signing in with a wrong token secret"
 pveum user token remove "${admin}" e2e > /dev/null
 pct exec "${ctid}" -- rm /root/e2e-token /root/e2e-ntfy-token
 
@@ -170,9 +170,9 @@ sign_in "${work}/admin.jar" "${admin}"
 picker() {
     path=$1 ours=$2 theirs=$3
     shift 3
-    want=$(list "${theirs}" "$@")
+    said=$(list "${theirs}" "$@")
     expect 200 "${path}" request "${work}/admin.jar" "${ui}${path}"
-    body_has "${path} is not what Proxmox VE says: ${want}" --argjson want "${want}" "(${ours}) == \$want"
+    body_has "${path} is not what Proxmox VE says: ${said}" --argjson said "${said}" "(${ours}) == \$said"
 }
 
 picker /api/proxmox/storages \
