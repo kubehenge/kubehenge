@@ -42,6 +42,7 @@ const (
 	warnOtherData   = "other-cluster-data"
 	warnPlan        = "plan"
 	warnNotRestored = "not-restored"
+	warnCISOff      = "cis-off"
 )
 
 // preview is what an action would touch, read without changing anything.

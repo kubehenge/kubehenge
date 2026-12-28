@@ -160,6 +160,8 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 	return cmd
 }
 
+const confirmKey = "confirm"
+
 // updateFlags are the settings update changes. A nil or empty one is left as the cluster has it.
 type updateFlags struct {
 	cis            *bool
@@ -172,10 +174,7 @@ type updateFlags struct {
 func updateRequest(f updateFlags) (map[string]any, error) {
 	vars := map[string]any{}
 	if f.cis != nil {
-		if !*f.cis {
-			return nil, errors.New("--cis=false: CIS hardening cannot be switched off once on")
-		}
-		vars["cis"] = true
+		vars["cis"] = *f.cis
 	}
 	if f.grace != nil {
 		if err := checkGrace(*f.grace); err != nil {
@@ -204,7 +203,7 @@ func updateRequest(f updateFlags) (map[string]any, error) {
 }
 
 func (o *clusterOptions) updateCommand() *cobra.Command {
-	var cis bool
+	var cis, yes bool
 	var grace int
 	var labels, taints []string
 	custom := &nodeCustomFlags{}
@@ -213,9 +212,10 @@ func (o *clusterOptions) updateCommand() *cobra.Command {
 		Short: "Change a cluster's CIS hardening, host outage wait, worker labels and taints, or node customisation",
 		Long: `Change the settings given, and leave the others as the cluster has them.
 
---cis switches CIS hardening on for a cluster created without it. It enforces the restricted Pod
+--cis switches CIS hardening on for a cluster. It enforces the restricted Pod
 Security level, the runtime's seccomp profile and, on RKE2, its CIS profile, and it replaces the
-control plane and the workers, one node at a time. It cannot be switched off again.
+control plane and the workers, one node at a time. --cis=false switches it off again: every machine
+is rebuilt and the cluster gets weaker. It asks first, unless --yes is given.
 
 --` + graceFlag + ` sets how long a machine on a host that is offline or in maintenance
 waits before it is replaced.
@@ -240,10 +240,17 @@ file, command and flag the cluster should keep. The nodes it reaches are replace
 			if err != nil {
 				return err
 			}
+			if f.cis != nil && !cis && !o.dryRun {
+				if !yes && !confirmedWith(cmd.InOrStdin(), cmd.ErrOrStderr(), provisioner.CISSwitchedOff+" Continue? [y/N] ") {
+					return errors.New("--cis=false not confirmed: add --yes")
+				}
+				req[confirmKey] = args[0]
+			}
 			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], req)
 		},
 	}
-	update.Flags().BoolVar(&cis, "cis", false, "switch CIS hardening on, which replaces every node")
+	update.Flags().BoolVar(&cis, "cis", false, "switch CIS hardening on or off, which replaces every node")
+	update.Flags().BoolVar(&yes, "yes", false, "switch CIS hardening off without asking")
 	update.Flags().IntVar(&grace, graceFlag, 0, graceHelp())
 	update.Flags().StringArrayVar(&labels, "label", nil, "a worker label as KEY=VALUE, such as team=a, repeated for more")
 	update.Flags().StringArrayVar(&taints, "taint", nil, "a worker taint as KEY=VALUE:EFFECT or KEY:EFFECT, such as dedicated=db:NoSchedule, repeated for more")

@@ -305,7 +305,7 @@ A run needs these:
 | "this appliance's state is from apply N, and the management cluster is at apply M" | A newer state changed the cluster since this one was saved. A snapshot rollback, an older backup or a second appliance does that. Restore the newest backup instead, or use the appliance that applied last. To go ahead with this state, [take the cluster over](install-settings.md#a-state-older-than-the-management-cluster). The next apply undoes the newer changes. |
 | "the management cluster was last applied by Kubehenge X, and this appliance runs Y" | An appliance restored from an older backup meets a management cluster that a newer release made. Applying or taking over from it would lower the chart, the ClusterClasses and the provider versions, so both are refused. Upgrade the appliance with `install.sh --upgrade`, then apply again. |
 | "another appliance started applying the management cluster at the same time" | Two appliances act on one cluster. Stop one of them, then apply again from the other. |
-| "job wait-for-providers failed" after ten minutes | A provider was not installed or did not roll out. `kubectl -n capi-operator-system logs job/wait-for-providers` names each one with the Cluster API Operator's reason. A lowered version is a case of its own ([below](#a-provider-version-was-lowered)). |
+| "job wait-for-providers failed" after ten minutes without progress | A provider was not installed or did not roll out. The wait goes on while providers become ready, for half an hour at most. `kubectl -n capi-operator-system logs job/wait-for-providers` names each one with the Cluster API Operator's reason. A lowered version is a case of its own ([below](#a-provider-version-was-lowered)). |
 | "job provider-manifests failed" | A provider's files could not be downloaded within ten minutes, or one did not match its digest. `kubectl -n capi-operator-system logs job/provider-manifests` names the file. A mismatch means the release's file is not the one the tested set names. Nothing of it was installed. |
 | "job wait-for-operator failed" | The Cluster API Operator's webhooks did not answer within ten minutes. No provider was changed. `kubectl -n capi-operator-system logs job/wait-for-operator` gives their last refusal. `kubectl -n capi-operator-system get pods` shows whether the operator runs. Once it does, apply again. |
 | "Provider produced inconsistent result after apply" for `helm_release`, naming `.metadata.revision` and `.metadata.last_deployed`, on the apply after one that failed | The release was upgraded. The Helm provider reports its own new revision as a fault (hashicorp/terraform-provider-helm, version 3.3.0). Apply once more. It completes with nothing left to change. |
@@ -514,10 +514,6 @@ Proxmox VE refuses a ticket whose age on the checking node is under minus 5 minu
 A label or taint set on a node by hand goes when the node is replaced. That happens on a node image refresh, an upgrade, a resize or a health check. Set them on the pool instead ([clusters.md](clusters.md#labels-and-taints)). The Health page names a worker whose taints differ from its pool's.
 
 A label in `kubernetes.io` or `k8s.io` is refused with `The kubelet refuses to set labels in kubernetes.io and k8s.io`. Use another domain, or `node.kubernetes.io/` or `kubelet.kubernetes.io/`.
-
-### CIS hardening cannot be switched off
-
-The class refuses `cis` from true to false with `CIS hardening cannot be switched off once it is on`. Pod Security Admission, seccomp and RKE2's network policies stay until the cluster is rebuilt. Pods that the `restricted` level refuses start only in a namespace labelled for a lower level ([clusters.md](clusters.md#add-ons)).
 
 ### Node customisation is refused
 

@@ -174,14 +174,14 @@ func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
 	if err != nil || !strings.Contains(out, "ntfy") || !strings.Contains(out, "set by admin@pve") || !strings.Contains(out, "not set") {
 		t.Errorf("list: %v\n%s", err, out)
 	}
-	if _, err = f.run("appliance", "notifications", "set", "email", "--server", "mail:25", "--from", "a@x.example", "--to", "b@x.example", "--password-file", writeTemp(t, "pw\n")); err != nil {
+	if _, err = f.run("appliance", "notifications", "set", "email", "--server", "mail:25", "--from", "a@x.example", "--to", "b@x.example", "--password-file", writeTemp(t, "pw\n"), "--unencrypted"); err != nil {
 		t.Fatal(err)
 	}
 	vals, ok := f.bodies["PUT /api/credentials/notify-email"]["values"].(map[string]any)
 	if !ok {
 		t.Fatal("no values were sent")
 	}
-	if vals["server"] != "mail:25" || vals["password"] != "pw" || vals["token"] != nil || len(vals) != 4 {
+	if vals["server"] != "mail:25" || vals["password"] != "pw" || vals["token"] != nil || vals["unencrypted"] != "true" || len(vals) != 5 {
 		t.Errorf("sent %v", vals)
 	}
 	if out, err = f.run("appliance", "notifications", "delete", "webhook"); err != nil || !strings.Contains(out, "deleted") {

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { applyStaged, fakeServer } from "./fake-server";
-import { cisHint } from "./PodSecurity";
 
 const cluster = {
   namespace: "clusters",
@@ -66,10 +65,6 @@ describe("a cluster's options, for the keyboard", () => {
 });
 
 describe("a cluster's options", () => {
-  it("tells the wizard's CIS choice can be switched on later and never off", () => {
-    expect(cisHint).toBe("Can be switched on later, not off");
-  });
-
   it("save only a change", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const calls = fakeServer({
@@ -138,7 +133,7 @@ describe("a cluster's options", () => {
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("hold pods to restricted under CIS hardening, which cannot change", async () => {
+  it("hold pods to restricted under CIS hardening", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const hardened = {
       ...cluster,
@@ -211,18 +206,25 @@ describe("a cluster's options", () => {
     expect(within(dialog).queryByText("No running pod would be refused.")).not.toBeInTheDocument();
   });
 
-  it("hold CIS hardening on, explaining that it stays", async () => {
+  it("switch CIS hardening off once the rebuild is accepted", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    fakeServer({
+    const hardened = { ...cluster, variables: { ...cluster.variables, cis: true } };
+    const calls = fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
-      "GET /api/clusters/clusters/web": { body: { ...cluster, variables: { ...cluster.variables, cis: true } } },
+      "GET /api/clusters/clusters/web": { body: hardened },
+      "PATCH /api/clusters/clusters/web": { body: { ...cluster, variables: { ...cluster.variables, cis: false } } },
     });
+    const user = userEvent.setup({ delay: null });
     render(<App />);
-    const held = await screen.findByRole("switch", { name: "CIS hardening" });
-    expect(held).toBeChecked();
-    expect(held).toHaveAttribute("aria-disabled", "true");
-    expect(held).toHaveAttribute("title", "Cannot be switched off");
-    expect(screen.queryByRole("button", { name: "Edit CIS hardening" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("switch", { name: "CIS hardening" }));
+    await expect(
+      screen.findByText("Rebuilds every machine, one at a time. The cluster gets weaker."),
+    ).resolves.toBeVisible();
+    await applyStaged(user);
+    expect(calls.findLast((c) => c.key === "PATCH /api/clusters/clusters/web")?.body).toStrictEqual({
+      variables: { cis: false },
+      confirm: "web",
+    });
   });
 
   it("switch the load balancer, keeping its addresses while it is off", async () => {

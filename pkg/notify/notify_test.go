@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/smtp"
 	"net/textproto"
 	"strings"
 	"sync"
@@ -266,6 +268,80 @@ func TestAnEmailSignsInOnlyAfterSTARTTLS(t *testing.T) {
 	}
 }
 
+func TestAnEmailWithoutSTARTTLSNeedsTheTickOffLoopback(t *testing.T) {
+	t.Parallel()
+	const host = "mail.example.com"
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	for name, c := range map[string]struct {
+		tick, starttls bool
+		user, refused  string
+	}{
+		"no tick":                {user: "kh", refused: "Allow unencrypted"},
+		"tick":                   {tick: true},
+		"tick with a password":   {tick: true, user: "kh"},
+		"tick, STARTTLS offered": {tick: true, starttls: true, user: "kh"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var cfg *tls.Config
+			if c.starttls {
+				cfg = &tls.Config{Certificates: srv.TLS.Certificates, MinVersion: tls.VersionTLS12}
+			}
+			s := newSMTPServer(t, cfg)
+			values := map[string][]byte{"server": []byte(host + ":25"), "from": []byte("kh@example.com"), "to": []byte("ops@example.com")}
+			if c.tick {
+				values["unencrypted"] = []byte("true")
+			}
+			if c.user != "" {
+				values["username"], values["password"] = []byte(c.user), []byte("pw")
+			}
+			target, err := Parse(PurposeEmail, values, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e, ok := target.(*Email)
+			if !ok {
+				t.Fatalf("%T is no email", target)
+			}
+			e.TLS = &tls.Config{RootCAs: trusted(srv), ServerName: "example.com", MinVersion: tls.VersionTLS12}
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", s.addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := smtp.NewClient(conn, host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = client.Close() })
+			err = e.open(client, conn, host)
+			if c.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refused) {
+					t.Fatalf("open gave %v, want %q", err, c.refused)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = e.deliver(client, []byte("hello")); err != nil {
+				t.Fatal(err)
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.tlsOn != c.starttls || (s.auth != "") != (c.user != "") || s.data == "" {
+				t.Errorf("TLS %v, AUTH %q, data %q", s.tlsOn, s.auth, s.data)
+			}
+		})
+	}
+}
+
+func trusted(srv *httptest.Server) *x509.CertPool {
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	return pool
+}
+
 func TestAnEmailServerThatIsNotTrustedIsRefused(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
@@ -293,6 +369,7 @@ func TestParseChecksEveryTargetsValues(t *testing.T) {
 		{PurposeEmail, map[string]string{"server": "smtp.example.com", "from": "kh@example.com", "to": "a@example.com"}, "host:port"},
 		{PurposeEmail, map[string]string{"server": "smtp.example.com:587", "from": "kh@example.com", "to": " , "}, "recipient"},
 		{PurposeEmail, map[string]string{"server": "smtp.example.com:587", "from": "kh@example.com", "to": "a@example.com", "username": "kh"}, "both"},
+		{PurposeEmail, map[string]string{"server": "smtp.example.com:25", "from": "kh@example.com", "to": "a@example.com", "unencrypted": "yes"}, "true or false"},
 	} {
 		values := map[string][]byte{}
 		for k, v := range c.values {

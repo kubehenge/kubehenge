@@ -326,7 +326,7 @@ func podsSection(wl *workloadRead, now time.Time, a *attention) section[podView]
 		}
 		*a = append(*a, attentionView{
 			Severity: v.Severity, Section: sectionPods, What: what, Message: v.Message, Since: v.Since,
-			Pod: &podRef{Namespace: v.Namespace, Name: v.Name},
+			Pod: &podRef{Namespace: v.Namespace, Name: v.Name, Node: v.Node},
 		})
 		listed++
 	}

@@ -77,6 +77,19 @@ func (r *Right) Switches() map[string]State {
 	return out
 }
 
+// AllowOption is the answer that allows a refused action, with the call that does it.
+func AllowOption(action string, code Code) Option {
+	call := "read_only false for the cluster"
+	if code != CodeReadOnly {
+		state := Approval
+		if a, ok := actionNamed(action); ok && !validState(a, state) {
+			state = On
+		}
+		call = fmt.Sprintf(`right {"name":%q,"state":%q}`, action, state)
+	}
+	return Option{Value: ActionChangeAccess, Means: "They allow it: call change_access with " + call}
+}
+
 func accessReplay(a *Args) (Replay, error) {
 	access, err := AccessOf(a)
 	if err != nil {

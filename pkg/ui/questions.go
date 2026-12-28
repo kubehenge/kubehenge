@@ -617,7 +617,7 @@ func (s *Server) askBackup(ctx context.Context, u user, c *clusterv1.Cluster, a 
 		default:
 			question += " The last backup is from " + dated(list[0].Started) + "."
 		}
-		options = append([]assist.Option{option(assist.BackupTakeFirst, "Back up first")}, options...)
+		options = append([]assist.Option{option(assist.BackupTakeFirst, "Back up first, as part of this request")}, options...)
 	}
 	return mustAnswer(a, assist.AnswerBackup, question, options...)
 }
@@ -645,7 +645,7 @@ func allowQuestion(action string, d assist.Decision) error {
 	}
 	return &assist.Question{
 		Argument: assist.ActionChangeAccess, Question: why + ". Allow this?",
-		Options: []assist.Option{option(assist.ActionChangeAccess, "They allow it: call change_access")},
+		Options: []assist.Option{assist.AllowOption(cmp.Or(d.Action, action), d.Code)},
 	}
 }
 

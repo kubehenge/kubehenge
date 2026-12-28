@@ -75,7 +75,7 @@ const (
 		"talos{version image upgrading upgraded failed ~waiting held} gitops{deployKey deployKeyFingerprint deployKeyUrl keyState} " +
 		"deletedAt generation"
 
-	attentionSpec = "attention[severity section ~what ~message since pod{namespace name} machine accept docs command silenced]"
+	attentionSpec = "attention[severity section ~what ~message since pod{namespace name node} machine accept docs command silenced]"
 
 	conditionsSpec = "conditions[type status reason ~message since]"
 
@@ -129,7 +129,8 @@ var reads = map[string][]view{
 	},
 	"check_upgrade": {{
 		name: "upgrade", path: clusterPath + "/upgrade-checks", need: []string{argVersion}, query: []string{argVersion},
-		spec: "blockers removedAPIs[api removedIn requests seen] webhooks[kind name service ~why] ~unchecked basis ~lines",
+		spec:    "next blockers removedAPIs[api removedIn requests seen] webhooks[kind name service ~why] ~unchecked basis ~lines",
+		prepare: upgradeNext,
 	}},
 	"get_history": {
 		{
@@ -739,6 +740,12 @@ func (v *view) listEntries(raw []byte, namespace, name string) ([]any, error) {
 	}
 	one["namespace"], one["name"] = namespace, name
 	return []any{one}, nil
+}
+
+func upgradeNext(answer map[string]any) {
+	if len(asType[[]any](answer["blockers"])) == 0 {
+		answer["next"] = "Nothing blocks it. To upgrade, call upgrade_cluster, which asks the person about any finding"
+	}
 }
 
 // podsInAttention puts each cluster's failing pods where its other faults are, and counts them.

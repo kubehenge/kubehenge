@@ -1488,8 +1488,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           type: array
           maxItems: 64
           description: >-
-            Groups of the cluster's first OIDC provider that administer Argo CD; nobody else has
-            any rights in it. Flux's web interface acts as the signed-in user, with the cluster's
+            Groups of the cluster's first OIDC provider that administer Argo CD; its other users
+            have no rights in it. Flux's web interface acts as the signed-in user, with the cluster's
             own RBAC.
           items:
             type: string
@@ -1501,7 +1501,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           description: >-
             How the web interface signs in through the cluster's first OIDC provider: as that
             provider's client unless clientID names another, without a client secret, using PKCE,
-            unless one is given. Argo CD's local admin stays disabled.
+            unless one is given. Argo CD's local admin is on only while the cluster has no provider.
           properties:
             clientID:
               type: string
@@ -2163,10 +2163,7 @@ streaming sessions that end when idle. Each class adds its distribution's own on
         attach and port-forward sessions end after five idle minutes. RKE2 also runs its own CIS
         profile, under which pods in kube-system, kube-public and default take connections only
         from their own namespace, DNS and a few of RKE2's own services aside. May be switched on
-        after creation, which replaces every node, and never off again.
-      x-kubernetes-validations:
-        - rule: "!oldSelf || self"
-          message: CIS hardening cannot be switched off once it is on. Pod Security Admission, seccomp and RKE2's network policies stay until the cluster is rebuilt.
+        or off after creation. Either replaces every node.
 {{- end -}}
 
 {{/*

@@ -102,12 +102,13 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 		defer tick.Stop()
 		runs := time.NewTicker(demoRunTakes)
 		defer runs.Stop()
+		snapshots := map[string]demoAsked{}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-runs.C:
-				_ = finishDemoSnapshots(ctx, s.Kube, clock())
+				_ = finishDemoSnapshots(ctx, s.Kube, s.Volume, clock(), snapshots)
 			case <-tick.C:
 				_ = refreshEtcdHealth(ctx, s.Kube, clock())
 			}
@@ -148,7 +149,7 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 	s.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) {
 		return nil, errors.New("the demo has no backup target")
 	}
-	s.Volume = demoVolume{}
+	s.Volume = &demoVolume{}
 	s.NewKube = func([]byte) (client.Client, error) { return nil, errDemo }
 	s.NewClientset = nil
 	s.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) {
@@ -391,37 +392,53 @@ func demoChannelList(suffix string) string {
 	return string(raw)
 }
 
-// demoVolume is the demo's backup volume: awake and empty, as a new management cluster's is, so the
-// Backups view lists no removed clusters. It takes nothing, as the rest of the demo.
-type demoVolume struct{}
+// demoVolume is the demo's backup volume: awake, and holding only the snapshots the demo took.
+type demoVolume struct{ objects sync.Map }
 
 // demoVolumeSize is the demo volume's size, the storage chart's default of 20 GB.
 const demoVolumeSize = 20 << 30
 
-func (demoVolume) Open(context.Context, string) (provisioner.VolumeStore, error) { //nolint:ireturn // BackupVolume's own signature
-	return demoVolume{}, nil
+func (v *demoVolume) Open(context.Context, string) (provisioner.VolumeStore, error) { //nolint:ireturn // BackupVolume's own signature
+	return v, nil
 }
 
-func (demoVolume) Done(context.Context, string) error { return nil }
+func (*demoVolume) Done(context.Context, string) error { return nil }
 
-func (demoVolume) Room(context.Context) (int64, int64, error) {
+func (*demoVolume) Room(context.Context) (int64, int64, error) {
 	return demoVolumeSize, demoVolumeSize, nil
 }
 
-func (demoVolume) List(context.Context, string) ([]provisioner.StoredObject, error) { return nil, nil }
-
-func (demoVolume) Put(context.Context, string, io.Reader, map[string]string) (int64, error) {
-	return 0, errDemo
+func (v *demoVolume) List(_ context.Context, prefix string) ([]provisioner.StoredObject, error) {
+	var out []provisioner.StoredObject
+	v.objects.Range(func(_, value any) bool {
+		if o, ok := value.(provisioner.StoredObject); ok && strings.HasPrefix(o.Key, prefix) {
+			out = append(out, o)
+		}
+		return true
+	})
+	return out, nil
 }
 
-func (demoVolume) Stat(context.Context, string) (provisioner.StoredObject, error) {
-	return provisioner.StoredObject{}, errDemo
+// Put keeps the object's name and facts, not its content.
+func (v *demoVolume) Put(_ context.Context, key string, _ io.Reader, metadata map[string]string) (int64, error) {
+	v.objects.Store(key, provisioner.StoredObject{Key: key, Metadata: metadata})
+	return 0, nil
 }
 
-func (demoVolume) Get(context.Context, string) (io.ReadCloser, error) { return nil, errDemo }
+func (v *demoVolume) Stat(_ context.Context, key string) (provisioner.StoredObject, error) {
+	value, _ := v.objects.Load(key)
+	if o, ok := value.(provisioner.StoredObject); ok {
+		return o, nil
+	}
+	return provisioner.StoredObject{}, provisioner.ErrNoObject
+}
 
-func (demoVolume) Remove(context.Context, string) error { return errDemo }
+func (*demoVolume) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, provisioner.ErrNoObject
+}
 
-func (demoVolume) PresignGet(context.Context, string, time.Duration) (string, error) {
+func (*demoVolume) Remove(context.Context, string) error { return errDemo }
+
+func (*demoVolume) PresignGet(context.Context, string, time.Duration) (string, error) {
 	return "", errDemo
 }

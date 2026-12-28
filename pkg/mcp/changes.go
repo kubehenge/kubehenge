@@ -175,7 +175,7 @@ func clusterChanges() map[string]change {
 }
 
 func access() change {
-	name := schema{"type": typeString, "description": "An action or a category, such as Destroy"}
+	name := schema{"type": typeString, "description": "A tool or a category, such as delete_cluster or Data loss"}
 	return change{
 		path: clusterArguments(), optional: clusterArguments(), either: []string{argRight, argReadOnly, argAPIToken},
 		body: schema{

@@ -46,9 +46,6 @@ export function podSecurityOf(v: unknown, unset: AdmissionLevel = "privileged"):
 
 export const cisText = (on: boolean): string => (on ? "On" : "Off");
 
-/** cisHint is what a user must know before choosing CIS hardening: it cannot be undone. */
-export const cisHint = "Can be switched on later, not off";
-
 /** cisInfo says what CIS hardening costs workloads, beyond the baseline every cluster gets. */
 export const cisInfo =
   "Pods run with tight limits and idle shell sessions in pods end after 5 minutes. RKE2 also isolates system namespaces.";

@@ -208,7 +208,7 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 		// Before the arguments are read, so that a tool that is off says only that.
 		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()})
 		if d.Code == assist.CodeSwitchOff {
-			return askToAllow(a.Title + " is switched off for this assistant"), nil
+			return askToAllow(a.Title+" is switched off for this assistant", assist.AllowOption(a.Name, d.Code)), nil
 		}
 		if d.Code == assist.CodeNoGrant || d.Code == assist.CodeGrantEnded {
 			return refused(d), nil
@@ -299,10 +299,10 @@ func question(q *assist.Question) *sdk.CallToolResult {
 }
 
 // askToAllow offers to change the rights that stop a call.
-func askToAllow(why string) *sdk.CallToolResult {
+func askToAllow(why string, allow assist.Option) *sdk.CallToolResult {
 	return question(&assist.Question{
 		Argument: toolChangeAccess, Question: why + ". Allow this?",
-		Options: []assist.Option{{Value: toolChangeAccess, Means: "They allow it: call change_access"}},
+		Options: []assist.Option{allow},
 	})
 }
 
