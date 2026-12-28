@@ -1159,7 +1159,9 @@ const cases: Case[] = [
     ready: loaded,
     walk: async (check, user) => {
       await user.click(await screen.findByRole("button", { name: "Edit" }));
-      await user.click(await screen.findByLabelText("Restore through guest agent"));
+      const restores = await screen.findByLabelText("Restore through guest agent");
+      await user.click(restores);
+      await user.click(restores);
       await screen.findByRole("dialog", { name: "Allow guest agent restores" });
       await check("Allow guest agent restores");
       await user.click(
