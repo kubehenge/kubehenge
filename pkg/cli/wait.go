@@ -19,6 +19,8 @@ const (
 	defaultWaitTimeout = 10 * time.Minute
 	// waitPoll is how often the operator and its providers are looked at again.
 	waitPoll = 2 * time.Second
+	// providersWaits is how many timeouts the wait for the providers lasts at most, however they progress.
+	providersWaits = 3
 )
 
 func newWaitCommand() *cobra.Command {
@@ -57,11 +59,14 @@ admit it. A dry run keeps nothing.`,
 		Long: `Wait until the operator has applied every provider and their Deployments have rolled out.
 
 The wait ends once all of that has held for 30 seconds with the same Deployments. Right after an
-install, the operator can install a provider again and replace its Deployments.`,
+install, the operator can install a provider again and replace its Deployments.
+
+It fails once --timeout passes without one more provider or Deployment becoming ready, and after
+three times --timeout at the latest.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return inCluster(cmd.Context(), timeout, func(ctx context.Context, c client.Client) error {
-				return provisioner.WaitForProviders(ctx, c, waitPoll, provisioner.ProvidersSettle, cmd.ErrOrStderr())
+			return inCluster(cmd.Context(), providersWaits*timeout, func(ctx context.Context, c client.Client) error {
+				return provisioner.WaitForProviders(ctx, c, waitPoll, provisioner.ProvidersSettle, timeout, cmd.ErrOrStderr())
 			})
 		},
 	}

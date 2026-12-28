@@ -42,6 +42,8 @@ type managementHealthView struct {
 	BackupWarning *appliance.EtcdBackupWarning `json:"backupWarning,omitempty"`
 	// Backups is where the management backups are, when the last ran, and why one failed.
 	Backups *appliance.BackupSummary `json:"backups,omitempty"`
+	// SpecsUnstored are the clusters whose specs could not be stored in the backup target.
+	SpecsUnstored *unstoredSpecs `json:"specsUnstored,omitempty"`
 	// SlowStorage stands while etcd's requests on the management cluster are often slower than a second.
 	SlowStorage *slowStorageView `json:"slowStorage,omitempty"`
 	// ProxmoxNote is information, never a fault: the saved Proxmox VE CA is the API's own certificate, so
@@ -76,6 +78,7 @@ func (v *managementHealthView) verdictOf() string {
 		v.Proxmox.short() ||
 		(v.Etcd != nil && v.Etcd.Healthy < v.Etcd.Members) ||
 		(v.Backups != nil && v.Backups.Error != "") ||
+		v.SpecsUnstored != nil ||
 		v.SlowStorage != nil
 	if short {
 		return managementDegraded
@@ -142,6 +145,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 		v.ProxmoxNote = pinnedLeafNote(s.Appliance.ProxmoxCA)
 		st := s.Appliance.EtcdBackups()
 		v.BackupWarning = st.Warning
+		v.SpecsUnstored = s.specFailures.shown()
 		if sum := st.Summary(); len(sum.Where) > 0 {
 			v.Backups = sum
 		}
