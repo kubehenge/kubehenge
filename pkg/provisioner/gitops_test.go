@@ -790,6 +790,17 @@ func TestGitOpsRefusesTheNamesItKeeps(t *testing.T) {
 	}
 }
 
+func TestGitOpsAStoredNameHidesNoNewFault(t *testing.T) {
+	t.Parallel()
+	const stored = `{"enabled":true,"auth":"existingSecret","existingSecret":"kubehenge-repository","repository":{"url":"https://g.example.org/a"}`
+	old := withAddons(cluster(), map[string]string{gitopsVariable: stored + `}`})
+	added := withAddons(cluster(), map[string]string{gitopsVariable: stored + `,"admins":["ops"]}`})
+	errs := introduced(old, added, validateGitOps)
+	if len(errs) != 1 || !strings.HasSuffix(errs[0].Field, ".admins") {
+		t.Fatalf("administrators added without a provider: %v", errs)
+	}
+}
+
 func TestGitOpsEnginesCountTheirMemory(t *testing.T) {
 	t.Parallel()
 	for engine, want := range map[string]string{argoCD: argoCD, flux: flux} {

@@ -2167,6 +2167,14 @@ func TestSessionTellsWhoMayCreate(t *testing.T) {
 func TestSessionTellsWhichBackupTargetsHaveAKey(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
+	class := &clusterv1.ClusterClass{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "kubehenge-system", Name: "kubehenge-rke2"}, class); err != nil {
+		t.Fatal(err)
+	}
+	metav1.SetMetaDataAnnotation(&class.ObjectMeta, provisioner.BackupTargetsAnnotation, `[{"name":"store","bucket":"backups"}]`)
+	if err := h.kube.Update(t.Context(), class); err != nil {
+		t.Fatal(err)
+	}
 	key := &corev1.Secret{Namespace: "default", Name: provisioner.TargetKeySecretName("store"), Labels: map[string]string{
 		provisioner.CredentialLabel: "backup", provisioner.BackupTargetLabel: "store",
 	}}

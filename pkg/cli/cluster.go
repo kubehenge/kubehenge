@@ -438,6 +438,9 @@ type listedCluster struct {
 	ControllerError string          `json:"controllerError"`
 	Machines        []listedMachine `json:"machines"`
 	Talos           *listedTalos    `json:"talos"`
+	Deletion        *struct {
+		Waiting []provisioner.DeletionWait `json:"waiting"`
+	} `json:"deletion"`
 	// Verdict is the interface's verdict on the cluster's health, read beside the list.
 	Verdict string `json:"-"`
 	// Reason is the worst item the interface's health page found, as the fleet words it.
@@ -510,6 +513,8 @@ func (c *listedCluster) status() string {
 		return phase.status() + said
 	}
 	switch {
+	case c.pausedDeletion() != "":
+		return c.word() + ", paused"
 	case held(provisioner.UpgradeHeldCondition) != nil:
 		return fmt.Sprintf("%s, upgrade held (%s)", c.word(), held(provisioner.UpgradeHeldCondition).Reason)
 	case held(provisioner.NodeImageHeldCondition) != nil:
@@ -520,6 +525,19 @@ func (c *listedCluster) status() string {
 		return c.word() + ", template node down"
 	}
 	return c.word()
+}
+
+// pausedDeletion is why a deletion waits on a paused cluster, or "".
+func (c *listedCluster) pausedDeletion() string {
+	if c.Deletion == nil {
+		return ""
+	}
+	for _, w := range c.Deletion.Waiting {
+		if strings.HasPrefix(w.Reason, provisioner.PausedDeletion) {
+			return w.Reason
+		}
+	}
+	return ""
 }
 
 type replicas struct {
@@ -1384,6 +1402,10 @@ func (*clusterOptions) open(ctx context.Context, method, path string, body any) 
 	c, err := openInterface(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// A download takes as long as the link needs, so only the wait for the answer is bounded.
+	if t, ok := c.http.Transport.(*http.Transport); ok {
+		t.ResponseHeaderTimeout, c.http.Timeout = c.http.Timeout, 0
 	}
 	return c.open(ctx, method, path, body)
 }

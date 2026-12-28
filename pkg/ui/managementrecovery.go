@@ -434,7 +434,17 @@ func (s *Server) storeClusterSpecs(ctx context.Context) {
 // storeSpecsOnce writes the specs that differ from stored, which it updates.
 func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 	kube := s.currentKube()
-	if kube == nil || s.Appliance.EtcdBackups().Settings == nil {
+	if kube == nil {
+		return
+	}
+	backups := s.Appliance.EtcdBackups().Settings
+	if backups == nil {
+		return
+	}
+	// The bucket holds the specs of one set-up of the backups and one definition of its target.
+	setUp, encodeErr := json.Marshal([]any{backups, s.Appliance.SavedSettings()})
+	if encodeErr != nil {
+		s.Log.Warn("reading the backups' set-up to store the specs", "error", encodeErr)
 		return
 	}
 	var list clusterv1.ClusterList
@@ -458,7 +468,7 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 			s.Log.Warn("reading a cluster's spec", "cluster", key, "error", err)
 			continue
 		}
-		sum += "|" + strings.Join(s.Appliance.SpecRecipients(), ",")
+		sum += "|" + string(setUp)
 		if stored[key] == sum {
 			continue
 		}

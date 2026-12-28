@@ -49,7 +49,10 @@ func managementWithTarget(t *testing.T, h *harness) (*appliance.Appliance, *mana
 	a.Talos = talos
 	a.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) { return store, nil }
 	saved := a.SavedSettings()
-	saved.BackupTargets = []appliance.BackupTarget{{Name: "minio", Endpoint: "https://minio.lab.internal", Bucket: "backups"}}
+	saved.BackupTargets = []appliance.BackupTarget{
+		{Name: "minio", Endpoint: "https://minio.lab.internal", Bucket: "backups"},
+		{Name: "second", Endpoint: "https://second.lab.internal", Bucket: "backups"},
+	}
 	raw, err := json.Marshal(saved)
 	if err != nil {
 		t.Fatal(err)
@@ -342,6 +345,65 @@ func TestRecoverFromOwnBackupsOverTheInterface(t *testing.T) {
 	if rec.Code < 400 || !strings.Contains(rec.Body.String(), "holds no backups of its own") {
 		t.Fatalf("a recovery with no backups of the appliance's own: %d %s", rec.Code, rec.Body)
 	}
+}
+
+func TestClusterSpecIsStoredInANewTargetAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, _, store := managementWithTarget(t, h)
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("POST", "/api/clusters", createBody), http.StatusCreated)
+	setUpBackups(t, admin)
+	stored := map[string]string{}
+	h.server.storeSpecsOnce(t.Context(), stored)
+	expect(t, admin.do("PUT", "/api/appliance/etcd-backups", `{"target":"second","everyHours":6,"keep":3,"accessKeyID":"AKID","secretAccessKey":"secret"}`), http.StatusOK)
+	delete(store.data, "clusters/default.web/cluster.yaml")
+	h.server.storeSpecsOnce(t.Context(), stored)
+	if len(store.data["clusters/default.web/cluster.yaml"]) == 0 {
+		t.Fatal("the spec did not reach the new target")
+	}
+}
+
+func TestClusterSpecIsStoredAgainAfterTheBackupsOrTheTargetChange(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a, _, store := managementWithTarget(t, h)
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("POST", "/api/clusters", createBody), http.StatusCreated)
+	setUpBackups(t, admin)
+	stored := map[string]string{}
+	h.server.storeSpecsOnce(t.Context(), stored)
+	storedAgain := func(after string) {
+		t.Helper()
+		puts := store.puts.Load()
+		h.server.storeSpecsOnce(t.Context(), stored)
+		h.server.storeSpecsOnce(t.Context(), stored)
+		if got := store.puts.Load() - puts; got != 1 {
+			t.Fatalf("%s: %d writes, want 1", after, got)
+		}
+	}
+	edit := func(change func(*appliance.BackupTarget)) {
+		t.Helper()
+		saved := a.SavedSettings()
+		change(&saved.BackupTargets[0])
+		raw, err := json.Marshal(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(a.Dir, "management", "settings.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect(t, admin.do("DELETE", "/api/appliance/etcd-backups", ""), http.StatusNoContent)
+	edit(func(target *appliance.BackupTarget) { target.Bucket = "other" })
+	setUpBackups(t, admin)
+	storedAgain("set up again with another bucket")
+	edit(func(target *appliance.BackupTarget) { target.Endpoint = "https://moved.lab.internal" })
+	storedAgain("an edited endpoint")
+	setUpBackups(t, admin)
+	storedAgain("a save that changes nothing")
 }
 
 func TestClusterSpecIsStoredOnChangeAndRecreatesTheCluster(t *testing.T) {

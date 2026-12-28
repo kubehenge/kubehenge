@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -282,24 +284,57 @@ func (s *Server) whoAmI(w http.ResponseWriter, r *http.Request, u user) {
 		may := !slices.ContainsFunc(setupPrivileges, func(p string) bool { return !held[p] })
 		v.CanUseTargetKeys = &may
 	}
-	v.TargetKeys = targetKeys(r.Context(), s.currentKube(), s.Namespace)
+	v.TargetKeys = s.targetKeys(r.Context())
 	writeJSON(w, http.StatusOK, v)
 }
 
 // targetKeys tells, for each backup target with a stored key, that it has one. Nil when not known.
-func targetKeys(ctx context.Context, kube client.Client, namespace string) map[string]bool {
+func (s *Server) targetKeys(ctx context.Context) map[string]bool {
+	kube := s.currentKube()
 	if kube == nil {
 		return nil
 	}
-	var list corev1.SecretList
-	if err := kube.List(ctx, &list, client.InNamespace(namespace), client.HasLabels{provisioner.BackupTargetLabel}); err != nil {
+	names, err := s.targetNames(ctx, kube)
+	if err != nil {
 		return nil
 	}
 	found := map[string]bool{}
-	for i := range list.Items {
-		found[list.Items[i].Labels[provisioner.BackupTargetLabel]] = true
+	for _, name := range names {
+		// By name: the interface's account may not list Secrets.
+		err := kube.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(name)}, &corev1.Secret{})
+		switch {
+		case err == nil:
+			found[name] = true
+		case !apierrors.IsNotFound(err):
+			return nil
+		}
 	}
 	return found
+}
+
+// targetNames are the appliance's backup targets and the classes'.
+func (s *Server) targetNames(ctx context.Context, kube client.Client) ([]string, error) {
+	var names []string
+	if s.Appliance != nil {
+		if saved := s.Appliance.SavedSettings(); saved != nil {
+			for _, t := range saved.BackupTargets {
+				names = append(names, t.Name)
+			}
+		}
+	}
+	var classes clusterv1.ClusterClassList
+	if err := kube.List(ctx, &classes, client.InNamespace(s.ClassNamespace)); err != nil {
+		return nil, fmt.Errorf("listing the classes: %w", err)
+	}
+	for i := range classes.Items {
+		// A class whose targets do not read has no cluster backing up to them.
+		targets, _ := provisioner.BackupTargets(&classes.Items[i])
+		for _, t := range targets {
+			names = append(names, t.Name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }
 
 // signOutUnsaved is the code of a sign-out that holds only until a restart.

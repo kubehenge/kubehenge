@@ -77,7 +77,7 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if err := validateAbandon(old, c); err != nil {
 		return nil, err
 	}
-	if errs := validateDeleteSnapshots(c); len(errs) > 0 {
+	if errs := introduced(old, c, validateDeleteSnapshots); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
 	if errs := validateClusterSilence(old, c, v.Hooks.now()); len(errs) > 0 {
@@ -128,6 +128,19 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 		more = append(more, v.Hooks.tighteningWarnings(ctx, old, c)...)
 	}
 	return append(warnings, more...), err
+}
+
+// introduced is what validate refuses of c and not of old, so that a value an earlier release
+// stored does not refuse every later write.
+func introduced(old, c *clusterv1.Cluster, validate func(*clusterv1.Cluster) field.ErrorList) field.ErrorList {
+	errs := validate(c)
+	if old == nil || len(errs) == 0 {
+		return errs
+	}
+	had := validate(old)
+	return slices.DeleteFunc(errs, func(e *field.Error) bool {
+		return slices.ContainsFunc(had, func(h *field.Error) bool { return h.Error() == e.Error() })
+	})
 }
 
 // validateRestoreOverRestore refuses a different etcd restore request while one is unfinished, as the
@@ -188,8 +201,8 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	}
-	errs = append(errs, slices.Concat(validateCertificates(c), validateMonitoring(c))...)
-	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c), v.validateTargetKeyRight(ctx, old, c))...)
+	errs = append(errs, slices.Concat(introduced(old, c, validateCertificates), validateMonitoring(c))...)
+	errs = append(errs, slices.Concat(validateOIDC(c), introduced(old, c, validateGitOps), v.validateGitOpsRight(ctx, old, c), v.validateTargetKeyRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
 	errs = append(errs, validateUpgradeWindow(old, c)...)
@@ -489,33 +502,32 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	if err != nil {
 		return field.ErrorList{field.Invalid(path, nil, err.Error())}
 	}
+	var errs field.ErrorList
 	if g.Enabled && g.sshURL() && g.KnownHosts != "" {
 		if hostsErr := checkKnownHosts(g.KnownHosts, g.Repository.URL); hostsErr != nil {
-			return field.ErrorList{field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error())}
+			errs = append(errs, field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error()))
 		}
 	}
 	if g.Enabled && g.Repository.CABundle != "" {
 		if caErr := g.checkRepositoryCA(); caErr != nil {
-			return field.ErrorList{field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error())}
+			errs = append(errs, field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error()))
 		}
 	}
 	if g.Enabled {
-		if errs := g.checkSecretNames(path); len(errs) > 0 {
-			return errs
-		}
+		errs = append(errs, g.checkSecretNames(path)...)
 	}
 	if !g.Enabled || (!g.UI && len(g.Admins) == 0) {
-		return nil
+		return errs
 	}
 	provider, err := signInProvider(c)
 	if err != nil {
-		return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "variables").Key("oidc"), nil, err.Error())}
+		return append(errs, field.Invalid(field.NewPath("spec", "topology", "variables").Key("oidc"), nil, err.Error()))
 	}
 	if provider != nil {
-		return nil
+		return errs
 	}
 	if g.UI {
-		return field.ErrorList{field.Forbidden(path.Child("ui"), "Flux's web interface needs an OIDC provider. Add one to the cluster")}
+		return append(errs, field.Forbidden(path.Child("ui"), "Flux's web interface needs an OIDC provider. Add one to the cluster"))
 	}
-	return field.ErrorList{field.Forbidden(path.Child("admins"), "Argo CD administrators need an OIDC provider. Add one to the cluster")}
+	return append(errs, field.Forbidden(path.Child("admins"), "Argo CD administrators need an OIDC provider. Add one to the cluster"))
 }

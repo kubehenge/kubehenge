@@ -182,10 +182,6 @@ type Server struct {
 	// Sites reads where the storages and templates can be used, to count only the nodes a new
 	// cluster's templates can be cloned to. Nil counts every node it may use.
 	Sites func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error)
-	// OfferTemplates records the templates in the template pool on the ClusterClasses, with the
-	// administrator's session, so a build that succeeded is offered to new clusters at once. Nil
-	// leaves that to the controller's next look.
-	OfferTemplates func(ctx context.Context, kube client.Client, t *pve.Ticket) error
 	// Releases are the Kubernetes versions RKE2 and k3s publish, the same channels the
 	// controller's automatic upgrades read. Nil leaves their version to be typed in.
 	Releases     provisioner.Releases
@@ -237,6 +233,9 @@ type Server struct {
 	// Volume is the backup volume, for the snapshots of clusters without a target. Unset, the
 	// appliance's.
 	Volume provisioner.BackupVolume
+	// volumeHold is how often a download asks for the volume again, a third of a request's life
+	// where 0.
+	volumeHold time.Duration
 	// NewClientset reaches the management cluster for what its controller-runtime client cannot
 	// read, the providers' logs a support bundle carries. Nil leaves bundles without them.
 	NewClientset func() (kubernetes.Interface, error)
@@ -938,14 +937,26 @@ func refusalReason(e *pve.APIError) string {
 
 const maxBody = 64 << 10
 
+// maxObjectBody is etcd's request limit, for what ends up in one Kubernetes object.
+const maxObjectBody = 3 << 19
+
 // readJSON decodes a request body. Only application/json is accepted: a form on another site can
 // send a POST without the preflight a JSON request needs.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readJSONUpTo(w, r, v, maxBody)
+}
+
+// readObjectJSON is readJSON for a body with settings, variables or a spec file, CA bundles among them.
+func readObjectJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readJSONUpTo(w, r, v, maxObjectBody)
+}
+
+func readJSONUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "send application/json")
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "malformed request: "+decodeProblem(err))
