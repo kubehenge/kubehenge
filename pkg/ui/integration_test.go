@@ -201,6 +201,21 @@ func checkSecretPolicy(t *testing.T, h *harness, admin client.Client) {
 	}
 }
 
+// checkTargetKeys stores a backup target's key, which the session then names to the interface's
+// account, one that may read a Secret but not list them.
+func checkTargetKeys(t *testing.T, b *browser, admin client.Client) {
+	t.Helper()
+	key := &corev1.Secret{Namespace: interfaceNamespace, Name: provisioner.TargetKeySecretName("store"), Labels: map[string]string{
+		provisioner.CredentialLabel: "backup", provisioner.BackupTargetLabel: "store",
+	}}
+	if err := admin.Create(context.Background(), key); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.do("GET", "/api/session", "").Body.String(); !strings.Contains(got, `"targetKeys":{"store":true}`) {
+		t.Errorf("session with a target's key = %s", got)
+	}
+}
+
 // TestIntegrationInterfaceRequests sends the interface's requests to a real API server as the
 // interface's own account, with Cluster API's admission and Kubehenge's beside it: a cluster of
 // every class is created as the create form sends it and stored with Cluster API's defaults, and
@@ -213,6 +228,7 @@ func TestIntegrationInterfaceRequests(t *testing.T) { //nolint:paralleltest // s
 	b := h.browser()
 	b.signIn("admin@pve")
 	checkSecretPolicy(t, h, admin)
+	checkTargetKeys(t, b, admin)
 
 	// The first cluster of a class comes before Cluster API has passed the class.
 	expectRefused(t, b.do("POST", "/api/clusters", createRequestBody("first", "kubehenge-k3s", "v1.36.5+k3s1", 1,

@@ -75,7 +75,7 @@ func (s *Server) managementBackupsOf(ctx context.Context) managementBackupsView 
 	a := s.Appliance
 	v := managementBackupsView{EtcdBackupStatus: a.EtcdBackups(), Targets: []string{}, KeysStored: a.EtcdBackupKeysStored()}
 	v.FollowsTarget, v.LastKey = a.EtcdBackupKey(ctx)
-	v.TargetKeys = slices.Sorted(maps.Keys(targetKeys(ctx, s.currentKube(), s.Namespace)))
+	v.TargetKeys = slices.Sorted(maps.Keys(s.targetKeys(ctx)))
 	if saved := a.SavedSettings(); saved != nil {
 		for _, t := range saved.BackupTargets {
 			v.Targets = append(v.Targets, t.Name)
