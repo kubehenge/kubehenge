@@ -29,6 +29,8 @@ type managementBackupsView struct {
 	UnreadableSpecs []string `json:"unreadableSpecs,omitempty"`
 	// SpecWarning says that an import left stored specs that its keys cannot open.
 	SpecWarning string `json:"specWarning,omitempty"`
+	// SpecsUnstored are the clusters whose specs could not be stored.
+	SpecsUnstored *unstoredSpecs `json:"specsUnstored,omitempty"`
 }
 
 // specsOlderThanImport words the warning of an export older than the last spec key replacement.
@@ -68,6 +70,7 @@ func (s *Server) managementBackups(w http.ResponseWriter, r *http.Request, u use
 func (s *Server) managementBackupsOf() managementBackupsView {
 	a := s.Appliance
 	v := managementBackupsView{EtcdBackupStatus: a.EtcdBackups(), Targets: []string{}, KeysStored: a.EtcdBackupKeysStored()}
+	v.SpecsUnstored = s.specFailures.shown()
 	if saved := a.SavedSettings(); saved != nil {
 		for _, t := range saved.BackupTargets {
 			v.Targets = append(v.Targets, t.Name)
