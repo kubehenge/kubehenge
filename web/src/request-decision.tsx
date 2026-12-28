@@ -1,6 +1,7 @@
 import { useState, type Dispatch, type JSX, type SetStateAction, type SyntheticEvent } from "react";
 
 import { GateButton, Reason, Submit } from "./blocked";
+import { Tick } from "./CredentialField";
 import { buttonWord, delayedWords, destroys, mayStayEmpty, refsWord, secretWords, upgradeRisk } from "./request-words";
 import type { AssistantRequest, Decision } from "./requests-api";
 import { Field, filled, sentence } from "./ui";
@@ -44,7 +45,18 @@ function Secrets({
   onChange: Dispatch<SetStateAction<Record<string, string>>>;
 }): JSX.Element[] {
   return names.map((name) => {
-    const { label, hint, plain } = secretWords(name);
+    const { label, hint, plain, tick } = secretWords(name);
+    if (tick !== undefined) {
+      return (
+        <Tick
+          key={name}
+          label={label}
+          warning={tick.warning}
+          value={values[name]}
+          onChange={(v) => onChange((all) => ({ ...all, [name]: v }))}
+        />
+      );
+    }
     return (
       <Field key={name} label={label} hint={mayStayEmpty(action, name, values) ? "Optional" : hint}>
         {(id, aria) => (

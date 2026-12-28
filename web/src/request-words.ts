@@ -244,6 +244,7 @@ export interface SecretWords {
   label: string;
   hint?: string;
   plain?: boolean;
+  tick?: { warning: string };
 }
 
 const storage = "From your object storage";
@@ -295,6 +296,10 @@ const secrets: Record<string, SecretWords> = {
   "notify-email.password": { label: "Mail password" },
   "notify-email.server": { label: "Mail server", plain: true },
   "notify-email.to": { label: "Recipient address", plain: true },
+  "notify-email.unencrypted": {
+    label: "Allow unencrypted",
+    tick: { warning: "Strongly discouraged. The mail password and messages can be read on the network." },
+  },
   "notify-email.username": { label: "Mail user name", plain: true },
   "notify-ntfy.token": { label: "ntfy token" },
   "notify-ntfy.url": { label: "ntfy topic URL" },
@@ -324,7 +329,7 @@ const keys = ["backup.accessKeyID", "backup.secretAccessKey"];
 /** mayStayEmpty says whether the server takes the request without this secret. A new cluster's backups may wait for their key. */
 export function mayStayEmpty(action: string | undefined, name: string, values: Record<string, string>): boolean {
   const keyLater = action === "create_cluster" && keys.every((k) => (values[k] ?? "") === "");
-  return name === "proxy.password" || (keyLater && keys.includes(name));
+  return name === "proxy.password" || name === "notify-email.unencrypted" || (keyLater && keys.includes(name));
 }
 
 const kindWord = (kind: string): string => kind.replace(/^[A-Z](?=[a-z])/u, (c) => c.toLowerCase());
