@@ -153,7 +153,7 @@ Nobody is signed in when the run starts, so the apply that switches it on has th
 
 Before it makes the user, the apply reads the version of `libpve-access-control` on every Proxmox VE node with your session. Older than 9.2.1, that package lets a user with rights over a group make a token that acts as any member of it. Automatic upgrades then stay off, and the page and `kubehenge appliance upgrades` name the node and the update. Once the nodes are updated, the next apply switches them on, unless you switched them off.
 
-The user holds four roles of its own, never Administrator:
+The user holds five roles of its own, never Administrator:
 
 | Role | On | For |
 | --- | --- | --- |
@@ -161,8 +161,11 @@ The user holds four roles of its own, never Administrator:
 | `KubehengeUpgrader` | the management pool, its VM storage, its network, `/nodes` | changing the management cluster's VMs |
 | `KubehengeUpgraderImages` | the image storage | writing the VM templates the release brings |
 | `KubehengeUpgraderTokens` | the group `kubehenge-tokens` | reading the module's own API tokens |
+| `KubehengeUpgraderStartOrder` | `/`, without propagation | `Sys.Modify`, to set the start order of a management node VM it makes again |
 
-It cannot change users, roles or ACLs, and has no `Sys.Modify`, which Proxmox VE asks of whoever sets a VM's start order. A run that changes them or makes a management node VM, one deleted by hand for example, stops before applying and says so. A change of access then runs with the session of the next signed-in user with the setup privileges, or with yours through **Upgrade…**. A node VM needs **Upgrade…**.
+Proxmox VE asks `Sys.Modify` on `/` for much more than a start order. With it, the token can change the datacenter options, the cluster's firewall, backup jobs, notification and metric server targets and Ceph's settings. It can read and change the ACME DNS plugins, their credentials included. It can also change a node's settings and create disk storage on it. It cannot change users, roles or ACLs, and has no shell on a node.
+
+A run that changes users, roles or ACLs, the roles above included, stops before applying and says so. It then runs with the session of the next signed-in user with the setup privileges, or with yours through **Upgrade…**.
 
 **Renew token** on the page, or `kubehenge appliance management-upgrades --new-token`, replaces the token while automatic upgrades stay on. It makes a new token, checks that it signs in, keeps it, and only then deletes the old one. A new token that fails leaves the old one in use. An old token that may be another appliance's is left and named, for you to delete in Proxmox VE. Needs the same setup privileges.
 

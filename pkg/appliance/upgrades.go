@@ -3,6 +3,7 @@ package appliance
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/seal"
 )
@@ -170,6 +172,13 @@ type Unattended struct {
 	// Narrow tells that the token's user holds the upgrader's own roles. One made before holds the
 	// Administrator role on /.
 	Narrow bool
+	// Roles is the UpgraderRolesDigest of the roles that user was last given.
+	Roles string
+}
+
+// UpgraderRolesDigest tells this release's upgrader roles from another's.
+func UpgraderRolesDigest() string {
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%v", provisioner.UpgraderRoles)))
 }
 
 // ErrNotUnattended is an automatic apply asked for while the appliance keeps nothing to run it.
@@ -194,6 +203,7 @@ type unattendedFile struct {
 	Since  time.Time `json:"since"`
 	User   string    `json:"user"`
 	Narrow bool      `json:"narrow,omitempty"`
+	Roles  string    `json:"roles,omitempty"`
 	Sealed []byte    `json:"sealed"`
 }
 
@@ -243,7 +253,7 @@ func (a *Appliance) sealUnattended(u *Unattended) error {
 		return fmt.Errorf("sealing what automatic upgrades keep: %w", err)
 	}
 	user, _, _ := strings.Cut(id, "!")
-	raw, err := json.Marshal(unattendedFile{By: u.By, Since: u.Since, User: user, Narrow: u.Narrow, Sealed: sealed})
+	raw, err := json.Marshal(unattendedFile{By: u.By, Since: u.Since, User: user, Narrow: u.Narrow, Roles: u.Roles, Sealed: sealed})
 	if err != nil {
 		return fmt.Errorf("encoding what automatic upgrades keep: %w", err)
 	}
@@ -286,6 +296,7 @@ type UnattendedInfo struct {
 	// file but not the key volume, which backups leave out.
 	KeyLost bool
 	Narrow  bool
+	Roles   string
 }
 
 // UnattendedOn returns what may be shown of what the appliance keeps for unattended applies, or
@@ -296,7 +307,7 @@ func (a *Appliance) UnattendedOn() *UnattendedInfo {
 		return nil
 	}
 	_, err = a.unattended()
-	return &UnattendedInfo{By: f.By, Since: f.Since, User: f.User, KeyLost: err != nil, Narrow: f.Narrow}
+	return &UnattendedInfo{By: f.By, Since: f.Since, User: f.User, KeyLost: err != nil, Narrow: f.Narrow, Roles: f.Roles}
 }
 
 func (a *Appliance) unattendedFile() (*unattendedFile, error) {
@@ -338,7 +349,7 @@ func (a *Appliance) unattended() (*Unattended, error) {
 	if err := json.Unmarshal(plain, &s); err != nil {
 		return nil, fmt.Errorf("reading what automatic upgrades keep: %w", err)
 	}
-	return &Unattended{Passphrase: s.Passphrase, Token: s.Token, By: f.By, Since: f.Since, Narrow: f.Narrow}, nil
+	return &Unattended{Passphrase: s.Passphrase, Token: s.Token, By: f.By, Since: f.Since, Narrow: f.Narrow, Roles: f.Roles}, nil
 }
 
 // unattendedRunLimit stops a hung automatic run. The token never expires, so the limit follows the
@@ -361,7 +372,10 @@ func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig [
 	user, _, _ := strings.Cut(u.Token, "!")
 	by := runner{user: user, automatic: true, until: time.Now().Add(unattendedRunLimit)}
 	return a.startIn(&a.job, by, "apply", nil, func(ctx context.Context, j *Job) error {
-		ctx = frozenFor(ctx, u)
+		ctx, err := frozenFor(ctx, u)
+		if err != nil {
+			return err
+		}
 		s := a.SavedSettings()
 		if s == nil || !a.Ready() {
 			return errors.New("there is no management cluster to upgrade")
@@ -371,7 +385,7 @@ func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig [
 		if keyErr != nil {
 			return keyErr
 		}
-		if err := s.ValidateAgainst(s); err != nil {
+		if err = s.ValidateAgainst(s); err != nil {
 			return err
 		}
 		unchecked, kept, err := a.resolveSiteKeeping(ctx, s)
@@ -382,11 +396,7 @@ func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig [
 		if a.ReleasesHA(s) {
 			return errors.New("switching Proxmox VE HA off has not got through yet, and only an administrator's session can finish it: apply again from the Administration page")
 		}
-		from := "an earlier release"
-		if last := a.LastApplied(); last != nil && last.Release != "" {
-			from = last.Release
-		}
-		j.Add(fmt.Sprintf("Upgrading the management cluster automatically, from what %s applied to what %s carries", from, a.Release))
+		j.Add(fmt.Sprintf("Upgrading the management cluster automatically, from what %s applied to what %s carries", a.appliedRelease(), a.Release))
 		kubeconfig, err := a.run(ctx, j, s, key, &pve.Ticket{Username: user, Token: u.Token, Issued: time.Now()})
 		if err != nil {
 			return err
@@ -396,6 +406,13 @@ func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig [
 		}
 		return nil
 	})
+}
+
+func (a *Appliance) appliedRelease() string {
+	if last := a.LastApplied(); last != nil && last.Release != "" {
+		return last.Release
+	}
+	return "an earlier release"
 }
 
 // UnattendedToken returns the API token automatic upgrades keep, as user@realm!name=secret.
@@ -422,7 +439,7 @@ func (a *Appliance) MarkUnattendedNarrow() error {
 	if err != nil {
 		return err
 	}
-	u.Narrow = true
+	u.Narrow, u.Roles = true, UpgraderRolesDigest()
 	return a.KeepUnattended(*u)
 }
 
@@ -487,47 +504,20 @@ func (a *Appliance) ChooseUnattended(c UnattendedChoice) error {
 type accessFrozen struct{}
 
 // frozenFor marks ctx accessFrozen for a token made with the upgrader's roles. One made before,
-// with Administrator on /, may still change them.
-func frozenFor(ctx context.Context, u *Unattended) context.Context {
-	if !u.Narrow {
-		return ctx
+// with Administrator on /, may still change them. Changed roles are given with an administrator's
+// session, so a user with another release's roles is refused before the run needs them.
+func frozenFor(ctx context.Context, u *Unattended) (context.Context, error) {
+	switch {
+	case !u.Narrow:
+		return ctx, nil
+	case u.Roles != UpgraderRolesDigest():
+		return ctx, ErrNeedsAdministrator
 	}
-	return context.WithValue(ctx, accessFrozen{}, true)
+	return context.WithValue(ctx, accessFrozen{}, true), nil
 }
 
 // ErrNeedsAdministrator is an automatic run whose release changes what only an administrator may.
 var ErrNeedsAdministrator = errors.New("this upgrade changes Proxmox VE users, roles or ACLs, so it needs an administrator: Upgrade… on the Administration page runs it with your session")
-
-type plannedResource struct {
-	Address string        `json:"address"`
-	Change  plannedVMDiff `json:"change"`
-}
-
-type plannedVMDiff struct {
-	Actions []string   `json:"actions"`
-	After   *plannedVM `json:"after"`
-}
-
-// refuseNewNodeVMs refuses a plan, as tofu show -json gives it, that makes a node VM, which an
-// automatic run cannot: Proxmox VE lets only Sys.Modify on / set a VM's start order.
-func refuseNewNodeVMs(shown []byte) error {
-	var plan struct {
-		ResourceChanges []plannedResource `json:"resource_changes"`
-	}
-	if err := json.Unmarshal(shown, &plan); err != nil {
-		return fmt.Errorf("reading the plan: %w", err)
-	}
-	var names []string
-	for _, rc := range plan.ResourceChanges {
-		if strings.HasPrefix(rc.Address, nodeVMAddress+"[") && rc.Change.After != nil && slices.Contains(rc.Change.Actions, "create") {
-			names = append(names, rc.Change.After.Name)
-		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	return fmt.Errorf("this upgrade makes the management node VM %s, which only an administrator can do. Upgrade… on the Administration page runs it with your session", strings.Join(names, ", "))
-}
 
 // accessTypes are the module's resources only an administrator may change.
 var accessTypes = []string{

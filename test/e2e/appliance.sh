@@ -1289,6 +1289,11 @@ expect 200 "switching them on again" put "${work}/admin.jar" "${admin_csrf}" "${
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "they are not on" --arg u "${upgrader}" '.on and .user == $u'
 upgrader_is present "switching them on made no ${upgrader}"
+# A node VM's start order takes Sys.Modify on /, which must reach nothing below it.
+for path in / /nodes; do
+    holds=$(pvesh get /access/permissions --userid "${upgrader}" --path "${path}" --output-format json | jq --arg p "${path}" '.[$p] | has("Sys.Modify")')
+    [ "${path} ${holds}" = "/ true" ] || [ "${path} ${holds}" = "/nodes false" ] || fail "${upgrader} holds Sys.Modify on ${path}: ${holds}"
+done
 expect 200 "replacing their token" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management/token" ''
 tokens=$(list 'map(.tokenid) | join(",")' "/access/users/${upgrader}/token")
 [ "${tokens}" = "apply-${ctid}-2" ] || fail "${upgrader} does not hold the new token alone: ${tokens}"

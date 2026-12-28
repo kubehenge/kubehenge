@@ -348,7 +348,7 @@ func TestAnApplySwitchesAutomaticUpgradesOn(t *testing.T) {
 	if !got.On || got.By != "admin@pve" || got.Failed != "" || got.ImageStorage != "local" {
 		t.Fatalf("after an administrator's apply: %+v", got)
 	}
-	if kept := a.UnattendedOn(); kept == nil || !kept.Narrow || h.accounts.users[upgraderUser] == "" {
+	if kept := a.UnattendedOn(); kept == nil || !kept.Narrow || kept.Roles != appliance.UpgraderRolesDigest() || h.accounts.users[upgraderUser] == "" {
 		t.Fatalf("kept %+v, users %v", kept, h.accounts.users)
 	}
 	u := h.accounts.upgrader
@@ -613,7 +613,7 @@ func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	withUpgrades(t, h)
 	a := withManagementCluster(t, h)
 	token := upgraderUser + "!apply=5ec2e7"
-	if err := a.KeepUnattended(appliance.Unattended{Token: token, Narrow: true}); err != nil {
+	if err := a.KeepUnattended(appliance.Unattended{Token: token, Narrow: true, Roles: appliance.UpgraderRolesDigest()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ChooseUnattended(appliance.UnattendedChoice{Off: true}); err != nil {
@@ -667,7 +667,7 @@ func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
 	withUpgrades(t, h)
 	onContainer(h, 150)
 	a := withManagementCluster(t, h)
-	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=old", By: "admin@pve", Narrow: true}); err != nil {
+	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=old", By: "admin@pve", Narrow: true, Roles: appliance.UpgraderRolesDigest()}); err != nil {
 		t.Fatal(err)
 	}
 	h.accounts.users = map[string]string{upgraderUser: upgraderUser + "!apply=old"}

@@ -17,14 +17,15 @@ type UpgraderPlaces struct {
 	Nodes []string
 }
 
-// The roles the upgrader holds. None holds Permissions.Modify, User.Allocate, Sys.Modify,
-// Sys.Console or a Realm privilege, so the token cannot grant itself more: users, roles, ACLs and
-// tokens are an administrator's, in a first apply or an Upgrade… with a session.
+// The roles the upgrader holds. None holds Permissions.Modify, User.Allocate, Sys.Console or a
+// Realm privilege, so the token cannot grant itself more: users, roles, ACLs and tokens are an
+// administrator's, in a first apply or an Upgrade… with a session.
 const (
 	UpgraderAuditRole  = "KubehengeUpgraderAudit"
 	UpgraderRole       = "KubehengeUpgrader"
 	UpgraderImagesRole = "KubehengeUpgraderImages"
 	UpgraderTokensRole = "KubehengeUpgraderTokens"
+	UpgraderStartRole  = "KubehengeUpgraderStartOrder"
 )
 
 // UpgraderRoles are the privileges of each role. A privilege of UpgraderRole is held on every path
@@ -48,6 +49,9 @@ var UpgraderRoles = map[string][]string{
 	// Reading the module's API tokens, which Proxmox VE allows another user only with User.Modify
 	// on a group of their users, and revoking the upgrader's own token.
 	UpgraderTokensRole: {"User.Modify"},
+	// The start order of a node VM made anew, which Proxmox VE lets only Sys.Modify on / set.
+	// Granted on / without propagation, so it reaches no node, storage or VM.
+	UpgraderStartRole: {"Sys.Modify"},
 }
 
 // Grant is a role on a path.
@@ -61,7 +65,7 @@ type Grant struct {
 // deepest path that has any in place of those above it, so each path with a role also holds the
 // audit role, or the reads granted on / would stop there (Pool.Audit on the pool, for one).
 func UpgraderGrants(p *UpgraderPlaces) []Grant {
-	grants := []Grant{{pathRoot, UpgraderAuditRole, true}}
+	grants := []Grant{{pathRoot, UpgraderAuditRole, true}, {pathRoot, UpgraderStartRole, false}}
 	for _, g := range []Grant{
 		{pathPool + p.ManagementPool, UpgraderRole, true},
 		{pathStorage + p.VMDatastore, UpgraderRole, false},
@@ -84,6 +88,7 @@ func UpgraderGrants(p *UpgraderPlaces) []Grant {
 func UpgraderNeeds(p *UpgraderPlaces) []Need {
 	pool := pathPool + p.ManagementPool
 	needs := slices.Concat(
+		needsOn(pathRoot, "Sys.Modify"),
 		needsOn("/access", privSysAudit),
 		needsOn("/access/groups/"+p.TokenGroup, "User.Modify"),
 		needsOn(pool, "Pool.Audit", "VM.Allocate", privVMAudit, "VM.PowerMgmt", "VM.Config.CPU", "VM.Config.Cloudinit",

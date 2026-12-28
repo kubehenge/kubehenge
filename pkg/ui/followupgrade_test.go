@@ -223,7 +223,7 @@ func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *test
 	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true}); err != nil {
+	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true, Roles: appliance.UpgraderRolesDigest()}); err != nil {
 		t.Fatal(err)
 	}
 	requireStatePassphrase(t, a)
@@ -304,7 +304,7 @@ func stoppedForAnAdministrator(t *testing.T, h *harness) *appliance.Appliance {
 	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true}); err != nil {
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve", Narrow: true, Roles: appliance.UpgraderRolesDigest()}); err != nil {
 		t.Fatal(err)
 	}
 	h.server.applyDueManagement()

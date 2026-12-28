@@ -62,12 +62,14 @@ func TestTheUpgraderRolesSufficeForAnUpgrade(t *testing.T) {
 	}
 }
 
-// No role of the upgrader lets its token grant itself more, or reach the nodes' shells.
+// No role of the upgrader lets its token grant itself more, or reach the nodes' shells. Sys.Modify
+// is held on / alone.
 func TestTheUpgraderCannotGrantItselfMore(t *testing.T) {
 	t.Parallel()
 	for _, g := range UpgraderGrants(testUpgraderPlaces()) {
 		for _, p := range UpgraderRoles[g.Role] {
 			switch {
+			case p == "Sys.Modify" && g == Grant{pathRoot, UpgraderStartRole, false}:
 			case p == "Permissions.Modify", p == "User.Allocate", p == "Sys.Modify", p == "Sys.Console", p == "Group.Allocate",
 				strings.HasPrefix(p, "Realm."):
 				t.Errorf("%s holds %s on %s", g.Role, p, g.Path)

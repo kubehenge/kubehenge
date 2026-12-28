@@ -265,20 +265,20 @@ func (s *Server) keepNewToken(ctx context.Context, t *pve.Ticket, spec *pve.Upgr
 	if slices.ContainsFunc(listed, func(l pve.APIToken) bool { return l.Name == spec.Token }) {
 		spec.Token += "-2"
 	}
-	mint, narrow := s.Accounts.CreateUpgrader, true
+	mint, narrow, roles := s.Accounts.CreateUpgrader, true, appliance.UpgraderRolesDigest()
 	if there {
 		if err = s.dropToken(ctx, t, upgraderUser, spec.Token); err != nil {
 			return err
 		}
 		if kept := a.UnattendedOn(); kept != nil && kept.KeyLost {
-			mint, narrow = s.Accounts.ReplaceUpgraderToken, kept.Narrow
+			mint, narrow, roles = s.Accounts.ReplaceUpgraderToken, kept.Narrow, kept.Roles
 		}
 	}
 	token, err := mint(ctx, t, spec)
 	if err != nil {
 		return fmt.Errorf("making %s: %w", upgraderUser, err)
 	}
-	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: narrow})
+	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: narrow, Roles: roles})
 	switch {
 	case err != nil && there:
 		return errors.Join(err, s.Accounts.DeleteToken(ctx, t, upgraderUser, spec.Token))
@@ -328,7 +328,7 @@ func (s *Server) ownTokens(ctx context.Context, t *pve.Ticket) ownTokenNames {
 
 // markNarrow records that the kept user holds the upgrader's grants alone.
 func (s *Server) markNarrow(kept *appliance.UnattendedInfo) error {
-	if kept.Narrow {
+	if kept.Narrow && kept.Roles == appliance.UpgraderRolesDigest() {
 		return nil
 	}
 	if err := s.Appliance.MarkUnattendedNarrow(); err != nil {
