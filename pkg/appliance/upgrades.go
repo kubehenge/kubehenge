@@ -533,17 +533,21 @@ func frozenFor(ctx context.Context, u *Unattended) context.Context {
 // ErrNeedsAdministrator is an automatic run whose release changes what only an administrator may.
 var ErrNeedsAdministrator = errors.New("this upgrade changes Proxmox VE users, roles or ACLs, so it needs an administrator: Upgrade… on the Administration page runs it with your session")
 
+type plannedResource struct {
+	Address string        `json:"address"`
+	Change  plannedVMDiff `json:"change"`
+}
+
+type plannedVMDiff struct {
+	Actions []string   `json:"actions"`
+	After   *plannedVM `json:"after"`
+}
+
 // refuseNewNodeVMs refuses a plan, as tofu show -json gives it, that makes a node VM, which an
 // automatic run cannot: Proxmox VE lets only Sys.Modify on / set a VM's start order.
 func refuseNewNodeVMs(shown []byte) error {
 	var plan struct {
-		ResourceChanges []struct {
-			Address string `json:"address"`
-			Change  struct {
-				Actions []string   `json:"actions"`
-				After   *plannedVM `json:"after"`
-			} `json:"change"`
-		} `json:"resource_changes"`
+		ResourceChanges []plannedResource `json:"resource_changes"`
 	}
 	if err := json.Unmarshal(shown, &plan); err != nil {
 		return fmt.Errorf("reading the plan: %w", err)
