@@ -77,6 +77,7 @@ func (r *Right) Switches() map[string]State {
 	return out
 }
 
+// AllowOption is the answer that allows a refused action, with the call that does it.
 func AllowOption(action string, code Code) Option {
 	call := "read_only false for the cluster"
 	if code != CodeReadOnly {

@@ -643,14 +643,9 @@ func allowQuestion(action string, d assist.Decision) error {
 	if d.Reason == "Switched off" {
 		why = actionTitle(action) + " is switched off for this assistant"
 	}
-	if i := slices.IndexFunc(assist.Actions, func(a assist.Action) bool {
-		return d.Reason == a.Title+" is switched off for this assistant"
-	}); i >= 0 {
-		action = assist.Actions[i].Name
-	}
 	return &assist.Question{
 		Argument: assist.ActionChangeAccess, Question: why + ". Allow this?",
-		Options: []assist.Option{assist.AllowOption(action, d.Code)},
+		Options: []assist.Option{assist.AllowOption(cmp.Or(d.Action, action), d.Code)},
 	}
 }
 
