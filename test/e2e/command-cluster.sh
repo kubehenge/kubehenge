@@ -81,12 +81,15 @@ leaked=$(grep -rlF -f "${work}/bundle-secrets" "${work}/interface-bundle" || tru
 kh export "${name}" -f "${work}/spec.yaml"
 ! grep -qF -f "${work}/bundle-secrets" "${work}/spec.yaml" || fail "the exported spec holds a secret"
 # No command only checks a spec, so the dry run goes to the route `cluster create --from` asks first.
-sed "s/^  name: ${name}\$/  name: ${name}-copy/" "${work}/spec.yaml" > "${work}/copy.yaml"
+# The copy gets addresses of its own, since the running cluster's are refused.
+free=${KUBEHENGE_E2E_GATEWAY%.*}
+sed -e "s/^  name: ${name}\$/  name: ${name}-copy/" -e "s/${KUBEHENGE_E2E_ENDPOINT}\$/${free}.60/" \
+    -e "s/^\( *- \)${KUBEHENGE_E2E_ADDRESSES%%,*}\$/\1${free}.61-${free}.69/" "${work}/spec.yaml" > "${work}/copy.yaml"
 grep -qx "  name: ${name}-copy" "${work}/copy.yaml" || fail "the exported spec names no cluster ${name}"
 jq -n --rawfile spec "${work}/copy.yaml" '{spec: $spec}' |
     curl -sS --fail-with-body --max-time 120 --cacert "${work}/interface.crt" -H "Authorization: PVEAPIToken=${token}" \
-        -H 'Content-Type: application/json' --data-binary @- 'https://127.0.0.1:18443/api/cluster-specs?dryRun=All' > /dev/null ||
-    fail "a copy of the exported cluster would not be created"
+        -H 'Content-Type: application/json' --data-binary @- -o "${work}/copy.json" 'https://127.0.0.1:18443/api/cluster-specs?dryRun=All' ||
+    fail "a copy of the exported cluster would not be created: $(cat "${work}/copy.json")"
 # shellcheck disable=SC2310 # absent's answer is what is checked.
 absent kubectl -n "${ns}" get cluster "${name}-copy" || fail "the dry run created ${name}-copy"
 kh credential delete "${name}" dns01
