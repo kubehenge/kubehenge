@@ -320,7 +320,7 @@ func listBackups(ctx context.Context, v dynamic.Interface) ([]unstructured.Unstr
 	for {
 		page, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).List(ctx, opts)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("reading a page of backups: %w", err)
 		}
 		all = append(all, page.Items...)
 		if opts.Continue = page.GetContinue(); opts.Continue == "" {

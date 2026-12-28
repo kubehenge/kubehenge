@@ -434,13 +434,15 @@ type listedCluster struct {
 	ControllerError string          `json:"controllerError"`
 	Machines        []listedMachine `json:"machines"`
 	Talos           *listedTalos    `json:"talos"`
-	Deletion        *struct {
-		Waiting []provisioner.DeletionWait `json:"waiting"`
-	} `json:"deletion"`
+	Deletion        *listedDeletion `json:"deletion"`
 	// Verdict is the interface's verdict on the cluster's health, read beside the list.
 	Verdict string `json:"-"`
 	// Reason is the worst item the interface's health page found, as the fleet words it.
 	Reason string `json:"-"`
+}
+
+type listedDeletion struct {
+	Waiting []provisioner.DeletionWait `json:"waiting"`
 }
 
 // verdictWords are the words the interface gives a provisioned cluster by its health verdict.

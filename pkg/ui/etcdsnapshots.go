@@ -184,12 +184,14 @@ func (s *Server) takeEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusAccepted, req)
 }
 
+const looksPerLife = 3
+
 // holdVolume keeps the backup volume awake, past the request one look makes, until the returned
 // function ends it.
 func (s *Server) holdVolume(ctx context.Context, u user, c *clusterv1.Cluster) func() {
 	every := s.volumeHold
 	if every == 0 {
-		every = backupstore.LookLife / 3
+		every = backupstore.LookLife / looksPerLife
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	var done sync.WaitGroup
@@ -243,7 +245,8 @@ func (s *Server) downloadEtcdSnapshot(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	if t.OnVolume() {
-		defer s.holdVolume(ctx, u, c)()
+		release := s.holdVolume(ctx, u, c)
+		defer release()
 	}
 	s.Log.InfoContext(r.Context(), "downloading an etcd snapshot", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "snapshot", name)
 	w.Header().Set("Content-Type", "application/octet-stream")
