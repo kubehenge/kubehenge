@@ -250,6 +250,7 @@ type Server struct {
 	prepared     sync.Once
 	sessions     *sessions
 	limiter      *limiter
+	specFailures specFailures
 	followMu     sync.Mutex
 	finishMu     sync.Mutex
 	finishing    sync.WaitGroup

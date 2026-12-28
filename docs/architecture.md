@@ -76,6 +76,8 @@ Another hook (`kubehenge wait providers`) holds the release until the providers 
 - Every provider Deployment has rolled out.
 - All of that holds for 30 seconds with the same Deployments. Right after an install, the operator can install a provider again from a stale read and recreate its Deployments.
 
+It gives up after ten minutes in which no further provider or Deployment became ready, and after half an hour at the latest. Its Job's deadline and Helm's timeout are longer, so the hook's own words reach the run's log.
+
 Each provider's probes allow 5 s. Its liveness probe tolerates six misses. The k3s providers have no probes. On a busy host, upstream's 1 s probe restarts Cluster API's only replica. Its webhooks then refuse every change.
 
 #### Provider images built by Kubehenge

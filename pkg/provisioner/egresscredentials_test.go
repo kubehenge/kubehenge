@@ -118,7 +118,10 @@ func TestNodesTakeAProxyWithCredentials(t *testing.T) {
 		return string(out)
 	}
 
-	got := patched(`{"kind":"RKE2ConfigTemplate","spec":{"template":{"spec":{"files":[{"path":"/etc/kubehenge/node-site.sh"}]}}}}`)
+	got := patched(`{"kind":"RKE2ConfigTemplate","spec":{"template":{"spec":{"files":[{"path":"/etc/kubehenge/node-site.sh","content":"cat <<'KUBEHENGE_PROXY'\nKUBEHENGE_PROXY\ncase\n"}]}}}}`)
+	if !strings.Contains(got, `KUBEHENGE_PROXY\nsed -i `) || !strings.Contains(got, `/files/0/content`) {
+		t.Errorf("the script takes no credentials: %s", got)
+	}
 	if strings.Contains(got, "word") || !strings.Contains(got, `"path":"/etc/kubehenge/proxy-auth"`) {
 		t.Errorf("a node with a boot script: %s", got)
 	}

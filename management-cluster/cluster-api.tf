@@ -417,7 +417,8 @@ resource "helm_release" "cluster_api_providers" {
   replace     = true
   max_history = 10
   wait        = true
-  timeout     = 900
+  # Past the deadline of each of the chart's hook Jobs, so that a Job fails with its own words.
+  timeout = 2700
 
   values = [yamlencode(merge({
     chartDigest = local.chart_digests.cluster_api_providers

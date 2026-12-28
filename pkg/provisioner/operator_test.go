@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -210,7 +211,7 @@ func waitTook(t *testing.T, c client.Client) (time.Duration, string) {
 	t.Helper()
 	var progress strings.Builder
 	start := time.Now()
-	if err := WaitForProviders(context.Background(), c, 2*time.Second, ProvidersSettle, &progress); err != nil {
+	if err := WaitForProviders(context.Background(), c, 2*time.Second, ProvidersSettle, time.Hour, &progress); err != nil {
 		t.Fatal(err)
 	}
 	return time.Since(start), progress.String()
@@ -304,7 +305,7 @@ func TestWaitForProvidersWaitsForTheCache(t *testing.T) {
 		objs[1].SetAnnotations(map[string]string{appliedSpecHashAnnotation: "9c1d07aa"})
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		err := WaitForProviders(ctx, operatorClient(t, &interceptor.Funcs{}, objs...), 2*time.Second, ProvidersSettle, io.Discard)
+		err := WaitForProviders(ctx, operatorClient(t, &interceptor.Funcs{}, objs...), 2*time.Second, ProvidersSettle, time.Hour, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "CoreProvider capi-system/cluster-api: still being applied") {
 			t.Errorf("err = %v, want the provider still being applied", err)
 		}
@@ -331,6 +332,69 @@ func TestWaitForProvidersRidesOutTheAPIServer(t *testing.T) {
 	})
 }
 
+// Twelve providers, the next one ready every 70 seconds, take longer than the stall allows one step.
+func TestWaitForProvidersGoesOnWhileProvidersBecomeReady(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		c := operatorClient(t, providersReadyAt(func(i int) bool { return time.Since(start) >= time.Duration(i+1)*70*time.Second }), twelveProviders()...)
+		if err := WaitForProviders(context.Background(), c, 2*time.Second, ProvidersSettle, 10*time.Minute, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(start); took < 12*70*time.Second {
+			t.Errorf("the wait took %s, want every provider", took)
+		}
+	})
+}
+
+// A provider that flips between ready and not ready counts once.
+func TestWaitForProvidersGivesUpWithoutProgress(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		c := operatorClient(t, providersReadyAt(func(i int) bool {
+			return i == 0 && time.Since(start) >= time.Minute && int(time.Since(start)/time.Minute)%2 == 1
+		}), twelveProviders()...)
+		err := WaitForProviders(context.Background(), c, 2*time.Second, ProvidersSettle, 10*time.Minute, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "AddonProvider capi-system/p11: ") {
+			t.Fatalf("err = %v, want the providers not ready", err)
+		}
+		if took := time.Since(start); took != 11*time.Minute {
+			t.Errorf("the wait took %s, want 10 minutes past the first provider", took)
+		}
+	})
+}
+
+func twelveProviders() []client.Object {
+	const providers = 12
+	objs := make([]client.Object, 0, 2*providers+1)
+	objs = append(objs, providerDeployment("capi-system", "capi-controller-manager"))
+	for i := range providers {
+		p := provider("AddonProvider", "capi-system", fmt.Sprintf("p%02d", i), 1, condition{"ProviderInstalled", metav1.ConditionTrue, 1, ""})
+		objs = append(objs, p, providerCache(p, appliedHash))
+	}
+	return objs
+}
+
+// providersReadyAt lets the operator have applied only the providers ready says, by their number.
+func providersReadyAt(ready func(i int) bool) *interceptor.Funcs {
+	return &interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if err := c.List(ctx, list, opts...); err != nil {
+				return err
+			}
+			if providers, ok := list.(*unstructured.UnstructuredList); ok {
+				for i := range providers.Items {
+					if !ready(i) {
+						providers.Items[i].SetGeneration(2)
+					}
+				}
+			}
+			return nil
+		},
+	}
+}
+
 func TestWaitForProvidersSaysWhatItWaitedFor(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -338,7 +402,7 @@ func TestWaitForProvidersSaysWhatItWaitedFor(t *testing.T) {
 		c := operatorClient(t, &interceptor.Funcs{}, p, providerCache(p, appliedHash), providerDeployment("capi-system", "capi-controller-manager"))
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		err := WaitForProviders(ctx, c, 2*time.Second, ProvidersSettle, io.Discard)
+		err := WaitForProviders(ctx, c, 2*time.Second, ProvidersSettle, time.Hour, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "CoreProvider capi-system/cluster-api: generation 2 not applied yet") {
 			t.Errorf("err = %v, want it to name the provider", err)
 		}
