@@ -1,7 +1,7 @@
 #!/bin/sh
 # AI assistants on the appliance. A key reads and is stopped. The command line connects through the
-# browser sign-in, asks to delete the lane's cluster, and the administrator approves. A lane sources
-# this file after common.sh.
+# browser sign-in, silences a machine, takes an etcd snapshot and asks to delete the lane's cluster,
+# which the administrator approves. A lane sources this file after common.sh.
 
 # shellcheck disable=SC2154,SC2016 # the lane's variables, and jq's.
 
@@ -56,16 +56,23 @@ served_certificate() {
     openssl s_client -connect "${ip}:443" < /dev/null 2> /dev/null | openssl x509
 }
 
-# assistant_deletes_cluster: the cluster at $cluster_path goes by an assistant's request. It signs
-# the administrator in again and sets $admin_csrf.
+# etcd_snapshot_since <time>: whether the store holds a snapshot of the cluster taken since then.
+etcd_snapshot_since() {
+    request "${work}/admin.jar" "${ui}${cluster_path}/etcd-snapshots" &&
+        jq -e --arg t "$1" 'any(.snapshots[]?; .time >= $t and .storedSize > 0)' "${work}/body" > /dev/null
+}
+
+# assistant_deletes_cluster: an assistant looks after the cluster at $cluster_path, which then goes
+# by its request. It needs management_credentials, signs the administrator in again and sets
+# $admin_csrf.
 assistant_deletes_cluster() {
-    step "an assistant is added with the approval choice"
+    step "an assistant is added that does routine work on its own and may hand out the cluster's access"
     # Connecting one, and approving a deletion, take a sign-in of the last five minutes.
     sign_in "${work}/admin.jar" "${admin}"
     admin_csrf=${csrf}
     expect 200 "what assistants can do" request "${work}/admin.jar" "${ui}/api/assistants/actions"
-    switches=$(jq -c '(.choices[] | select(.name == "Ask me first") | .states) as $s
-        | [.categories[] | $s[.name] as $state | .actions[] | select(.switch) | {(.name): $state}] | add' "${work}/body")
+    switches=$(jq -c '(.choices[] | select(.name == "Routine on its own") | .states) as $s
+        | [.categories[] | $s[.name] as $state | .actions[] | select(.switch) | {(.name): $state}] | add + {get_kubeconfig: "on"}' "${work}/body")
     ends=$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)
     body=$(jq -n --argjson s "${switches}" --arg e "${ends}" '{name: "e2e", switches: $s, ends: $e}')
     expect 201 "adding an assistant" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/assistants" "${body}"
@@ -122,8 +129,41 @@ assistant_deletes_cluster() {
     cli mcp connect "${ui}" --client e2e > "${work}/connect" 2>&1 || fail "connect after the sign-in failed"
     grep -q '^Connected' "${work}/connect" || fail "connect does not say it is connected"
 
-    step "the assistant asks to delete the cluster, is asked about the backup, and sends the request"
+    step "the assistant silences one machine and lifts the silence"
     bridge_start
+    namespace=$(printf '%s' "${of}" | jq -r .namespace)
+    machines=/apis/cluster.x-k8s.io/v1beta2/namespaces/${namespace}/machines
+    machine=$(management_get "${machines}?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name}" | jq -er '.items[0].metadata.name') ||
+        fail "the cluster has no machine"
+    silenced_until=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)
+    asked=$(jq -cn --argjson a "${of}" --arg m "${machine}" --arg u "${silenced_until}" '$a + {machine: $m, until: $u}')
+    bridge_tool silence_alerts "${asked}"
+    body_is '.result.isError != true and .result.structuredContent.state == "done"' "the silence did not run"
+    silence=$(management_get "${machines}/${machine}" | jq -r '.metadata.annotations["kubehenge.dev/silence"]')
+    [ "${silence}" = "${silenced_until}" ] || fail "the machine ${machine} is silenced until ${silence}, not ${silenced_until}"
+    asked=$(jq -cn --argjson a "${of}" --arg m "${machine}" '$a + {machine: $m, undo: true}')
+    bridge_tool silence_alerts "${asked}"
+    body_is '.result.isError != true and .result.structuredContent.state == "done"' "lifting the silence did not run"
+    management_get "${machines}/${machine}" |
+        jq -e '.kind == "Machine" and .metadata.annotations["kubehenge.dev/silence"] == null' > /dev/null ||
+        fail "the machine ${machine} is still silenced"
+
+    step "a backup without a backup target is not taken, and the assistant is offered an etcd snapshot"
+    bridge_tool back_up_cluster "${of}"
+    body_has "the backup does not offer an etcd snapshot" --arg n "${cluster_name}" \
+        '.result.structuredContent.ask.question == $n + " has no backup target. Set one on its Backups page, or take an etcd snapshot now?"'
+
+    step "the assistant takes an etcd snapshot, which reaches the store, and gets the link to it"
+    since=$(date -u -d '-1 minute' +%Y-%m-%dT%H:%M:%SZ)
+    bridge_tool take_etcd_snapshot "${of}"
+    body_is '.result.isError != true and .result.structuredContent.state == "done"' "the snapshot was not asked for"
+    until_true 900 "a new etcd snapshot of ${cluster_name} in the store" etcd_snapshot_since "${since}"
+    asked=$(printf '%s' "${of}" | jq -c '. + {view: "etcd_snapshot"}')
+    bridge_tool get_kubeconfig "${asked}"
+    body_has "the link does not lead to the cluster's snapshots" --arg p "/clusters/${namespace}/${cluster_name}/backups" \
+        '.result.isError != true and (.result.structuredContent.link | startswith("https://") and endswith($p))'
+
+    step "the assistant asks to delete the cluster, is asked about the backup, and sends the request"
     asked=$(jq -cn --argjson a "${of}" '$a + {reason: "The test is over"}')
     bridge_tool delete_cluster "${asked}"
     body_is '.result.structuredContent.ask.argument == "answers.backup"' "the deletion does not ask about the backup"
