@@ -125,6 +125,10 @@ type fakeS3 struct {
 	t      *testing.T
 	region string
 
+	// locked is a bucket with a default retention, which takes a part only with a Content-MD5 or an
+	// x-amz-checksum header.
+	locked bool
+
 	mu          sync.Mutex
 	objects     map[string]fakeObject
 	uploads     map[string]*fakeUpload
@@ -223,6 +227,13 @@ func (f *fakeS3) serveUpload(w http.ResponseWriter, r *http.Request, key string,
 		n, err := strconv.Atoi(q.Get("partNumber"))
 		if !ok || u.key != key || err != nil {
 			s3Error(w, http.StatusNotFound, "NoSuchUpload", id)
+			return
+		}
+		sum := md5.Sum(body) //nolint:gosec // S3's own checksum, not a security use
+		checksum := func(name string) bool { return strings.HasPrefix(name, "X-Amz-Checksum-") }
+		if f.locked && r.Header.Get("Content-Md5") != base64.StdEncoding.EncodeToString(sum[:]) &&
+			!slices.ContainsFunc(slices.Collect(maps.Keys(r.Header)), checksum) {
+			s3Error(w, http.StatusBadRequest, "InvalidRequest", "Content-MD5 or a checksum is required")
 			return
 		}
 		f.parts++
@@ -622,6 +633,7 @@ func TestFailedPutLeavesNoUploadBehind(t *testing.T) {
 func TestASnapshotIsOneObjectAndItsRecordNeverACopy(t *testing.T) {
 	t.Parallel()
 	f, srv := newFakeS3(t, defaultBackupRegion)
+	f.locked = true
 	store := openFake(t, srv, "")
 	ctx := context.Background()
 	id, err := age.GenerateHybridIdentity()

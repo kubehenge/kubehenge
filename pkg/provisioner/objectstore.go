@@ -143,6 +143,8 @@ type s3Store struct {
 func (s *s3Store) Put(ctx context.Context, key string, r io.Reader, metadata map[string]string) (int64, error) {
 	info, err := s.client.PutObject(ctx, s.bucket, key, r, -1, minio.PutObjectOptions{
 		UserMetadata: metadata, ContentType: "application/octet-stream", PartSize: storePartSize,
+		// S3 takes no upload into a bucket with a default object lock retention without one.
+		SendContentMd5: true,
 	})
 	if err != nil {
 		// A multipart upload cut short keeps its parts, which the store charges for, until removed.
