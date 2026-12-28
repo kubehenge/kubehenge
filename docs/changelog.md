@@ -6,10 +6,14 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [0.7.2] - 2026-12-29
 
+### Before you upgrade
+
+- From 0.7.0 or older, read 0.7.1's **Before you upgrade** first: that change replaces every machine once. From 0.7.1, no machine is replaced.
+
 ### Highlights
 
 - **Backups:** you can restore a backup from the interface again. 0.7.0 and 0.7.1 refused every restore.
-- **etcd snapshots:** downloads are no longer cut short. Download any snapshot saved with an earlier release again.
+- **etcd snapshots:** downloads are no longer cut short. Download again any snapshot you saved with an earlier release.
 - **Cluster specs:** a cluster made again from its spec keeps every worker pool. It can also go into a new namespace with its Secrets.
 - **Upgrades:** automatic Kubernetes upgrades now start on clusters with slow etcd disks.
 - **Logs:** the controller and the web interface write their errors to their logs again.
@@ -19,7 +23,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Backups:** a backup can be restored from the interface again. Before, every restore was refused before it began.
 - **Backups:** a cluster with more than 500 backups shows the newest ones again. A new backup is now refused while any other still runs.
 - **Backups:** saved cluster specs now reach the backup target, where none had been stored since 0.5.0. Specs and etcd snapshots also upload to buckets with a default object lock retention.
-- **etcd snapshots:** downloads are no longer cut short and reported as done. Download any snapshot saved with an earlier release again.
+- **etcd snapshots:** downloads are no longer cut short and reported as done. Download again any snapshot you saved with an earlier release.
 - **etcd snapshots:** a long download from the backup volume is no longer cut off when the volume goes back to sleep.
 - **Cluster specs:** a cluster made again from its spec keeps every worker pool and the control plane's own settings. Before, only the first pool came back, without most of its settings.
 - **Cluster specs:** a spec can now make a cluster in a new namespace, with its Secrets. A missing ConfigMap is refused with advice to apply it with `kubectl` first.
