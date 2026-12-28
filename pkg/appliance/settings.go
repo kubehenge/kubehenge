@@ -22,6 +22,8 @@ const MinPassphrase = 16
 // Settings are the management cluster's inputs the setup wizard collects. The module's other
 // variables keep their defaults.
 type Settings struct {
+	// held are the version_overrides of the one apply that makes a lost node again.
+	held map[string]string
 	// Nodes are the Proxmox VE nodes the management cluster's VMs run on, taken in turn.
 	Nodes          []string `json:"nodes"`
 	ImageDatastore string   `json:"imageDatastore"`

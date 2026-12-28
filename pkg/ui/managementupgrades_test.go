@@ -175,6 +175,44 @@ func TestAutomaticManagementUpgradeWaitsForNodes(t *testing.T) {
 	}
 }
 
+// A node whose VM is gone does not hold the run, which makes it again. A VM that is still listed, a
+// listing that lacks the others and one Proxmox VE refuses do.
+func TestAutomaticManagementUpgradeGoesAheadOnlyForAGoneVM(t *testing.T) {
+	t.Parallel()
+	all := []pve.Member{{Name: "kubehenge-cp-0"}, {Name: "kubehenge-cp-1"}, {Name: "kubehenge-cp-2"}}
+	without := []pve.Member{all[0], all[2]}
+	for name, c := range map[string]struct {
+		listed  []pve.Member
+		refused error
+		runs    bool
+	}{
+		"gone":            {without, nil, true},
+		"stopped":         {all, nil, false},
+		"partial listing": {all[:1], nil, false},
+		"listing refused": {without, pve.ErrForbidden, false},
+	} {
+		h := newHarness(t)
+		withUpgrades(t, h)
+		a := withManagementCluster(t, h)
+		released(t, a)
+		if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
+			t.Fatal(err)
+		}
+		controlPlane(t, h.kube, "kubehenge-cp-1")
+		h.accounts.members = c.listed
+		if c.refused != nil {
+			refusing(h).poolMembers = c.refused
+		}
+		h.server.applyDueManagement()
+		if ran := h.server.upgradeWait.Load() == nil; ran != c.runs {
+			t.Errorf("%s: ran %v, waiting %+v", name, ran, h.server.upgradeWait.Load())
+		}
+		if c.runs {
+			jobEnded(t, a)
+		}
+	}
+}
+
 // A wait shown for an earlier minute does not outlive a minute that returns before the wait check.
 func TestManagementWaitClearsOnEarlyReturn(t *testing.T) {
 	t.Parallel()
@@ -348,7 +386,7 @@ func TestAnApplySwitchesAutomaticUpgradesOn(t *testing.T) {
 	if !got.On || got.By != "admin@pve" || got.Failed != "" || got.ImageStorage != "local" {
 		t.Fatalf("after an administrator's apply: %+v", got)
 	}
-	if kept := a.UnattendedOn(); kept == nil || !kept.Narrow || h.accounts.users[upgraderUser] == "" {
+	if kept := a.UnattendedOn(); kept == nil || !kept.Narrow || kept.Roles != appliance.UpgraderRolesDigest() || h.accounts.users[upgraderUser] == "" {
 		t.Fatalf("kept %+v, users %v", kept, h.accounts.users)
 	}
 	u := h.accounts.upgrader
@@ -613,7 +651,7 @@ func TestSwitchOffLeavesNoLiveToken(t *testing.T) {
 	withUpgrades(t, h)
 	a := withManagementCluster(t, h)
 	token := upgraderUser + "!apply=5ec2e7"
-	if err := a.KeepUnattended(appliance.Unattended{Token: token, Narrow: true}); err != nil {
+	if err := a.KeepUnattended(appliance.Unattended{Token: token, Narrow: true, Roles: appliance.UpgraderRolesDigest()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.ChooseUnattended(appliance.UnattendedChoice{Off: true}); err != nil {
@@ -667,7 +705,7 @@ func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
 	withUpgrades(t, h)
 	onContainer(h, 150)
 	a := withManagementCluster(t, h)
-	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=old", By: "admin@pve", Narrow: true}); err != nil {
+	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=old", By: "admin@pve", Narrow: true, Roles: appliance.UpgraderRolesDigest()}); err != nil {
 		t.Fatal(err)
 	}
 	h.accounts.users = map[string]string{upgraderUser: upgraderUser + "!apply=old"}

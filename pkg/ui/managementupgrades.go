@@ -265,20 +265,20 @@ func (s *Server) keepNewToken(ctx context.Context, t *pve.Ticket, spec *pve.Upgr
 	if slices.ContainsFunc(listed, func(l pve.APIToken) bool { return l.Name == spec.Token }) {
 		spec.Token += "-2"
 	}
-	mint, narrow := s.Accounts.CreateUpgrader, true
+	mint, narrow, roles := s.Accounts.CreateUpgrader, true, appliance.UpgraderRolesDigest()
 	if there {
 		if err = s.dropToken(ctx, t, upgraderUser, spec.Token); err != nil {
 			return err
 		}
 		if kept := a.UnattendedOn(); kept != nil && kept.KeyLost {
-			mint, narrow = s.Accounts.ReplaceUpgraderToken, kept.Narrow
+			mint, narrow, roles = s.Accounts.ReplaceUpgraderToken, kept.Narrow, kept.Roles
 		}
 	}
 	token, err := mint(ctx, t, spec)
 	if err != nil {
 		return fmt.Errorf("making %s: %w", upgraderUser, err)
 	}
-	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: narrow})
+	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: narrow, Roles: roles})
 	switch {
 	case err != nil && there:
 		return errors.Join(err, s.Accounts.DeleteToken(ctx, t, upgraderUser, spec.Token))
@@ -328,7 +328,7 @@ func (s *Server) ownTokens(ctx context.Context, t *pve.Ticket) ownTokenNames {
 
 // markNarrow records that the kept user holds the upgrader's grants alone.
 func (s *Server) markNarrow(kept *appliance.UnattendedInfo) error {
-	if kept.Narrow {
+	if kept.Narrow && kept.Roles == appliance.UpgraderRolesDigest() {
 		return nil
 	}
 	if err := s.Appliance.MarkUnattendedNarrow(); err != nil {
@@ -680,7 +680,7 @@ func (s *Server) managementNodesWait() string {
 			down = append(down, m.Machine)
 		}
 	}
-	if len(down) == 0 {
+	if len(down) == 0 || len(down) == 1 && len(set.Members) >= 3 && s.makesAgain(ctx, set, down[0]) {
 		return ""
 	}
 	verb := " does not."
@@ -692,6 +692,26 @@ func (s *Server) managementNodesWait() string {
 		s.Log.Warn("automatic management-cluster upgrade waits for its nodes", "nodes", down)
 	}
 	return wait
+}
+
+// makesAgain tells whether the upgrade makes the node again first: its VM is gone, or a run that
+// set out to make it did not see it come back.
+func (s *Server) makesAgain(ctx context.Context, set provisioner.EtcdSet, node string) bool {
+	a := s.Appliance
+	if node == a.Remaking() {
+		return true
+	}
+	token, err := a.UnattendedToken()
+	if err != nil {
+		return false
+	}
+	user, _, _ := strings.Cut(token, "!")
+	vms, err := s.Accounts.PoolMembers(ctx, &pve.Ticket{Username: user, Token: token}, managementPool)
+	if err != nil {
+		s.Log.Warn("reading the management VMs before the automatic upgrade", "error", err)
+		return false
+	}
+	return slices.Contains(appliance.GoneNodes(set, vms), node)
 }
 
 // waitForManagementUpgrade records and tells whether busy clusters or the management nodes hold the

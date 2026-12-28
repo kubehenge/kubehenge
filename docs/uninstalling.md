@@ -114,7 +114,7 @@ Use this for a lost state passphrase, or to set up again from nothing. A lost ap
      - `kubehenge-etcd-restore@pve` (etcd restores)
      - `kubehenge-upgrader@pve` (automatic upgrades of the management cluster)
    - the groups `kubehenge-clusters`, `kubehenge-tokens` and, where HA rule labels were on, `kubehenge-clusters-audit`.
-   - the roles named `kubehenge-…`, and the four upgrader roles `KubehengeUpgraderAudit`, `KubehengeUpgrader`, `KubehengeUpgraderImages` and `KubehengeUpgraderTokens`, which are case-sensitive and so missed by a search for `kubehenge-`.
+   - the roles named `kubehenge-…`, and the five upgrader roles `KubehengeUpgraderAudit`, `KubehengeUpgrader`, `KubehengeUpgraderImages`, `KubehengeUpgraderTokens` and `KubehengeUpgraderStartOrder`, which are case-sensitive and so missed by a search for `kubehenge-`.
    - the Talos disk image, `talos-<version>-<id>-nocloud-amd64.qcow2`, on the Talos image storage of each node that ran the management cluster.
 3. [Remove the appliance](#remove-the-appliance) and install it again.
 
