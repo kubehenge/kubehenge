@@ -100,4 +100,6 @@ set_variable backups "{\"enabled\":false,\"target\":\"${KUBEHENGE_E2E_BACKUP_TAR
 until_true 900 "Velero removed" absent wl get namespace velero
 kill "${interface_pid}" 2> /dev/null || true
 interface_pid=
+# Before the next interface writes the file anew.
+scan_text interface "${work}/interface.log"
 unset KUBEHENGE_LOGIN_FILE

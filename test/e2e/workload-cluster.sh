@@ -4725,6 +4725,7 @@ scan_get_management() { kubectl get --raw "$1"; }
 scan_get_workload() { wl get --raw "$1"; }
 scan_cluster management scan_get_management
 scan_cluster workload scan_get_workload
+scan_text interface "${work}/interface.log"
 scan_report "$(basename "$0" .sh)"
 
 step "delete, held up by a worker, reported stalled and abandoned"

@@ -6,6 +6,7 @@
 #   scan_cluster <component prefix> <getter>   every pod's restarts, readiness, current and previous
 #                                              logs, and the Warning events, read through the getter
 #   scan_text <component> <file>               a log file, such as the interface's or a journal
+#   scan_journal <container>                   the appliance's journal
 #   scan_report <lane>                         the findings not in test/e2e/log-allow.txt
 #
 # Such a finding fails the lane when it is harm (scan_harms): an error of Kubehenge's own, a crash, a
@@ -37,14 +38,17 @@ scan_lines() {
     # A timestamp ends the first word of a line the API gave with timestamps=true.
     awk -v c="$1" -v k="$2" 'BEGIN { OFS = "\t" } {
         first = $1; text = $0; sub(/^[0-9T:.Z+-]+ /, "", text); gsub(/\t/, " ", text)
+        # A journal names its host and process before the line, and a slog line of a file has its time alone.
+        sub(/^[^ ]+ kubehenge\[[0-9]+\]: /, "", text)
+        if (first ~ /^[{]/) first = match(text, /"time":"[^"]*"/) ? substr(text, RSTART + 8, RLENGTH - 9) : ""
         # A controller-runtime error line ends in "error" and a stack, after fields that differ on every
         # line, so drop those or the cut below leaves the error out and one finding looks like another.
-        sub(/,"stacktrace":.*$/, "", text); gsub(/"(ts|reconcileID)":("[^"]*"|[0-9.]+),?/, "", text)
+        sub(/,"stacktrace":.*$/, "", text); gsub(/"(ts|time|reconcileID|requestId)":("[^"]*"|[0-9.]+),?/, "", text)
         print c, k, substr(text, 1, 1000), 1, first
     }' >> "${scan_dir}/findings"
 }
 
-scan_patterns='panic:|^panic|Traceback \(most recent|goroutine [0-9]+ \[|FATAL|level=(error|fatal)|"level":"(error|fatal|dpanic|panic)"|"severity":"(ERROR|error)"|^(\S+ )?E[0-9]{4} [0-9:.]+|Reconciler error|reconcile error|out of memory|OOM|stack trace|(Liveness|Readiness|Startup) probe failed'
+scan_patterns='panic:|^panic|Traceback \(most recent|goroutine [0-9]+ \[|FATAL|level=(error|fatal)|"level":"(error|fatal|dpanic|panic|ERROR)"|"severity":"(ERROR|error)"|^(\S+ )?E[0-9]{4} [0-9:.]+|Reconciler error|reconcile error|out of memory|OOM|stack trace|(Liveness|Readiness|Startup) probe failed'
 
 # scan_text <component> <file>
 scan_text() {
@@ -53,6 +57,13 @@ scan_text() {
     scan_name=$(printf '%s' "$1" | tr '/ ' '__')
     cp "$2" "${scan_dir}/text-${scan_name}"
     grep -E "${scan_patterns}" "$2" | scan_lines "$1" log || true
+}
+
+# scan_journal <container>: the appliance's journal, which goes with its container.
+scan_journal() {
+    scan_dir
+    pct exec "$1" -- journalctl --no-pager -o short-iso > "${scan_dir}/journal" || fail "reading the appliance's journal for the log scan failed"
+    scan_text appliance "${scan_dir}/journal"
 }
 
 # scan_cluster <prefix> <getter>
@@ -150,7 +161,7 @@ scan_harms() {
             ;;
         *) ! printf '%s\n' "$3" | grep -Eq -- "${scan_crash}" || return 0 ;;
     esac
-    case $1 in appliance | *:kubehenge-system/*) return 0 ;; *) ;; esac
+    case $1 in appliance | interface | *:kubehenge-system/*) return 0 ;; *) ;; esac
     case ${1##*/} in kubehenge-*) return 0 ;; *) return 1 ;; esac
 }
 

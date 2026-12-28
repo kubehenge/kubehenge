@@ -1214,6 +1214,8 @@ admin_csrf=${csrf}
 interface_checks
 # Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
+# Before the reboot below too, should the journal not survive it.
+scan_journal "${ctid}"
 scan_report "$(basename "$0" .sh)"
 
 step "the appliance's backup job, added again through the interface"
@@ -1290,6 +1292,9 @@ seen=$(announcements 120 3 reboot_until_answering)
 
 key_before=$(pct exec "${ctid}" -- sha256sum /var/lib/kubehenge-keys/sessions.key)
 
+scan_journal "${ctid}"
+scan_report "$(basename "$0" .sh)"
+
 step "remove the appliance"
 pct config "${ctid}" | grep -qx 'protection: 1' || fail "the installer left the appliance unprotected"
 pct stop "${ctid}"
@@ -1323,6 +1328,8 @@ ${keys}/sessions.key kubehenge:kubehenge 600"
     pct exec "${ctid}" -- systemctl restart kubehenge.service
     until_true 90 "the restored appliance to answer after its service restarted" answers
     expect 200 "the session kept under the new key" request "${work}/admin.jar" "${ui}/api/session"
+    scan_journal "${ctid}"
+    scan_report "$(basename "$0" .sh)"
     pct stop "${ctid}"
 fi
 
