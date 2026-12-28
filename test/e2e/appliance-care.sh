@@ -1,12 +1,13 @@
 #!/bin/sh
 # The care of an installed appliance: its certificate, templates, recovery key, etcd backups,
-# release pins and export. test/e2e/appliance.sh sources this file once its management cluster runs.
+# release pins, export and settings. test/e2e/appliance.sh sources this file once its management
+# cluster runs.
 
 # shellcheck disable=SC2154,SC2016,SC2034 # the lane's variables, jq's, and cli_ca, which cli reads.
 
 care=/root/e2e-care
 if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
-    step "the appliance's certificate, templates, keys, pins and export"
+    step "the appliance's certificate, templates, keys, pins, export and settings"
     echo "skipped: the plain appliance lane covers them, and nothing this lane adds changes them"
 else
     sign_in "${work}/admin.jar" "${admin}"
@@ -82,9 +83,12 @@ else
             --secret-access-key-file "${care}/$2" --passphrase-file /root/e2e-passphrase
     }
     set_up "${s3_key}next" wrong
-    [ "${cli_ok}" = false ] || fail "a secret access key the target refuses was taken"
+    cli_says false "reading the snapshots' key: reading ci/management/identity.age: Access Denied" \
+        "a secret access key the target refuses was not refused for that"
     set_up "${s3_key}next" next
     cli_says true e2e "the backups' access key was not changed"
+    stored=$(pct exec "${ctid}" -- cat /var/lib/kubehenge/etcd-backup/keys.json | jq -r .accessKeyID)
+    [ "${stored}" = "${s3_key}next" ] || fail "the appliance does not keep the new access key"
     cli "${admin}" etcd-backups take
     cli_says true "Taken: " "no snapshot was taken with the new access key"
     cli "${admin}" etcd-backups key -f "${care}/snapshot.key" --passphrase-file /root/e2e-passphrase
@@ -147,5 +151,32 @@ else
     until_true 120 "the interface with its management cluster again" answers
     sign_in "${work}/admin.jar" "${admin}"
     expect 200 "the ClusterClasses after that" request "${work}/admin.jar" "${ui}/api/classes"
+
+    step "an older state's settings refused, taken over, then applied with one namespace more"
+    cli "${admin}" settings get --output json
+    cli_says true '"extraClusterNamespaces"' "the settings were not printed"
+    pct exec "${ctid}" -- kubehenge appliance settings get --output json > "${work}/saved.json"
+    jq '.extraClusterNamespaces += ["e2e-settings"]' "${work}/saved.json" > "${work}/edited.json"
+    pct push "${ctid}" "${work}/edited.json" "${care}/settings.json"
+    # What a snapshot rollback or an older backup of the appliance holds: an earlier apply's number.
+    pct exec "${ctid}" -- sh -c 'echo "{\"generation\":0}" > /var/lib/kubehenge/management/lease.json'
+    apply_settings() {
+        cli "${admin}" settings apply -f "${care}/settings.json" --passphrase-file /root/e2e-passphrase
+    }
+    apply_settings
+    cli_says false "as after a snapshot rollback" "an older state was applied over a newer one"
+    cli "${admin}" take-over --passphrase-file /root/e2e-passphrase
+    cli_says false "Give --overwrite" "a take-over went ahead unconfirmed"
+    cli "${admin}" take-over --overwrite --passphrase-file /root/e2e-passphrase
+    cli_says true "Taken over" "the state was not taken over"
+    apply_settings
+    cli_says true "Applied the settings" "the settings were not applied after the take-over"
+    mapi GET /api/v1/namespaces/e2e-settings
+    # namespace_offered: whether the interface offers the namespace the settings added.
+    namespace_offered() {
+        expect 200 "the session" request "${work}/admin.jar" "${ui}/api/session"
+        jq -e '.namespaces | index("e2e-settings")' "${work}/body" > /dev/null
+    }
+    until_true 180 "the interface offering the new namespace" namespace_offered
     pct exec "${ctid}" -- rm -rf "${care}"
 fi

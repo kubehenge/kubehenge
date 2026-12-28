@@ -186,6 +186,11 @@ case ${part} in
     machines) restores_etcd=false replaces_machines=true ;;
     *) restores_etcd=true replaces_machines=false ;;
 esac
+# The k3s machines part also takes its cluster's whole life through the command.
+by_command=false
+if [ "${part}" = machines ] && [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
+    by_command=true
+fi
 # on <add-on>: whether this run switches the add-on on.
 on() {
     case " ${addons} " in
@@ -488,6 +493,22 @@ cluster_network() {
     fi
 }
 
+# serve_interface: the interface as the appliance runs it, on the interface's own account, and the
+# CLI acting through it as the test's Proxmox VE API token.
+serve_interface() {
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
+        -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${work}/interface.crt" 2> /dev/null
+    KUBECONFIG=${creator_config} "${kubehenge}" serve --listen 127.0.0.1:18443 \
+        --tls-cert "${work}/interface.crt" --tls-key "${work}/interface.key" > "${work}/interface.log" 2>&1 &
+    interface_pid=$!
+    export KUBEHENGE_LOGIN_FILE="${work}/login.json"
+    until_true 60 "kubehenge login to the interface, with the token" logged_in
+}
+logged_in() { "${kubehenge}" login https://127.0.0.1:18443 --ca "${work}/interface.crt" > /dev/null; }
+kh_all() { "${kubehenge}" cluster "$@"; }
+# -n goes last: only the commands that find one cluster by its name take it, never list.
+kh() { kh_all "$@" -n "${ns}"; }
+
 step "create ${ns}/${name} from ${class} at ${version}"
 # creator: kubectl as whoever creates the cluster, the interface's account in one of its namespaces.
 if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
@@ -495,7 +516,7 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
         jq -e --arg n "${ns}" 'index($n) > 0' > /dev/null || fail "the interface is not given namespace ${ns}"
     kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "${work}/management-ca.crt"
     management_server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
-    interface_token=$(kubectl -n kubehenge-system create token kubehenge-interface --duration=2h)
+    interface_token=$(kubectl -n kubehenge-system create token kubehenge-interface --duration=4h)
     creator_config="${work}/interface.kubeconfig"
     kubectl --kubeconfig "${creator_config}" config set-cluster management --server="${management_server}" \
         --certificate-authority="${work}/management-ca.crt" --embed-certs > /dev/null
@@ -701,7 +722,12 @@ ${release_mirror}
       - name: upgrades
         value: {mode: "off", nodeImages: false}
 EOF
-creator create -f "${work}/cluster.yaml"
+if [ "${by_command}" = true ]; then
+    serve_interface
+    kh_all create --from "${work}/cluster.yaml" --no-wait
+else
+    creator create -f "${work}/cluster.yaml"
+fi
 # capmox does not come back to a machine whose VM failed to provision, so the wait ends there rather
 # than at its timeout.
 available_or_failed() {
@@ -712,7 +738,17 @@ available_or_failed() {
     fi
     kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=1s > /dev/null 2>&1
 }
-until_true 1200 "cluster ${name} available" available_or_failed
+if [ "${by_command}" = true ]; then
+    # shellcheck disable=SC2310 # the command's status is what is checked.
+    if ! kh wait "${name}" --for ready --timeout 20m; then
+        kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o yaml >&2
+        fail "kubehenge cluster wait did not see ${name} ready"
+    fi
+    kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=1s > /dev/null ||
+        fail "kubehenge cluster wait said ${name} is ready, and it is not available"
+else
+    until_true 1200 "cluster ${name} available" available_or_failed
+fi
 if [ "${distribution}" != k3s ]; then
     # The default surge puts a fifth VM beside the rolling control plane, which fits the runner only
     # with k3s's small workers.
@@ -725,6 +761,20 @@ case ${distribution} in
     rke2) check_release_mirror "${ns}" "${name}" rke2controlplanes ;;
     *) ;;
 esac
+if [ "${by_command}" = true ]; then
+    # shellcheck disable=SC2329 # until_true calls it.
+    healthy() {
+        health_status=0
+        # shellcheck disable=SC2310 # polled; the command's status is the answer.
+        kh health "${name}" > "${work}/health.txt" 2>&1 || health_status=$?
+        # until_true's timeout names what the command said.
+        seen=$(cat "${work}/health.txt")
+        return "${health_status}"
+    }
+    until_true 600 "kubehenge cluster health calling ${name} healthy" healthy
+    # shellcheck disable=SC2310 # the command's status is what is checked.
+    wl wait --for=condition=Ready nodes --all --timeout=1s > /dev/null || fail "${name} is called healthy with a node not ready"
+fi
 
 # A CRD without the field makes the API server drop it, and capmox then picks any ISO storage, which
 # the CI host's single one hides. The module's bootstrap storage is KUBEHENGE_E2E_BOOTSTRAP_STORAGE, local by default.
@@ -4240,17 +4290,7 @@ if [ "${replaces_machines}" = true ]; then
         # through it as the test's Proxmox VE API token: every machine action of a cluster's
         # Machines tab, as kubectl-free automation would take it.
         step "the interface and kubehenge cluster, as a Proxmox VE API token"
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
-            -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${work}/interface.crt" 2> /dev/null
-        KUBECONFIG=${creator_config} "${kubehenge}" serve --listen 127.0.0.1:18443 \
-            --tls-cert "${work}/interface.crt" --tls-key "${work}/interface.key" > "${work}/interface.log" 2>&1 &
-        interface_pid=$!
-        export KUBEHENGE_LOGIN_FILE="${work}/login.json"
-        logged_in() { "${kubehenge}" login https://127.0.0.1:18443 --ca "${work}/interface.crt" > /dev/null; }
-        until_true 60 "kubehenge login to the interface, with the token" logged_in
-        kh_all() { "${kubehenge}" cluster "$@"; }
-        # -n goes last: only the commands that find one cluster by its name take it, never list.
-        kh() { kh_all "$@" -n "${ns}"; }
+        [ -n "${interface_pid}" ] || serve_interface
         listed() { kh_all list -o json | jq -e --arg ns "${ns}" --arg n "${name}" 'any(.[]; .namespace == $ns and .name == $n)' > /dev/null; }
         until_true 120 "the interface listing ${ns}/${name} to the token" listed
         kh kubeconfig "${name}" > "${work}/cli.kubeconfig"
@@ -4316,8 +4356,11 @@ if [ "${replaces_machines}" = true ]; then
         }
         KUBEHENGE_E2E_APPLIANCE_PAGES=false interface_checks
         . "$(dirname "$0")/command-cluster.sh"
-        kill "${interface_pid}" 2> /dev/null || true
-        interface_pid=
+        # The command goes on to upgrade and delete the cluster.
+        if [ "${by_command}" = false ]; then
+            kill "${interface_pid}" 2> /dev/null || true
+            interface_pid=
+        fi
     else
         step "scale workers to 2"
         # The second worker's boot and image pulls take the host's CPUs from the first. Its probes time
@@ -4374,12 +4417,54 @@ if [ "${replaces_machines}" = true ]; then
     agnhost_deployment e2e-drain held pause
     wl -n e2e-drain create poddisruptionbudget held --selector=app=held --min-available=1
     wl -n e2e-drain rollout status deployment/held --timeout=5m
-    # The cluster has one control plane, so kubectl hears from the admission webhook what the
-    # interface's plan says before the same change.
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
+    if [ "${by_command}" = true ]; then
+        # A webhook that fails closed with no backend, for the upgrade's checks to find. Its rules
+        # name an API nothing serves, so no request reaches it.
+        wl -n e2e-drain apply -f - << EOF
+apiVersion: v1
+kind: Service
+metadata: {name: e2e-risky}
+spec:
+  selector: {app: e2e-risky}
+  ports: [{port: 443}]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata: {name: e2e-risky}
+webhooks:
+  - name: risky.e2e.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    clientConfig: {service: {namespace: e2e-drain, name: e2e-risky}}
+    rules: [{apiGroups: [e2e.kubehenge.dev], apiVersions: [v1], operations: [CREATE], resources: [things]}]
+EOF
+        # shellcheck disable=SC2310 # the refusal is what is checked.
+        if refusal=$(kh upgrade "${name}" --version "${upgrade}" 2>&1 < /dev/null); then
+            fail "the upgrade went past its checks without --yes: ${refusal}"
+        fi
+        case ${refusal} in
+            *"webhook e2e-risky fails closed"*"add --yes"*) ;;
+            *) fail "the upgrade was refused for another reason: ${refusal}" ;;
+        esac
+        asked=$(kubectl -n "${ns}" get "cluster/${name}" -o jsonpath='{.spec.topology.version}')
+        [ "${asked}" = "${version}" ] || fail "the refused upgrade left the cluster asking for ${asked}"
+        kh accept-upgrade "${name}" --version "${upgrade}"
+        accepted=$(annotation "cluster/${name}" kubehenge.dev/acknowledged-upgrade-findings)
+        case ${accepted} in
+            *e2e-risky*) ;;
+            *) fail "the cluster does not say the webhook was accepted: ${accepted}" ;;
+        esac
+        webhook_retried kh upgrade "${name}" --version "${upgrade}" --yes --no-wait 2> "${work}/upgrade-warnings"
+        wl -n e2e-drain delete validatingwebhookconfiguration/e2e-risky service/e2e-risky
+    else
+        # The cluster has one control plane, so kubectl hears from the admission webhook what the
+        # interface's plan says before the same change.
+        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
+    fi
     cat "${work}/upgrade-warnings" >&2
     grep -q "Replaces the only control plane" "${work}/upgrade-warnings" ||
-        fail "kubectl was not warned that the upgrade replaces the cluster's only control plane"
+        fail "no warning that the upgrade replaces the cluster's only control plane"
     roll_stalled() {
         kubectl -n "${ns}" get "cluster/${name}" -o json |
             jq -e --arg r "$1" '.status.conditions // [] | any(.type == "ControlPlaneRollStalled" and .status == "True" and .reason == $r)' > /dev/null
@@ -4446,7 +4531,11 @@ if [ "${replaces_machines}" = true ]; then
     until_true 600 "${old_worker} removed once its drain timeout passed" absent kubectl -n "${ns}" get machine "${old_worker}"
     kubelet=${upgrade%%+*}
     until_true 3600 "every node on ${kubelet}" sh -c "KUBECONFIG=${work}/workload kubectl get nodes -o json | jq -e --arg v '${kubelet}' '(.items | length == 2) and (.items | all(.status.nodeInfo.kubeletVersion | startswith(\$v))) and (.items | all(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\")))' >/dev/null"
-    kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
+    if [ "${by_command}" = true ]; then
+        kh wait "${name}" --for upgraded --timeout 20m
+    else
+        kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
+    fi
     wl get nodes -o wide
     wl delete namespace e2e-drain --wait --timeout=5m
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p "[{\"op\":\"remove\",\"path\":\"${drain_path}\"}]"
@@ -4745,8 +4834,13 @@ case "${refusal}" in
     *kubehenge.dev/allow-deletion*) ;;
     *) fail "the unannotated delete failed for another reason: ${refusal}" ;;
 esac
-webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
-creator -n "${ns}" delete "cluster/${name}" --wait=false
+if [ "${by_command}" = true ]; then
+    # The interface lifts the deletion guard itself.
+    webhook_retried kh delete "${name}" --yes --no-wait
+else
+    webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
+    creator -n "${ns}" delete "cluster/${name}" --wait=false
+fi
 # deletion_holds: the deletion's status names the held Machine and the test's finalizer.
 deletion_holds() {
     kubectl -n "${ns}" get "cluster/${name}" -o json | jq -e --arg m "${worker}" --arg h "${hold}" \
@@ -4764,7 +4858,13 @@ if webhook_retried kubectl -n "${ns}" annotate "cluster/${name}" "kubehenge.dev/
     fail "the abandonment was taken with another cluster's name"
 fi
 webhook_retried kubectl -n "${ns}" annotate "cluster/${name}" "kubehenge.dev/abandon-deletion=${name}" > /dev/null
-kubectl -n "${ns}" wait --for=delete "cluster/${name}" --timeout=15m
+if [ "${by_command}" = true ]; then
+    kh wait "${name}" --for deleted --timeout 15m
+    # shellcheck disable=SC2310 # absent's answer is what is checked.
+    absent kubectl -n "${ns}" get cluster "${name}" || fail "kubehenge cluster wait said ${name} is gone, and it is there"
+else
+    kubectl -n "${ns}" wait --for=delete "cluster/${name}" --timeout=15m
+fi
 # Every VM could still be deleted within the grace, so nothing is left behind; the checks below
 # hold the abandoned deletion to that.
 abandoned=$(kubectl -n "${ns}" get events -o json)

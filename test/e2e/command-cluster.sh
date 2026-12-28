@@ -35,20 +35,21 @@ wl -n kube-system logs "${dns_pod}" -c coredns > "${work}/pod.log"
 first_line=$(jq -r '.lines[0]' "${work}/pod-log.json")
 grep -qF -- "${first_line}" "${work}/pod.log" || fail "the interface's log of ${dns_pod} is not the pod's: ${first_line}"
 kh machine boot-log "${name}" "${worker}" --refresh > "${work}/boot-log.txt"
-grep -A1 '^--- ' "${work}/boot-log.txt" | grep -qvE '^(--|could not be read)' ||
+awk '/^--- / { section = 1; next } section && NF && !/^could not be read/ { found = 1 } END { exit !found }' "${work}/boot-log.txt" ||
     fail "kubehenge read nothing of ${worker}'s boot log: $(cat "${work}/boot-log.txt")"
 
 step "silence the cluster and a machine, then replace and keep it, and forget refused for a machine not being deleted"
 "${kubehenge}" silence "${name}" --for 1h -n "${ns}"
 annotation "cluster/${name}" kubehenge.dev/silence > /dev/null || fail "the cluster carries no silence"
 # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
-until_true 60 "every node silenced" health_shows 'all(.nodes.items[]; .silenced != null)'
+until_true 60 "every node silenced" health_shows '(.nodes.items | length > 0) and all(.nodes.items[]; .silenced != null)'
 "${kubehenge}" unsilence "${name}" -n "${ns}"
 unannotated "cluster/${name}" kubehenge.dev/silence || fail "the cluster's silence stays"
 "${kubehenge}" silence "${name}" --machine "${worker}" --for 1h -n "${ns}"
 annotation "machine/${worker}" kubehenge.dev/silence > /dev/null || fail "${worker} carries no silence"
 # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
-until_true 60 "only ${worker} silenced" health_shows --arg m "${worker}" 'all(.nodes.items[]; (.silenced != null) == (.machine == $m))'
+until_true 60 "only ${worker} silenced" health_shows --arg m "${worker}" \
+    'any(.nodes.items[]; .machine == $m) and all(.nodes.items[]; (.silenced != null) == (.machine == $m))'
 "${kubehenge}" unsilence "${name}" --machine "${worker}" -n "${ns}"
 unannotated "machine/${worker}" kubehenge.dev/silence || fail "${worker}'s silence stays"
 # Cluster API leaves a paused machine alone, so the replacement cannot begin before it is taken back.
@@ -100,3 +101,10 @@ for what in 'silence changed' 'machine changed' 'stored credential' 'removed cre
     jq -e --arg u "${token%%=*}" --arg w "${what}" 'any(.entries[]; .user == $u and .what == $w)' "${work}/activity.json" > /dev/null ||
         fail "the cluster's activity does not say that ${token%%=*} did: ${what}"
 done
+
+step "an add-on switched on and off with kubehenge cluster addon"
+kh addon enable "${name}" headlamp
+headlamp_runs() { wl -n headlamp rollout status deployment/headlamp --timeout=1s > /dev/null 2>&1; }
+until_true 600 "Headlamp running in the cluster" headlamp_runs
+kh addon disable "${name}" headlamp
+until_true 600 "Headlamp gone from the cluster" absent wl -n headlamp get deployment/headlamp
