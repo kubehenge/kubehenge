@@ -87,3 +87,33 @@ func TestSetupKeepsASwitchThatASaveLeavesOut(t *testing.T) {
 		t.Error("a save that switches the actions on left them off")
 	}
 }
+
+// Restores saved on by someone else and not running stay saved, and refuse nobody who leaves them out.
+func TestSetupRefusesNoSaveOverRestoresItLeftOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := withManagementCluster(t, h)
+	b := h.browser()
+	b.signIn("admin@pve")
+	save := func(etcdRestore *bool) *httptest.ResponseRecorder {
+		s := *a.SavedSettings()
+		s.EtcdRestore = etcdRestore
+		raw, err := json.Marshal(map[string]any{"settings": s, "passphrase": statePassphrase})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.do("POST", "/api/setup", string(raw))
+	}
+	expect(t, save(new(true)), http.StatusAccepted)
+	jobEnded(t, a)
+	writeManagement(t, a, "applied.json", `{"etcdRestore":false}`)
+	withoutRestoreRight(h)
+
+	expect(t, save(new(true)), http.StatusForbidden)
+	expect(t, save(nil), http.StatusAccepted)
+	jobEnded(t, a)
+	saved, applied := a.SavedSettings().EtcdRestore, a.LastApplied().EtcdRestore
+	if saved == nil || !*saved || applied == nil || *applied {
+		t.Errorf("saved %v, applied %v, want restores still saved on and not started", saved, applied)
+	}
+}
