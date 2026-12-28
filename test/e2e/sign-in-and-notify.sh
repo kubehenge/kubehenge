@@ -153,7 +153,7 @@ cli_says true "Signed out" "signing the token out"
 printf '%s!e2e=wrong\n' "${admin}" > "${work}/token"
 pct push "${ctid}" "${work}/token" /root/e2e-token --perms 0600
 login --token-file /root/e2e-token
-cli_says false "the API token was refused" "signing in with a wrong token secret"
+cli_says false "Proxmox VE refused the API token" "signing in with a wrong token secret"
 pveum user token remove "${admin}" e2e > /dev/null
 pct exec "${ctid}" -- rm /root/e2e-token /root/e2e-ntfy-token
 
