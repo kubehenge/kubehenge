@@ -1,9 +1,11 @@
 #!/bin/sh
 # End-to-end test of a cluster on a Proxmox VE cluster of two nodes, against a running management
-# cluster on the first: a k3s cluster kept to the second node is cloned there from a template on
-# shared storage and comes up across the nodes' common network; kept to the first, every machine
-# replaced moves there, since a placement holds for the VMs created after it; and with the second node down, Kubehenge leaves it out of the cluster's placement,
-# so that the cluster, let onto every node again, keeps to the one online and grows there. With the
+# cluster on the first. A cluster on an SDN VNet that only the second node has is taken there and
+# refused on the first, as a server-side dry run with kubectl. A k3s cluster kept to the second node
+# is cloned there from a template on shared storage and comes up across the nodes' common network;
+# kept to the first, every machine replaced moves there, since a placement holds for the VMs created
+# after it; and with the second node down, Kubehenge leaves it out of the cluster's placement, so
+# that the cluster, let onto every node again, keeps to the one online and grows there. With the
 # second node back, it has that node in its placement again, and nothing of the cluster is left once
 # it is deleted. Its control plane is in Proxmox VE HA throughout.
 #
@@ -15,7 +17,9 @@
 # KUBEHENGE_E2E_PREFIX, KUBEHENGE_E2E_GATEWAY, KUBEHENGE_E2E_DNS; the cluster's node addresses, at
 # least four, and virtual IP: KUBEHENGE_E2E_ADDRESSES, KUBEHENGE_E2E_ENDPOINT. KUBEHENGE_E2E_NODES
 # names the two nodes, the first the management cluster's, and KUBEHENGE_E2E_SHARED_STORAGE a
-# storage both share, holding the k3s template. KUBEHENGE_E2E_VERSION is the k3s version.
+# storage both share, holding the k3s template. KUBEHENGE_E2E_VNET is a VNet in a zone on the second
+# node alone, listed in the management cluster's workload_bridges. KUBEHENGE_E2E_VERSION is the k3s
+# version.
 # KUBEHENGE_E2E_DOWN is a command that takes the second node out of the Proxmox VE cluster, the
 # first keeping quorum on its own, and KUBEHENGE_E2E_UP one that brings it back: a cluster is
 # deleted only with every node online, where node-local volumes of its may be left.
@@ -29,7 +33,7 @@ set -eu
 : "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}"
 : "${KUBEHENGE_E2E_BRIDGE:?}" "${KUBEHENGE_E2E_PREFIX:?}" "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
 : "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_VERSION:?}"
-: "${KUBEHENGE_E2E_NODES:?}" "${KUBEHENGE_E2E_SHARED_STORAGE:?}" "${KUBEHENGE_E2E_DOWN:?}" "${KUBEHENGE_E2E_UP:?}"
+: "${KUBEHENGE_E2E_VNET:?}" "${KUBEHENGE_E2E_NODES:?}" "${KUBEHENGE_E2E_SHARED_STORAGE:?}" "${KUBEHENGE_E2E_DOWN:?}" "${KUBEHENGE_E2E_UP:?}"
 : "${KUBEHENGE_E2E_API_DOWN:?}" "${KUBEHENGE_E2E_API_UP:?}" "${KUBEHENGE_E2E_API_FALLBACK_URL:?}"
 
 # shellcheck source=common.sh
@@ -39,6 +43,7 @@ first=${KUBEHENGE_E2E_NODES%%,*}
 second=${KUBEHENGE_E2E_NODES#*,}
 [ -n "${first}" ] && [ -n "${second}" ] && [ "${first}" != "${second}" ] && [ "${second#*,}" = "${second}" ] ||
     fail "KUBEHENGE_E2E_NODES names two nodes, not ${KUBEHENGE_E2E_NODES}"
+vnet=${KUBEHENGE_E2E_VNET}
 
 work=$(mktemp -d)
 ns=e2e-nodes-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
@@ -137,11 +142,11 @@ allow() {
 control_plane_mib=4096
 join_mib=$((control_plane_mib + control_plane_mib / 10))
 
-step "a k3s cluster kept to ${second}, cloned there from ${KUBEHENGE_E2E_SHARED_STORAGE}"
-kubectl create namespace "${ns}"
 addresses=$(json_list "${KUBEHENGE_E2E_ADDRESSES}")
 dns_servers=$(json_list "${KUBEHENGE_E2E_DNS}")
-kubectl apply -f - << EOF
+# cluster_manifest <bridge or VNet> <node>: the cluster, attached to it and kept to the node.
+cluster_manifest() {
+    cat << EOF
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
 metadata:
@@ -166,7 +171,7 @@ ${own_registry}
         value: ${KUBEHENGE_E2E_ENDPOINT}
       - name: network
         value:
-          bridge: ${KUBEHENGE_E2E_BRIDGE}
+          bridge: $1
           addresses: ${addresses}
           prefix: ${KUBEHENGE_E2E_PREFIX}
           gateway: ${KUBEHENGE_E2E_GATEWAY}
@@ -174,12 +179,28 @@ ${own_registry}
       - name: storage
         value: ${KUBEHENGE_E2E_SHARED_STORAGE}
       - name: allowedNodes
-        value: ["${second}"]
+        value: ["$2"]
       - name: controlPlaneMachine
         value: {cores: ${KUBEHENGE_E2E_CONTROL_PLANE_CORES:-2}, memoryMiB: ${control_plane_mib}}
       - name: workerMachine
         value: {cores: 2, memoryMiB: 1024}
 EOF
+}
+
+step "a cluster on VNet ${vnet}, which ${first} lacks, is taken on ${second} and refused on ${first}"
+kubectl create namespace "${ns}"
+cluster_manifest "${vnet}" "${second}" | kubectl create --dry-run=server -f -
+# shellcheck disable=SC2310 # the refusal is what the test reads.
+if answer=$(cluster_manifest "${vnet}" "${first}" | kubectl create --dry-run=server -f - 2>&1); then
+    fail "a cluster kept to ${first} on VNet ${vnet} was accepted: ${answer}"
+fi
+case "${answer}" in
+    *"VNet ${vnet} is on ${second}, not on the nodes this cluster may use (${first})"*) ;;
+    *) fail "a cluster kept to ${first} on VNet ${vnet} was refused with: ${answer}" ;;
+esac
+
+step "a k3s cluster kept to ${second}, cloned there from ${KUBEHENGE_E2E_SHARED_STORAGE}"
+cluster_manifest "${KUBEHENGE_E2E_BRIDGE}" "${second}" | kubectl apply -f -
 kubectl -n "${ns}" wait --for=condition=Available cluster/nodes --timeout=40m
 kubectl -n "${ns}" get secret nodes-kubeconfig -o jsonpath='{.data.value}' | base64 -d > "${work}/nodes"
 until_true 600 "every machine on ${second}" all_on "${second}"

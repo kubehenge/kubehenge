@@ -101,6 +101,7 @@ esac
 repo=$(readlink -f "$(dirname "$0")/../../..")
 # shellcheck source=/dev/null
 . "${work}/env"
+[ "${test}" != two-nodes ] || export KUBEHENGE_E2E_VNET=khvnet
 if [ "${test}" = two-nodes ] || [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     sh "${repo}/test/e2e/ci/second-node.sh" "${work}"
     # shellcheck source=/dev/null
