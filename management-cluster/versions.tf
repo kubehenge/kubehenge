@@ -24,7 +24,7 @@ locals {
   # The tested set. Raising one of these upgrades that component on the next apply.
   tested_versions = {
     # renovate: datasource=github-releases depName=siderolabs/talos
-    talos = "v1.14.8"
+    talos = "v1.14.9"
     # renovate: datasource=github-releases depName=kubernetes/kubernetes
     kubernetes = "v1.37.4"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api
@@ -34,7 +34,7 @@ locals {
     # renovate: datasource=github-releases depName=rancher/cluster-api-provider-rke2
     rke2 = "v0.27.4"
     # renovate: datasource=github-releases depName=k3s-io/cluster-api-k3s
-    k3s = "v0.5.1"
+    k3s = "v0.6.0"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api-ipam-provider-in-cluster
     ipam_in_cluster = "v1.1.1"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api-addon-provider-helm
@@ -109,11 +109,11 @@ locals {
     # renovate: datasource=github-release-attachments depName=rancher/cluster-api-provider-rke2
     "rancher/cluster-api-provider-rke2/releases/download/v0.27.4/control-plane-components.yaml" = "e9886366036adc66a4ddb84b0b40724e256769d42de445e7359ad0bc4607abf7"
     # renovate: datasource=github-release-attachments depName=k3s-io/cluster-api-k3s
-    "k3s-io/cluster-api-k3s/releases/download/v0.5.1/metadata.yaml" = "c53705b9d79ab9fc70c95b19cd4104bc07a65305e4c8f752ca42153c84225cb6"
+    "k3s-io/cluster-api-k3s/releases/download/v0.6.0/metadata.yaml" = "d38c1c15c445dc22b67b8ff035eea69372d124e3ea2131039d68ce7f67276eef"
     # renovate: datasource=github-release-attachments depName=k3s-io/cluster-api-k3s
-    "k3s-io/cluster-api-k3s/releases/download/v0.5.1/bootstrap-components.yaml" = "10dd7028c7ceb4a4e82ceba015a0720f1aec1801686aba3856220a7324e84aed"
+    "k3s-io/cluster-api-k3s/releases/download/v0.6.0/bootstrap-components.yaml" = "1c01bc9e2387e21bf36ed7009c2ec17833a3df3afa81f79658fa03f8388ed702"
     # renovate: datasource=github-release-attachments depName=k3s-io/cluster-api-k3s
-    "k3s-io/cluster-api-k3s/releases/download/v0.5.1/control-plane-components.yaml" = "0bc90f349c46f3c11f8451082d4433f8b71c0569eb21d4f1a7923725b09549e9"
+    "k3s-io/cluster-api-k3s/releases/download/v0.6.0/control-plane-components.yaml" = "6f5663334c8aeb4c6bf89b9b4290f8c6fa2c038268a47e9f13a99336c8783624"
     # renovate: datasource=github-release-attachments depName=ionos-cloud/cluster-api-provider-proxmox
     "ionos-cloud/cluster-api-provider-proxmox/releases/download/v0.9.2/metadata.yaml" = "df2916a79503ac053f6a9866a8de025e780e24d6d472f00f59f84898b5a1c572"
     # renovate: datasource=github-release-attachments depName=ionos-cloud/cluster-api-provider-proxmox
@@ -147,13 +147,13 @@ locals {
     # renovate: datasource=docker depName=ghcr.io/rancher/cluster-api-provider-rke2-bootstrap
     "BootstrapProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-bootstrap:v0.27.4@sha256:2d3e972dfa253f48a759c40d2fc5e6597c8d7d1ace77c40f73995cc5f1299dd9"
     # renovate: datasource=docker depName=ghcr.io/k3s-io/cluster-api-k3s/bootstrap-controller
-    "BootstrapProvider/k3s" = "ghcr.io/k3s-io/cluster-api-k3s/bootstrap-controller:v0.5.1@sha256:6d561d932221751c6e714f87c062ac370dea4e3779be0759634d7c7fcfd29e34"
+    "BootstrapProvider/k3s" = "ghcr.io/k3s-io/cluster-api-k3s/bootstrap-controller:v0.6.0@sha256:1f492155aefaf13285ac86ae9e899b5cf0f1c378fc892383d6910a63f7679279"
     # renovate: datasource=docker depName=registry.k8s.io/cluster-api/kubeadm-control-plane-controller
     "ControlPlaneProvider/kubeadm" = "registry.k8s.io/cluster-api/kubeadm-control-plane-controller:v1.15.1@sha256:84959598f053d479789d7c3b21ce3f16d8bd1730c4f74f5a8289bfba73cc43e2"
     # renovate: datasource=docker depName=ghcr.io/rancher/cluster-api-provider-rke2-controlplane
     "ControlPlaneProvider/rke2" = "ghcr.io/rancher/cluster-api-provider-rke2-controlplane:v0.27.4@sha256:394615b689481220389b5068d8ccc86bca0106a09dfe655be3ad7bc5d0e8c66d"
     # renovate: datasource=docker depName=ghcr.io/k3s-io/cluster-api-k3s/controlplane-controller
-    "ControlPlaneProvider/k3s" = "ghcr.io/k3s-io/cluster-api-k3s/controlplane-controller:v0.5.1@sha256:181196bce741cfb1ed212860df5ebced152454602e0863f456dfacfe5f22b3aa"
+    "ControlPlaneProvider/k3s" = "ghcr.io/k3s-io/cluster-api-k3s/controlplane-controller:v0.6.0@sha256:97e92c897f2fc3e74919eb40ea1bca8c52126de9cfb4421f13d711ed5d4d733e"
     # renovate: datasource=docker depName=ghcr.io/ionos-cloud/cluster-api-provider-proxmox
     "InfrastructureProvider/proxmox" = "ghcr.io/ionos-cloud/cluster-api-provider-proxmox:v0.9.2@sha256:682df819bb9a3b42eb12b784e47a29044555cc4d98178c71e220d97a84183252"
     # renovate: datasource=docker depName=registry.k8s.io/capi-ipam-ic/cluster-api-ipam-in-cluster-controller
