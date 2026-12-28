@@ -119,7 +119,7 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
    - With the settings' `headlampActions` it offers the Helm app catalog and the Prometheus charts it ships.
    - It refuses a chart from a path on the appliance, a Helm repository over HTTP and a port forward.
 7. Log out of a cluster in it as its frontend does, which clears the token cookie, then open the cluster again from the interface's link. The logout is refused to those who do not see the cluster and to a request from another origin or none.
-8. Back the management cluster's etcd up into an S3 store served on the node, refused to a user without privileges and, once a passphrase is required, to a wrong one. A scheduled snapshot and one asked for are stored encrypted and listed.
+8. Back the management cluster's etcd up into an S3 store served on the node, refused to a user without privileges and, once a passphrase is required, to a wrong one. A scheduled snapshot and one asked for are stored encrypted and listed. The spec of a paused cluster is written there with its Secrets sealed. It reads as the interface's download does and gives a deleted Secret back.
 9. Restore the newer snapshot from the appliance's shell with `kubehenge appliance`, which refuses a wrong passphrase as the interface does. A Secret made since is gone and the ClusterClasses are there.
 10. Show the backups, list and take a snapshot and show the upgrades with `kubehenge appliance`. A user without privileges is refused in the interface's words.
 11. Switch automatic upgrades of the management cluster on, refused with a wrong passphrase, which makes their Proxmox VE user. Switch them off, which removes it, then on again.
@@ -294,6 +294,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - An object made after the restore has a resource version past 1,000,000,000, as etcd's revision moved on.
    - Beside it the store holds only the snapshot the restore took first, encrypted and holding the later ConfigMap.
    - On Talos the control-plane machines are the same afterwards, each a voting member of the restored etcd again.
+   - In the `etcd` part the bucket has versioning and object lock. A third snapshot prunes the oldest without an error. The pruned one is behind a delete marker, its version reads back and cannot be deleted.
 5. On RKE2 and k3s, switch the distribution's own upload on.
    - The Secret `kubehenge-etcd-s3` in `kube-system` verifies the store's certificate, with the control planes replaced.
    - A snapshot the server takes itself is found in the cluster's `<distribution>-etcd` folder.

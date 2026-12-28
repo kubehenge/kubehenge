@@ -558,11 +558,13 @@ body_has "the credential's download is not on Activity with the administrator" -
     '.entries | any(.what == $w and .user == $u)'
 expect 403 "the appliance's activity for a user without Sys.Audit on /" request "${work}/user.jar" "${ui}/api/activity"
 
-# mapi <method> <path> [merge patch]: the management cluster's API with its admin kubeconfig, the
-# answer in $work/body.
+# mapi <method> <path> [object or merge patch]: the management cluster's API with its admin
+# kubeconfig, the answer in $work/body.
 mapi() {
+    type=application/merge-patch+json
+    [ "$1" != POST ] || type=application/json
     code=$(curl -sS --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" \
-        -o "${work}/body" -w '%{http_code}' -X "$1" -H 'Content-Type: application/merge-patch+json' \
+        -o "${work}/body" -w '%{http_code}' -X "$1" -H "Content-Type: ${type}" \
         ${3:+--data "$3"} "${management_api}$2")
     [ "${code}" -lt 300 ] || fail_with_body "$1 $2 answered ${code}"
 }
@@ -921,6 +923,55 @@ expect 200 "the snapshots in the target" request "${work}/admin.jar" "${backups}
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the target does not list both snapshots" --arg a "${first}" --arg b "${second}" \
     '[.snapshots[].name] == [$b, $a] and (.error // "") == ""'
+
+step "a cluster's spec, written to the backup target with its Secrets sealed and read back"
+# Paused from the start, so no VM is made for it. Its addresses are documentation ones.
+spec_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+spec_secrets=/api/v1/namespaces/clusters/secrets
+spec_clusters=/apis/cluster.x-k8s.io/v1beta2/namespaces/clusters/clusters
+spec_path=${ui}/api/clusters/clusters/e2e-spec
+body=$(jq -n --arg m "${spec_marker}" '{apiVersion: "v1", kind: "Secret", type: "kubehenge.dev/user-credential",
+    metadata: {name: "e2e-spec.backup", labels: {"kubehenge.dev/user-credential": "backup", "kubehenge.dev/credential-cluster": "e2e-spec"}},
+    stringData: {accessKeyID: "e2e", secretAccessKey: $m}}')
+mapi POST "${spec_secrets}" "${body}"
+body=$(jq '{apiVersion: "cluster.x-k8s.io/v1beta2", kind: "Cluster", metadata: {name: "e2e-spec"}, spec: {paused: true, topology: {
+    classRef: {name: "kubehenge-rke2", namespace: "kubehenge-system"}, version: "v1.36.5+rke2r1",
+    controlPlane: {replicas: 1}, variables: [
+        {name: "controlPlaneEndpoint", value: "192.0.2.10"},
+        {name: "storage", value: .workloadDatastores[0]},
+        {name: "network", value: {bridge: .workloadBridges[0], addresses: ["192.0.2.20-192.0.2.29"], prefix: 24,
+            gateway: "192.0.2.1", dnsServers: ["192.0.2.1"]}}]}}}' "${settings}")
+mapi POST "${spec_clusters}" "${body}"
+# spec_stored: whether the target holds the spec as the interface hands it out now, apart from the
+# sealed values, which age encrypts differently each time.
+spec_stored() {
+    # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
+    s3 -o "${work}/spec.yaml" "${s3_endpoint}/kubehenge-e2e/ci/clusters/clusters.e2e-spec/cluster.yaml" 2> /dev/null &&
+        request "${work}/admin.jar" "${spec_path}/spec" &&
+        grep -q '^# Secrets: sealed, 1$' "${work}/spec.yaml" &&
+        [ "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/spec.yaml")" = "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/body")" ]
+}
+until_true 300 "the cluster's spec in the target" spec_stored
+grep -q 'kubehenge.dev/sealed-data:' "${work}/spec.yaml" || fail "the stored spec holds no sealed values"
+encoded=$(printf '%s' "${spec_marker}" | base64)
+grep -r -q -F -e "${spec_marker}" -e "${encoded}" "${work}/s3-data" "${work}/spec.yaml" &&
+    fail "the target holds the Secret's value unencrypted"
+mapi DELETE "${spec_secrets}/e2e-spec.backup"
+body=$(jq -n --rawfile s "${work}/spec.yaml" '{spec: $s}')
+expect 200 "restoring the Secret from the stored spec" post "${work}/admin.jar" "${admin_csrf}" "${spec_path}/secrets" "${body}"
+body_is '.restored == ["e2e-spec.backup"]' "the stored spec did not give the Secret back"
+mapi GET "${spec_secrets}/e2e-spec.backup"
+body_is ".data.secretAccessKey == \"${encoded}\"" "the restored Secret does not hold the value it had"
+mapi PATCH "${spec_clusters}/e2e-spec" '{"metadata":{"annotations":{"kubehenge.dev/allow-deletion":"true"}}}'
+mapi DELETE "${spec_clusters}/e2e-spec"
+# Cluster API ends a deletion only unpaused.
+mapi PATCH "${spec_clusters}/e2e-spec" '{"spec":{"paused":false}}'
+spec_cluster_gone() {
+    request "${work}/admin.jar" "${spec_path}"
+    got=$(cat "${work}/status")
+    [ "${got}" = 404 ]
+}
+until_true 300 "the cluster gone" spec_cluster_gone
 
 step "the management cluster's etcd restored from the appliance"
 # A Secret in the management cluster made after the snapshot, which the restore takes back.

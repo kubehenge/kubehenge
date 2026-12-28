@@ -2129,7 +2129,15 @@ measured "memory with the CNI alone" pod_memory "${work}/workload"
 # after it then runs on a restored cluster.
 if [ "${restores_etcd}" = true ]; then
     step "an S3 store for the backups and etcd snapshots"
-    s3_store "${class_json}"
+    if [ "${part}" = etcd ]; then
+        s3_store "${class_json}" -H 'x-amz-bucket-object-lock-enabled: true'
+        # Object lock turns versioning on. S3 takes a lock's configuration only with its Content-MD5.
+        lock='<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>COMPLIANCE</Mode><Days>1</Days></DefaultRetention></Rule></ObjectLockConfiguration>'
+        s3 -X PUT -H "Content-MD5: $(printf '%s' "${lock}" | openssl md5 -binary | base64)" --data-binary "${lock}" \
+            "${s3_endpoint}/${bucket}?object-lock="
+    else
+        s3_store "${class_json}"
+    fi
     # Where the cluster's backups go in the bucket.
     prefix=$(target_folder "${name}" velero)
     backup_credential "${name}"
@@ -2283,6 +2291,39 @@ if [ "${restores_etcd}" = true ]; then
             [ "${voting}" -eq "${wanted}" ]
         }
         until_true 900 "every control plane a member of the restored etcd" etcd_rejoined
+    fi
+
+    if [ "${part}" = etcd ]; then
+        step "etcd snapshots: the oldest pruned in a bucket whose object lock keeps it"
+        now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        webhook_retried kubectl -n "${ns}" annotate cluster "${name}" --overwrite \
+            "kubehenge.dev/etcd-snapshot-requested={\"by\":\"e2e\",\"at\":\"${now}\"}"
+        until_true 900 "a third etcd snapshot taken" snapshot_taken
+        cluster_json=$(kubectl -n "${ns}" get cluster "${name}" -o json)
+        third_name=$(printf '%s' "${cluster_json}" | jq -r '.metadata.annotations["kubehenge.dev/etcd-snapshot"] | fromjson | .name')
+        printf '%s' "${cluster_json}" |
+            jq -e '.status.conditions[] | select(.type == "EtcdSnapshotSucceeded") | .message | contains("Deleting the oldest failed") | not' > /dev/null ||
+            fail "pruning the locked bucket was reported as failed: ${cluster_json}"
+        keys=$(s3 "${s3_endpoint}/${bucket}?list-type=2&max-keys=1000&prefix=${etcd_prefix}/" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' | sort)
+        expected_keys=$(printf '%s/%s\n' "${etcd_prefix}" "${third_name}" "${etcd_prefix}" "${third_name}.json" \
+            "${etcd_prefix}" "${before_name}" "${etcd_prefix}" "${before_name}.json" | sort)
+        [ "${keys}" = "${expected_keys}" ] || fail "the store's etcd snapshots are not the newest two: ${keys}"
+        # The pruned snapshot is only hidden behind a delete marker: its version reads back and stays.
+        s3 -o "${work}/versions.xml" "${s3_endpoint}/${bucket}?prefix=${etcd_prefix}/${snapshot_name}&versions="
+        version=$(python3 -I -c 'import sys, xml.etree.ElementTree as ET
+found = {}
+for e in ET.parse(sys.argv[1]).getroot():
+    f = {c.tag.split("}")[-1]: c.text for c in e}
+    if f.get("Key") == sys.argv[2]:
+        found[e.tag.split("}")[-1]] = f.get("VersionId")
+print(found["Version"] if "DeleteMarker" in found else "")' "${work}/versions.xml" "${etcd_prefix}/${snapshot_name}")
+        [ -n "${version}" ] || fail "the pruned snapshot has no delete marker: $(cat "${work}/versions.xml")"
+        pruned="${s3_endpoint}/${bucket}/${etcd_prefix}/${snapshot_name}?versionId=${version}"
+        s3 -o "${work}/pruned.db.age" "${pruned}"
+        cmp -s "${work}/snapshot.db.age" "${work}/pruned.db.age" || fail "the pruned snapshot's version is not the one restored"
+        # shellcheck disable=SC2310 # the refusal is what is checked.
+        status=$(s3 -o /dev/null -w '%{http_code}' -X DELETE "${pruned}" || true)
+        [ "${status}" = 403 ] || fail "the store answered ${status} to deleting a locked version"
     fi
 
     step "etcd snapshots: one taken onto the management cluster's backup volume"
