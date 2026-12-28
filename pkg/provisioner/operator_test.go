@@ -366,8 +366,10 @@ func TestWaitForProvidersGivesUpWithoutProgress(t *testing.T) {
 }
 
 func twelveProviders() []client.Object {
-	objs := []client.Object{providerDeployment("capi-system", "capi-controller-manager")}
-	for i := range 12 {
+	const providers = 12
+	objs := make([]client.Object, 0, 2*providers+1)
+	objs = append(objs, providerDeployment("capi-system", "capi-controller-manager"))
+	for i := range providers {
 		p := provider("AddonProvider", "capi-system", fmt.Sprintf("p%02d", i), 1, condition{"ProviderInstalled", metav1.ConditionTrue, 1, ""})
 		objs = append(objs, p, providerCache(p, appliedHash))
 	}
