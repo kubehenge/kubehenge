@@ -66,19 +66,28 @@ func WaitForOperator(ctx context.Context, c client.Client, namespace string, int
 
 // WaitForProviders returns once the Cluster API operator has applied every provider's current
 // spec, each provider's Deployments have rolled out, and none of that has changed for settle. It
+// gives up after stall without one more provider or Deployment becoming ready. It
 // writes what it still waits for to progress whenever that changes. Neither Helm's own wait nor
 // the providers' Ready condition can tell: Helm sees only the provider objects, and Ready mirrors
 // the Deployments' availability, which their old pods keep up until the operator replaces them.
-func WaitForProviders(ctx context.Context, c client.Client, interval, settle time.Duration, progress io.Writer) error {
+func WaitForProviders(ctx context.Context, c client.Client, interval, settle, stall time.Duration, progress io.Writer) error {
 	var (
-		last    []string
-		settled map[string]string
-		since   time.Time
-		nudged  = map[string]time.Time{}
+		last       []string
+		settled    map[string]string
+		since      time.Time
+		nudged     = map[string]time.Time{}
+		ready      = map[string]bool{}
+		progressed = time.Now()
 	)
 	for {
 		nudgeStuck(ctx, c, nudged, progress)
 		pending, applied, err := providersPending(ctx, c)
+		for name := range applied {
+			waits := slices.ContainsFunc(pending, func(why string) bool { return strings.HasPrefix(why, name+": ") })
+			if !waits && !ready[name] {
+				ready[name], progressed = true, time.Now()
+			}
+		}
 		switch {
 		case err != nil:
 			pending, since = []string{err.Error()}, time.Time{}
@@ -97,11 +106,14 @@ func WaitForProviders(ctx context.Context, c client.Client, interval, settle tim
 			_, _ = fmt.Fprintf(progress, "waiting for:\n  %s\n", strings.Join(pending, "\n  "))
 			last = pending
 		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("the Cluster API providers did not all run: %s", strings.Join(last, "; "))
-		case <-time.After(interval):
+		if time.Since(progressed) < stall {
+			select {
+			case <-ctx.Done():
+			case <-time.After(interval):
+				continue
+			}
 		}
+		return fmt.Errorf("the Cluster API providers did not all run: %s", strings.Join(last, "; "))
 	}
 }
 

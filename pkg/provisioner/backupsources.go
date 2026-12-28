@@ -203,8 +203,8 @@ func removeOldSources(ctx context.Context, workload client.Client, sources []bac
 	backups := &unstructured.UnstructuredList{}
 	backups.SetGroupVersionKind(veleroBackupGVK.GroupVersion().WithKind(veleroBackupGVK.Kind + "List"))
 	err := workload.List(ctx, backups, client.InNamespace(VeleroNamespace))
-	if meta.IsNoMatchError(err) {
-		// Velero's chart has not put its resource definitions in yet.
+	if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
+		// No resource definitions, so no backups. A client that saw them before they went answers not found.
 		return nil
 	}
 	if err != nil {

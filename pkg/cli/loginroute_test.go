@@ -25,6 +25,8 @@ type loginRecorder struct {
 	bodys map[string]string
 	list  []map[string]any
 	job   *appliance.JobView
+	// down and unread are the templates the list leaves out.
+	down, unread []map[string]any
 	// running has a started build stay running, and failLists fails that many reads of the list after it.
 	running   bool
 	failLists int
@@ -52,7 +54,7 @@ func (f *loginRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":"bad gateway"}`, http.StatusBadGateway)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"templates": f.list, "job": f.job}) //nolint:errchkjson // the test's own values
+		_ = json.NewEncoder(w).Encode(map[string]any{"templates": f.list, "down": f.down, "unread": f.unread, "job": f.job}) //nolint:errchkjson // the test's own values
 	case "DELETE /api/templates/101", "DELETE /api/release-pins/v1.36.6+rke2r1":
 		w.WriteHeader(http.StatusNoContent)
 	case "POST /api/templates/101/rollout":
@@ -149,6 +151,34 @@ func TestTemplateCommandsGoThroughTheLogin(t *testing.T) {
 		"GET /api/templates"+auth, "POST /api/templates/101/rollout"+auth,
 		"GET /api/templates"+auth, "DELETE /api/templates/101"+auth,
 		"POST /api/templates/refresh"+auth)
+}
+
+func TestTemplateListSaysWhatItLeavesOut(t *testing.T) {
+	t.Parallel()
+	f, url, _ := newLoginRecorder(t)
+	list := func() (string, string) {
+		t.Helper()
+		root := NewRoot()
+		var out, errOut bytes.Buffer
+		root.SetOut(&out)
+		root.SetErr(&errOut)
+		root.SetArgs([]string{"template", "list"})
+		if err := Execute(loggedIn(t, url, loginToken), root); err != nil {
+			t.Fatal(err)
+		}
+		return out.String(), errOut.String()
+	}
+	listed, said := list()
+	if !strings.HasPrefix(listed, "101 pve1 ") || said != "" {
+		t.Errorf("list = %q, said %q", listed, said)
+	}
+	f.down = []map[string]any{{"vmid": 102, "node": "pve2"}}
+	f.unread = []map[string]any{{"vmid": 103, "node": "pve1", "name": "kubehenge-talos"}}
+	out, said := list()
+	want := "Template VM 102 is on node pve2, which is down.\nTemplate kubehenge-talos on node pve1 is unread.\n"
+	if out != listed || said != want {
+		t.Errorf("list = %q, said %q, want %q", out, said, want)
+	}
 }
 
 func TestTemplateCreateGoesThroughTheLoginAndFollowsTheBuild(t *testing.T) {

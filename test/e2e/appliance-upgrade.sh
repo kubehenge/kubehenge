@@ -142,23 +142,43 @@ attention_clear() {
     [ -z "${seen}" ]
 }
 
-# roll_done: whether the workload cluster's control plane has finished rolling: none of the control
-# plane Machines of cp-before is left (the roll may not have started when this is first asked), every
-# control plane Machine up to date and none deleting, and its replicas equal to the ready and the up to date ones.
-# The reads go to the management cluster. What it finds is in seen, which the timeout's failure carries.
+# settled <status>: whether the status has been 0 at every poll for 120 seconds without a break, since a
+# roll may start some seconds after the apply ended. held_since is empty after any other status.
+settled() {
+    if [ "$1" -ne 0 ]; then
+        held_since=
+        return 1
+    fi
+    now=$(date +%s)
+    held_since=${held_since:-${now}}
+    seen="${seen}; settled for $((now - held_since)) s"
+    [ $((now - held_since)) -ge 120 ]
+}
+
+# cp_settled: whether the workload cluster's control plane has been settled for long enough: its
+# replicas equal to the ready and the up to date ones, every control plane Machine up to date and none
+# deleting, and the Cluster's topology reconciled. The reads go to the management cluster. What it
+# finds is in seen, which the timeout's failure carries.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
-roll_done() {
+cp_settled() {
     roll_ns=${cluster_path#/api/clusters/}
     roll_ns=${roll_ns%/*}
-    management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" > "${work}/roll-cluster.json" &&
-        management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},cluster.x-k8s.io%2Fcontrol-plane" > "${work}/roll-machines.json" || return 1
-    seen=$(jq -rs '.[0].status.controlPlane as $c | "control plane \($c.replicas // 0) replicas, \($c.readyReplicas // 0) ready, \($c.upToDateReplicas // 0) up to date; machines " +
-        ([.[1].items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", "))' \
+    if ! { management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/clusters/${cluster_name}" > "${work}/roll-cluster.json" &&
+        management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},cluster.x-k8s.io%2Fcontrol-plane" > "${work}/roll-machines.json"; }; then
+        held_since=
+        return 1
+    fi
+    seen=$(jq -rs '.[0].status as $s | $s.controlPlane as $c | "control plane \($c.replicas // 0) replicas, \($c.readyReplicas // 0) ready, \($c.upToDateReplicas // 0) up to date; machines " +
+        ([.[1].items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", ")) +
+        (if any($s.conditions[]?; .type == "TopologyReconciled" and .status == "True") then "" else "; TopologyReconciled not True" end)' \
         "${work}/roll-cluster.json" "${work}/roll-machines.json")
-    jq -es --rawfile old "${work}/cp-before" '.[0].status.controlPlane as $c | ($old | split("\n")) as $before |
+    status=0
+    jq -es '.[0].status as $s | $s.controlPlane as $c |
         ($c.replicas // 0) > 0 and $c.replicas == $c.readyReplicas and $c.replicas == $c.upToDateReplicas and (.[1].items | length) > 0 and
-        all(.[1].items[]; (.metadata.deletionTimestamp | not) and (.metadata.name as $n | $before | index($n) | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
-        "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null
+        any($s.conditions[]?; .type == "TopologyReconciled" and .status == "True") and
+        all(.[1].items[]; (.metadata.deletionTimestamp | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
+        "${work}/roll-cluster.json" "${work}/roll-machines.json" > /dev/null || status=$?
+    settled "${status}"
 }
 
 # worker_md: the pool's MachineDeployment on the management cluster, found by the labels the topology puts on it.
@@ -180,15 +200,33 @@ pool_pause() {
         "${management_api}/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machinedeployments/${pool_md}"
 }
 
-# worker_rolled: whether none of the worker Machines of wk-before is left and every one now is up to
-# date and not deleting. What it finds is in seen, which the timeout's failure carries.
+# workers_settled: whether the pool has been settled for long enough, as cp_settled asks of the
+# control plane, without the topology.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
-worker_rolled() {
-    management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},!cluster.x-k8s.io%2Fcontrol-plane" > "${work}/roll-workers.json" || return 1
-    seen=$(jq -r '[.items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", ")' "${work}/roll-workers.json")
-    jq -e --rawfile old "${work}/wk-before" '($old | split("\n")) as $before | (.items | length) > 0 and
-        all(.items[]; (.metadata.deletionTimestamp | not) and (.metadata.name as $n | $before | index($n) | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
-        "${work}/roll-workers.json" > /dev/null
+workers_settled() {
+    if ! { worker_md > "${work}/roll-md.json" &&
+        management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},!cluster.x-k8s.io%2Fcontrol-plane" > "${work}/roll-workers.json"; }; then
+        held_since=
+        return 1
+    fi
+    seen=$(jq -rs '.[0].status as $m | "pool \($m.replicas // 0) replicas, \($m.readyReplicas // 0) ready, \($m.upToDateReplicas // 0) up to date; machines " +
+        ([.[1].items[] | "\(.metadata.name)\(if .metadata.deletionTimestamp then " deleting" else "" end)\(if any(.status.conditions[]?; .type == "UpToDate" and .status == "True") then "" else " not up to date" end)"] | join(", "))' \
+        "${work}/roll-md.json" "${work}/roll-workers.json")
+    status=0
+    jq -es '.[0].status as $m |
+        ($m.replicas // 0) > 0 and $m.replicas == $m.readyReplicas and $m.replicas == $m.upToDateReplicas and (.[1].items | length) > 0 and
+        all(.[1].items[]; (.metadata.deletionTimestamp | not) and any(.status.conditions[]?; .type == "UpToDate" and .status == "True"))' \
+        "${work}/roll-md.json" "${work}/roll-workers.json" > /dev/null || status=$?
+    settled "${status}"
+}
+
+# replaced_or_kept <what> <names before> <machines>: says whether the upgrade replaced the machines or
+# kept them, and fails on a mix.
+replaced_or_kept() {
+    outcome=$(jq -r --rawfile old "$2" '($old | split("\n")) as $before |
+        [.items[].metadata.name as $n | $before | index($n) != null] | if all then "kept" elif any then "mixed" else "replaced" end' "$3")
+    [ "${outcome}" != mixed ] || fail "some $1 machines were replaced and some kept: ${seen}"
+    echo "the $1 machines were ${outcome}"
 }
 
 # template_gone <vmid>: whether the template is no longer listed.
@@ -316,13 +354,13 @@ expect 200 "scaling the workers to 2" request "${work}/admin.jar" -X PATCH -H 'C
 until_true 1800 "the second worker ready" workers_ready 2
 export KUBEHENGE_E2E_ACTIVITY=created
 interface_checks
-# Back to one worker before the upgrade rolls the control plane: with two, the roll's extra node
+# Back to one worker before the upgrade, which may roll the control plane: with two, the roll's extra node
 # took the runner's guests past its memory.
 body='{"workerPools": {"'"${pool_name}"'": 1}}'
 expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
 until_true 1800 "the cluster back to one worker" workers_ready 1
 
-step "the cluster's worker pool replaces its machine in place during the roll"
+step "the cluster's worker pool replaces its machine in place during a roll"
 # The default surge puts a fifth guest beside the rolling control plane, which does not fit the runner.
 # It is set on the Cluster's topology, which the topology controller turns into the MachineDeployment's.
 management_credentials
@@ -344,7 +382,7 @@ management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?la
     jq -r '.items[].metadata.name' > "${work}/wk-before"
 [ -s "${work}/wk-before" ] || fail "the cluster has no worker Machine"
 # The new worker booting beside the rolling control plane is the memory peak, so the pool
-# waits until the control plane has rolled.
+# waits until the control plane has settled.
 # shellcheck disable=SC2310 # a failed read fails the test
 pool_md=$(worker_md | jq -r '.metadata.name') || fail "the pool's MachineDeployment is not there"
 pool_paused=1
@@ -375,21 +413,25 @@ backups_vm_ok=$(list '.protection == 1 and ([keys[] | select(test("^net[0-9]+$")
     "/nodes/${backups_vm% *}/qemu/${backups_vm#* }/config")
 [ "${backups_vm_ok}" = true ] || fail "the backup volume's VM is unprotected or has a network card"
 management_credentials
-# This release's templates roll the cluster's control plane, which ends with its old node going away,
-# and the logs of that departure are not findings. The roll took about 6 minutes on a loaded runner,
-# longer than the interface checks wait for every cluster to be healthy, so it ends first.
-step "the cluster's control plane has finished rolling onto this release's templates"
-until_true 900 "the control plane of ${cluster_name} to finish rolling" roll_done
+# A release that changes the control plane's machine template rolls it, which ends with its old node
+# going away, and the logs of that departure are not findings. A roll took about 6 minutes on a loaded
+# runner, longer than the interface checks wait for every cluster to be healthy, so it ends first.
+step "the cluster's control plane has settled, its machines replaced or kept"
+held_since=
+until_true 900 "the control plane of ${cluster_name} to settle" cp_settled
+replaced_or_kept "control plane" "${work}/cp-before" "${work}/roll-machines.json"
 # shellcheck disable=SC2310 # a failed read fails the test
-worker_roll_in_place || fail "the topology reverted the worker rollout during the roll"
-step "the worker pool rolls onto this release's templates"
+worker_roll_in_place || fail "the topology reverted the worker rollout"
+step "the worker pool has settled, its machines replaced or kept"
 # shellcheck disable=SC2310 # a failed patch fails the test
 pool_pause false || fail "resuming the worker pool failed"
 pool_paused=
-until_true 900 "the worker of ${cluster_name} to finish rolling" worker_rolled
-# The old node's pods outlive it until the garbage collector removes them, and show as not ready or
+held_since=
+until_true 900 "the worker pool of ${cluster_name} to settle" workers_settled
+replaced_or_kept worker "${work}/wk-before" "${work}/roll-workers.json"
+# A replaced node's pods outlive it until the garbage collector removes them, and show as not ready or
 # Failed meanwhile, so the checks start once the Needs-attention list has emptied.
-step "the old node's pods have left the Needs-attention list"
+step "the Needs-attention list is empty"
 until_true 300 "the Needs-attention list to empty" attention_clear
 interface_checks
 until_true 600 "every node of the management cluster Ready" nodes_ready
