@@ -204,7 +204,7 @@ function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefine
     found.push({
       key: "specs",
       severity: "error",
-      title: `Specs not backed up: ${h.specsUnstored.clusters.join(", ")}`,
+      title: `Specs not stored: ${h.specsUnstored.clusters.join(", ")}`,
       detail: h.specsUnstored.reason,
       remedy: "Check the backup target under Backups.",
     });
