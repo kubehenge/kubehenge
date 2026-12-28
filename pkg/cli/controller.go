@@ -988,6 +988,7 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 	talosPins := provisioner.DefaultReleasePins().Talos()
 	upgrader := &provisioner.Upgrader{
 		Client:         mgr.GetClient(),
+		Reader:         mgr.GetAPIReader(),
 		ClassNamespace: o.r.ClassNamespace,
 		Releases: &provisioner.ChannelServer{
 			HTTP:    &http.Client{Timeout: time.Minute},
