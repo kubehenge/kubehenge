@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
 
 import { api } from "./api";
 import { Submit } from "./blocked";
@@ -18,6 +18,39 @@ export interface CredentialKey {
   address?: boolean;
   /** Shown under the field while it is typed in. */
   hint?: string;
+  /** A tick box instead of a field, "true" when ticked, with what ticking it risks. */
+  tick?: { warning: string };
+}
+
+/** Tick is a value that is ticked rather than typed, with what ticking it risks beside it. */
+export function Tick({
+  label,
+  warning,
+  value,
+  onChange,
+}: {
+  label: string;
+  warning: string;
+  value: string | undefined;
+  onChange: (v: string) => void;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={value === "true"}
+          aria-describedby={id}
+          onChange={(e) => onChange(e.target.checked ? "true" : "")}
+        />{" "}
+        {label}
+      </label>
+      <p className="hint" id={id}>
+        {warning}
+      </p>
+    </>
+  );
 }
 
 const opened = (open: boolean | undefined): Record<string, string> | undefined => (open === true ? {} : undefined);
@@ -247,28 +280,38 @@ function StoredCredentialField({
       {stored?.set === true && status}
       {values !== undefined && (
         <>
-          {keys.map((k) => (
-            <Field
-              key={k.key}
-              label={k.label}
-              hint={k.hint}
-              error={
-                k.address === true && filled(values[k.key]) && !isAddress(values[k.key] ?? "")
-                  ? "Enter an http or https address"
-                  : undefined
-              }
-            >
-              {(id) => (
-                <ValueInput
-                  id={id}
-                  plain={k.plain === true}
-                  value={values[k.key] ?? ""}
-                  onChange={(v) => setValues({ ...values, [k.key]: v })}
-                  onKeyDown={onKeyDown}
-                />
-              )}
-            </Field>
-          ))}
+          {keys.map((k) =>
+            k.tick === undefined ? (
+              <Field
+                key={k.key}
+                label={k.label}
+                hint={k.hint}
+                error={
+                  k.address === true && filled(values[k.key]) && !isAddress(values[k.key] ?? "")
+                    ? "Enter an http or https address"
+                    : undefined
+                }
+              >
+                {(id) => (
+                  <ValueInput
+                    id={id}
+                    plain={k.plain === true}
+                    value={values[k.key] ?? ""}
+                    onChange={(v) => setValues({ ...values, [k.key]: v })}
+                    onKeyDown={onKeyDown}
+                  />
+                )}
+              </Field>
+            ) : (
+              <Tick
+                key={k.key}
+                label={k.label}
+                warning={k.tick.warning}
+                value={values[k.key]}
+                onChange={(v) => setValues({ ...values, [k.key]: v })}
+              />
+            ),
+          )}
           <div className="actions">
             <button type="button" onClick={cancel}>
               Cancel

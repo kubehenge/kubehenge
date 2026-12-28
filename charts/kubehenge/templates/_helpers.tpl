@@ -1488,8 +1488,8 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           type: array
           maxItems: 64
           description: >-
-            Groups of the cluster's first OIDC provider that administer Argo CD; nobody else has
-            any rights in it. Flux's web interface acts as the signed-in user, with the cluster's
+            Groups of the cluster's first OIDC provider that administer Argo CD; its other users
+            have no rights in it. Flux's web interface acts as the signed-in user, with the cluster's
             own RBAC.
           items:
             type: string
@@ -1501,7 +1501,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           description: >-
             How the web interface signs in through the cluster's first OIDC provider: as that
             provider's client unless clientID names another, without a client secret, using PKCE,
-            unless one is given. Argo CD's local admin stays disabled.
+            unless one is given. Argo CD's local admin is on only while the cluster has no provider.
           properties:
             clientID:
               type: string

@@ -69,6 +69,13 @@ func Parse(purpose string, values map[string][]byte, client *http.Client) (Targe
 				e.To = append(e.To, to)
 			}
 		}
+		switch value("unencrypted") {
+		case "", "false":
+		case "true":
+			e.Unencrypted = true
+		default:
+			return nil, errors.New("unencrypted must be true or false")
+		}
 		if err := CheckEmail(e); err != nil {
 			return nil, err
 		}

@@ -1916,7 +1916,7 @@
               "description": "GitOps: Argo CD or Flux keeps the cluster in step with a directory of a Git repository, applying what it holds and removing what goes from it. Switching it off, or to the other engine, removes the engine and leaves what it deployed running.",
               "properties": {
                 "admins": {
-                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; nobody else has any rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
+                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; its other users have no rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
@@ -2022,7 +2022,7 @@
                   ]
                 },
                 "signIn": {
-                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin stays disabled.",
+                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin is on only while the cluster has no provider.",
                   "properties": {
                     "clientID": {
                       "maxLength": 256,
@@ -4965,7 +4965,7 @@
               "description": "GitOps: Argo CD or Flux keeps the cluster in step with a directory of a Git repository, applying what it holds and removing what goes from it. Switching it off, or to the other engine, removes the engine and leaves what it deployed running.",
               "properties": {
                 "admins": {
-                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; nobody else has any rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
+                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; its other users have no rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
@@ -5071,7 +5071,7 @@
                   ]
                 },
                 "signIn": {
-                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin stays disabled.",
+                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin is on only while the cluster has no provider.",
                   "properties": {
                     "clientID": {
                       "maxLength": 256,
@@ -8023,7 +8023,7 @@
               "description": "GitOps: Argo CD or Flux keeps the cluster in step with a directory of a Git repository, applying what it holds and removing what goes from it. Switching it off, or to the other engine, removes the engine and leaves what it deployed running.",
               "properties": {
                 "admins": {
-                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; nobody else has any rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
+                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; its other users have no rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
@@ -8129,7 +8129,7 @@
                   ]
                 },
                 "signIn": {
-                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin stays disabled.",
+                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin is on only while the cluster has no provider.",
                   "properties": {
                     "clientID": {
                       "maxLength": 256,
@@ -11036,7 +11036,7 @@
               "description": "GitOps: Argo CD or Flux keeps the cluster in step with a directory of a Git repository, applying what it holds and removing what goes from it. Switching it off, or to the other engine, removes the engine and leaves what it deployed running.",
               "properties": {
                 "admins": {
-                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; nobody else has any rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
+                  "description": "Groups of the cluster's first OIDC provider that administer Argo CD; its other users have no rights in it. Flux's web interface acts as the signed-in user, with the cluster's own RBAC.",
                   "items": {
                     "maxLength": 256,
                     "minLength": 1,
@@ -11142,7 +11142,7 @@
                   ]
                 },
                 "signIn": {
-                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin stays disabled.",
+                  "description": "How the web interface signs in through the cluster's first OIDC provider: as that provider's client unless clientID names another, without a client secret, using PKCE, unless one is given. Argo CD's local admin is on only while the cluster has no provider.",
                   "properties": {
                     "clientID": {
                       "maxLength": 256,

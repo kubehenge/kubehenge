@@ -60,7 +60,7 @@ func (s *Server) upgradeBlockers(ctx context.Context, c *clusterv1.Cluster, vers
 		blockers = append(blockers, blocker)
 	}
 	if ptr.Deref(c.Spec.Paused, false) {
-		blockers = append(blockers, "The cluster is paused, so nothing upgrades. Resume it first")
+		blockers = append(blockers, "The cluster is paused, so nothing upgrades until it is resumed")
 	}
 	return blockers
 }

@@ -76,6 +76,8 @@ Another hook (`kubehenge wait providers`) holds the release until the providers 
 - Every provider Deployment has rolled out.
 - All of that holds for 30 seconds with the same Deployments. Right after an install, the operator can install a provider again from a stale read and recreate its Deployments.
 
+It gives up after ten minutes in which no further provider or Deployment became ready, and after half an hour at the latest. Its Job's deadline and Helm's timeout are longer, so the hook's own words reach the run's log.
+
 Each provider's probes allow 5 s. Its liveness probe tolerates six misses. The k3s providers have no probes. On a busy host, upstream's 1 s probe restarts Cluster API's only replica. Its webhooks then refuse every change.
 
 #### Provider images built by Kubehenge
@@ -809,10 +811,10 @@ Without them the controller reads the host's keys on first use, one of each type
 
 #### The engines' web interfaces
 
-**Argo CD's interface** signs in through the cluster's first OIDC provider, as its client or `signIn.clientID`.
+**Argo CD's interface** signs in through the cluster's first OIDC provider, as its client or `signIn.clientID`. Without a provider it signs in its local `admin`, with the password Argo CD generates into the Secret `argocd-initial-admin-secret` in `argocd`.
 
 - The client is a public one with PKCE. With `signIn.clientSecret` it is confidential, its secret the `oidc-client` credential or the owner's own Secret.
-- Its local admin and web terminal are off, and Dex and notifications are not installed. Only the provider's groups in `admins` have rights in it.
+- Its web terminal is off, and Dex and notifications are not installed. With a provider the local admin is off too, and of the provider's users only those in the `admins` groups have rights.
 - `hostname` serves it through the cluster's ingress controller. Without one, `kubectl -n argocd port-forward svc/argocd-server 8080:80` reaches it.
 
 **Flux's web interface** (`ui: true`) is the Flux Operator's, off by default. At `hostname` it shows every Flux object and the workloads they deployed, which those signed in may reconcile, suspend and resume.

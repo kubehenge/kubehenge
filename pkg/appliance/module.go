@@ -197,6 +197,13 @@ func (a *Appliance) explainApply(ctx context.Context, j *Job, env []string, s *S
 	if reason != "" && strings.Contains(err.Error(), "BackoffLimitExceeded") {
 		err = fmt.Errorf("%w. The hook said: %s", err, reason)
 	}
+	// A Job past its deadline has lost its pod, and the hook's words with it.
+	if strings.Contains(err.Error(), "failed: DeadlineExceeded") {
+		if reason != "" {
+			err = fmt.Errorf("%w. Last seen: %s", err, reason)
+		}
+		err = fmt.Errorf("%w. The wait ran out of time, so apply again", err)
+	}
 	a.explainBlockedNetwork(ctx, j, s, ticket, err)
 	return a.explainCertificates(ctx, j, env, s, err)
 }

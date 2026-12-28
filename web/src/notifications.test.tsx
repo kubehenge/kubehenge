@@ -79,6 +79,32 @@ describe("notifications", () => {
     expect(within(screen.getByRole("group", { name: "Webhook" })).getByText("Sent 1m ago")).toBeInTheDocument();
   });
 
+  it("stores a mail server's tick for no encryption, with its warning beside it", async () => {
+    const calls = fakeServer({
+      "GET /api/credentials/notify-webhook": unset("notify-webhook"),
+      "GET /api/credentials/notify-ntfy": unset("notify-ntfy"),
+      "GET /api/credentials/notify-email": unset("notify-email"),
+      "PUT /api/credentials/notify-email": stored("notify-email"),
+      "GET /api/notifications": { body: [] },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<Notifications />);
+
+    await user.selectOptions(await screen.findByLabelText("Target type"), "Email");
+    await user.click(screen.getByRole("button", { name: "Add target" }));
+    const email = screen.getByRole("group", { name: "Email" });
+    const tick = within(email).getByRole("checkbox", { name: "Allow unencrypted" });
+    expect(tick).not.toBeChecked();
+    expect(tick).toHaveAccessibleDescription(/can be read on the network/u);
+    await user.type(within(email).getByLabelText("SMTP server (host:port)"), "mail:25");
+    await user.type(within(email).getByLabelText("From"), "a@x.example");
+    await user.type(within(email).getByLabelText("To"), "b@x.example");
+    await user.click(tick);
+    await user.click(within(email).getByRole("button", { name: "Save" }));
+    await expect(within(email).findByText("Set")).resolves.toBeInTheDocument();
+    expect(calls.at(-1)).toMatchObject({ body: { values: { unencrypted: "true" } } });
+  });
+
   it("offers no test while no target is set", async () => {
     fakeServer({
       "GET /api/credentials/notify-webhook": unset("notify-webhook"),

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -21,6 +21,25 @@ const choice = (over: Partial<GitOpsChoice>): GitOpsChoice => ({
   url: repo,
   ...over,
 });
+
+async function saysWhere(variables: Record<string, unknown>, kubeconfig: boolean): Promise<number> {
+  window.history.replaceState(null, "", "/clusters/clusters/web/options");
+  fakeServer({
+    "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+    "GET /api/clusters/clusters/web": {
+      body: {
+        ...cluster,
+        variables: { gitops: { enabled: true, repository: { url: repo } }, ...variables },
+        allowed: { change: true, kubeconfig },
+      },
+    },
+  });
+  render(<App />);
+  await userEvent.setup({ delay: null }).click(await screen.findByRole("button", { name: "Edit GitOps" }));
+  const found = within(screen.getByRole("dialog", { name: "Edit GitOps" })).queryAllByText("Sign in as admin").length;
+  cleanup();
+  return found;
+}
 
 describe("the GitOps settings", () => {
   it("write the variable the class takes, and read it back", () => {
@@ -377,6 +396,14 @@ describe("a cluster's GitOps options", () => {
     await user.type(within(dialog).getByLabelText("URL"), "ssh://git@git.example.org/other.git");
     expect(within(dialog).queryByLabelText("Deploy key")).not.toBeInTheDocument();
     expect(within(dialog).getByText("Deploy key shown here once saved")).toBeInTheDocument();
+  });
+
+  it("say where Argo CD's admin password is, without a provider and to kubeconfig holders only", async () => {
+    await expect(saysWhere({}, true)).resolves.toBe(1);
+    await expect(saysWhere({}, false)).resolves.toBe(0);
+    await expect(
+      saysWhere({ oidc: [{ issuerURL: "https://id.example.org", clientID: "kubernetes" }] }, true),
+    ).resolves.toBe(0);
   });
 
   it("let only those who may take the kubeconfig choose a repository", async () => {

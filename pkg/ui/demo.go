@@ -102,12 +102,13 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 		defer tick.Stop()
 		runs := time.NewTicker(demoRunTakes)
 		defer runs.Stop()
+		snapshots := map[string]demoAsked{}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-runs.C:
-				_ = finishDemoSnapshots(ctx, s.Kube, clock())
+				_ = finishDemoSnapshots(ctx, s.Kube, clock(), snapshots)
 			case <-tick.C:
 				_ = refreshEtcdHealth(ctx, s.Kube, clock())
 			}

@@ -95,7 +95,7 @@ metadata:
 spec:
   backoffLimit: 0
   # Past the command's own timeout, so that the Job fails with the command's account of why.
-  activeDeadlineSeconds: {{ add .Values.waitTimeoutSeconds 60 }}
+  activeDeadlineSeconds: {{ add (mul .Values.waitTimeoutSeconds 3) 600 }}
   template:
     spec:
       restartPolicy: Never

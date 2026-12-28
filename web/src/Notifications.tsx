@@ -207,6 +207,12 @@ export function Notifications(): JSX.Element {
             { key: "to", label: "To", plain: true },
             { key: "username", label: "Username", plain: true, optional: true },
             { key: "password", label: "Password", optional: true },
+            {
+              key: "unencrypted",
+              label: "Allow unencrypted",
+              optional: true,
+              tick: { warning: "Strongly discouraged. The mail password and messages can be read on the network." },
+            },
           ]}
           startOpen={adding.includes("notify-email")}
           onCancel={() => cancelAdd("notify-email")}

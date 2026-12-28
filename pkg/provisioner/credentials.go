@@ -70,7 +70,7 @@ var credentialPurposes = []CredentialPurpose{
 	// Where the appliance sends what needs a look (pkg/notify).
 	{Name: notify.PurposeWebhook, Keys: []string{urlKey}, Appliance: true, ApplianceOnly: true},
 	{Name: notify.PurposeNtfy, Keys: []string{urlKey}, Optional: []string{"token"}, Appliance: true, ApplianceOnly: true},
-	{Name: notify.PurposeEmail, Keys: []string{"server", "from", "to"}, Optional: []string{usernameKey, passwordKey}, Appliance: true, ApplianceOnly: true},
+	{Name: notify.PurposeEmail, Keys: []string{"server", "from", "to"}, Optional: []string{usernameKey, passwordKey, "unencrypted"}, Appliance: true, ApplianceOnly: true},
 }
 
 // CredentialPurposes lists every purpose a user credential may have.
