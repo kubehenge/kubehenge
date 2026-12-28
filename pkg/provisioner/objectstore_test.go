@@ -231,7 +231,7 @@ func (f *fakeS3) serveUpload(w http.ResponseWriter, r *http.Request, key string,
 		}
 		sum := md5.Sum(body) //nolint:gosec // S3's own checksum, not a security use
 		checksum := func(name string) bool { return strings.HasPrefix(name, "X-Amz-Checksum-") }
-		if f.locked && r.Header.Get("Content-Md5") != base64.StdEncoding.EncodeToString(sum[:]) &&
+		if f.locked && r.Header.Get("Content-MD5") != base64.StdEncoding.EncodeToString(sum[:]) &&
 			!slices.ContainsFunc(slices.Collect(maps.Keys(r.Header)), checksum) {
 			s3Error(w, http.StatusBadRequest, "InvalidRequest", "Content-MD5 or a checksum is required")
 			return
