@@ -136,6 +136,7 @@ type attentionView struct {
 type podRef struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	Node      string `json:"node,omitempty"`
 }
 
 type nodeView struct {
