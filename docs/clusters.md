@@ -474,7 +474,7 @@ Kubehenge copies the credential into the Secret `kubehenge-log-outputs` in the n
 
 #### Backups
 
-Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([what a store must support](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
+Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([what a store must support](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own, resources only with SSE-C on ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
 
 The **Backup volume** takes only etcd snapshots, which hold no volume data. With no S3 store yet, run one on another machine, such as a NAS, or rent a bucket. A store on the same Proxmox VE host is lost with that host.
 

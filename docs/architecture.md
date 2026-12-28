@@ -483,7 +483,7 @@ Add-ons are Helm charts installed per cluster by the Cluster API Add-on Provider
 | Headlamp | Kubernetes web UI per cluster |
 | Monitoring | Prometheus, Alertmanager and Grafana per cluster, with kube-prometheus-stack's dashboards and alerts |
 | Logs | Loki per cluster, fed by Grafana Alloy on every node or through the Kubernetes API, read in monitoring's Grafana |
-| Backups | Velero backs up each cluster's resources and volumes to an S3 store an administrator set, encrypted with the cluster's own keys. It also restores them |
+| Backups | Velero backs up each cluster's resources and volumes to an S3 store an administrator set, encrypted with the cluster's own keys, resources only with SSE-C on. It also restores them |
 | etcd snapshots | the cluster's etcd taken by Kubehenge's controller into the same stores, encrypted with the cluster's own key. It is restored on the control-plane nodes |
 | Pod security | a Pod Security Standard level enforced by Pod Security Admission, by Kyverno's policies, or both |
 | CIS hardening | the rest of the CIS Kubernetes Benchmark, beyond the baseline every cluster gets, with RKE2's own CIS profile |
@@ -599,7 +599,7 @@ What is left out of a backup:
 Kubehenge's controller makes the cluster's keys once, when backups or etcd snapshots are first switched on. It keeps them beside the Cluster in the Secret `<cluster>-backup-keys` and records on the Cluster, with the annotation `kubehenge.dev/backup-keys-made`, that they exist. A deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Keep it with the backups. The Secret holds:
 
 - An age identity its etcd snapshots are encrypted to (below).
-- A 32-byte SSE-C key, sent with every request, with which the store encrypts every object Velero writes.
+- A 32-byte SSE-C key, sent with every request, with which the store encrypts every object Velero writes, unless SSE-C is off (below).
 - The password of the cluster's Kopia repository, which encrypts the volumes' data before it leaves the node.
 
 A target can switch SSE-C off (`noSSEC`), or take an `http://` endpoint (`allowHTTP`), which implies it. Velero then writes to a location of its own, `plain`, under `velero-plain`, and the annotation `kubehenge.dev/backup-modes` on the keys Secret keeps the other location while it holds backups. The keys never reach the store, so with SSE-C nobody with access to the bucket reads a cluster's backups. They are never changed. Deleting the Secret makes the backups unreadable for good. The Cluster does not own the Secret, so a cluster made again under the same name reads the backups of the one before.
@@ -1451,7 +1451,7 @@ Runs of the management-cluster module, the updater and `install.sh --upgrade` sh
 
 An apply needs the state's key and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps the key, unless a passphrase is required, and no credential by default.
 
-With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds [roles of its own](upgrading.md#automatically-after-kubehenge), never Administrator. A run that changes users, roles or ACLs, or makes a node VM, stops and needs an administrator's session.
+With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds [roles of its own](upgrading.md#automatically-after-kubehenge), never Administrator. A run that changes users, roles or ACLs stops and needs an administrator's session.
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 
