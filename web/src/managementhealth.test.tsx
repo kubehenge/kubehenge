@@ -42,6 +42,17 @@ describe("the management cluster's health", () => {
     );
   });
 
+  it("names the specs that are not backed up", async () => {
+    show({
+      answers: true,
+      verdict: "Degraded",
+      specsUnstored: { clusters: ["default/web"], reason: "Access Denied.", since: "2027-03-01T12:00:00Z" },
+    });
+    await expect(screen.findByText("Specs not backed up: default/web")).resolves.toBeInTheDocument();
+    fix();
+    expect(screen.getByText("Access Denied.")).toBeInTheDocument();
+  });
+
   it("counts ready nodes and controllers and lists nothing more when all are", async () => {
     show({
       answers: true,

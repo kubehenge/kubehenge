@@ -1226,7 +1226,7 @@ export interface ManagementBackups {
   /** specWarning is set by an import whose export is older than the last spec key replacement. */
   specWarning?: string;
   /** specsUnstored are the clusters whose specs could not be stored. */
-  specsUnstored?: { clusters: string[]; reason: string; since: string };
+  specsUnstored?: SpecsUnstored;
   /** unreadableSpecs are the stored specs a key replacement left alone because no known key opens them. */
   unreadableSpecs?: string[];
   settings?: ManagementBackupSettings;
@@ -1600,6 +1600,13 @@ export interface ManagementHealth {
   };
   /** Where the management backups are, when the last ran, and why the last one failed. */
   backups?: BackupSummary;
+  specsUnstored?: SpecsUnstored;
+}
+
+export interface SpecsUnstored {
+  clusters: string[];
+  reason: string;
+  since: string;
 }
 
 export interface BackupSummary {
