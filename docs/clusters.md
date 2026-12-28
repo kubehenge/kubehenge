@@ -1706,6 +1706,8 @@ The providers use a Secret that exists when the control plane is created. `creat
 
 Anything labelled `kubehenge.dev/cluster-name: <name>`, ConfigMaps included, is kept too. A Secret is picked up within half a minute of its label.
 
+`create --from` does not restore ConfigMaps. If the cluster names one, such as an audit policy, apply the file's ConfigMap documents with `kubectl apply -n <namespace>` first. For a new namespace, run `create --from` once: it makes the namespace and refuses the cluster. Then apply them and run it again.
+
 Log output credentials (`<name>.log-<output>`) are not collected by name, and nothing makes them again. Label each one `kubehenge.dev/cluster-name: <name>` to keep it. Otherwise type it in again after a rebuild.
 
 The controller makes the rest again. These are left out:

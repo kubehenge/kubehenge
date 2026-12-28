@@ -311,7 +311,7 @@ func (v *ClusterValidator) validateNodeCustomisation(ctx context.Context, old, c
 }
 
 // BroughtSecretsAnnotation names, on a dry run alone, Secrets the client makes before the cluster.
-const BroughtSecretsAnnotation = "kubehenge.dev/brought-secrets"
+const BroughtSecretsAnnotation = "kubehenge.dev/brought-secrets" //nolint:gosec // an annotation's name, not a credential
 
 func broughtSecrets(ctx context.Context, c *clusterv1.Cluster) []string {
 	req, err := admission.RequestFromContext(ctx)
@@ -401,7 +401,7 @@ func auditPolicyProblem(ctx context.Context, r client.Reader, namespace, name st
 	var cm corev1.ConfigMap
 	switch err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &cm); {
 	case apierrors.IsNotFound(err):
-		return fmt.Errorf("ConfigMap %s is not in namespace %s. A ConfigMap must sit in the cluster's namespace", name, namespace)
+		return fmt.Errorf("ConfigMap %s is not in namespace %s. Create it there first. From an exported spec, apply its ConfigMap documents with kubectl apply -n %s", name, namespace, namespace)
 	case err != nil:
 		return fmt.Errorf("reading ConfigMap %s: %w", name, err)
 	}

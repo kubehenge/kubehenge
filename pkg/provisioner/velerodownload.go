@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 
 	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -57,6 +58,10 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 	noRedirects := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := (&http.Client{Transport: transport, CheckRedirect: noRedirects}).Do(req)
 	if err != nil {
+		// The client's error prints the URL, which is signed.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = fmt.Errorf("%s of the file: %w", ue.Op, ue.Err)
+		}
 		return nil, fmt.Errorf("reaching target %s: %w", target.Name, err)
 	}
 	if resp.StatusCode != http.StatusOK {
