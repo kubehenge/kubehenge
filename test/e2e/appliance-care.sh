@@ -52,9 +52,13 @@ else
     qm create "${spec_vmid}" --name "kubehenge-talos-${talos}" --pool kubehenge-templates --memory 64 \
         --tags "kubehenge;talos-${talos}" > /dev/null
     qm template "${spec_vmid}" > /dev/null
-    cli_ok=true
-    pct exec "${ctid}" -- kubehenge template list > "${work}/cli" 2>&1 < /dev/null || cli_ok=false
-    cli_says true "${spec_vmid} " "the template list lacks the VM template"
+    # Proxmox VE reports a new VM's status as unknown until pvestatd's next round, so it is listed late.
+    # vm_template_listed: whether the list's standard output has the VM template.
+    vm_template_listed() {
+        seen=$(pct exec "${ctid}" -- kubehenge template list 2>&1 < /dev/null) || true
+        printf '%s\n' "${seen}" | grep -q "^${spec_vmid} "
+    }
+    until_true 60 "the VM template in the template list" vm_template_listed
     until_true 600 "the Talos template offered to new clusters" template_offered
     spec_key=${s3_endpoint}/kubehenge-e2e/ci/clusters/clusters.e2e-spec/cluster.yaml
     s3 -o "${work}/spec-before.yaml" "${spec_key}"
