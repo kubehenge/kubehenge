@@ -217,6 +217,15 @@ func TestPublicIssuerGetsNoSiteCA(t *testing.T) {
 	}
 }
 
+func TestBackupTargetsTakeHTTPOnlyWhereAllowed(t *testing.T) {
+	t.Parallel()
+	target := map[string]any{"name": "lan", "bucket": "backups", "endpoint": "http://192.0.2.10:8333", "noSSEC": true, "allowHTTP": true}
+	values := map[string]any{"backupTargets": []map[string]any{target}}
+	if out := helmTemplateWith(t, "templates/rke2.yaml", values); !strings.Contains(out, "allowHTTP") {
+		t.Error("the class does not say the target takes http")
+	}
+}
+
 func TestBackupTargetsAndIdentityProvidersInheritTheSiteCA(t *testing.T) {
 	t.Parallel()
 	site, own := siteCA(t, "site"), siteCA(t, "own")

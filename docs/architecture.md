@@ -602,7 +602,7 @@ Kubehenge's controller makes the cluster's keys once, when backups or etcd snaps
 - A 32-byte SSE-C key, sent with every request, with which the store encrypts every object Velero writes.
 - The password of the cluster's Kopia repository, which encrypts the volumes' data before it leaves the node.
 
-The keys never reach the store, so nobody with access to the bucket reads a cluster's backups. They are never changed. Deleting the Secret makes the backups unreadable for good. The Cluster does not own the Secret, so a cluster made again under the same name reads the backups of the one before.
+A target can switch SSE-C off (`noSSEC`), or take an `http://` endpoint (`allowHTTP`), which implies it. Velero then writes to a location of its own, `plain`, under `velero-plain`, and the annotation `kubehenge.dev/backup-modes` on the keys Secret keeps the other location while it holds backups. The keys never reach the store, so with SSE-C nobody with access to the bucket reads a cluster's backups. They are never changed. Deleting the Secret makes the backups unreadable for good. The Cluster does not own the Secret, so a cluster made again under the same name reads the backups of the one before.
 
 Before the chart installs, the controller writes the keys and the store's access key into the workload cluster's `velero` namespace, never into values.
 
@@ -631,7 +631,7 @@ Neither reads a Secret. The interface fetches a restore's results from the link 
 
 #### Reading other clusters' backups
 
-The controller adds a read-only backup location `cluster-<name>` for each cluster the `readFrom` field names. It points at that cluster's prefix in the same target.
+The controller adds a read-only backup location `cluster-<name>`, `plain-cluster-<name>` for backups without SSE-C, for each cluster the `readFrom` field names. It points at that cluster's prefix in the same target.
 
 - Its SSE-C key goes in the `velero` namespace. The controller marks on the location whether the two clusters share a Kopia repository password, which Velero keeps one of for all its locations.
 - A cluster whose keys are made while it reads another's takes that cluster's password, so it restores the volumes' data too. For any other source, the interface asks only for the resources.

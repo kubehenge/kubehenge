@@ -51,17 +51,26 @@ The controller never holds it. A short-lived Job holds it for each step that som
 
 Each target is an S3 store and a bucket in it. Add one in the setup under **Services**, **Backup targets**, or later under **Administration**, **Backups**. Any S3-compatible store serves, such as AWS S3, MinIO, Ceph's RADOS Gateway, SeaweedFS and Garage. So does the S3 store a Proxmox Backup Server 4.2 or later keeps a datastore on. Then the clusters' backups and the Proxmox VE backups share one store.
 
-The store must take server-side encryption with keys the client sends (SSE-C). Every cluster encrypts what it writes with it. AWS S3 now blocks SSE-C on new buckets, and on existing buckets in accounts that hold no SSE-C objects. Allow it on the bucket first ([AWS's steps](https://docs.aws.amazon.com/AmazonS3/latest/userguide/blocking-unblocking-s3-c-encryption-gpb.html)).
+The store should take server-side encryption with keys the client sends (SSE-C). Every cluster has Velero encrypt what it writes with it. AWS S3 now blocks SSE-C on new buckets, and on existing buckets in accounts that hold no SSE-C objects. Allow it on the bucket first ([AWS's steps](https://docs.aws.amazon.com/AmazonS3/latest/userguide/blocking-unblocking-s3-c-encryption-gpb.html)), or a backup fails with `AccessDenied`.
+
+Two settings, both off by default, take a store that cannot do that. Both are strongly advised against.
+
+- **No SSE-C**: backups are written without SSE-C. Whoever reads the bucket can read the cluster's objects, passwords included. Volume data stays encrypted with the repository password.
+- **Allow http**: the endpoint may be `http://`. Storage keys and cluster objects can be read on the network. S3 takes no SSE-C key over http, so backups are written without it.
+
+Either can be changed later. New backups then go to the target's other folder, `velero-plain` without SSE-C and `velero` with it, and the older ones stay listed and restorable. Backups written with SSE-C cannot be read while the endpoint is `http://`.
 
 | Field | What it is |
 | --- | --- |
 | Name | How clusters name the target: lower-case letters, digits and dashes. |
-| Endpoint | The store's `https://` URL. Empty for AWS S3 itself. |
+| Endpoint | The store's `https://` URL, or `http://` with **Allow http**. Empty for AWS S3 itself. |
 | Bucket | The bucket, which has to exist. |
 | Region | The bucket's region. `us-east-1` when empty. |
 | Prefix | A folder in the bucket. Each cluster writes under `<prefix>/<namespace>.<cluster>/velero`, and its etcd snapshots under `<prefix>/<namespace>.<cluster>/etcd`. The management cluster's go under `<prefix>/management/etcd`. |
 | CA certificate | PEM, when the system's CAs do not cover the store's certificate. |
 | Send checksums | On by default. Off for a store that refuses the checksums the AWS SDK sends with every upload. |
+| No SSE-C | Off by default. See above. |
+| Allow http | Off by default. See above. |
 
 ### Keys
 
@@ -442,7 +451,7 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `chart_repositories` | `{}` | Mirrors of the Helm chart repositories. `mirrors` maps a repository host to an `oci://` or `http(s)://` address of the same kind as the host. Each mirror serves the same charts under the same digests. `ca_bundle` (PEM) is the authority of mirrors the usual ones do not sign ([details](clusters.md#mirroring-the-charts)). |
 | `release_mirror` | `{}` | A mirror of the RKE2 and k3s releases on GitHub's paths. `url` is its `http(s)://` address and `ca_bundle` (PEM) the authority of an `https://` mirror the usual ones do not sign ([details](clusters.md#mirroring-the-releases)). It does not cover the Cluster API provider files, which still come from GitHub or the proxy. |
 | `registry_mirrors` | `{}` | Registry mirrors for the management cluster's nodes, by registry name. Each takes endpoint URLs tried in order before the registry itself. With a proxy, an internal mirror's host goes in its exceptions. A mirror of `factory.talos.dev`, `ghcr.io` or `registry.k8s.io` must serve the images' cosign signatures too. The nodes require them on Sidero's and Kubernetes' images and on the Talos providers'. The Talos image factory and the cert-manager chart cannot be mirrored, so they need direct or proxy access. |
-| `backup_targets` | `[]` | S3 stores clusters back up to with Velero ([details](#backup-targets)). Up to sixteen, each with `name` and `bucket`. Optional fields are `endpoint` (https, AWS S3 when unset), `region`, `prefix`, `ca_certificate` and `checksums` (default true). Access keys are stored through the interface, or named per cluster with `existingSecret` ([clusters.md](clusters.md#variables)). |
+| `backup_targets` | `[]` | S3 stores clusters back up to with Velero ([details](#backup-targets)). Up to sixteen, each with `name` and `bucket`. Optional fields are `endpoint` (https, AWS S3 when unset), `region`, `prefix`, `ca_certificate`, `checksums` (default true), `no_sse_c` and `allow_http` (both default false, [details](#backup-targets)). Access keys are stored through the interface, or named per cluster with `existingSecret` ([clusters.md](clusters.md#variables)). |
 | `cluster_oidc` | `[]` | OpenID Connect providers every new cluster trusts unless it names its own. Up to eight, each with `issuer_url` (https) and `client_id`. Optional fields are `username_claim`, `username_prefix`, `groups_claim`, `groups_prefix`, `scopes` and `certificate_authority`. |
 | `version_overrides` | `{}` | Versions to use instead of the tested set, keyed by component, to hold a component back. A provider held back needs its image in `provider_images` and its files' digests in `provider_manifests`. Lowering a version on a running cluster is not supported. |
 | `provider_images` | `{}` | Controller images by digest to run instead of the tested ones, by `"<kind>/<name>"`, such as `"InfrastructureProvider/proxmox"`. |

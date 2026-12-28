@@ -1081,7 +1081,7 @@ export interface TemplateRefreshSettings {
 /** An S3 store clusters back up to, each under a folder of its own beneath the prefix. */
 export interface BackupTarget {
   name: string;
-  /** The store's https:// URL. None for AWS S3 itself. */
+  /** The store's https:// URL, or http:// with allowHTTP. None for AWS S3 itself. */
   endpoint?: string;
   bucket: string;
   region?: string;
@@ -1089,6 +1089,8 @@ export interface BackupTarget {
   caCertificate?: string;
   /** Keeps the AWS SDK from sending the checksums some stores refuse. */
   noChecksums?: boolean;
+  noSSEC?: boolean;
+  allowHTTP?: boolean;
 }
 
 /** A backup Velero made of a cluster, or is making. */

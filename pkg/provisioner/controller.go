@@ -587,6 +587,11 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 			if addons.backupSources, err = r.backupSources(ctx, cluster, &addons.Backups); err != nil {
 				return addons, "", err
 			}
+			keys, kerr := r.backupKeys(ctx, cluster, false)
+			if kerr != nil {
+				return addons, "", kerr
+			}
+			addons.backupModes = usedModes(keys)
 		}
 	}
 	refused, err := r.refuseRancher(ctx, cluster, addons.Rancher)
@@ -875,7 +880,7 @@ func (r *Reconciler) chartWaits(ctx context.Context, cluster *clusterv1.Cluster,
 		wait = gatewayAPIWaits
 	case veleroProxy(cluster):
 		wait = func(ctx context.Context, c *clusterv1.Cluster) (string, error) {
-			return r.backupsWait(ctx, c, &addons.Backups, addons.backupSources)
+			return r.backupsWait(ctx, c, &addons.Backups, addons.backupTarget, addons.backupSources)
 		}
 	case alloyProxy(cluster):
 		wait = func(ctx context.Context, c *clusterv1.Cluster) (string, error) {

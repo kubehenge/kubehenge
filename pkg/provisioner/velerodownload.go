@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -17,8 +18,8 @@ import (
 
 // VeleroDownload fetches a file Velero signed a link to in a cluster's backup target, such as a
 // restore's results, from the folder of the cluster of: the cluster itself, or one whose backups it
-// reads. The store encrypted the file with that cluster's SSE-C key, which a signed link does not
-// carry and the request has to. It is sent only to the target's own endpoint.
+// reads. Where the store encrypted the file with that cluster's SSE-C key, which a signed link does
+// not carry, the request has to. It is sent only to the target's own endpoint, over https.
 func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1.Cluster, of, link string) (io.ReadCloser, error) {
 	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
 	if err != nil {
@@ -34,14 +35,6 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 	if !target.serves(link) {
 		return nil, fmt.Errorf("velero's link does not lead to target %s", target.Name)
 	}
-	keys := &corev1.Secret{}
-	if err = ts.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: BackupKeysSecretName(of)}, keys); err != nil {
-		return nil, fmt.Errorf("reading the backup keys of %s: %w", of, err)
-	}
-	key := keys.Data[BackupKeysKeySSEC]
-	if len(key) != sseCKeyBytes {
-		return nil, fmt.Errorf("the Secret %s holds no SSE-C key", BackupKeysSecretName(of))
-	}
 	transport, err := targetTransport(&target)
 	if err != nil {
 		return nil, err
@@ -50,10 +43,12 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 	if err != nil {
 		return nil, fmt.Errorf("velero's link: %w", err)
 	}
-	sum := md5.Sum(key) //nolint:gosec // as above
-	req.Header.Set("X-Amz-Server-Side-Encryption-Customer-Algorithm", "AES256")
-	req.Header.Set("X-Amz-Server-Side-Encryption-Customer-Key", base64.StdEncoding.EncodeToString(key))
-	req.Header.Set("X-Amz-Server-Side-Encryption-Customer-Key-Md5", base64.StdEncoding.EncodeToString(sum[:]))
+	plain := "/" + plainBackupPrefix(target.Prefix, cluster.Namespace, of) + "/"
+	if req.URL.Scheme == schemeHTTPS && !strings.Contains(req.URL.Path, plain) {
+		if err = ts.signSSEC(ctx, req, cluster.Namespace, of); err != nil {
+			return nil, err
+		}
+	}
 	// A redirect would take the key along to wherever it leads.
 	noRedirects := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := (&http.Client{Transport: transport, CheckRedirect: noRedirects}).Do(req)
@@ -72,4 +67,21 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 		return nil, errors.New("target " + target.Name + " answered " + resp.Status)
 	}
 	return resp.Body, nil
+}
+
+// signSSEC adds the SSE-C key of the cluster of to a request for one of its files.
+func (ts *ClusterTargets) signSSEC(ctx context.Context, req *http.Request, namespace, of string) error {
+	keys := &corev1.Secret{}
+	if err := ts.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: BackupKeysSecretName(of)}, keys); err != nil {
+		return fmt.Errorf("reading the backup keys of %s: %w", of, err)
+	}
+	key := keys.Data[BackupKeysKeySSEC]
+	if len(key) != sseCKeyBytes {
+		return fmt.Errorf("the Secret %s holds no SSE-C key", BackupKeysSecretName(of))
+	}
+	sum := md5.Sum(key) //nolint:gosec // as above
+	req.Header.Set("X-Amz-Server-Side-Encryption-Customer-Algorithm", "AES256")
+	req.Header.Set("X-Amz-Server-Side-Encryption-Customer-Key", base64.StdEncoding.EncodeToString(key))
+	req.Header.Set("X-Amz-Server-Side-Encryption-Customer-Key-Md5", base64.StdEncoding.EncodeToString(sum[:]))
+	return nil
 }

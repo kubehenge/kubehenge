@@ -1630,9 +1630,9 @@ A cluster with backups on runs Velero, which backs up on the cluster's schedule 
 
 ### Encryption and keys
 
-What lands in the store is encrypted with keys of the cluster's own. They are made when backups are first switched on and kept beside the Cluster, in the Secret `<name>-backup-keys`. The store encrypts the resources with the cluster's SSE-C key. Kopia, which Velero reads the volumes with, encrypts their data with the cluster's repository password. Keep the Secret with the backups: once the keys are made, a deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Kubehenge never makes new keys over existing backups.
+What lands in the store is encrypted with keys of the cluster's own. They are made when backups are first switched on and kept beside the Cluster, in the Secret `<name>-backup-keys`. The store encrypts the resources with the cluster's SSE-C key, unless the target is set to [No SSE-C or http](install-settings.md#backup-targets). Kopia, which Velero reads the volumes with, encrypts their data with the cluster's repository password. Keep the Secret with the backups: once the keys are made, a deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Kubehenge never makes new keys over existing backups.
 
-Neither key is in the store. Whoever can read the bucket sees the names of the backups and namespaces and nothing of what they hold. That holds even with the access key every cluster shares among them.
+Neither key is in the store. With SSE-C, whoever can read the bucket sees the names of the backups and namespaces and nothing of what they hold. That holds even with the access key every cluster shares among them.
 
 The Secret outlives the cluster. A cluster created again under the same name and variables, backing up to the same target, can restore what the one before backed up. Deleting the Secret leaves those backups unreadable for good.
 
@@ -1644,7 +1644,7 @@ The **Backups** view says whether Velero reaches the target and when it last bac
 | --- | --- | --- |
 | **Back up now** | `VM.Allocate` | Makes a backup at once, as the schedule would. Refused while another backup of the cluster is running. |
 | **Restore…** | `Sys.Modify` | Brings back the whole backup or part of it ([below](#restoring-a-backup)). A restore writes whatever the backup holds, Secrets and roles among it, so it needs the privilege the admin kubeconfig does. Refused while another restore of the cluster is running, and for a backup being deleted. |
-| **Results** | `VM.Audit` | Beside a finished restore. Lists Velero's errors and warnings for it, up to 500 of each, the cluster-wide ones and those of each namespace. Kubehenge reads them from the target with the cluster's SSE-C key. |
+| **Results** | `VM.Audit` | Beside a finished restore. Lists Velero's errors and warnings for it, up to 500 of each, the cluster-wide ones and those of each namespace. Kubehenge reads them from the target, with the cluster's SSE-C key where they were written with it. |
 | **Delete** | `VM.Allocate` | Beside a finished backup. Has Velero delete it before it runs out, from the target too, with the volume data no other backup shares. The backup's name has to be typed to confirm it, which the server checks too. The backup shows as deleting until Velero is done, and why Velero did not delete it, if it did not. Refused while a restore is reading the backup. |
 
 Each cluster writes under its own prefix, but an access key that several clusters share may delete any of their backups. Give each cluster its own key, limited to its prefix, where the store allows it.

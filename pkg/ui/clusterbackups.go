@@ -44,8 +44,7 @@ const (
 	veleroListLimit = 500
 	// requestedBy on a backup, restore or deletion names the Proxmox VE user who asked for it.
 	requestedBy = "kubehenge.dev/requested-by"
-	// ownLocation is the cluster's own backup location. The others hold the backups of the
-	// clusters it reads.
+	// ownLocation is the cluster's own backup location with SSE-C, the one a store can refuse.
 	ownLocation = "default"
 	// Velero's labels on a deletion, which its CLI sets too. They name the backup it deletes.
 	veleroBackupName = "velero.io/backup-name"
@@ -435,15 +434,19 @@ func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) err
 		l := &locations.Items[i]
 		phase, _, _ := unstructured.NestedString(l.Object, "status", "phase")
 		message, _, _ := unstructured.NestedString(l.Object, "status", "message")
-		if l.GetName() == ownLocation {
-			view.Location, view.LocationMessage = phase, message
-			continue
-		}
 		source := l.GetAnnotations()[provisioner.BackupSourceAnnotation]
 		if source == "" {
+			// The cluster's own: the one its backups go to before one it keeps older ones in.
+			current, _, _ := unstructured.NestedBool(l.Object, "spec", "default")
+			if provisioner.OwnBackupLocation(l.GetName()) && (current || view.Location == "") {
+				view.Location, view.LocationMessage = phase, message
+			}
 			continue
 		}
 		sources[l.GetName()] = source
+		if slices.ContainsFunc(view.Sources, func(s sourceView) bool { return s.Cluster == source }) {
+			continue
+		}
 		view.Sources = append(view.Sources, sourceView{
 			Cluster: source, Phase: phase, Message: message,
 			VolumeData: l.GetAnnotations()[provisioner.VolumeDataAnnotation] == "true",
@@ -465,7 +468,7 @@ func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) err
 	from := map[string]string{}
 	for i := range backups {
 		b := &backups[i]
-		if b.location != "" && b.location != ownLocation {
+		if !provisioner.OwnBackupLocation(b.location) {
 			b.From = cmp.Or(sources[b.location], strings.TrimPrefix(b.location, "cluster-"))
 		}
 		from[b.Name] = b.From
@@ -551,6 +554,10 @@ func backupOf(o *unstructured.Unstructured) backupView {
 	phase, _, _ := unstructured.NestedString(o.Object, "status", "phase")
 	failure, _, _ := unstructured.NestedString(o.Object, "status", "failureReason")
 	location, _, _ := unstructured.NestedString(o.Object, "spec", "storageLocation")
+	// Writing is what needs SSE-C to be allowed, which AWS no longer does on new buckets.
+	if location == ownLocation && strings.Contains(failure, "AccessDenied") {
+		failure += ". Allow SSE-C on the bucket, or tick No SSE-C on the backup target."
+	}
 	return backupView{
 		Name: o.GetName(), Phase: cmp.Or(phase, "New"),
 		Scheduled: o.GetLabels()["velero.io/schedule-name"] != "",
@@ -742,7 +749,7 @@ func (s *Server) deletableBackup(ctx context.Context, w http.ResponseWriter, r *
 	deletionOf(&view, deletions.Items)
 	var why string
 	switch {
-	case view.location != "" && view.location != ownLocation:
+	case !provisioner.OwnBackupLocation(view.location):
 		why = fmt.Sprintf("backup %s is another cluster's, and is deleted there", name)
 	case view.Deleting:
 		why = fmt.Sprintf("backup %s is being deleted already", name)

@@ -148,7 +148,7 @@ func (s *Server) restoreSource(ctx context.Context, w http.ResponseWriter, r *ht
 	v dynamic.Interface, backup *unstructured.Unstructured, req *restoreRequest,
 ) (string, bool) {
 	location, _, _ := unstructured.NestedString(backup.Object, "spec", "storageLocation")
-	if location == "" || location == ownLocation {
+	if provisioner.OwnBackupLocation(location) {
 		return "", true
 	}
 	l, err := v.Resource(veleroLocation).Namespace(provisioner.VeleroNamespace).Get(ctx, location, metav1.GetOptions{})
@@ -429,7 +429,7 @@ func restoredFrom(ctx context.Context, v dynamic.Interface, c *clusterv1.Cluster
 		return "", fmt.Errorf("reading backup %s: %w", backup, err)
 	}
 	location, _, _ := unstructured.NestedString(b.Object, "spec", "storageLocation")
-	if location == "" || location == ownLocation {
+	if provisioner.OwnBackupLocation(location) {
 		return c.Name, nil
 	}
 	l, err := v.Resource(veleroLocation).Namespace(ns).Get(ctx, location, metav1.GetOptions{})
