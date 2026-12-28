@@ -769,7 +769,7 @@ func TestBackupRefusedForSSECNamesBothWaysOut(t *testing.T) {
 			"status": map[string]any{"phase": "Failed", "failureReason": "error uploading: AccessDenied"},
 		})).Failure
 	}
-	if got := refused("default"); !strings.Contains(got, "Allow SSE-C on the bucket, or tick No SSE-C") {
+	if got := refused("default"); !strings.Contains(got, "If the bucket refuses SSE-C, allow it there, or tick No SSE-C") {
 		t.Errorf("refused saying %q", got)
 	}
 	if got := refused("plain"); got != "error uploading: AccessDenied" {

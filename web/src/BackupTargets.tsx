@@ -103,7 +103,7 @@ export function cleanTargets(targets: BackupTarget[]): BackupTarget[] {
     if (t.noChecksums === true) {
       out.noChecksums = true;
     }
-    if (t.noSSEC === true || isHTTP(out.endpoint)) {
+    if (t.noSSEC === true) {
       out.noSSEC = true;
     }
     if (t.allowHTTP === true) {
@@ -377,7 +377,7 @@ export function BackupTargets({
               />
             )}
           </Field>
-          <Field label="Endpoint" hint="An https:// URL, or empty for AWS S3" error={error("endpoint")}>
+          <Field label="Endpoint" hint="A URL, or empty for AWS S3" error={error("endpoint")}>
             {(id) => (
               <input
                 id={id}
