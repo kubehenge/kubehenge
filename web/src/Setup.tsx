@@ -426,8 +426,8 @@ export function settings(f: SetupForm): ManagementSettings {
   if (f.backupTargets.length > 0) {
     s.backupTargets = cleanTargets(f.backupTargets);
   }
-  if (f.etcdRestore) {
-    s.etcdRestore = true;
+  if (!f.etcdRestore) {
+    s.etcdRestore = false;
   }
   s.templateRefresh = refreshSettings(f);
   if (!f.clusterSysAudit) {
@@ -442,11 +442,11 @@ export function settings(f: SetupForm): ManagementSettings {
   if (f.extraClusterNamespaces.length > 0) {
     s.extraClusterNamespaces = f.extraClusterNamespaces;
   }
-  if (f.headlampSignIn) {
-    s.headlampSignIn = true;
+  if (!f.headlampSignIn) {
+    s.headlampSignIn = false;
   }
-  if (f.headlampActions) {
-    s.headlampActions = true;
+  if (!f.headlampActions) {
+    s.headlampActions = false;
   }
   return s;
 }
@@ -569,14 +569,14 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     proxmoxHA: saved.proxmoxHA === true,
     offerHARules: saved.offerHARules === true,
     backupTargets: saved.backupTargets ?? [],
-    etcdRestore: saved.etcdRestore === true,
+    etcdRestore: saved.etcdRestore !== false,
     ...refreshFields(saved.templateRefresh),
     clusterSysAudit: saved.clusterSysAudit !== false,
     nodeBootLogs: saved.nodeBootLogs !== false,
     apiAuditLog: saved.apiAuditLog !== false,
     extraClusterNamespaces: saved.extraClusterNamespaces ?? [],
-    headlampSignIn: saved.headlampSignIn === true,
-    headlampActions: saved.headlampActions === true,
+    headlampSignIn: saved.headlampSignIn !== false,
+    headlampActions: saved.headlampActions !== false,
     passphrase: "",
   };
 }
@@ -1543,8 +1543,8 @@ function optInRows(s: ManagementSettings): [string, string][] {
 
 function headlampRows(s: ManagementSettings): [string, string][] {
   return [
-    ["Headlamp sign-in", onOff(s.headlampSignIn === true, "On, as cluster-admin")],
-    ["Headlamp actions", onOff(s.headlampActions === true)],
+    ["Headlamp sign-in", onOff(s.headlampSignIn !== false, "On, as cluster-admin")],
+    ["Headlamp actions", onOff(s.headlampActions !== false)],
   ];
 }
 
@@ -1617,7 +1617,7 @@ function summaryGroups(s: ManagementSettings, applied: string | undefined): [str
             ? s.backupTargets.map((t) => targetSummary(t)).join(", ")
             : "None",
         ],
-        ["etcd restores", s.etcdRestore === true ? "Guest agent" : "By hand"],
+        ["etcd restores", s.etcdRestore === false ? "By hand" : "Guest agent"],
       ],
     ],
   ];
@@ -4352,11 +4352,11 @@ function setupFields({
             </WizardGroup>
           </>
         )}
-        <SetupAdvanced title="Headlamp" note="Sign-in, actions" open={form.headlampSignIn || form.headlampActions}>
+        <SetupAdvanced title="Headlamp" note="Sign-in, actions" open={!form.headlampSignIn || !form.headlampActions}>
           <HeadlampChoice form={form} set={set} />
           <HeadlampActionsChoice form={form} set={set} />
         </SetupAdvanced>
-        <SetupAdvanced title="Restore" note="Etcd restore" open={form.etcdRestore}>
+        <SetupAdvanced title="Restore" note="Etcd restore" open={!form.etcdRestore}>
           <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
         </SetupAdvanced>
       </>

@@ -467,8 +467,7 @@ case "${test}" in
             gateway: "172.20.99.1", dnsServers: ["172.20.99.1"],
             workloadDatastores: ["local"], workloadBridges: ["vmbr0"],
             registryMirrors: {"ghcr.io": ["http://172.21.99.3:5000"]}, controllerImage: $image,
-            offerHARules: true, extraClusterNamespaces: ["e2e-team"], headlampSignIn: true,
-            headlampActions: true, apiAuditLog: true
+            offerHARules: true, extraClusterNamespaces: ["e2e-team"], apiAuditLog: true
         }' > "${work}/appliance-settings.json"
         # Three members on the one node, which the test then spreads over the second.
         if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then

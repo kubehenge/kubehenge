@@ -218,7 +218,7 @@ func (s *Server) recreationTicket(w http.ResponseWriter, r *http.Request, u user
 		writeError(w, http.StatusConflict, "there is no management cluster to recreate")
 		return nil, nil, false
 	}
-	if !s.require(w, r, u, "/", runPrivileges(saved.ProxmoxHA, saved.EtcdRestore)...) {
+	if !s.require(w, r, u, "/", runPrivileges(saved.ProxmoxHA, saved.RestoresEtcd())...) {
 		return nil, nil, false
 	}
 	done, ok := s.reservePassphrase(w, u)

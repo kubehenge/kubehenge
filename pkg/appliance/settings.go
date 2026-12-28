@@ -89,14 +89,15 @@ type Settings struct {
 	// second controller token that holds Sys.Console on /.
 	ProxmoxHA bool `json:"proxmoxHA,omitempty"`
 	// EtcdRestore has the controller restore clusters' etcd through the VMs' guest agents, with a
-	// controller token of its own that holds VM.GuestAgent.Unrestricted on the workload pool.
-	EtcdRestore bool `json:"etcdRestore,omitempty"`
+	// controller token of its own that holds VM.GuestAgent.Unrestricted on the workload pool. Unset,
+	// it is on.
+	EtcdRestore *bool `json:"etcdRestore,omitempty"`
 	// HeadlampSignIn has the shared Headlamp sign those who may download a cluster's admin
-	// kubeconfig in as cluster-admin.
-	HeadlampSignIn bool `json:"headlampSignIn,omitempty"`
+	// kubeconfig in as cluster-admin. Unset, it is on.
+	HeadlampSignIn *bool `json:"headlampSignIn,omitempty"`
 	// HeadlampActions has the shared Headlamp offer the Helm app catalog and the Prometheus charts
-	// it ships with. It acts with each user's own credentials in the cluster.
-	HeadlampActions bool `json:"headlampActions,omitempty"`
+	// it ships with. It acts with each user's own credentials in the cluster. Unset, it is on.
+	HeadlampActions *bool `json:"headlampActions,omitempty"`
 	// OfferHARules offers Proxmox VE's HA node-affinity rules, their names and nodes only, to those
 	// who may create or change a cluster without Sys.Audit on / of their own.
 	OfferHARules bool `json:"offerHARules,omitempty"`
@@ -166,6 +167,21 @@ var RefreshWeekdays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 // labels.
 func (s *Settings) GivesClusterSysAudit() bool {
 	return s.ClusterSysAudit == nil || *s.ClusterSysAudit
+}
+
+// RestoresEtcd tells whether the settings have the controller restore clusters' etcd itself.
+func (s *Settings) RestoresEtcd() bool {
+	return s.EtcdRestore == nil || *s.EtcdRestore
+}
+
+// SignsInToHeadlamp tells whether the settings have the shared Headlamp sign administrators in.
+func (s *Settings) SignsInToHeadlamp() bool {
+	return s.HeadlampSignIn == nil || *s.HeadlampSignIn
+}
+
+// OffersHeadlampActions tells whether the settings have the shared Headlamp offer its plugins.
+func (s *Settings) OffersHeadlampActions() bool {
+	return s.HeadlampActions == nil || *s.HeadlampActions
 }
 
 // ReadsNodeBootLogs tells whether the settings let the controller read nodes' boot logs through

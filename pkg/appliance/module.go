@@ -292,9 +292,9 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"proxmoxHA":              s.ProxmoxHA,
 		"offerHARules":           s.OfferHARules,
 		"templateRefresh":        moduleTemplateRefresh(s.TemplateRefresh, s.TimeZone),
-		"etcdRestore":            s.EtcdRestore,
-		"headlampSignIn":         s.HeadlampSignIn,
-		"headlampActions":        s.HeadlampActions,
+		"etcdRestore":            s.RestoresEtcd(),
+		"headlampSignIn":         s.SignsInToHeadlamp(),
+		"headlampActions":        s.OffersHeadlampActions(),
 
 		"proxmoxFallbackEndpoints": a.FallbackURLs(),
 		"clusterSysAudit":          s.GivesClusterSysAudit(),

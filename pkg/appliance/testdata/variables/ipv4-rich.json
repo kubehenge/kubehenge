@@ -15,11 +15,11 @@
     "dnsServers": [
       "10.0.0.1"
     ],
-    "etcdRestore": false,
+    "etcdRestore": true,
     "extraClusterNamespaces": [],
     "gateway": "10.0.0.1",
-    "headlampActions": false,
-    "headlampSignIn": false,
+    "headlampActions": true,
+    "headlampSignIn": true,
     "imageDatastore": "local",
     "mtu": 1450,
     "nodeAddresses": [

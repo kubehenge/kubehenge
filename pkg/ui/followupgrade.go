@@ -47,7 +47,7 @@ func (s *Server) followUpgrade(r *http.Request, u user) {
 		return
 	}
 	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
-	if err != nil || !privs.Has(runPrivileges(saved.ProxmoxHA || a.ReleasesHA(saved), saved.EtcdRestore)...) {
+	if err != nil || !privs.Has(runPrivileges(saved.ProxmoxHA || a.ReleasesHA(saved), saved.RestoresEtcd())...) {
 		return
 	}
 	var passphrase string

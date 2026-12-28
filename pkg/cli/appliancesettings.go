@@ -105,9 +105,9 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 		}},
 		{"Services", [][2]string{
 			{"Proxmox VE HA", on(s.ProxmoxHA)},
-			{"etcd restores", on(s.EtcdRestore)},
-			{"Headlamp sign-in", on(s.HeadlampSignIn)},
-			{"Headlamp actions", on(s.HeadlampActions)},
+			{"etcd restores", onByDefault(s.EtcdRestore)},
+			{"Headlamp sign-in", onByDefault(s.HeadlampSignIn)},
+			{"Headlamp actions", onByDefault(s.HeadlampActions)},
 			{"HA rule placements", on(s.OfferHARules)},
 			{"HA rule labels", onByDefault(s.ClusterSysAudit)},
 			{"Nodes' boot logs", onByDefault(s.NodeBootLogs)},
@@ -292,9 +292,9 @@ var onOffFlags = []struct {
 	field       func(*appliance.Settings) any
 }{
 	{"proxmox-ha", "keep control-plane VMs on separate nodes through Proxmox VE HA", func(s *appliance.Settings) any { return &s.ProxmoxHA }},
-	{"etcd-restore", "restore etcd through the VMs' guest agents", func(s *appliance.Settings) any { return &s.EtcdRestore }},
-	{"headlamp-sign-in", "sign those who may download an admin kubeconfig in to Headlamp as cluster-admin", func(s *appliance.Settings) any { return &s.HeadlampSignIn }},
-	{"headlamp-actions", "offer Headlamp's Helm app catalog and Prometheus charts", func(s *appliance.Settings) any { return &s.HeadlampActions }},
+	{"etcd-restore", "restore etcd through the VMs' guest agents (on unless set)", func(s *appliance.Settings) any { return &s.EtcdRestore }},
+	{"headlamp-sign-in", "sign those who may download an admin kubeconfig in to Headlamp as cluster-admin (on unless set)", func(s *appliance.Settings) any { return &s.HeadlampSignIn }},
+	{"headlamp-actions", "offer Headlamp's Helm app catalog and Prometheus charts (on unless set)", func(s *appliance.Settings) any { return &s.HeadlampActions }},
 	{"offer-ha-rules", "offer Proxmox VE's HA rules to those without Sys.Audit", func(s *appliance.Settings) any { return &s.OfferHARules }},
 	{"cluster-sys-audit", "give clusters the HA group labels (on unless set)", func(s *appliance.Settings) any { return &s.ClusterSysAudit }},
 	{"node-boot-logs", "read nodes' boot logs through their guest agents (on unless set)", func(s *appliance.Settings) any { return &s.NodeBootLogs }},

@@ -611,7 +611,7 @@ func (s *Server) setupChecks(w http.ResponseWriter, r *http.Request, u user, set
 	// The interface never had the proxy's password, so it comes back empty unless typed anew.
 	settings.KeepsProxySecret(a.SavedSettings())
 	releasing := a.ReleasesHA(settings)
-	if !s.require(w, r, u, "/", runPrivileges(settings.ProxmoxHA || releasing, settings.EtcdRestore)...) {
+	if !s.require(w, r, u, "/", runPrivileges(settings.ProxmoxHA || releasing, settings.RestoresEtcd())...) {
 		return appliance.Findings{}, nil, false
 	}
 	if !s.targetsMayChange(w, r, u, s.droppedTargets(settings), keys, settings.BackupTargets) {

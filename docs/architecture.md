@@ -1259,7 +1259,7 @@ A cluster's own `drain-node` route passes. Helm and the plugins Headlamp ships s
 
 #### Signed in for kubeconfig holders
 
-The module's `headlamp_sign_in` (the chart's `interface.headlampSignIn`) is off by default. With it on, the gate signs in as cluster-admin those who hold `Sys.Modify` on a cluster's pool, who may download its admin kubeconfig anyway.
+The module's `headlamp_sign_in` (the chart's `interface.headlampSignIn`) is on by default. With it on, the gate signs in as cluster-admin those who hold `Sys.Modify` on a cluster's pool, who may download its admin kubeconfig anyway.
 
 Kubehenge's controller keeps two ServiceAccounts in the `kube-system` of each cluster in the interface's namespaces:
 
@@ -1280,7 +1280,7 @@ Headlamp's log out of a cluster (`/encoded-clusters/<cluster>/clear-token`) also
 
 #### Headlamp's actions
 
-The module's `headlamp_actions` (the chart's `interface.headlampActions`) is off by default. The interface reads it from the ConfigMap `kubehenge-interface` every 30 seconds.
+The module's `headlamp_actions` (the chart's `interface.headlampActions`) is on by default. The interface reads it from the ConfigMap `kubehenge-interface` every 30 seconds.
 
 With it on, the gate serves two plugins Headlamp ships, the Helm app catalogue and the Prometheus charts, read only under `/static-plugins/`. While off they are hidden. The gate passes on a cluster's Helm routes by exact method and path:
 

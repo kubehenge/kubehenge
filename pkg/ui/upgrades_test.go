@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -375,9 +376,13 @@ func TestSetupWithEtcdRestoresNeedsTheGuestAgent(t *testing.T) {
 	setUp := func(settings string) *httptest.ResponseRecorder {
 		return a.do("POST", "/api/setup", `{"settings":`+settings+`,"passphrase":"correct horse battery staple"}`)
 	}
+	held := h.accounts.grants["admin@pve"]["/"]
+	h.accounts.grants["admin@pve"]["/"] = slices.DeleteFunc(slices.Clone(held), func(p string) bool { return p == restorePrivilege })
+	expect(t, setUp(`{}`), http.StatusForbidden)
 	expect(t, setUp(`{"etcdRestore":true}`), http.StatusForbidden)
+	expect(t, setUp(`{"etcdRestore":false}`), http.StatusUnprocessableEntity)
 	h.accounts.mu.Lock()
-	h.accounts.grants["admin@pve"]["/"] = append(h.accounts.grants["admin@pve"]["/"], "VM.GuestAgent.Unrestricted")
+	h.accounts.grants["admin@pve"]["/"] = held
 	h.accounts.mu.Unlock()
 	expect(t, setUp(`{"etcdRestore":true}`), http.StatusUnprocessableEntity)
 }

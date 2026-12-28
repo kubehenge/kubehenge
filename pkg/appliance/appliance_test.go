@@ -804,7 +804,7 @@ func TestEtcdRestoreReachesTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
 	s := settings("pve1")
-	s.EtcdRestore = true
+	s.EtcdRestore = new(true)
 	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -818,7 +818,7 @@ func TestEtcdRestoreReachesTheModule(t *testing.T) {
 	if vars, err := os.ReadFile(filepath.Join(a.Dir, "management", "terraform.tfvars.json")); err != nil || !strings.Contains(string(vars), `"etcdRestore": true`) {
 		t.Fatalf("tfvars: %v\n%s", err, vars)
 	}
-	if !a.SavedSettings().EtcdRestore {
+	if !a.SavedSettings().RestoresEtcd() {
 		t.Error("the setting was not kept")
 	}
 }
@@ -827,7 +827,7 @@ func TestHeadlampSignInReachesTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
 	s := settings("pve1")
-	s.HeadlampSignIn = true
+	s.HeadlampSignIn = new(true)
 	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -842,7 +842,7 @@ func TestHeadlampSignInReachesTheModule(t *testing.T) {
 	if err != nil || !strings.Contains(string(vars), `"headlampSignIn": true`) {
 		t.Fatalf("tfvars: %v\n%s", err, vars)
 	}
-	if !a.SavedSettings().HeadlampSignIn {
+	if !a.SavedSettings().SignsInToHeadlamp() {
 		t.Fatal("the saved settings forget the sign-in")
 	}
 }
@@ -851,7 +851,7 @@ func TestHeadlampActionsReachTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
 	s := settings("pve1")
-	s.HeadlampActions = true
+	s.HeadlampActions = new(true)
 	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -866,7 +866,7 @@ func TestHeadlampActionsReachTheModule(t *testing.T) {
 	if err != nil || !strings.Contains(string(vars), `"headlampActions": true`) {
 		t.Fatalf("tfvars: %v\n%s", err, vars)
 	}
-	if !a.SavedSettings().HeadlampActions {
+	if !a.SavedSettings().OffersHeadlampActions() {
 		t.Fatal("the saved settings forget the actions")
 	}
 }
