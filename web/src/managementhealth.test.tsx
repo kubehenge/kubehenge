@@ -48,7 +48,7 @@ describe("the management cluster's health", () => {
       verdict: "Degraded",
       specsUnstored: { clusters: ["default/web"], reason: "Access Denied.", since: "2027-03-01T12:00:00Z" },
     });
-    await expect(screen.findByText("Specs not backed up: default/web")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Specs not stored: default/web")).resolves.toBeInTheDocument();
     fix();
     expect(screen.getByText("Access Denied.")).toBeInTheDocument();
   });
