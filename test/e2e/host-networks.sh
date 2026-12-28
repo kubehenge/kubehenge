@@ -54,7 +54,7 @@ ip netns exec kh-gw iptables-nft -t nat -A POSTROUTING -o kh-wan -j MASQUERADE
 # The node's default route leads into the namespace, so what comes back out of it takes the
 # container runtime's, from a table of its own.
 sysctl -qw net.ipv4.conf.all.rp_filter=2
-ip rule add iif kh-up lookup 100
+ip rule add dev kh-up lookup 100
 ip route add default via "${runtime_gateway}" dev eth0 table 100
 iptables-nft -t nat -A POSTROUTING -s 172.20.97.0/30 -o eth0 -j MASQUERADE
 printf 'interface=vmbr1\ninterface=vmbr1.20\ninterface=mgmt0\n' > /etc/dnsmasq.d/host-networks.conf
