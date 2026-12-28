@@ -165,7 +165,7 @@ if ! { timeout 120 systemctl start openvswitch-switch && systemctl is-active --q
     fail "Open vSwitch did not come up"
 fi
 
-layout "an Open vSwitch bridge, the node's address on an internal port" 172.20.98 20 1500 kh-port vmbr1 mgmt0 << 'EOF'
+layout "an Open vSwitch bridge, the node's address on an internal port" 172.20.98 20 1500 vmbr1 kh-port mgmt0 << 'EOF'
 
 auto kh-port
 iface kh-port inet manual
