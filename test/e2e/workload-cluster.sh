@@ -157,9 +157,6 @@ case ${cis} in
     *) fail "KUBEHENGE_E2E_CIS is true or false, not ${cis}" ;;
 esac
 
-hardening_off=false
-[ "${distribution}" != rke2 ] || hardening_off=${cis}
-
 work=$(mktemp -d)
 # The kubehenge command as `make build` makes it, which CI has just run: Go's cache holds its
 # packages built so, while `go run` would build every one again with other flags, minutes on a cold
@@ -167,6 +164,8 @@ work=$(mktemp -d)
 make -s -C "$(dirname "$0")/../.." build > /dev/null
 kubehenge="$(dirname "$0")/../../dist/kubehenge"
 distribution=$(echo "${class}" | sed 's/^kubehenge-//')
+hardening_off=false
+[ "${distribution}" != rke2 ] || hardening_off=${cis}
 # The add-ons this run switches on, by their keys in the class's kubehenge.dev/addon-memory; argocd
 # stands for GitOps, Flux and then Argo CD. Logs read Loki through monitoring's Grafana, and the
 # certificates step serves Headlamp and Grafana, so those four share a group. docs/testing.md gives
