@@ -167,7 +167,7 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 	if was != nil {
 		weakerGuards(p, was, settings)
 	}
-	stored := targetKeys(ctx, s.currentKube(), s.Namespace)
+	stored := s.targetKeys(ctx)
 	for _, name := range s.droppedTargets(settings) {
 		if stored[name] {
 			p.lose("Credential", "key of backup target "+name)

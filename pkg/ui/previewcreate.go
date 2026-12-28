@@ -131,7 +131,7 @@ func (s *Server) askedSecrets(ctx context.Context, c *clusterv1.Cluster) []strin
 	}
 	snapshots, err := provisioner.EtcdSnapshotsOf(c)
 	if err != nil || !backupsOf(c).Enabled && !snapshots.DistributionUpload &&
-		targetKeys(ctx, s.currentKube(), s.Namespace)[targets[0]] {
+		s.targetKeys(ctx)[targets[0]] {
 		return nil
 	}
 	return secretNames("backups.target")

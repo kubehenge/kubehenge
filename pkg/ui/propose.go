@@ -356,7 +356,7 @@ func (s *Server) proposeBackups(ctx context.Context, u user, p *proposal, zone s
 		target = targets[i].Name
 	}
 	const onByDefault, needsKey = "on by default", "Needs a storage access key"
-	stored := targetKeys(ctx, s.currentKube(), s.Namespace)
+	stored := s.targetKeys(ctx)
 	if target != "" && p.variable("backups") != nil {
 		// As the wizard does for those who may: the cluster takes the target's key.
 		shared := false
