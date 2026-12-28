@@ -1,7 +1,7 @@
 package appliance
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"maps"
@@ -18,20 +18,17 @@ import (
 // appliedVersions are the version_overrides of every apply the fake tofu ran, in order.
 func appliedVersions(t *testing.T, a *Appliance) []map[string]string {
 	t.Helper()
-	f, err := os.Open(filepath.Join(a.Dir, "fake-tofu.log"))
+	calls, err := os.ReadFile(filepath.Join(a.Dir, "fake-tofu.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = f.Close() }()
 	var applies []map[string]string
-	sc := bufio.NewScanner(f)
-	sc.Buffer(nil, 1<<20)
-	for sc.Scan() {
+	for call := range bytes.Lines(calls) {
 		var rec struct {
 			Args      []string          `json:"args"`
 			Overrides map[string]string `json:"overrides"`
 		}
-		if err := json.Unmarshal(sc.Bytes(), &rec); err != nil {
+		if err := json.Unmarshal(call, &rec); err != nil {
 			t.Fatal(err)
 		}
 		if rec.Args[0] == "apply" {
