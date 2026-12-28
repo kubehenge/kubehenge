@@ -157,6 +157,9 @@ case ${cis} in
     *) fail "KUBEHENGE_E2E_CIS is true or false, not ${cis}" ;;
 esac
 
+hardening_off=false
+[ "${distribution}" != rke2 ] || hardening_off=${cis}
+
 work=$(mktemp -d)
 # The kubehenge command as `make build` makes it, which CI has just run: Go's cache holds its
 # packages built so, while `go run` would build every one again with other flags, minutes on a cold
@@ -4612,9 +4615,18 @@ EOF
         # controller sets it below.
         try_on=none
         [ "${distribution}" != kubeadm ] || try_on=server
-        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --dry-run="${try_on}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
+        upgrade_patch="{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}"
+        # RKE2's upgrade switches CIS hardening off too, so that one roll shows both.
+        if [ "${hardening_off}" = true ]; then
+            wl -n default create secret generic e2e-hardened --from-literal=key=kept
+            upgrade_patch=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -c --arg v "${upgrade}" \
+                '{spec: {topology: {version: $v, variables: (.spec.topology.variables | map(if .name == "cis" then .value = false else . end))}}}')
+        fi
+        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --dry-run="${try_on}" --type=merge -p "${upgrade_patch}" 2> "${work}/upgrade-warnings"
     fi
     cat "${work}/upgrade-warnings" >&2
+    [ "${hardening_off}" = false ] || grep -q "CIS hardening off" "${work}/upgrade-warnings" ||
+        fail "no warning that CIS hardening is switched off"
     grep -q "Replaces the only control plane" "${work}/upgrade-warnings" ||
         fail "no warning that the upgrade replaces the cluster's only control plane"
     # Kubehenge's kubeadm releases are the templates built, so the channel's target is ${upgrade}.
@@ -4757,6 +4769,23 @@ EOF
         until_true 600 "every machine on Talos ${talos_to} after the upgrade" machines_on_talos "${talos_to}"
         talos_now=$(talos_annotation talos-upgraded)
         [ "${talos_now}" = "${talos_last}" ] || fail "a machine the upgrade made was upgraded in place: ${talos_now}"
+    fi
+    if [ "${hardening_off}" = true ]; then
+        step "CIS hardening off: what RKE2's profile wrote is gone, and Secrets still read"
+        profile_gone() {
+            # shellcheck disable=SC2310 # polled; a failed read is a no.
+            policies=$(wl get networkpolicies -A -o json) && namespaces=$(wl get namespaces -o json) || return 1
+            seen=$(printf '%s%s' "${policies}" "${namespaces}" |
+                jq -r '.items[] | select(.metadata.annotations // {} | keys | any(startswith("np.rke2.io"))) | "\(.kind) \(.metadata.name)"') || return 1
+            [ -z "${seen}" ]
+        }
+        until_true 300 "no network policy or namespace marked by RKE2's CIS profile" profile_gone
+        for account_ns in kube-system kube-public default kube-node-lease; do
+            mounts=$(wl -n "${account_ns}" get serviceaccount default -o jsonpath='{.automountServiceAccountToken}')
+            [ "${mounts}" != false ] || fail "the default ServiceAccount of ${account_ns} still mounts no token"
+        done
+        kept=$(wl -n default get secret e2e-hardened -o jsonpath='{.data.key}' | base64 -d)
+        [ "${kept}" = kept ] || fail "a Secret stored under CIS hardening reads '${kept}'"
     fi
     # The new control-plane nodes have to carry the authentication configuration too.
     check_sign_in

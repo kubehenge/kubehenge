@@ -283,6 +283,18 @@ export function workersCheck(before: Cluster, after: Cluster): Check | undefined
     : undefined;
 }
 
+// Taking CIS hardening off is confirmed: it rebuilds every machine for a weaker cluster.
+function cisCheck(before: Cluster, after: Cluster): Check | undefined {
+  return before.variables["cis"] === true && after.variables["cis"] !== true
+    ? {
+        what: "CIS hardening",
+        state: "warning",
+        text: "Off rebuilds every machine",
+        accept: "every machine is rebuilt and the cluster gets weaker",
+      }
+    : undefined;
+}
+
 // Going from several control-plane nodes to one gives up the cluster's high availability.
 function controlPlaneCheck(before: Cluster, after: Cluster): Check | undefined {
   return after.controlPlane.desired === 1 && before.controlPlane.desired > 1
@@ -404,6 +416,7 @@ export function useChecks({
   return [
     ...(change ? [changeCheck(read)] : []),
     ...optional(standingCheck(before)),
+    ...optional(cisCheck(before, after)),
     ...scaleChecks(before, after, nodes),
     ...optional(retried(nodesCheck(before, nodes, health), nodes)),
     ...(tightened === undefined ? [] : [unchecked(podsCheck(pods))]),

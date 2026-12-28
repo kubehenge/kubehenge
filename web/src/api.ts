@@ -738,7 +738,11 @@ export const api: Api = {
   checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),
   makeNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}`),
   change: (c, req) =>
-    requestAgainst("PATCH", clusterPath(c.namespace, c.name), { body: req, generation: c.generation }),
+    requestAgainst("PATCH", clusterPath(c.namespace, c.name), {
+      // Switching CIS hardening off takes the cluster's name, which the plan's tick has confirmed.
+      body: req.variables?.["cis"] === false ? { ...req, confirm: c.name } : req,
+      generation: c.generation,
+    }),
   plan: (c, req) =>
     requestAgainst("POST", `${clusterPath(c.namespace, c.name)}/plan`, { body: req, generation: c.generation }),
   remove: (ns, name, { confirm, deleteEtcdSnapshots }) =>

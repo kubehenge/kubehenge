@@ -2163,10 +2163,7 @@ streaming sessions that end when idle. Each class adds its distribution's own on
         attach and port-forward sessions end after five idle minutes. RKE2 also runs its own CIS
         profile, under which pods in kube-system, kube-public and default take connections only
         from their own namespace, DNS and a few of RKE2's own services aside. May be switched on
-        after creation, which replaces every node, and never off again.
-      x-kubernetes-validations:
-        - rule: "!oldSelf || self"
-          message: CIS hardening cannot be switched off once it is on. Pod Security Admission, seccomp and RKE2's network policies stay until the cluster is rebuilt.
+        or off after creation. Either replaces every node.
 {{- end -}}
 
 {{/*

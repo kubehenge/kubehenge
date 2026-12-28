@@ -383,7 +383,7 @@ for change in ${changes}; do
     limit=$(change_mix_timeout "${change}")
     settle "${change}" "${limit}"
     check "${change}"
-    # CIS hardening cannot be switched off again.
+    # Undoing CIS hardening would replace every node again.
     [ "${change}" = cis-on ] || undone="${change} ${undone}"
 done
 for change in ${undone}; do

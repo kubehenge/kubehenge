@@ -767,6 +767,17 @@ func (p *preview) classified(changes []assist.Change, action string) ([]string, 
 	return slices.Compact(secrets), nil
 }
 
+// costs says what a change takes from the cluster.
+func (p *preview) costs(ch *changed) {
+	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
+		p.note(warnEveryWorker, provisioner.NoWorkersLeft)
+	}
+	// A warning that stops makes a change an assistant may otherwise run wait for a person.
+	if provisioner.SwitchesCISOff(ch.before, ch.c) {
+		p.stop(warnCISOff, provisioner.CISSwitchedOff)
+	}
+}
+
 // previewChangeCluster previews a change of a cluster's settings, and refuses one that is another
 // tool's by what it does to the objects.
 func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.ObjectKey, action string, body json.RawMessage) (*preview, []string, *previewRefusal) {
@@ -808,9 +819,7 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 	if no != nil {
 		return nil, nil, no
 	}
-	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
-		p.note(warnEveryWorker, provisioner.NoWorkersLeft)
-	}
+	p.costs(ch)
 	if action != "pause_or_resume_cluster" {
 		plan := planned(ch, provisioner.VariableReach(class))
 		p.machineEffect(ch, plan)

@@ -515,10 +515,6 @@ A label or taint set on a node by hand goes when the node is replaced. That happ
 
 A label in `kubernetes.io` or `k8s.io` is refused with `The kubelet refuses to set labels in kubernetes.io and k8s.io`. Use another domain, or `node.kubernetes.io/` or `kubelet.kubernetes.io/`.
 
-### CIS hardening cannot be switched off
-
-The class refuses `cis` from true to false with `CIS hardening cannot be switched off once it is on`. Pod Security Admission, seccomp and RKE2's network policies stay until the cluster is rebuilt. Pods that the `restricted` level refuses start only in a namespace labelled for a lower level ([clusters.md](clusters.md#add-ons)).
-
 ### Node customisation is refused
 
 The webhook refuses `nodeCustomisation` with one message per problem, and kubectl, the interface and the CLI show it.

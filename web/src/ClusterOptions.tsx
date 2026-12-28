@@ -453,7 +453,7 @@ export function optionRows<A extends string = never>(
       help: "Stricter node and pod settings from the CIS benchmark",
       value: cisText(cis),
       group: "Security",
-      form: { on: cis, lock: cis ? "Cannot be switched off" : undefined, edit: false },
+      form: { on: cis, edit: false, off: { variables: { cis: false } }, offNote: cisOffText },
       action: "cis",
       name: "CIS hardening",
     },
@@ -1373,6 +1373,8 @@ function PodSecurityCheckResult({ check }: { check: PodSecurityCheck }): JSX.Ele
   );
 }
 
+const cisOffText = "Rebuilds every machine, one at a time. The cluster gets weaker.";
+
 // What switching CIS hardening on does, with the pods it would refuse, in the one bar above the buttons.
 function cisConsequence(check: PodSecurityCheck | undefined): string {
   const does = "Replaces every node, one at a time, and enforces the restricted level.";
@@ -1388,20 +1390,21 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
   const [on, setOn] = useState(cis || switched !== null);
   const { check, error: checkError } = usePodSecurityCheck(c, !cis);
   const { busy, error, send } = useChange(c, onClose);
+  const off = cis && !on ? cisOffText : undefined;
   return (
     <Dialog
       title="Edit CIS hardening"
-      consequence={cis ? undefined : cisConsequence(check)}
+      consequence={cis ? off : cisConsequence(check)}
       onClose={onClose}
       onSubmit={() => {
-        void send({ variables: { cis: true } });
+        void send({ variables: { cis: on } });
       }}
       actions={
         <>
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} unchanged={cis || !on}>
+          <Submit busy={busy} unchanged={on === cis}>
             {stageLabel}
           </Submit>
         </>
@@ -1410,23 +1413,12 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
       {switched === null && (
         <div className="check-row">
           <label className="check">
-            <input
-              type="checkbox"
-              checked={on}
-              disabled={cis}
-              aria-describedby={cis ? "cis-dialog-note" : undefined}
-              onChange={(e) => setOn(e.target.checked)}
-            />{" "}
-            CIS hardening
+            <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> CIS hardening
           </label>
           <Info about="CIS hardening">{cisInfo}</Info>
         </div>
       )}
-      {cis ? (
-        <p className="muted" id="cis-dialog-note">
-          Cannot be switched off. Pod Security Admission, seccomp and RKE2's network policies stay until a rebuild.
-        </p>
-      ) : (
+      {!cis && (
         <>
           {check === undefined && checkError === undefined && <p className="muted">Checking pods…</p>}
           {check !== undefined && <PodSecurityCheckResult check={check} />}

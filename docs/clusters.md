@@ -498,9 +498,12 @@ A new cluster allows every pod, privileged and host-access ones too. You can hol
 
 #### CIS hardening
 
-CIS hardening applies the CIS Kubernetes Benchmark beyond the baseline every cluster gets ([architecture.md](architecture.md#add-ons)). It can be switched on after creation, never off again. From the command line: `kubehenge cluster update NAME --cis`.
+CIS hardening applies the CIS Kubernetes Benchmark beyond the baseline every cluster gets ([architecture.md](architecture.md#add-ons)). It can be switched on and off after creation. From the command line: `kubehenge cluster update NAME --cis` or `--cis=false`.
 
-- Switching it on replaces the control plane and the workers, one node at a time.
+- Switching it on or off replaces the control plane and the workers, one node at a time.
+- Switching it off makes the cluster weaker, so you confirm it: with a tick in the plan, or at the command line (`--yes` answers it). A change through kubectl or GitOps is accepted with a warning. An AI assistant's change waits for your approval.
+- Switched off, Secrets stay encrypted and readable. On RKE2, Kubehenge removes the network policies of the CIS profile, and the `default` ServiceAccounts it restricted mount their token again. Your own policies stay.
+- A `podSecurity` level saved on the cluster stays. A cluster created with CIS hardening in the web interface has `restricted` saved: change it under **Pod security**.
 - **Options** lists the running pods the `restricted` level would refuse, before you save, leaving out namespaces with a `pod-security.kubernetes.io/enforce` label of their own. They keep running until their node is replaced.
 - Pod Security Admission enforces `restricted` outside the exempt namespaces.
 - Every container that asks for no seccomp profile runs under the container runtime's default.
@@ -1185,7 +1188,7 @@ A setting you can switch on or off has a switch in its row. The switch says what
 | Network | Firewall | always | On or off, the serving ports open or closed, further ports and security groups. Reaches the running nodes in place ([Firewall](#firewall)). |
 | Add-ons | Volume snapshots | where the management cluster lets clusters take them, or while they are on | [Volume snapshots](#volume-snapshots). |
 | Add-ons | Headlamp, Monitoring, Logs, Certificates, Istio, Rancher, GitOps | always | See the list below. |
-| Security | CIS hardening | always | Off to on only, which replaces every node ([Add-ons](#add-ons)). |
+| Security | CIS hardening | always | A change replaces every node ([Add-ons](#add-ons)). |
 | Security | Pod security, Identity providers | always | See the list below. |
 | Security | Namespace labels | always | Put on the namespaces the add-ons install into ([Add-ons and your policies](#add-ons-and-your-policies)). |
 | Maintenance | Backups | where an administrator set a backup target, or while they are on | See the list below. |
@@ -2285,7 +2288,7 @@ kubehenge cluster delete web --yes
   - Each is a duration such as `30m`, or 0.
   - A group's three are replaced together. One left out is the class's.
 - `update` changes only the settings given. A call without one is refused.
-  - `--cis` switches CIS hardening on. `--host-outage-grace-minutes` sets `hostOutageGraceMinutes`.
+  - `--cis` switches CIS hardening on, and `--cis=false` off. `--host-outage-grace-minutes` sets `hostOutageGraceMinutes`.
   - `--label` and `--taint` replace the workers' `workerNodes`. The [node customisation](#node-customisation) flags replace `nodeCustomisation`.
 
 ### Upgrades, machines and output
@@ -2400,7 +2403,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `controlPlaneMachine`, `workerMachine` | no | `cores` (default 2), `memoryMiB` (a multiple of 8, default 4096 for the control plane (5120 on kubeadm) and 6144 for workers, with the minimums [above](#machines)), `diskGiB` (default 30 for the control plane and 40 for workers, at least 20). A disk only grows. |
 | `cni` | kubeadm only | kubeadm: `cilium` or `calico`. RKE2: `canal` (default), `calico` or `cilium`. k3s and Talos: `flannel` (default), `cilium` or `calico`. The class refuses a change once the cluster exists. |
 | `nodeOS` | no | kubeadm, RKE2 and k3s: `family` and `release`, a node OS Kubehenge builds templates of ([templates.md](templates.md#node-oses)). Default AlmaLinux 10. `fips: true` boots the nodes in [FIPS mode](templates.md#fips-mode), on RKE2 with `cni` canal alone. kubeadm and k3s refuse it. Changing it replaces every node ([above](#change-settings)). |
-| `cis` | no | Harden the cluster to the CIS Kubernetes Benchmark ([above](#add-ons)). Default false. It may change from false to true, which replaces every node. The class refuses true to false. |
+| `cis` | no | Harden the cluster to the CIS Kubernetes Benchmark ([above](#add-ons)). Default false. A change either way replaces every node. |
 | `workerNodes` | no | The `labels` (`key`, `value`) and `taints` (`key`, `value`, `effect`) the workers register with, for every pool that sets none of its own ([Pools](#pools)). |
 | `nodeCustomisation` | no | `files`, `commands`, `kubeletArgs`, `apiServerArgs`, `controllerManagerArgs`, `schedulerArgs`, `auditPolicy` and `auditWebhook` for the nodes ([Node customisation](#node-customisation)). Changing it replaces the nodes it reaches. |
 | `loadBalancer` | no | Addresses for Services of type `LoadBalancer` ([above](#load-balancer)). `enabled` (default false). `implementation`, `metallb` (default) or `kube-vip`. `addresses`, a list of ranges, networks in CIDR notation or single addresses on the nodes' network (any routed ones with `mode: bgp`), needed while `enabled`. `mode`, `l2` (default) or `bgp` ([above](#bgp)). `bgp`, needed with `mode: bgp`: `asn` and `peers`, a list of routers with `address` and `asn`, and `authenticated` (default false) to sign the sessions with the password in the cluster's `bgp` credential. |

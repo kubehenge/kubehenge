@@ -468,7 +468,7 @@ func TestClusterCommandsSetTheHostOutageGrace(t *testing.T) {
 		{[]string{"update", "web", "--host-outage-grace-minutes", "3"}, "give 0, or 5 to 10080"},
 		{[]string{"update", "web", "--host-outage-grace-minutes", "10081"}, "give 0, or 5 to 10080"},
 		{[]string{"update", "web"}, "give --cis, --host-outage-grace-minutes, --label, --taint, a node customisation flag"},
-		{[]string{"update", "web", "--cis=false"}, "cannot be switched off"},
+		{[]string{"update", "web", "--cis=false"}, "add --yes"},
 		{[]string{"update", "web", "--taint", "dedicated=db"}, "--taint"},
 		{[]string{"create", "-f", file, "--host-outage-grace-minutes", "4"}, "give 0, or 5 to 10080"},
 	} {
