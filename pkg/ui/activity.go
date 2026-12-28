@@ -295,6 +295,9 @@ func (h activityHandler) Handle(ctx context.Context, rec slog.Record) error { //
 	return h.Handler.Handle(ctx, rec) //nolint:wrapcheck // a handler's error is the logger's, passed on as it is
 }
 
+// userKey names a user in the log's attributes and in a kubeconfig.
+const userKey = "user"
+
 // activityEntryOf is a line, with the logger's attributes, as an activity entry, or nil for a line
 // no user's action logged.
 func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
@@ -304,7 +307,7 @@ func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
 	e := &activityEntry{At: rec.Time.UTC(), What: rec.Message}
 	take := func(a slog.Attr) bool {
 		switch a.Key {
-		case "user":
+		case userKey:
 			e.User = a.Value.String()
 		case "cluster":
 			e.Cluster = a.Value.String()

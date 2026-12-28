@@ -542,7 +542,6 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 			return fmt.Errorf("building template %s: %w", t.Name, buildErr)
 		}
 		j.Add(fmt.Sprintf("Template %s is VM %d", t.Name, vmid))
-		s.offerTemplates(ctx, ticket, t.Name)
 		return nil
 	})
 	switch {
@@ -555,18 +554,6 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	s.Log.InfoContext(r.Context(), "template build started", "user", u.ticket.Username, "template", t.Name, "node", b.Node)
 	writeJSON(w, http.StatusAccepted, s.Appliance.TemplateJob())
-}
-
-// offerTemplates records the pool's templates on the classes right after a build, which the
-// controller would do within its next look. A failure leaves the build done and is logged once.
-func (s *Server) offerTemplates(ctx context.Context, ticket *pve.Ticket, name string) {
-	kube := s.currentKube()
-	if kube == nil || s.OfferTemplates == nil {
-		return
-	}
-	if err := s.OfferTemplates(ctx, kube, ticket); err != nil {
-		s.Log.WarnContext(ctx, "template not offered yet, the controller will offer it", "template", name, "error", err)
-	}
 }
 
 func (s *Server) rollable(w http.ResponseWriter, r *http.Request, u user) (*templateView, provisioner.RolloutPlan, *rolloutView) {

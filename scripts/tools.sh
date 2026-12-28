@@ -174,8 +174,8 @@ image kubectl "registry.k8s.io/kubectl:${KUBECTL}" /bin/kubectl
 
 # The end-to-end tests reach Talos nodes through their API with it.
 # renovate: datasource=github-release-attachments depName=siderolabs/talos
-TALOSCTL=v1.14.8
-TALOSCTL_SHA256=cb13f4841d9c41763bf5e95a8a069bfac5d5e914bb99d4d0f3d53ce3b63a7ece
+TALOSCTL=v1.14.9
+TALOSCTL_SHA256=08a909d44f01b9e808734cef4d06c8968b98c4518af2a26f98bcbd21c7e112f8
 release talosctl siderolabs/talos "${TALOSCTL}" talosctl-linux-amd64 "${TALOSCTL_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=rhysd/actionlint

@@ -27,6 +27,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/assist"
@@ -649,11 +650,13 @@ func replicas(desired, ready, available, upToDate *int32) replicasView {
 	return replicasView{Desired: get(desired), Ready: get(ready), Available: get(available), UpToDate: get(upToDate)}
 }
 
-// reportsControlPlane tells whether the control plane gives every figure of its machines. The k3s
-// provider gives no available or up-to-date count, and no UpToDate on its Machines.
+// The k3s provider leaves a zero figure out, so Cluster API keeps the last one it saw.
+const k3sControlPlaneKind = "KThreesControlPlane"
+
+// reportsControlPlane tells whether the control plane's figures of its machines can be used.
 func reportsControlPlane(c *clusterv1.Cluster) bool {
 	cp := c.Status.ControlPlane
-	return cp != nil && cp.ReadyReplicas != nil && cp.AvailableReplicas != nil && cp.UpToDateReplicas != nil
+	return c.Spec.ControlPlaneRef.Kind != k3sControlPlaneKind && cp != nil && cp.ReadyReplicas != nil && cp.AvailableReplicas != nil && cp.UpToDateReplicas != nil
 }
 
 // unreportedUpToDate tells whether the Cluster's ControlPlaneMachinesUpToDate is Unknown because no
@@ -714,13 +717,14 @@ func fillControlPlane(c *clusterv1.Cluster, v *clusterView, machines []clusterv1
 	cp := c.Status.ControlPlane
 	counted := countControlPlane(c.Spec.Topology.Version, machines)
 	unreported := unreportedUpToDate(c, machines)
-	if unreported || cp == nil || cp.ReadyReplicas == nil {
+	recount := unreported || c.Spec.ControlPlaneRef.Kind == k3sControlPlaneKind
+	if recount || cp == nil || cp.ReadyReplicas == nil {
 		v.ControlPlane.Ready = counted.Ready
 	}
-	if unreported || cp == nil || cp.AvailableReplicas == nil {
+	if recount || cp == nil || cp.AvailableReplicas == nil {
 		v.ControlPlane.Available = counted.Available
 	}
-	if unreported || cp == nil || cp.UpToDateReplicas == nil {
+	if recount || cp == nil || cp.UpToDateReplicas == nil {
 		v.ControlPlane.UpToDate = counted.UpToDate
 	}
 	v.ControlPlane.UpToDate = replacedCount(v.ControlPlane.UpToDate, v.ControlPlane.Desired, machines, isControlPlane)
@@ -2337,8 +2341,24 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	s.resumeDeleted(context.WithoutCancel(ctx), u, c)
 	s.Log.InfoContext(r.Context(), "deleted cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// resumeDeleted resumes a cluster whose delete was accepted, as Cluster API deletes nothing of a
+// paused one. It runs after the delete, so nothing is built in between. A failure is only logged:
+// the deletion's status then says how to resume it.
+func (s *Server) resumeDeleted(ctx context.Context, u user, c *clusterv1.Cluster) {
+	fresh := &clusterv1.Cluster{}
+	err := u.kube.Get(ctx, client.ObjectKeyFromObject(c), fresh)
+	if err == nil && fresh.UID == c.UID && annotations.IsPaused(fresh, fresh) {
+		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q,"annotations":{%q:null}},"spec":{"paused":null}}`, c.UID, clusterv1.PausedAnnotation)
+		err = u.kube.Patch(ctx, fresh, client.RawPatch(types.MergePatchType, patch))
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		s.Log.ErrorContext(ctx, "resuming a deleted cluster", "cluster", c.Namespace+"/"+c.Name, "error", err)
+	}
 }
 
 // deletionAnnotations are what lets a cluster be deleted, and what the request asks to go with it.

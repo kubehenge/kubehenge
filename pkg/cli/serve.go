@@ -525,13 +525,6 @@ func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) 
 	s.Sites = func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error) {
 		return readSites(ctx, pveConfig, t)
 	}
-	s.OfferTemplates = func(ctx context.Context, kube client.Client, t *pve.Ticket) error {
-		session, connErr := pve.ConnectSession(pveConfig, t)
-		if connErr != nil {
-			return fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
-		}
-		return (&provisioner.TemplateVersions{Client: kube, ClassNamespace: s.ClassNamespace, Proxmox: session}).PublishOffered(ctx)
-	}
 }
 
 // readSites reads where the storages and templates can be used, as the signed-in user.

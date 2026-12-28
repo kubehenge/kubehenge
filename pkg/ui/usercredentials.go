@@ -56,6 +56,14 @@ type credentialTarget struct {
 	canChange bool
 }
 
+func (t *credentialTarget) logged(u user) []any {
+	attrs := []any{userKey, u.ticket.Username, "credential", t.describe()}
+	if t.cluster != nil {
+		attrs = append(attrs, "cluster", t.cluster.Namespace+"/"+t.cluster.Name)
+	}
+	return attrs
+}
+
 func (t *credentialTarget) describe() string {
 	if t.target != "" {
 		return "key of backup target " + t.target
@@ -287,7 +295,7 @@ func (s *Server) storeCredential(w http.ResponseWriter, r *http.Request, u user,
 			}
 		}
 	}
-	s.Log.InfoContext(r.Context(), "stored credential", "user", u.ticket.Username, "credential", t.describe())
+	s.Log.InfoContext(r.Context(), "stored credential", t.logged(u)...)
 	s.credentialChanged(r, u, t)
 	view := viewOf(t, secret)
 	if t.target != "" {
@@ -348,7 +356,7 @@ func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request, u user
 		return
 	}
 	if set {
-		s.Log.InfoContext(r.Context(), "removed credential", "user", u.ticket.Username, "credential", t.describe())
+		s.Log.InfoContext(r.Context(), "removed credential", t.logged(u)...)
 		s.credentialChanged(r, u, t)
 	}
 	w.WriteHeader(http.StatusNoContent)

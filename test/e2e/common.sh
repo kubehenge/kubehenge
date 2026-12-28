@@ -16,10 +16,10 @@ export agnhost pause_image gitea
 # What the test's own pods request, in MiB. The manifests and the worker's sizing both read these.
 # Every agnhost pod workload-cluster.sh creates is listed as <namespace>/<name> in one of two lists,
 # which test/unit/lane-sizing.sh enforces. The first runs while the GitOps steps do, so a worker is
-# sized for it. The second is deleted before them.
+# sized for it. The second does not run during them.
 gitops_fixture_pods='e2e-lb/web e2e-mesh/server e2e-mesh/client e2e-plain/client e2e-git/client'
 # shellcheck disable=SC2034 # read by test/unit/lane-sizing.sh.
-earlier_fixture_pods='e2e-policy/server e2e-policy/client e2e-health/crasher e2e-ingress/web e2e-dual/web e2e-dual/client e2e-certs/web e2e-acme/client'
+earlier_fixture_pods='e2e-policy/server e2e-policy/client e2e-health/crasher e2e-ingress/web e2e-dual/web e2e-dual/client e2e-certs/web e2e-acme/client e2e-drain/held'
 agnhost_request_mib=16
 gitea_request_mib=128
 # word_count <words...>

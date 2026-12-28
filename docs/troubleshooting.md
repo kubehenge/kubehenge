@@ -1191,6 +1191,7 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 
 | Waits on | Cause and fix |
 | --- | --- |
+| Cluster … the cluster is paused | A paused cluster was deleted with kubectl or GitOps, or was paused while being deleted. Cluster API deletes nothing until it is resumed. Run the command the reason gives. |
 | Hook BeforeClusterDelete | A cluster registered with Rancher leaves it first, while its VMs still run. The reason is Rancher's. |
 | Machine … Drain not completed | A PodDisruptionBudget, or a pod that does not stop, holds up the eviction. The drain timeout ends the wait after 60 minutes by default ([upgrading.md](upgrading.md#what-holds-an-upgrade-back)). With 0 it never ends. Delete the pod, set a timeout, or abandon the deletion. |
 | Machine … Waiting for Node volumes to be detached | The volume detach timeout bounds this the same way, 10 minutes by default. |

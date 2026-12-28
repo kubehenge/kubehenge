@@ -1445,7 +1445,7 @@ Runs of the management-cluster module, the updater and `install.sh --upgrade` sh
 
 An apply needs the state's key and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps the key, unless a passphrase is required, and no credential by default.
 
-With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds four narrow roles of its own, never Administrator ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
+With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds [roles of its own](upgrading.md#automatically-after-kubehenge), never Administrator. A run that changes users, roles or ACLs, or makes a node VM, stops and needs an administrator's session.
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 

@@ -315,6 +315,11 @@ func TestDemoShowsItsFleet(t *testing.T) {
 	if len(clusters) != len(fleet.data.Clusters) {
 		t.Fatalf("%d clusters, want %d", len(clusters), len(fleet.data.Clusters))
 	}
+	for _, c := range clusters {
+		if (c.Name == "ci" || c.Name == "edge") && c.ControlPlane.Available != 1 {
+			t.Errorf("%s: control plane = %+v, want it available", c.Name, c.ControlPlane)
+		}
+	}
 	verdicts := demoVerdicts(t, b)
 	// Most of the fleet is healthy, beside a few clusters with something to show.
 	want := map[string]string{

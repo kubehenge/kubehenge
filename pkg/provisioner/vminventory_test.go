@@ -20,7 +20,7 @@ func (f *vmFixture) inventory(guests string) *VMInventory {
 	f.t.Helper()
 	f.pve["/cluster/resources?type=vm"] = "[" + guests + "]"
 	return &VMInventory{
-		Client: f.kube, ClassNamespace: "kubehenge-system", WorkloadPool: "kubehenge", Proxmox: f.pve,
+		Client: f.kube, Reader: f.kube, ClassNamespace: "kubehenge-system", WorkloadPool: "kubehenge", Proxmox: f.pve,
 		Events: f.events, Now: func() time.Time { return f.now },
 	}
 }
