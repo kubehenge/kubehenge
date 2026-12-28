@@ -39,5 +39,9 @@ inputs() {
     done
 }
 now=$(inputs HEAD)
-before=$(inputs "${since}") || exit 0
+set +e
+before=$(inputs "${since}")
+found=$?
+set -e
+[ "${found}" -eq 0 ] || exit 0
 [ "${before}" != "${now}" ] || echo true
