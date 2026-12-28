@@ -3327,6 +3327,29 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         printf '%s\n' "${on_volume}" | grep -qx marker && fail "the volume's data came back with a restore without it"
         wl delete namespace e2e-backup --wait --timeout=5m
 
+        step "the target set to No SSE-C: new backups readable without a key, the older ones still restored"
+        class_targets=$(printf '%s' "${class_json}" | jq -r '.metadata.annotations["kubehenge.dev/backup-targets"]')
+        # offer_targets <JSON> <location>: the class offers the targets, and Velero's schedule backs up
+        # to the location.
+        offer_targets() {
+            jq -n --arg t "$1" '{metadata: {annotations: {"kubehenge.dev/backup-targets": $t}}}' > "${work}/targets.json"
+            kubectl -n kubehenge-system patch clusterclass "${class}" --type=merge --patch-file "${work}/targets.json"
+            kubectl -n "${ns}" annotate cluster "${name}" --overwrite "e2e/targets=$2"
+            until_true 600 "backups going to location $2" sh -c \
+                "[ \"\$(KUBECONFIG='${work}/workload' kubectl -n velero get schedule velero-scheduled -o jsonpath='{.spec.template.storageLocation}')\" = $2 ]"
+            until_true 300 "Velero reaches location $2" velero_location_available "${work}/workload" "$2"
+        }
+        plain_targets=$(printf '%s' "${class_targets}" | jq -c --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" 'map(if .name == $t then .noSSEC = true else . end)')
+        offer_targets "${plain_targets}" plain
+        back_up_now "${work}/workload" "${name}" e2e-plain
+        until_true 1200 "the backup without SSE-C completed" velero_phase "${work}/workload" backup e2e-plain Completed
+        plain_folder=$(target_folder "${name}" velero-plain)
+        s3 -o /dev/null "${s3_endpoint}/${bucket}/${plain_folder}/backups/e2e-plain/e2e-plain.tar.gz"
+        restore_e2e e2e-older '{"includedNamespaces":["e2e-backup-also"]}'
+        wl -n e2e-backup-also get configmap e2e > /dev/null
+        wl delete namespace e2e-backup-also --wait --timeout=5m
+        offer_targets "${class_targets}" default
+
         step "backups of another cluster read, where they may be"
         backups_on=$(jq -cn --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" '{enabled: true, target: $t}')
         # reading <cluster>: the backups variable reading that cluster's backups too.

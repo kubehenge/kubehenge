@@ -269,6 +269,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - A restore of Secrets alone leaves the cluster's Secret as it is. Its results, read through the link Velero signs (to the target, keyless, unreadable without the SSE-C key), say the Secret was kept.
    - A second backup is deleted from Velero and the store while the first stays.
    - A restore without the volumes' data and ConfigMaps brings back the Secret and the volume's claim, not the pod or the ConfigMap. A pod started on the claim finds a new, empty volume.
+   - With the class's target set to No SSE-C, a new backup is readable without a key, and the older backup still restores.
 9. Check reading other clusters' backups through kubectl.
    - It is refused for the cluster itself and for a cluster with no keys beside it. A cluster backing up to a second target (`KUBEHENGE_E2E_BACKUP_OTHER_TARGET`) is refused this cluster's backups in the first.
    - It is allowed for a cluster deleted since whose keys are kept. Its backups get a read-only location in Velero with its SSE-C key, with its volumes' data read through the shared Kopia password.

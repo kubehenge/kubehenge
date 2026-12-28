@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -178,6 +179,83 @@ type BackupTarget struct {
 	CACertificate string `json:"caCertificate,omitempty"`
 	// Checksums false keeps the AWS SDK from sending checksums, which some stores refuse.
 	Checksums *bool `json:"checksums,omitempty"`
+	// NoSSEC writes Velero's backups without an SSE-C key, for a store that cannot encrypt with one.
+	NoSSEC bool `json:"noSSEC,omitempty"`
+	// AllowHTTP takes an http:// endpoint.
+	AllowHTTP bool `json:"allowHTTP,omitempty"`
+}
+
+// SSEC tells whether Velero's backups are written with the cluster's SSE-C key. S3 takes none over
+// http.
+func (t *BackupTarget) SSEC() bool { return !t.NoSSEC && !t.unencrypted() }
+
+func (t *BackupTarget) unencrypted() bool { return strings.HasPrefix(t.Endpoint, "http://") }
+
+// endpointURL is the target's own endpoint: https://, or http:// where the target allows it.
+func (t *BackupTarget) endpointURL() (*url.URL, error) {
+	u, err := url.Parse(t.Endpoint)
+	if err != nil || u.Host == "" || u.Scheme != schemeHTTPS && (u.Scheme != schemeHTTP || !t.AllowHTTP) {
+		return nil, t.badEndpoint()
+	}
+	return u, nil
+}
+
+func (t *BackupTarget) badEndpoint() error {
+	return fmt.Errorf("target %s: endpoint %q is not an https:// address without a path, or an http:// one the target allows", t.Name, t.Endpoint)
+}
+
+// The backup keys of a cluster record which kinds of location its Velero has written to, so that
+// backups stay readable after its target changes between them.
+const (
+	backupModesAnnotation = "kubehenge.dev/backup-modes"
+	modeSSEC              = "sse-c"
+	modePlain             = "plain"
+)
+
+// A cluster's own backup location without SSE-C, in a folder of its own.
+const veleroPlainLocation = "plain"
+
+// OwnBackupLocation tells whether a location, or none named, holds the cluster's own backups.
+func OwnBackupLocation(name string) bool {
+	return name == "" || name == veleroLocation || name == veleroPlainLocation
+}
+
+func plainBackupPrefix(prefix, namespace, cluster string) string {
+	return targetFolder(prefix, namespace, cluster, "velero-plain")
+}
+
+// usedModes are the modes recorded on a cluster's backup keys.
+func usedModes(keys *corev1.Secret) []string {
+	if keys == nil {
+		return nil
+	}
+	return strings.Fields(keys.Annotations[backupModesAnnotation])
+}
+
+func modeOf(t *BackupTarget) string {
+	if t.SSEC() {
+		return modeSSEC
+	}
+	return modePlain
+}
+
+// ownLocations are the cluster's own backup locations: the one of the target's mode, where its
+// backups go, and the other where it has written there before. SSE-C locations cannot be read over
+// http.
+func ownLocations(t *BackupTarget, cluster *clusterv1.Cluster, used []string) []any {
+	var out []any
+	add := func(name, prefix, sseC string) {
+		l := veleroLocationValues(t, prefix, sseC)
+		l["name"], l[defaultKey] = name, (name == veleroLocation) == t.SSEC()
+		out = append(out, l)
+	}
+	if t.SSEC() || !t.unencrypted() && slices.Contains(used, modeSSEC) {
+		add(veleroLocation, BackupPrefix(t.Prefix, cluster.Namespace, cluster.Name), veleroSSECSecret)
+	}
+	if !t.SSEC() || slices.Contains(used, modePlain) {
+		add(veleroPlainLocation, plainBackupPrefix(t.Prefix, cluster.Namespace, cluster.Name), "")
+	}
+	return out
 }
 
 // BackupTargets reads a class's targets.
@@ -336,22 +414,28 @@ volumePolicies:
 `
 
 // veleroValues install Velero with its plugin for S3 and its node agents, Kopia backing volumes up
-// file by file, and one backup location: the cluster's prefix in its target, the store encrypting
-// every object with the cluster's SSE-C key, which the plugin reads from the velero-sse-c Secret.
+// file by file, and the cluster's prefix in its target as its backup location, the store encrypting
+// every object with the cluster's SSE-C key, which the plugin reads from the velero-sse-c Secret,
+// unless the target takes none.
 // The Secrets themselves are put into the cluster beforehand (backupsWait), never into values. The
 // server runs without root or capabilities. The node agents read every pod's volumes as root. The
 // schedule's backups outlive it, so that switching backups off leaves them in the target. Each
 // cluster it reads the backups of gets a read-only location of its own beside it.
-func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv1.Cluster, sources []backupSource) map[string]any {
-	location := veleroLocationValues(t, BackupPrefix(t.Prefix, cluster.Namespace, cluster.Name), veleroSSECSecret)
-	location["name"], location[defaultKey] = veleroLocation, true
-	locations := make([]any, 0, 1+len(sources))
-	locations = append(locations, location)
+func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv1.Cluster, sources []backupSource, used []string) map[string]any {
+	locations := ownLocations(t, cluster, used)
 	for _, s := range sources {
-		l := veleroLocationValues(t, BackupPrefix(t.Prefix, cluster.Namespace, s.name), sourceSSECPrefix+s.name)
-		l["name"], l["accessMode"] = SourceLocation(s.name), "ReadOnly"
-		l["annotations"] = map[string]any{BackupSourceAnnotation: s.name, VolumeDataAnnotation: strconv.FormatBool(s.volumeData)}
-		locations = append(locations, l)
+		add := func(name, prefix, sseC string) {
+			l := veleroLocationValues(t, prefix, sseC)
+			l["name"], l["accessMode"] = name, "ReadOnly"
+			l["annotations"] = map[string]any{BackupSourceAnnotation: s.name, VolumeDataAnnotation: strconv.FormatBool(s.volumeData)}
+			locations = append(locations, l)
+		}
+		if s.sseC != nil && !t.unencrypted() {
+			add(SourceLocation(s.name), BackupPrefix(t.Prefix, cluster.Namespace, s.name), sourceSSECPrefix+s.name)
+		}
+		if s.plain {
+			add(plainSourceLocationPrefix+s.name, plainBackupPrefix(t.Prefix, cluster.Namespace, s.name), "")
+		}
 	}
 	all := b.Volumes == backupVolumesAll
 	policyName := veleroRelease + "-resource-policy"
@@ -398,7 +482,7 @@ func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv
 				"schedule": b.cron(),
 				"template": map[string]any{
 					"ttl":                      fmt.Sprintf("%dh0m0s", b.RetentionDays*hoursPerDay),
-					"storageLocation":          veleroLocation,
+					"storageLocation":          currentLocation(t),
 					"excludedNamespaces":       backupsExcluded(charts.PodSecurityExempt.all()),
 					"excludedResources":        backupsExcludedResources,
 					"defaultVolumesToFsBackup": all,
@@ -426,12 +510,19 @@ func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv
 	}
 }
 
+func currentLocation(t *BackupTarget) string {
+	if t.SSEC() {
+		return veleroLocation
+	}
+	return veleroPlainLocation
+}
+
 // veleroLocationValues are a backup location of the chart's under prefix in the target, the store
-// encrypting every object with the SSE-C key in Secret sseC, which the plugin reads.
+// encrypting every object with the SSE-C key in Secret sseC, which the plugin reads, or none.
 func veleroLocationValues(t *BackupTarget, prefix, sseC string) map[string]any {
-	config := map[string]any{
-		regionKey:                     t.Region,
-		"customerKeyEncryptionSecret": sseC + "/" + veleroSSECKey,
+	config := map[string]any{regionKey: t.Region}
+	if sseC != "" {
+		config["customerKeyEncryptionSecret"] = sseC + "/" + veleroSSECKey
 	}
 	if t.Region == "" {
 		config[regionKey] = defaultBackupRegion
@@ -697,7 +788,7 @@ const (
 // for every installation, were it to start without one. It says what the chart waits for: the
 // cluster's API or a credential. The SSE-C keys of the clusters it reads the backups of
 // go beside its own, and what is left of those it no longer reads is taken away.
-func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, sources []backupSource) (string, error) {
+func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, t *BackupTarget, sources []backupSource) (string, error) {
 	keys, err := r.backupKeys(ctx, cluster, true)
 	switch {
 	case err != nil:
@@ -716,7 +807,7 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil || !found {
 		return clusterAPIWait, err
 	}
-	if err = r.markBackupsInstalled(ctx, keys); err != nil {
+	if err = r.markBackupsInstalled(ctx, keys, modeOf(t)); err != nil {
 		return "", err
 	}
 	if err = fillVeleroNamespace(ctx, workload.client, veleroSecrets(keys, creds, sources), sources); err != nil {
@@ -748,13 +839,18 @@ func (r *Reconciler) veleroCredential(ctx context.Context, cluster *clusterv1.Cl
 	return creds, false, nil
 }
 
-// markBackupsInstalled marks the cluster's backup keys as handed to its Velero.
-func (r *Reconciler) markBackupsInstalled(ctx context.Context, keys *corev1.Secret) error {
-	if keys.Annotations[backupsInstalledAnnotation] == strconv.FormatBool(true) {
+// markBackupsInstalled marks the cluster's backup keys as handed to its Velero, which writes in
+// mode.
+func (r *Reconciler) markBackupsInstalled(ctx context.Context, keys *corev1.Secret, mode string) error {
+	used := usedModes(keys)
+	if keys.Annotations[backupsInstalledAnnotation] == strconv.FormatBool(true) && slices.Contains(used, mode) {
 		return nil
 	}
 	patch := client.MergeFrom(keys.DeepCopy())
 	metav1.SetMetaDataAnnotation(&keys.ObjectMeta, backupsInstalledAnnotation, strconv.FormatBool(true))
+	if !slices.Contains(used, mode) {
+		metav1.SetMetaDataAnnotation(&keys.ObjectMeta, backupModesAnnotation, strings.Join(append(used, mode), " "))
+	}
 	if err := r.Client.Patch(ctx, keys, patch); err != nil {
 		return fmt.Errorf("marking the backup keys: %w", err)
 	}
@@ -775,7 +871,9 @@ func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backu
 			strings.TrimSpace(string(creds[backupAccessKeyID])), strings.TrimSpace(string(creds[backupSecretAccessKey])))}
 	}
 	for _, s := range sources {
-		secrets[sourceSSECPrefix+s.name] = map[string][]byte{veleroSSECKey: s.sseC}
+		if s.sseC != nil {
+			secrets[sourceSSECPrefix+s.name] = map[string][]byte{veleroSSECKey: s.sseC}
+		}
 	}
 	return secrets
 }

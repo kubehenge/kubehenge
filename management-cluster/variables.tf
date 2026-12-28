@@ -503,7 +503,7 @@ variable "cluster_oidc" {
 }
 
 variable "backup_targets" {
-  description = "S3 stores workload clusters back up to with Velero, when they switch backups on: each cluster writes under <prefix>/<namespace>.<cluster>/velero in the bucket, with keys of its own, its objects encrypted with a key of its own (SSE-C). endpoint is the store's https:// URL, null for AWS S3 itself; ca_certificate the PEM CA of its certificate when the system's do not cover it; checksums false for a store that refuses the checksums the AWS SDK sends."
+  description = "S3 stores workload clusters back up to with Velero, when they switch backups on: each cluster writes under <prefix>/<namespace>.<cluster>/velero in the bucket, with keys of its own, its objects encrypted with a key of its own (SSE-C). no_sse_c true writes them without it, for a store that cannot, and then readers of the bucket can read the cluster's objects, passwords included. endpoint is the store's https:// URL, null for AWS S3 itself, or with allow_http true an http:// one, over which storage keys and cluster objects can be read on the network and nothing is written with SSE-C. Both are strongly advised against. ca_certificate the PEM CA of its certificate when the system's do not cover it; checksums false for a store that refuses the checksums the AWS SDK sends."
   type = list(object({
     name           = string
     endpoint       = optional(string)
@@ -512,15 +512,17 @@ variable "backup_targets" {
     prefix         = optional(string)
     ca_certificate = optional(string)
     checksums      = optional(bool, true)
+    no_sse_c       = optional(bool, false)
+    allow_http     = optional(bool, false)
   }))
   default  = []
   nullable = false
 
   validation {
     condition = length(var.backup_targets) <= 16 && length(distinct([for t in var.backup_targets : t.name])) == length(var.backup_targets) && alltrue([
-      for t in var.backup_targets : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", t.name)) && t.bucket != "" && (t.endpoint == null || (can(regex("^https://[^/?#@]+(/[^?#]*)?$", coalesce(t.endpoint, "-"))) && length(coalesce(t.endpoint, "-")) <= 2048)) && (t.prefix == null || can(regex("^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$", coalesce(t.prefix, "-"))))
+      for t in var.backup_targets : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", t.name)) && t.bucket != "" && (t.endpoint == null || (can(regex(t.allow_http ? "^https?://[^/?#@]+(/[^?#]*)?$" : "^https://[^/?#@]+(/[^?#]*)?$", coalesce(t.endpoint, "-"))) && length(coalesce(t.endpoint, "-")) <= 2048)) && (t.prefix == null || can(regex("^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$", coalesce(t.prefix, "-"))))
     ])
-    error_message = "At most 16 targets, each with its own name of lower-case letters, digits and dashes, a bucket, an https:// endpoint without query, fragment or user, or none, and a prefix of folders that do not start with a dot."
+    error_message = "At most 16 targets, each with its own name of lower-case letters, digits and dashes, a bucket, an https:// endpoint, or http:// with allow_http, without query, fragment or user, or none, and a prefix of folders that do not start with a dot."
   }
 }
 

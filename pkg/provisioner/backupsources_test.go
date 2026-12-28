@@ -128,8 +128,8 @@ func TestVeleroValuesReadOtherClusters(t *testing.T) {
 	target := BackupTarget{Name: "store", Endpoint: "https://s3.example.org:8333", Bucket: "backups", Prefix: "site/a"}
 	c := backupsCluster(`{"enabled":true,"target":"store","readFrom":["shop","db"]}`)
 	b, _, _ := optionalVariable[Backups](c, backupsVariable)
-	sources := []backupSource{{name: "shop", volumeData: true}, {name: "db"}}
-	v := veleroValues(&testCharts, &b, &target, c, sources)
+	sources := []backupSource{{name: "shop", sseC: []byte("k"), volumeData: true}, {name: "db", sseC: []byte("k")}}
+	v := veleroValues(&testCharts, &b, &target, c, sources, nil)
 	locations := lookup[[]any](t, v, "configuration", "backupStorageLocation")
 	if len(locations) != 3 {
 		t.Fatalf("locations %v", locations)
@@ -214,7 +214,7 @@ func TestBackupsWaitPutsAndTakesTheSourcesKeys(t *testing.T) {
 	r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}}
 	b, _, _ := optionalVariable[Backups](c, backupsVariable)
 	key := []byte(strings.Repeat("s", sseCKeyBytes))
-	wait, err := r.backupsWait(context.Background(), c, &b, []backupSource{{name: "shop", sseC: key}})
+	wait, err := r.backupsWait(context.Background(), c, &b, &BackupTarget{}, []backupSource{{name: "shop", sseC: key}})
 	if err != nil || wait != "" {
 		t.Fatalf("waits %v: %v", wait, err)
 	}
@@ -234,6 +234,71 @@ func TestBackupsWaitPutsAndTakesTheSourcesKeys(t *testing.T) {
 		if kept != (err == nil) || (!kept && !apierrors.IsNotFound(err)) {
 			t.Errorf("backup %s kept %v: %v", name, !kept, err)
 		}
+	}
+}
+
+// A target that changes between SSE-C and none keeps the location it wrote to before, so those
+// backups stay readable. Over http there is no SSE-C to read them with.
+func TestVeleroValuesByTheTargetsMode(t *testing.T) {
+	t.Parallel()
+	c := backupsCluster(`{"enabled":true,"target":"store"}`)
+	b, _, _ := optionalVariable[Backups](c, backupsVariable)
+	sseC := BackupTarget{Endpoint: "https://s3.example.org", Bucket: "backups"}
+	plain := BackupTarget{Endpoint: "https://s3.example.org", Bucket: "backups", NoSSEC: true}
+	unencrypted := BackupTarget{Endpoint: "http://s3.example.org", Bucket: "backups", AllowHTTP: true}
+	for name, tc := range map[string]struct {
+		target  BackupTarget
+		used    []string
+		sources []backupSource
+		want    string
+	}{
+		"sse-c":           {sseC, nil, nil, "default*+key"},
+		"no sse-c":        {plain, nil, nil, "plain*"},
+		"ticked later":    {plain, []string{modeSSEC}, nil, "default+key plain*"},
+		"unticked later":  {sseC, []string{modePlain}, nil, "default*+key plain"},
+		"http":            {unencrypted, []string{modeSSEC}, nil, "plain*"},
+		"sources of both": {plain, nil, []backupSource{{name: "shop", sseC: []byte("k"), plain: true}}, "plain* cluster-shop+key plain-cluster-shop"},
+		"sources at http": {unencrypted, nil, []backupSource{{name: "shop", sseC: []byte("k")}}, "plain*"},
+	} {
+		v := veleroValues(&testCharts, &b, &tc.target, c, tc.sources, tc.used)
+		var got []string
+		current := ""
+		for _, l := range lookup[[]any](t, v, "configuration", "backupStorageLocation") {
+			s := lookup[string](t, l, "name")
+			if lookup[map[string]any](t, l)[defaultKey] != nil && lookup[bool](t, l, defaultKey) {
+				s, current = s+"*", s
+			}
+			if lookup[map[string]any](t, l, "config")["customerKeyEncryptionSecret"] != nil {
+				s += "+key"
+			}
+			got = append(got, s)
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s: locations %q, want %q", name, got, tc.want)
+		}
+		if scheduled := lookup[string](t, v, "schedules", "scheduled", "template", "storageLocation"); scheduled != current {
+			t.Errorf("%s: scheduled to %q, not %q", name, scheduled, current)
+		}
+	}
+}
+
+func TestHTTPTargetNeedsTheTick(t *testing.T) {
+	t.Parallel()
+	refused := BackupTarget{Name: "s", Endpoint: "http://s3.example.org:8333", Bucket: "b"}
+	allowed := refused
+	allowed.AllowHTTP = true
+	if _, err := OpenTarget(&refused, nil); err == nil {
+		t.Error("an http:// target opened without the tick")
+	}
+	if _, err := OpenTarget(&allowed, nil); err != nil {
+		t.Error(err)
+	}
+	if !allowed.serves("http://s3.example.org:8333/b/x") || refused.serves("http://s3.example.org:8333/b/x") || allowed.serves("https://s3.example.org:8333/b/x") {
+		t.Error("serves does not hold the target's scheme")
+	}
+	data, err := etcdUploadData(&allowed, "f", nil)
+	if err != nil || string(data["etcd-s3-insecure"]) != "true" {
+		t.Errorf("upload over http %q: %v", data["etcd-s3-insecure"], err)
 	}
 }
 
@@ -281,6 +346,10 @@ func TestVeleroDownload(t *testing.T) {
 	}
 	if _, err := ts.VeleroDownload(ctx, c, "web", store.URL+"/backups/results"); err == nil {
 		t.Error("read without the cluster's keys")
+	}
+	// A backup written without SSE-C is asked for without the key, which this store refuses.
+	if _, err := ts.VeleroDownload(ctx, c, "shop", store.URL+"/backups/team-a.shop/velero-plain/results"); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Errorf("the key sent for a backup without SSE-C: %v", err)
 	}
 	store.Close()
 	if _, err := ts.VeleroDownload(ctx, c, "shop", store.URL+"/backups/results?X-Amz-Signature=sesame"); err == nil || strings.Contains(err.Error(), "sesame") || !Passing(err) {

@@ -1607,6 +1607,7 @@ run "backup_targets" {
     backup_targets = [
       { name = "s3", endpoint = "https://s3.example:8333", bucket = "kubehenge", prefix = "site-a", ca_certificate = "-----BEGIN CERTIFICATE-----\n", checksums = false },
       { name = "aws", bucket = "backups", region = "eu-central-2" },
+      { name = "lan", endpoint = "http://192.0.2.10:8333", bucket = "kubehenge", no_sse_c = true, allow_http = true },
     ]
   }
 
@@ -1614,6 +1615,7 @@ run "backup_targets" {
     condition = yamldecode(helm_release.kubehenge.values[0]).backupTargets == [
       { name = "s3", endpoint = "https://s3.example:8333", bucket = "kubehenge", prefix = "site-a", caCertificate = "-----BEGIN CERTIFICATE-----\n", checksums = false },
       { name = "aws", bucket = "backups", region = "eu-central-2", checksums = true },
+      { name = "lan", endpoint = "http://192.0.2.10:8333", bucket = "kubehenge", checksums = true, noSSEC = true, allowHTTP = true },
     ]
     error_message = "the targets must reach the chart's backupTargets in its own names, checksums on unless switched off"
   }

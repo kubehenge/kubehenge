@@ -609,6 +609,8 @@ resource "helm_release" "kubehenge" {
         t.region == null ? {} : { region = t.region },
         t.prefix == null ? {} : { prefix = t.prefix },
         t.ca_certificate == null ? {} : { caCertificate = t.ca_certificate },
+        t.no_sse_c ? { noSSEC = true } : {},
+        t.allow_http ? { allowHTTP = true } : {},
       )]
     },
     { image = local.controller_image },

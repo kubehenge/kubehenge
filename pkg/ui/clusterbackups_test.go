@@ -761,6 +761,22 @@ func TestReadingAnotherClustersBackups(t *testing.T) {
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"variables":{"backups":{"enabled":true,"target":"store","schedule":"0 3 * * *","readFrom":["shop"]}}}`), http.StatusOK)
 }
 
+func TestBackupRefusedForSSECNamesBothWaysOut(t *testing.T) {
+	t.Parallel()
+	refused := func(location string) string {
+		return backupOf(velero("Backup", "a", nil, map[string]any{
+			"spec":   map[string]any{"storageLocation": location},
+			"status": map[string]any{"phase": "Failed", "failureReason": "error uploading: AccessDenied"},
+		})).Failure
+	}
+	if got := refused("default"); !strings.Contains(got, "Allow SSE-C on the bucket, or tick No SSE-C") {
+		t.Errorf("refused saying %q", got)
+	}
+	if got := refused("plain"); got != "error uploading: AccessDenied" {
+		t.Errorf("without SSE-C, refused saying %q", got)
+	}
+}
+
 func TestBackupsAttention(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)

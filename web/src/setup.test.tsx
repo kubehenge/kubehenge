@@ -2901,7 +2901,7 @@ describe("backup targets", () => {
       ]),
     ).toStrictEqual([
       "Backup target 1: use lowercase letters, digits and dashes.",
-      "Backup target 1: enter an https:// URL without query, fragment or user, at most 2048 characters.",
+      "Backup target 1: enter an https:// URL, or tick Allow http.",
       "Backup target 1: use 3 to 63 lowercase letters, digits, dots and dashes.",
       "Backup target 1: use letters, digits and !_.*'()-, no folder starting with a dot, with / only between folders, at most 256.",
       "Backup target 2: enter a region like eu-central-2.",
@@ -2909,6 +2909,13 @@ describe("backup targets", () => {
     expect(
       cleanTargets([{ name: "aws", bucket: "aws-backups", endpoint: "", region: " ", noChecksums: false }]),
     ).toStrictEqual([{ name: "aws", bucket: "aws-backups" }]);
+  });
+
+  it("take http only ticked, which implies no SSE-C", () => {
+    const lan = { name: "lan", bucket: "backups", endpoint: "http://192.0.2.10:8333" };
+    expect(targetProblems([lan])).toStrictEqual(["Backup target 1: enter an https:// URL, or tick Allow http."]);
+    expect(targetProblems([{ ...lan, allowHTTP: true }])).toStrictEqual([]);
+    expect(cleanTargets([{ ...lan, allowHTTP: true }])).toStrictEqual([{ ...lan, noSSEC: true, allowHTTP: true }]);
   });
 
   it("are part of the appliance's settings", () => {

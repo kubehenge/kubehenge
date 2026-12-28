@@ -6,6 +6,8 @@ import (
 
 	"github.com/robfig/cron/v3"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 // sectionBackups is the cluster's backups view, which an item about its backups leads to.
@@ -33,7 +35,7 @@ func lastOwnBackups(backups []backupView) (*backupView, *backupView) {
 	var finished, completed *backupView
 	for i := range backups {
 		b := &backups[i]
-		if b.From != "" || b.location != "" && b.location != ownLocation || b.Started == nil {
+		if b.From != "" || !provisioner.OwnBackupLocation(b.location) || b.Started == nil {
 			continue
 		}
 		if veleroFinished(b.Phase) && (finished == nil || b.Started.After(*finished.Started)) {
