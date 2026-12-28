@@ -7,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // TestIntegrationRestoreIdentityReads holds the restores identity to what a restore reads before it
@@ -48,5 +50,19 @@ func TestIntegrationRestoreIdentityReads(t *testing.T) { //nolint:paralleltest /
 				break
 			}
 		}
+	}
+}
+
+// TestIntegrationInterfaceReadsAutoscaler holds the interface's account to the read of an autoscaler's
+// Deployment, without which the health page cannot say that none runs.
+func TestIntegrationInterfaceReadsAutoscaler(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
+	cfg, admin := startAPIConfig(t)
+	ui, err := client.New(interfaceAccount(cfg), client.Options{Scheme: admin.Scheme()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := client.ObjectKey{Namespace: DefaultAutoscalerNamespace, Name: "clusters-one"}
+	if err := ui.Get(context.Background(), key, &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+		t.Errorf("reading an autoscaler's Deployment: %v", err)
 	}
 }

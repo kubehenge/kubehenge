@@ -123,7 +123,7 @@ rules:
     verbs: [list]
   - apiGroups: [apps]
     resources: [deployments]
-    verbs: [list]
+    verbs: [get, list]
   # What the management cluster's support bundle holds beyond the above: the pods and Jobs that
   # failed and the providers that are not ready, never a Secret.
   - apiGroups: [""]
