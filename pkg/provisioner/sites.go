@@ -182,7 +182,8 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	s.ZoneNodes = map[string][]string{}
 	for _, z := range zones {
 		applied := s.ZoneNodes[z.SDN]
-		if z.Status == "ok" {
+		// A zone is listed for each node it is on, as available or, until that node reloads, pending.
+		if z.Status != "error" {
 			applied = append(applied, z.Node)
 		}
 		s.ZoneNodes[z.SDN] = applied
@@ -526,9 +527,8 @@ func (s *Sites) hasBridge(bridge, node string) bool {
 	if s.UnappliedVNets[bridge] {
 		return false
 	}
-	if zone, isVNet := s.VNets[bridge]; isVNet {
-		applied, known := s.ZoneNodes[zone]
-		return !known || slices.Contains(applied, node)
+	if applied, known := s.ZoneNodes[s.VNets[bridge]]; known {
+		return slices.Contains(applied, node)
 	}
 	list, read := s.Bridges[node]
 	if !read || slices.Contains(list, bridge) {
@@ -540,8 +540,8 @@ func (s *Sites) hasBridge(bridge, node string) bool {
 // bridgeNodes are the nodes the bridge or VNet is known to be on, sorted.
 func (s *Sites) bridgeNodes(bridge string) []string {
 	var nodes []string
-	if zone, isVNet := s.VNets[bridge]; isVNet {
-		nodes = slices.Clone(s.ZoneNodes[zone])
+	if applied, known := s.ZoneNodes[s.VNets[bridge]]; known {
+		nodes = slices.Clone(applied)
 	} else {
 		for node, list := range s.Bridges {
 			if slices.Contains(list, bridge) {

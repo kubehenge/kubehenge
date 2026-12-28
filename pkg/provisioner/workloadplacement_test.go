@@ -238,6 +238,7 @@ func TestSitesKeepAClusterToTheNodesThatHaveItsBridge(t *testing.T) {
 		{"a VNet applied on two nodes", Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2"}}}, "v1", 0, []string{"pve1", "pve2"}},
 		{"a VNet whose zone is not applied anywhere", Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": nil}}, "v1", 0, nil},
 		{"a VNet in a zone the token cannot see", Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}}, "v1", 0, []string{"pve1", "pve2", "pve3"}},
+		{"a VNet with no zone status is where the nodes list it", Sites{Bridges: bridges, VNets: map[string]string{"vmbr1": "z1"}, ZoneNodes: map[string][]string{}}, "vmbr1", 0, []string{"pve3"}},
 		{"bridges nobody could read", Sites{}, "vmbr1", 0, []string{"pve1", "pve2", "pve3"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -455,8 +456,10 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 			data = []map[string]any{{"zone": "z1", "type": "vlan"}, {"zone": "z2", "type": "simple"}}
 		case "/api2/json/cluster/resources":
 			data = []map[string]any{
-				{"type": "sdn", "sdn": "z1", "node": "pve1", "status": "ok"},
+				{"type": "sdn", "sdn": "z1", "node": "pve1", "status": "available"},
 				{"type": "sdn", "sdn": "z1", "node": "pve2", "status": "error"},
+				{"type": "sdn", "sdn": "z2", "node": "pve1", "status": "available"},
+				{"type": "sdn", "sdn": "z2", "node": "pve2", "status": "pending"},
 			}
 		}
 		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
@@ -472,6 +475,9 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 	}
 	if s.VNets["v1"] != "z1" || !slices.Equal(s.ZoneNodes["z1"], []string{"pve1"}) {
 		t.Errorf("VNets %v and zones %v, want v1 in z1 applied on pve1 only", s.VNets, s.ZoneNodes)
+	}
+	if !slices.Equal(s.ZoneNodes["z2"], []string{"pve1", "pve2"}) {
+		t.Errorf("z2 is on %v, want pve2 too, which has yet to reload", s.ZoneNodes["z2"])
 	}
 	if !maps.Equal(s.TaggingVNets, map[string]bool{"v1": true}) {
 		t.Errorf("tagging VNets = %v, want v1 alone: aware is VLAN-aware and flat is in a simple zone", s.TaggingVNets)

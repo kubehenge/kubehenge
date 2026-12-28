@@ -46,8 +46,9 @@ func TestControllerGrantNamesTheModulesRoles(t *testing.T) {
 	roles := moduleRoles(t)
 	places := testPlaces()
 	places.ClusterGroup = "mgmt-clusters"
+	places.Bridges = append(places.Bridges, "/sdn/zones/evpn1/web")
 	for _, n := range ControllerNeeds(&places) {
-		role := strings.ReplaceAll(controllerRole(&places, n.Path), "-", "_")
+		role := strings.ReplaceAll(controllerRole(&places, n), "-", "_")
 		if !slices.Contains(roles[role], n.Privilege) {
 			t.Errorf("%v: the role %s does not hold it", n, role)
 		}
@@ -90,6 +91,8 @@ func TestTheTestedPrivilegesAreTheModulesRoles(t *testing.T) {
 	t.Parallel()
 	roles := moduleRoles(t)
 	places := testPlaces()
+	vnet := testPlaces()
+	vnet.Bridges = []string{"/sdn/zones/evpn1/web"}
 	pool, templates, group := pathPool+places.WorkloadPool, pathPool+places.TemplatePool, "/access/groups/"+places.ClusterGroup
 	local, node := pathStorage+"local", "/nodes/pve1"
 	for name, tc := range map[string]struct {
@@ -101,6 +104,11 @@ func TestTheTestedPrivilegesAreTheModulesRoles(t *testing.T) {
 			pathRoot: {"audit"}, pathNodes: {"audit"}, pool: {"provisioner_pools"}, group: {"provisioner_users"},
 			"/access/realm/pve": {"provisioner_realm"}, templates: {"templates_audit"}, pathStorage + "local-lvm": {"cluster_storage"},
 			"/sdn/zones/localnetwork/vmbr0": {"cluster_api_network"},
+		}},
+		"controller with a VNet": {ControllerNeeds(&vnet), map[string][]string{
+			pathRoot: {"audit"}, pathNodes: {"audit"}, pool: {"provisioner_pools"}, group: {"provisioner_users"},
+			"/access/realm/pve": {"provisioner_realm"}, templates: {"templates_audit"}, pathStorage + "local-lvm": {"cluster_storage"},
+			"/sdn/zones/evpn1/web": {"cluster_api_network", "provisioner_network"}, "/sdn/zones/evpn1": {"provisioner_network"},
 		}},
 		"Cluster API": {CapmoxNeeds(&places), map[string][]string{
 			pathRoot: {"audit"}, pathNodes: {"audit"}, pathStorage + "local-lvm": {"allocate_space"},

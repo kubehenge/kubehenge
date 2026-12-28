@@ -36,6 +36,7 @@ output "proxmox_objects" {
       proxmox_virtual_environment_role.management_csi.role_id,
       proxmox_virtual_environment_role.management_csi_protection.role_id,
       ], proxmox_virtual_environment_role.ha[*].role_id,
+      proxmox_virtual_environment_role.provisioner_network[*].role_id,
       proxmox_virtual_environment_role.template_builder_vms[*].role_id,
       proxmox_virtual_environment_role.template_builder_files[*].role_id,
       proxmox_virtual_environment_role.template_builder_network[*].role_id,
