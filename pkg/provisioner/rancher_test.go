@@ -460,7 +460,7 @@ func TestAFailedManifestFetchNamesNoToken(t *testing.T) {
 	token.SetNamespace("c-m-abc")
 	token.SetName("default-token")
 	secret := &corev1.Secret{Namespace: "c-m-abc", Name: "token", Data: map[string][]byte{"token": []byte("sesame")}}
-	api := fake.NewClientBuilder().WithObjects(token, secret).Build()
+	api := fake.NewClientBuilder().WithScheme(newRemoteScheme()).WithObjects(token, secret).Build()
 	for name, host := range map[string]string{"timeout": slow.URL, "refused": gone.URL} {
 		rs := &rancherSide{client: api, config: &rest.Config{Host: host, Timeout: 200 * time.Millisecond}}
 		_, err := rs.agentManifest(t.Context(), "c-m-abc")
