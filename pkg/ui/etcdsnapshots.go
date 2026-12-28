@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -15,6 +16,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/backupstore"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -182,6 +184,33 @@ func (s *Server) takeEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user
 	writeJSON(w, http.StatusAccepted, req)
 }
 
+// holdVolume keeps the backup volume awake, past the request one look makes, until the returned
+// function ends it.
+func (s *Server) holdVolume(ctx context.Context, u user, c *clusterv1.Cluster) func() {
+	every := s.volumeHold
+	if every == 0 {
+		every = backupstore.LookLife / 3
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	var done sync.WaitGroup
+	done.Go(func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(every):
+			}
+			if _, err := s.etcdTarget(ctx, u, c, provisioner.VolumeTarget); err != nil && ctx.Err() == nil {
+				s.Log.WarnContext(ctx, "keeping the backup volume awake for a download", "cluster", c.Namespace+"/"+c.Name, "error", err)
+			}
+		}
+	})
+	return func() {
+		cancel()
+		done.Wait()
+	}
+}
+
 // downloadEtcdSnapshot hands out a snapshot decrypted. It holds every Secret of the cluster, so it
 // needs Sys.Modify on the cluster's pool, as the admin kubeconfig does.
 func (s *Server) downloadEtcdSnapshot(w http.ResponseWriter, r *http.Request, u user) {
@@ -212,6 +241,9 @@ func (s *Server) downloadEtcdSnapshot(w http.ResponseWriter, r *http.Request, u 
 	if err != nil {
 		s.snapshotError(w, r, c, err)
 		return
+	}
+	if t.OnVolume() {
+		defer s.holdVolume(ctx, u, c)()
 	}
 	s.Log.InfoContext(r.Context(), "downloading an etcd snapshot", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "snapshot", name)
 	w.Header().Set("Content-Type", "application/octet-stream")
