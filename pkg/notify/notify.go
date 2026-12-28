@@ -155,8 +155,10 @@ type Email struct {
 	Server string
 	From   string
 	To     []string
-	// Username and Password sign in, only over TLS.
+	// Username and Password sign in, over TLS unless Unencrypted.
 	Username, Password string
+	// Unencrypted allows a server without STARTTLS.
+	Unencrypted bool
 	// TLS holds the authorities to trust. Nil takes the system's.
 	TLS *tls.Config
 }
@@ -213,17 +215,29 @@ func (e *Email) open(c *smtp.Client, conn net.Conn, host string) error {
 			if err := c.StartTLS(e.tlsConfig(host)); err != nil {
 				return fmt.Errorf("STARTTLS: %w", err)
 			}
-		} else if !isLoopback(host) {
-			return fmt.Errorf("the server %s offers no STARTTLS, so the mail would cross the network in clear text", host)
+		} else if !e.Unencrypted && !isLoopback(host) {
+			return fmt.Errorf("the server %s offers no STARTTLS. Tick Allow unencrypted (--unencrypted) to send in clear text", host)
 		}
 	}
 	if e.Username != "" {
-		// PlainAuth refuses a connection without TLS, other than to localhost.
-		if err := c.Auth(smtp.PlainAuth("", e.Username, e.Password, host)); err != nil {
+		auth := smtp.PlainAuth("", e.Username, e.Password, host)
+		if e.Unencrypted {
+			auth = clearAuth{auth}
+		}
+		if err := c.Auth(auth); err != nil {
 			return fmt.Errorf("signing in: %w", err)
 		}
 	}
 	return nil
+}
+
+// clearAuth signs in without TLS, which PlainAuth alone refuses other than to localhost.
+type clearAuth struct{ smtp.Auth }
+
+func (a clearAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	s := *server
+	s.TLS = true
+	return a.Auth.Start(&s) //nolint:wrapcheck // PlainAuth's own words
 }
 
 // deliver hands the message over. The envelope takes bare addresses, the headers keep the names.

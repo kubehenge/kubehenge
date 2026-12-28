@@ -112,6 +112,17 @@ done
 for want in "Subject: Kubehenge test" "To: to@example.com" "Sent by ${admin}."; do
     mail_text | grep -qF -- "${want}" || fail "the test mail lacks ${want}"
 done
+# A server without STARTTLS takes mail only with --unencrypted.
+listen TCP-LISTEN:1025 email
+until_true 10 "a listener on port 1025" listens 1025
+rm "${work}"/notify/email.*
+cli "${admin}" notifications set email --server "${KUBEHENGE_E2E_S3_ADDRESS}:1025" --from e2e@example.com --to to@example.com
+cli "${admin}" notifications test
+cli_says false "Allow unencrypted" "refusing a mail server without STARTTLS"
+cli "${admin}" notifications set email --server "${KUBEHENGE_E2E_S3_ADDRESS}:1025" --from e2e@example.com --to to@example.com --unencrypted
+cli "${admin}" notifications test
+cli_says true "Kubehenge test" "the unencrypted test message"
+mail_text | grep -qF -- "Subject: Kubehenge test" || fail "no test mail arrived unencrypted"
 
 step "sign-in with a second factor and with an API token, sign-out, the realms"
 totp_user=kubehenge-e2e-totp@pve

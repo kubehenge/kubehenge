@@ -369,7 +369,9 @@ The appliance tells a webhook, an ntfy topic or an email address when something 
 | --- | --- |
 | Webhook | a URL. Each notice is a JSON POST with `key`, `severity` (`error`, `warning`, `resolved` or `info`), `title`, `text`, `cluster`, `link` and `at` |
 | ntfy | the topic's URL, such as `https://ntfy.sh/<topic>`, and an access token for a topic that needs one |
-| Email | the SMTP server as host:port, the sender and the recipients, comma-separated. A user name and password where the server wants them. Port 465 uses TLS, any other STARTTLS. A server that is not on this machine and offers no STARTTLS is refused |
+| Email | the SMTP server as host:port, the sender and the recipients, comma-separated. A user name and password where the server wants them. Port 465 uses TLS, any other STARTTLS. A server that is not on this machine and offers no STARTTLS is refused, unless **Allow unencrypted** is ticked |
+
+**Allow unencrypted** is off by default, and ticking it is strongly discouraged: the mail password and the messages can then be read on the network. Encryption is still used when the server offers it.
 
 More than 5 notices at once arrive as one. `link` opens the cluster's Health page once the appliance knows its own address (`--public-url`).
 
@@ -391,7 +393,7 @@ stringData:
   token: tk_example   # optional
 ```
 
-The webhook's key is `url`. The email's are `server`, `from`, `to`, and optionally `username` and `password`.
+The webhook's key is `url`. The email's are `server`, `from`, `to`, and optionally `username`, `password` and `unencrypted` (`"true"` allows a server without STARTTLS).
 
 In the appliance's shell, `kubehenge appliance notifications` shows each target's last sending and `kubehenge appliance notifications test` sends a test. `notifications list` shows who set each target, `notifications set webhook|ntfy|email` sets one and `notifications delete` removes it. `kubehenge appliance settings` lists every setting of **All settings**, and `kubehenge appliance settings set` changes the scalar, list and on-or-off ones. `kubehenge appliance settings get -o yaml` prints the whole settings object, nested settings included, with masked secrets still masked. `kubehenge appliance settings apply -f FILE` saves an edited copy through the same checks as the interface, and `--dry-run` lists the fields that would change and sends nothing. That is how the identity providers, backup targets, template refresh, mirrors and proxy are set from the command line.
 
