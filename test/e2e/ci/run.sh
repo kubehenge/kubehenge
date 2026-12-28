@@ -7,7 +7,8 @@
 #
 # <test> is management-cluster (applies the management cluster, runs the volumes test while it is
 # up, and destroys it), templates-talos, templates-os-a and templates-os-b (the templates test's
-# parts, on Proxmox VE alone), management-cluster-upgrade (applies and destroys it), appliance
+# parts, on Proxmox VE alone), host-networks (the installer against three layouts of the node's
+# network, on Proxmox VE alone), management-cluster-upgrade (applies and destroys it), appliance
 # (installs the appliance, which sets the management cluster up and removes it), appliance-upgrade
 # (installs the latest published release and upgrades it to the tree under test), management-grow
 # (applies the management cluster with one node, then three, and destroys it), or kubeadm, rke2,
@@ -92,7 +93,7 @@ case "${test}" in
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
     control-plane-ha | two-nodes | change-mix) ;;
-    offline-templates | templates-talos | templates-os-a | templates-os-b) ;;
+    offline-templates | templates-talos | templates-os-a | templates-os-b | host-networks) ;;
     *)
         echo "unknown test ${test}" >&2
         exit 2
@@ -210,6 +211,19 @@ fi
 if [ "${test}" = offline-templates ]; then
     [ "${built}" = true ] || make -s -C "${repo}" build
     exec sh "${repo}/test/e2e/ci/offline.sh" "${work}"
+fi
+
+# The installer against the node's networks needs Proxmox VE alone too.
+if [ "${test}" = host-networks ]; then
+    make -s -C "${repo}" dist VERSION=0.0.1 > /dev/null
+    # Proxmox VE's container runs on the runner's kernel and cannot load a module itself.
+    sudo modprobe openvswitch
+    docker exec kubehenge-e2e-pve sh -c 'rm -rf /root/kubehenge && mkdir -p /root/kubehenge/test /root/kubehenge/scripts'
+    docker cp "${repo}/test/e2e" kubehenge-e2e-pve:/root/kubehenge/test/e2e
+    docker cp "${repo}/appliance" kubehenge-e2e-pve:/root/kubehenge/appliance
+    docker cp "${repo}/dist/kubehenge_0.0.1_linux_amd64.tar.gz" kubehenge-e2e-pve:/root/kubehenge/
+    exec docker exec kubehenge-e2e-pve sh /root/kubehenge/test/e2e/host-networks.sh \
+        /root/kubehenge/kubehenge_0.0.1_linux_amd64.tar.gz
 fi
 
 # The templates test needs Proxmox VE and the pool the module would make, no management cluster.

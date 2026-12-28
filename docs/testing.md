@@ -373,6 +373,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - `appliance+recreate-bucket`, which deletes every management VM and recreates the cluster from the bucket's snapshot
   - `appliance+recreate-volume`, which does the same from the backup volume
   - `appliance+dead-host`, which joins a second node, moves a management node to it while running, then cuts the node off, removes it from the Proxmox VE cluster and checks that the management node on it is made again on the first node, with the other two untouched
+  - `host-networks`, which installs the appliance without `--bridge`, `--vlan`, `--mtu` or `--gateway` on three layouts of the node's network, one after the other: a VLAN-aware bridge with the node's address on `vmbr1.20`, a bridge with MTU 9000 and an Open vSwitch bridge with the node's address on a tagged internal port. It checks the bridge, tag and MTU the installer chose and that the interface answers. It makes no cluster.
   - the seven lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
   - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates, Talos's too, are built the same way (no network device).
 - It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
