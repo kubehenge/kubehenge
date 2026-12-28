@@ -33,6 +33,36 @@ type Applied struct {
 	CredentialsExpire time.Time `json:"credentialsExpire,omitzero"`
 	// SiteTrust names the authority the apply gave the nodes. Empty in a record from before.
 	SiteTrust string `json:"siteTrust,omitempty"`
+	// EtcdRestore tells whether the apply set up etcd restores. Unset in a record from before.
+	EtcdRestore *bool `json:"etcdRestore,omitempty"`
+}
+
+// keepEtcdRestoreOff holds restores off unattended where the last apply left them so.
+func (a *Appliance) keepEtcdRestoreOff(s *Settings) {
+	if last := a.LastApplied(); last != nil && last.EtcdRestore != nil && !*last.EtcdRestore {
+		s.LeaveEtcdRestoreOff()
+	}
+}
+
+// EtcdRestoreOff tells whether the last apply left restores off in settings that do not choose them.
+func (a *Appliance) EtcdRestoreOff() bool {
+	saved := a.SavedSettings()
+	if saved == nil {
+		return false
+	}
+	run := *saved
+	a.keepEtcdRestoreOff(&run)
+	return run.EtcdRestoreLeftOff()
+}
+
+// RunsEtcdRestore tells whether the management cluster restores etcd through the guest agent. A
+// record from before says nothing, and settings saved then name restores only when they are on.
+func (a *Appliance) RunsEtcdRestore() bool {
+	if last := a.LastApplied(); last != nil && last.EtcdRestore != nil {
+		return *last.EtcdRestore
+	}
+	saved := a.SavedSettings()
+	return saved != nil && saved.EtcdRestore != nil && *saved.EtcdRestore
 }
 
 func (a *Appliance) appliedPath() string { return filepath.Join(a.workdir(), "applied.json") }
@@ -106,7 +136,7 @@ func (a *Appliance) LastApplied() *Applied {
 }
 
 func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) error {
-	raw, err := json.MarshalIndent(Applied{Release: a.Release, Versions: a.ModuleVersions(), Time: time.Now(), CredentialsExpire: credentialsExpire, SiteTrust: siteTrustDigest(s)}, "", "  ")
+	raw, err := json.MarshalIndent(Applied{Release: a.Release, Versions: a.ModuleVersions(), Time: time.Now(), CredentialsExpire: credentialsExpire, SiteTrust: siteTrustDigest(s), EtcdRestore: new(s.RestoresEtcd())}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding what the apply ran: %w", err)
 	}
@@ -380,6 +410,7 @@ func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig [
 		if s == nil || !a.Ready() {
 			return errors.New("there is no management cluster to upgrade")
 		}
+		a.keepEtcdRestoreOff(s)
 		// Inside the run, so that a kept passphrase that no longer opens the state leaves a failed run.
 		key, keyErr := a.statePassphrase(ctx, u.Passphrase)
 		if keyErr != nil {

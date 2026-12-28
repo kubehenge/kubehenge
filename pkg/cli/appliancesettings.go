@@ -35,14 +35,14 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				saved, raw, err := savedSettings(ctx, s)
+				saved, view, err := readSetup(ctx, s)
 				if err != nil {
 					return err
 				}
 				if o.output != "" {
-					return printAnswer(cmd, raw, o.output)
+					return printAnswer(cmd, view.Settings, o.output)
 				}
-				return printSettings(cmd, saved)
+				return printSettings(cmd, saved, view)
 			})
 		},
 	}
@@ -52,7 +52,7 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 }
 
 // printSettings lists the settings in the interface's groups, under its labels.
-func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
+func printSettings(cmd *cobra.Command, s *appliance.Settings, view setupView) error {
 	list := func(v []string, none string) string {
 		if len(v) == 0 {
 			return none
@@ -105,9 +105,9 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 		}},
 		{"Services", [][2]string{
 			{"Proxmox VE HA", on(s.ProxmoxHA)},
-			{"etcd restores", on(s.EtcdRestore)},
-			{"Headlamp sign-in", on(s.HeadlampSignIn)},
-			{"Headlamp actions", on(s.HeadlampActions)},
+			{"etcd restores", restoresSummary(s, view)},
+			{"Headlamp sign-in", onByDefault(s.HeadlampSignIn)},
+			{"Headlamp actions", onByDefault(s.HeadlampActions)},
 			{"HA rule placements", on(s.OfferHARules)},
 			{"HA rule labels", onByDefault(s.ClusterSysAudit)},
 			{"Nodes' boot logs", onByDefault(s.NodeBootLogs)},
@@ -136,6 +136,19 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 	return nil
 }
 
+// restoresSummary says whether etcd restores run, and why not where the settings do not choose.
+func restoresSummary(s *appliance.Settings, view setupView) string {
+	switch {
+	case view.EtcdRestoreLeftOff:
+		return "Off, needs VM.GuestAgent.Unrestricted on /"
+	case view.EtcdRestoreOff:
+		return "Off, on with the next apply"
+	case s.RestoresEtcd():
+		return "On"
+	}
+	return "Off"
+}
+
 func vmIDRangeSummary(r *provisioner.VMIDRange) string {
 	if r == nil {
 		return orNone("")
@@ -162,6 +175,10 @@ type setupView struct {
 	Allowed      bool            `json:"allowed"`
 	Settings     json.RawMessage `json:"settings"`
 	BusyClusters []string        `json:"busyClusters"`
+	// EtcdRestoreOff tells that restores do not run although the settings do not switch them off,
+	// and EtcdRestoreLeftOff that the user's apply would not switch them on.
+	EtcdRestoreOff     bool `json:"etcdRestoreOff"`
+	EtcdRestoreLeftOff bool `json:"etcdRestoreLeftOff"`
 }
 
 // readSetup reads the saved settings and the rest of the setup page, such as the clusters busy now.
@@ -292,9 +309,9 @@ var onOffFlags = []struct {
 	field       func(*appliance.Settings) any
 }{
 	{"proxmox-ha", "keep control-plane VMs on separate nodes through Proxmox VE HA", func(s *appliance.Settings) any { return &s.ProxmoxHA }},
-	{"etcd-restore", "restore etcd through the VMs' guest agents", func(s *appliance.Settings) any { return &s.EtcdRestore }},
-	{"headlamp-sign-in", "sign those who may download an admin kubeconfig in to Headlamp as cluster-admin", func(s *appliance.Settings) any { return &s.HeadlampSignIn }},
-	{"headlamp-actions", "offer Headlamp's Helm app catalog and Prometheus charts", func(s *appliance.Settings) any { return &s.HeadlampActions }},
+	{"etcd-restore", "restore etcd through the VMs' guest agents (on unless set)", func(s *appliance.Settings) any { return &s.EtcdRestore }},
+	{"headlamp-sign-in", "sign those who may download an admin kubeconfig in to Headlamp as cluster-admin (on unless set)", func(s *appliance.Settings) any { return &s.HeadlampSignIn }},
+	{"headlamp-actions", "offer Headlamp's Helm app catalog and Prometheus charts (on unless set)", func(s *appliance.Settings) any { return &s.HeadlampActions }},
 	{"offer-ha-rules", "offer Proxmox VE's HA rules to those without Sys.Audit", func(s *appliance.Settings) any { return &s.OfferHARules }},
 	{"cluster-sys-audit", "give clusters the HA group labels (on unless set)", func(s *appliance.Settings) any { return &s.ClusterSysAudit }},
 	{"node-boot-logs", "read nodes' boot logs through their guest agents (on unless set)", func(s *appliance.Settings) any { return &s.NodeBootLogs }},

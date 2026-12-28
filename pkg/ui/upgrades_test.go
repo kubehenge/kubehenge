@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -406,11 +407,41 @@ func TestSetupWithEtcdRestoresNeedsTheGuestAgent(t *testing.T) {
 	setUp := func(settings string) *httptest.ResponseRecorder {
 		return a.do("POST", "/api/setup", `{"settings":`+settings+`,"passphrase":"correct horse battery staple"}`)
 	}
+	held := h.accounts.grants["admin@pve"]["/"]
+	withoutRestoreRight(h)
+	// Past the rights check, the request is refused for its empty settings.
+	expect(t, setUp(`{}`), http.StatusUnprocessableEntity)
 	expect(t, setUp(`{"etcdRestore":true}`), http.StatusForbidden)
+	expect(t, setUp(`{"etcdRestore":false}`), http.StatusUnprocessableEntity)
+
+	for file, content := range map[string]string{"applied.json": `{"etcdRestore":true}`, "settings.json": `{"etcdRestore":true}`} {
+		h.server.Appliance = &appliance.Appliance{Dir: t.TempDir()}
+		writeManagement(t, h.server.Appliance, file, content)
+		expect(t, setUp(`{}`), http.StatusForbidden)
+	}
+
 	h.accounts.mu.Lock()
-	h.accounts.grants["admin@pve"]["/"] = append(h.accounts.grants["admin@pve"]["/"], "VM.GuestAgent.Unrestricted")
+	h.accounts.grants["admin@pve"]["/"] = held
 	h.accounts.mu.Unlock()
 	expect(t, setUp(`{"etcdRestore":true}`), http.StatusUnprocessableEntity)
+}
+
+func withoutRestoreRight(h *harness) {
+	h.accounts.mu.Lock()
+	defer h.accounts.mu.Unlock()
+	held := slices.Clone(h.accounts.grants["admin@pve"]["/"])
+	h.accounts.grants["admin@pve"]["/"] = slices.DeleteFunc(held, func(p string) bool { return p == restorePrivilege })
+}
+
+func writeManagement(t *testing.T, a *appliance.Appliance, file, content string) {
+	t.Helper()
+	dir := filepath.Join(a.Dir, "management")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Switching Proxmox VE HA on grants Kubehenge's token Sys.Console on /, and switching it off removes

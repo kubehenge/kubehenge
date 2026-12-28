@@ -102,7 +102,7 @@ Kubehenge needs Proxmox VE 9. The end-to-end tests run each distribution with it
   - GitOps with Argo CD or Flux.
   - Backups with Velero to an S3 store, restored from the interface.
 - **Cluster sign-in.** Each cluster can trust your OpenID Connect providers, set once for every cluster or per cluster. Tokens and certificates keep working beside them.
-- **One Headlamp for every cluster.** The appliance's Headlamp opens every cluster you may see. Where the administrator switches it on, anyone who may download a cluster's admin kubeconfig is signed in to it as cluster-admin.
+- **One Headlamp for every cluster.** The appliance's Headlamp opens every cluster you may see. Anyone who may download a cluster's admin kubeconfig is signed in to it as cluster-admin, unless the administrator switches that off.
 
 ## Getting started
 

@@ -39,13 +39,13 @@ A sidecar named `kubehenge-pve-relay` runs beside the Cluster API provider, the 
 
 ## etcd restores
 
-Restoring a cluster's etcd from a snapshot ([clusters.md](clusters.md#restore-etcd)) stops the control plane on every control-plane VM and restores on one. That takes commands run as root on the VMs. With this setting the controller gets a user and API token of its own. The token holds `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool. The controller runs each step through the QEMU guest agent.
+Restoring a cluster's etcd from a snapshot ([clusters.md](clusters.md#restore-etcd)) stops the control plane on every control-plane VM and restores on one. That takes commands run as root on the VMs. With this setting, on by default, the controller gets a user and API token of its own. The token holds `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool. The controller runs each step through the QEMU guest agent.
 
 ### The restore token
 
 That privilege amounts to a root shell in every cluster's VMs. Whoever reads its Secret (`kubehenge-proxmox-restore`) or holds the admin kubeconfig can read every Secret of every cluster and change any workload. It reaches no Proxmox VE node and no VM outside the workload pool.
 
-The controller never holds it. A short-lived Job holds it for each step that someone with `Sys.Modify` on the cluster's pool asked for ([architecture.md](architecture.md#tokens-kept-out-of-the-controller)). Switching the setting on needs `VM.GuestAgent.Unrestricted` on `/` in your own account too. With it off, you run the same steps by hand from the list the interface shows.
+The controller never holds it. A short-lived Job holds it for each step that someone with `Sys.Modify` on the cluster's pool asked for ([architecture.md](architecture.md#tokens-kept-out-of-the-controller)). An apply with the setting on needs `VM.GuestAgent.Unrestricted` on `/` in your own account too. Where nobody chose the setting and the management cluster runs without it, an apply by someone without that privilege leaves it off and unchosen. The setup shows why, and the next apply by someone who holds it switches it on. With it off, you run the same steps by hand from the list the interface shows.
 
 ## Backup targets
 
@@ -216,7 +216,7 @@ It logs the events the workload clusters' audit policy logs. They go to the API 
 
 ## Headlamp sign-in
 
-Without it, everyone signs in to each cluster in the shared Headlamp with a token or an identity provider of their own. With it, those who hold `Sys.Modify` on a cluster's pool open it signed in as cluster-admin. They may download its admin kubeconfig anyway. Nobody else gets more than before. It needs no Proxmox VE privilege beyond the setup's own.
+It is on by default. Without it, everyone signs in to each cluster in the shared Headlamp with a token or an identity provider of their own. With it, those who hold `Sys.Modify` on a cluster's pool open it signed in as cluster-admin. They may download its admin kubeconfig anyway. Nobody else gets more than before. It needs no Proxmox VE privilege beyond the setup's own.
 
 ### What sign-in grants
 
@@ -238,7 +238,7 @@ The controller keeps two ServiceAccounts in the `kube-system` of every cluster i
 
 ## Headlamp actions
 
-Without them, the shared Headlamp shows and changes a cluster's objects and drains its nodes with each user's own credentials. With them, it also offers two plugins it ships with. The app catalog lists, installs, upgrades, rolls back and uninstalls Helm releases. The Prometheus plugin charts a cluster's metrics. Neither needs a Proxmox VE privilege beyond the setup's own.
+Without them, the shared Headlamp shows and changes a cluster's objects and drains its nodes with each user's own credentials. With them, on by default, it also offers two plugins it ships with. The app catalog lists, installs, upgrades, rolls back and uninstalls Helm releases. The Prometheus plugin charts a cluster's metrics. Neither needs a Proxmox VE privilege beyond the setup's own.
 
 ### What the plugins grant and risk
 
@@ -464,9 +464,9 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `watch` | `stall_minutes = 20` | `stall_minutes` (1 to 1440) is how long Kubehenge's controller waits before it reports a stall on the Cluster and the Health page. That covers a new machine in the roll of a cluster's only control plane becoming ready ([troubleshooting.md](troubleshooting.md#one-control-plane-its-roll-stalled)) and a cluster's deletion finishing ([troubleshooting.md](troubleshooting.md#a-cluster-does-not-finish-deleting)). |
 | `node_boot_logs` | `true` | Let the controller read kubeadm, RKE2 and k3s nodes' boot logs through their guest agents (files only). Its token gets `VM.GuestAgent.FileRead` and `VM.GuestAgent.Audit` on the workload pool ([details](#nodes-boot-logs)). `false` takes the privilege away. Talos nodes' boot logs are read through their Talos API either way. |
 | `extra_cluster_namespaces` | `[]` | Namespaces the interface creates and manages clusters in beside `clusters` ([clusters.md](clusters.md#more-namespaces-for-clusters)). Each is created if missing and kept when taken off the list. `default`, `cert-manager`, `kube-*` and `*-system` are refused. |
-| `etcd_restore` | `false` | Have the controller restore clusters' etcd itself through the VMs' guest agents. It uses a token holding `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool that only a short-lived Job per step holds ([details](#etcd-restores)). Without it, the interface shows the steps to restore by hand. |
-| `headlamp_sign_in` | `false` | Have the appliance's shared Headlamp sign those who may download a cluster's admin kubeconfig in as cluster-admin. It does so through two ServiceAccounts the controller keeps in every cluster of the interface's namespaces ([details](#headlamp-sign-in)). Without the appliance it does nothing but keep those accounts. |
-| `headlamp_actions` | `false` | Have the appliance's shared Headlamp offer the Helm app catalogue and the Prometheus charts it ships with. They act with each user's own credentials in the cluster ([details](#headlamp-actions)). Without the appliance it does nothing. |
+| `etcd_restore` | `true` | Have the controller restore clusters' etcd itself through the VMs' guest agents. It uses a token holding `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool that only a short-lived Job per step holds ([details](#etcd-restores)). Without it, the interface shows the steps to restore by hand. |
+| `headlamp_sign_in` | `true` | Have the appliance's shared Headlamp sign those who may download a cluster's admin kubeconfig in as cluster-admin. It does so through two ServiceAccounts the controller keeps in every cluster of the interface's namespaces ([details](#headlamp-sign-in)). Without the appliance it does nothing but keep those accounts. |
+| `headlamp_actions` | `true` | Have the appliance's shared Headlamp offer the Helm app catalogue and the Prometheus charts it ships with. They act with each user's own credentials in the cluster ([details](#headlamp-actions)). Without the appliance it does nothing. |
 | `api_audit_log` | `false` | Have the management cluster's API server log each change people make, which the interface's Activity page then lists with its user ([details](#kubectl-changes)). |
 
 ### `template_refresh` fields

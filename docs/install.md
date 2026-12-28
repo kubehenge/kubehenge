@@ -396,11 +396,11 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 
 | Field | What it is |
 | --- | --- |
-| Sign in as cluster-admin | Headlamp sign-in. Off by default, recommended. When on, the shared Headlamp opens each cluster signed in as cluster-admin for those who may download its admin kubeconfig ([clusters.md](clusters.md#open-a-cluster-in-headlamp)). Read [the details](install-settings.md#headlamp-sign-in) first. |
-| Helm and Prometheus charts | Headlamp actions. Off by default. When on, the shared Headlamp offers the Helm app catalogue and the Prometheus charts it ships with. Both act with each user's own credentials in the cluster ([clusters.md](clusters.md#open-a-cluster-in-headlamp), [details](install-settings.md#headlamp-actions)). |
+| Sign in as cluster-admin | Headlamp sign-in. On by default. The shared Headlamp opens each cluster signed in as cluster-admin for those who may download its admin kubeconfig ([clusters.md](clusters.md#open-a-cluster-in-headlamp)). Read [the details](install-settings.md#headlamp-sign-in) first. |
+| Helm and Prometheus charts | Headlamp actions. On by default. The shared Headlamp offers the Helm app catalogue and the Prometheus charts it ships with. Both act with each user's own credentials in the cluster ([clusters.md](clusters.md#open-a-cluster-in-headlamp), [details](install-settings.md#headlamp-actions)). |
 | Identity providers | OpenID Connect providers every new cluster trusts unless it names its own ([clusters.md](clusters.md#signing-in-with-openid-connect)). A change applies to clusters created afterwards. |
 | Backup targets | S3 stores for the clusters' Velero backups and etcd snapshots, for clusters that switch either on ([details](install-settings.md#backup-targets)). A changed target reaches the clusters that back up to it within ten minutes. One taken away leaves their Velero as it is. |
-| Restore through guest agent | etcd restores. Off by default. The interface then shows the steps to restore a cluster's etcd by hand. When on, Kubehenge restores it itself through the VMs' guest agents ([details](install-settings.md#etcd-restores)). |
+| Restore through guest agent | etcd restores. On by default. Kubehenge restores a cluster's etcd itself through the VMs' guest agents. Off, the interface shows the steps to restore it by hand ([details](install-settings.md#etcd-restores)). |
 
 The setup asks for no passphrase. The appliance makes the [key](#the-states-key) that encrypts the management cluster's state.
 

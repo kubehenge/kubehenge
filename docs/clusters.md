@@ -1301,7 +1301,7 @@ For that sign-in, the provider must accept `https://<appliance>:8443/oidc-callba
 
 ### Signed in as cluster-admin
 
-Where the administrator switched on the [Headlamp sign-in](install-settings.md#headlamp-sign-in), a cluster opens already signed in as cluster-admin for whoever holds `Sys.Modify` on its pool. That is the privilege the admin kubeconfig takes. The token is made for your session and lasts an hour at most, or until the session ends. It stays in the appliance, never in the browser. A token of your own, or a sign-in through the identity provider, takes its place while Headlamp keeps it.
+Unless the administrator switched off the [Headlamp sign-in](install-settings.md#headlamp-sign-in), a cluster opens already signed in as cluster-admin for whoever holds `Sys.Modify` on its pool. That is the privilege the admin kubeconfig takes. The token is made for your session and lasts an hour at most, or until the session ends. It stays in the appliance, never in the browser. A token of your own, or a sign-in through the identity provider, takes its place while Headlamp keeps it.
 
 ### Audit trail and log out
 
@@ -1311,7 +1311,7 @@ In the cluster's audit log, what you do appears as the ServiceAccount `kube-syst
 
 ### Helm catalogue and Prometheus charts
 
-Where the administrator switched on the [Headlamp actions](install-settings.md#headlamp-actions), Headlamp also offers the Helm app catalogue and the Prometheus charts it ships with. The app catalogue lists a cluster's Helm releases and installs, upgrades, rolls back and uninstalls them. It acts with your own credentials in the cluster, or the sign-in's.
+Unless the administrator switched off the [Headlamp actions](install-settings.md#headlamp-actions), Headlamp also offers the Helm app catalogue and the Prometheus charts it ships with. The app catalogue lists a cluster's Helm releases and installs, upgrades, rolls back and uninstalls them. It acts with your own credentials in the cluster, or the sign-in's.
 
 The app catalogue installs charts only from the Helm repositories set for the appliance. Only those who may set up the appliance add or remove them.
 
@@ -1973,7 +1973,7 @@ A restore:
 
 #### Restore run by Kubehenge
 
-Where an administrator has switched on [etcd restores](install-settings.md#etcd-restores), **Restore…** asks for the cluster's name. Kubehenge then runs these steps itself through the control-plane VMs' guest agents. The section shows which step it is at.
+Unless [etcd restores](install-settings.md#etcd-restores) are switched off, or were left off for want of `VM.GuestAgent.Unrestricted`, **Restore…** asks for the cluster's name. Kubehenge then runs these steps itself through the control-plane VMs' guest agents. The section shows which step it is at.
 
 Before Kubehenge stops anything, it takes a snapshot of etcd as it is into the same target. It names that snapshot in the restore's status, so that a restore from the wrong snapshot can be undone with another. A cluster whose etcd does not answer is restored without one. The status says why.
 

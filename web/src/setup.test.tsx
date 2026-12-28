@@ -57,7 +57,8 @@ const form: SetupForm = {
   proxmoxHA: false,
   offerHARules: false,
   backupTargets: [],
-  etcdRestore: false,
+  etcdRestore: true,
+  restoreLeftOff: false,
   refresh: true,
   refreshWeekday: "Sun",
   refreshTime: "01:00",
@@ -70,8 +71,8 @@ const form: SetupForm = {
   nodeBootLogs: true,
   apiAuditLog: true,
   extraClusterNamespaces: [],
-  headlampSignIn: false,
-  headlampActions: false,
+  headlampSignIn: true,
+  headlampActions: true,
   passphrase: "",
 };
 
@@ -578,31 +579,37 @@ describe("setup", () => {
     expect(settings(form)).not.toHaveProperty("extraClusterNamespaces");
   });
 
-  it("asks for restores through the guest agent only when they are switched on", () => {
-    expect(settings({ ...form, etcdRestore: true })).toHaveProperty("etcdRestore", true);
+  it("leaves restores unchosen where the user's apply leaves them off", () => {
+    const leftOff = formOf(settings(form), true);
+    expect(leftOff).toMatchObject({ etcdRestore: false });
+    expect(settings(leftOff)).not.toHaveProperty("etcdRestore");
+  });
+
+  it("sends restores through the guest agent only when they are switched off", () => {
+    expect(settings({ ...form, etcdRestore: false })).toHaveProperty("etcdRestore", false);
     expect(settings(form)).not.toHaveProperty("etcdRestore");
     expect([
-      formOf(settings({ ...form, etcdRestore: true })).etcdRestore,
+      formOf(settings({ ...form, etcdRestore: false })).etcdRestore,
       formOf(settings(form)).etcdRestore,
-    ]).toStrictEqual([true, false]);
+    ]).toStrictEqual([false, true]);
   });
 
-  it("asks for the Headlamp sign-in only when it is switched on", () => {
-    expect(settings({ ...form, headlampSignIn: true })).toHaveProperty("headlampSignIn", true);
+  it("sends the Headlamp sign-in only when it is switched off", () => {
+    expect(settings({ ...form, headlampSignIn: false })).toHaveProperty("headlampSignIn", false);
     expect(settings(form)).not.toHaveProperty("headlampSignIn");
     expect([
-      formOf(settings({ ...form, headlampSignIn: true })).headlampSignIn,
+      formOf(settings({ ...form, headlampSignIn: false })).headlampSignIn,
       formOf(settings(form)).headlampSignIn,
-    ]).toStrictEqual([true, false]);
+    ]).toStrictEqual([false, true]);
   });
 
-  it("asks for the Headlamp actions only when they are switched on", () => {
-    expect(settings({ ...form, headlampActions: true })).toHaveProperty("headlampActions", true);
+  it("sends the Headlamp actions only when they are switched off", () => {
+    expect(settings({ ...form, headlampActions: false })).toHaveProperty("headlampActions", false);
     expect(settings(form)).not.toHaveProperty("headlampActions");
     expect([
-      formOf(settings({ ...form, headlampActions: true })).headlampActions,
+      formOf(settings({ ...form, headlampActions: false })).headlampActions,
       formOf(settings(form)).headlampActions,
-    ]).toStrictEqual([true, false]);
+    ]).toStrictEqual([false, true]);
   });
 
   it("passes the clusters' identity providers on, empty fields left to the defaults", () => {
@@ -1418,13 +1425,11 @@ describe("setup", () => {
     await next(user);
 
     const signIn = screen.getByLabelText("Sign in as cluster-admin");
-    expect(signIn).not.toBeChecked();
+    expect(signIn).toBeChecked();
     expect(signIn).toHaveAccessibleDescription(/gets full rights in Headlamp/u);
-    await user.click(signIn);
     const actions = screen.getByLabelText("Helm and Prometheus charts");
-    expect(actions).not.toBeChecked();
+    expect(actions).toBeChecked();
     expect(actions).toHaveAccessibleDescription(/own cluster credentials/u);
-    await user.click(actions);
     await next(user);
     await submit(user);
 
@@ -1445,8 +1450,6 @@ describe("setup", () => {
         searchDomains: ["corp.example"],
         workloadDatastores: ["local-lvm", "local"],
         workloadBridges: ["vmbr0"],
-        headlampSignIn: true,
-        headlampActions: true,
       },
     });
   });
@@ -2370,6 +2373,27 @@ describe("setup", () => {
     expect(reads(calls, "GET /api/setup")).toBe(idle + 2);
   });
 
+  it.each([
+    [{ etcdRestoreOff: true }, "By hand, on with the next apply"],
+    [{ etcdRestoreLeftOff: true }, "By hand, needs VM.GuestAgent.Unrestricted on /"],
+  ])("says that etcd restores do not run: %o", async (flags, shown) => {
+    window.history.replaceState(null, "", "/administration/management");
+    const saved = {
+      nodes: ["pve1"],
+      nodeAddresses: ["192.0.2.11/24"],
+      workloadDatastores: ["local-lvm"],
+      workloadBridges: ["vmbr0"],
+      dnsServers: ["192.0.2.1"],
+    };
+    fakeServer({
+      ...administrator,
+      ...administration,
+      "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings: saved, ...flags } },
+    });
+    render(<App />);
+    await expect(screen.findByText(shown)).resolves.toBeInTheDocument();
+  });
+
   it("shows the management cluster's settings and applies them again with the passphrase alone", async () => {
     window.history.replaceState(null, "", "/administration/management");
     const saved = {
@@ -2716,6 +2740,7 @@ describe("setup", () => {
       workloadDatastores: ["local-lvm"],
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
+      etcdRestore: false,
     };
     const calls = fakeServer({
       ...administrator,
@@ -2766,12 +2791,8 @@ describe("setup", () => {
 
     await user.click(wizard.getByRole("button", { name: "Apply" }));
     await confirmApply(user);
-    await waitFor(() =>
-      expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
-        settings: { etcdRestore: true },
-        passphrase: "",
-      }),
-    );
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/setup"));
+    expect(calls.find((c) => c.key === "POST /api/setup")?.body).not.toHaveProperty("settings.etcdRestore");
   });
 
   it("says so for an address with no page, and tells of an upgrade under the page", async () => {

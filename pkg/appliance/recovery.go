@@ -477,7 +477,7 @@ type RecreateRequest struct {
 // bootstrapped as recorded, healthy and reachable. A whole apply first would wait out the health
 // read on nodes with no etcd, and a restore first has no nodes to reach. ready is called with the
 // interface's kubeconfig as for Apply.
-func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase string, nodes, placed []string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase string, nodes, placed []string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error, adjust ...func(*Settings)) error {
 	if !provisioner.ValidSnapshotName(name) {
 		return fmt.Errorf("%q is no snapshot's name", name)
 	}
@@ -488,6 +488,7 @@ func (a *Appliance) RecreateManagement(ctx context.Context, name, passphrase str
 	if settings == nil || !a.HasState() {
 		return errors.New("there is no management cluster state to recreate it from: import an export first")
 	}
+	settings.change(adjust)
 	settings, err := settings.onNodes(nodes, placed)
 	if err != nil {
 		return err

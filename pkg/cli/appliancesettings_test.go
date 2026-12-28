@@ -19,11 +19,29 @@ func TestPrintSettingsWarnsOfAMirrorBehindTheProxy(t *testing.T) {
 		Proxy:         &appliance.Proxy{URL: "http://proxy.example.org:3128"},
 		ReleaseMirror: &appliance.ReleaseMirror{URL: "https://10.1.1.1/releases"},
 	}
-	if err := printSettings(cmd, s); err != nil {
+	if err := printSettings(cmd, s, setupView{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Warning: ") || !strings.Contains(out.String(), "10.1.1.1") {
 		t.Errorf("no warning in\n%s", out.String())
+	}
+}
+
+func TestApplianceSettingsSayWhatEtcdRestoresRun(t *testing.T) {
+	t.Parallel()
+	off := false
+	for want, c := range map[string]struct {
+		set  *bool
+		view setupView
+	}{
+		"On":                          {},
+		"Off":                         {set: &off},
+		"Off, on with the next apply": {view: setupView{EtcdRestoreOff: true}},
+		"Off, needs VM.GuestAgent.Unrestricted on /": {view: setupView{EtcdRestoreOff: true, EtcdRestoreLeftOff: true}},
+	} {
+		if got := restoresSummary(&appliance.Settings{EtcdRestore: c.set}, c.view); got != want {
+			t.Errorf("restoresSummary = %q, want %q", got, want)
+		}
 	}
 }
 

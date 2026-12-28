@@ -49,6 +49,14 @@ func runPrivileges(ha, etcdRestore bool) []string {
 	return privileges
 }
 
+// leaveEtcdRestoreOff keeps restores off in a run by someone without the right they take, where
+// nobody chose them and the management cluster runs without.
+func (s *Server) leaveEtcdRestoreOff(settings *appliance.Settings, privs pve.Privileges) {
+	if !privs.Has(restorePrivilege) && !s.Appliance.RunsEtcdRestore() {
+		settings.LeaveEtcdRestoreOff()
+	}
+}
+
 type setupView struct {
 	// Appliance tells whether the interface runs in the appliance, which sets up the management
 	// cluster. Otherwise it was given one.
@@ -61,6 +69,10 @@ type setupView struct {
 	Blocked  map[string]block    `json:"blocked,omitempty"`
 	Job      *appliance.JobView  `json:"job,omitempty"`
 	Settings *appliance.Settings `json:"settings,omitempty"`
+	// EtcdRestoreOff tells that the last apply left restores off, which the settings do not choose.
+	EtcdRestoreOff bool `json:"etcdRestoreOff,omitempty"`
+	// EtcdRestoreLeftOff tells that this user's apply would leave etcd restores off.
+	EtcdRestoreLeftOff bool `json:"etcdRestoreLeftOff,omitempty"`
 	// SettingsStamp names the saved settings, for a save to say which ones it was made from.
 	SettingsStamp string `json:"settingsStamp,omitempty"`
 	// Backup tells whether a Proxmox VE backup job includes the appliance, which holds the only
@@ -172,6 +184,13 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.TargetKeys = s.targetKeyStates(r.Context())
 	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
+	run := appliance.Settings{}
+	if saved := a.SavedSettings(); saved != nil {
+		run = *saved
+	}
+	s.leaveEtcdRestoreOff(&run, privs)
+	v.EtcdRestoreLeftOff = run.EtcdRestoreLeftOff()
+	v.EtcdRestoreOff = a.EtcdRestoreOff()
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
@@ -611,7 +630,13 @@ func (s *Server) setupChecks(w http.ResponseWriter, r *http.Request, u user, set
 	// The interface never had the proxy's password, so it comes back empty unless typed anew.
 	settings.KeepsProxySecret(a.SavedSettings())
 	releasing := a.ReleasesHA(settings)
-	if !s.require(w, r, u, "/", runPrivileges(settings.ProxmoxHA || releasing, settings.EtcdRestore)...) {
+	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
+	if err != nil {
+		s.proxmoxError(w, r, err)
+		return appliance.Findings{}, nil, false
+	}
+	s.leaveEtcdRestoreOff(settings, privs)
+	if !s.require(w, r, u, "/", runPrivileges(settings.ProxmoxHA || releasing, settings.RestoresEtcd())...) {
 		return appliance.Findings{}, nil, false
 	}
 	if !s.targetsMayChange(w, r, u, s.droppedTargets(settings), keys, settings.BackupTargets) {

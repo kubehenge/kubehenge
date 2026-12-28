@@ -40,7 +40,7 @@ One Terraform/OpenTofu apply creates Kubehenge's management cluster on Proxmox V
   - The cluster's token can then read the Proxmox VE cluster's own configuration (firewall rules, backup jobs, HA, the corosync configuration). It sees nothing of its guests, storages or nodes.
 - **`node_boot_logs`**, on by default, gives the controller's token `VM.GuestAgent.FileRead` and `VM.GuestAgent.Audit` on the workload pool.
   - With it the controller reads the boot logs of kubeadm, RKE2 and k3s nodes through their guest agents. It reads only the files the node's agent policy opens ([install settings](../docs/install-settings.md#nodes-boot-logs)).
-- **`etcd_restore`** adds a user and API token for etcd restores.
+- **`etcd_restore`**, on by default, adds a user and API token for etcd restores.
   - It holds `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool, which together amount to a root shell in every cluster's VMs.
   - Only a short-lived Job holds it, for each step of a restore an authorised user asked for on the cluster's control-plane VMs ([clusters](../docs/clusters.md#restore-etcd)).
 
