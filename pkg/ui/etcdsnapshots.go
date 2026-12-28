@@ -255,7 +255,7 @@ func (s *Server) downloadEtcdSnapshot(w http.ResponseWriter, r *http.Request, u 
 		defer func() { _ = plain.Close() }()
 	}
 	if !limit.Stop() {
-		err = fmt.Errorf("target %s did not answer in time: %w", target, context.DeadlineExceeded)
+		err = fmt.Errorf("backup target %s did not answer in time. Check that it is reachable, then download the snapshot again", target)
 	}
 	if err != nil {
 		s.snapshotError(w, r, c, err)
