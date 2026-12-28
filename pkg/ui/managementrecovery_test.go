@@ -48,7 +48,10 @@ func managementWithTarget(t *testing.T, h *harness) (*appliance.Appliance, *mana
 	a.Talos = talos
 	a.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) { return store, nil }
 	saved := a.SavedSettings()
-	saved.BackupTargets = []appliance.BackupTarget{{Name: "minio", Endpoint: "https://minio.lab.internal", Bucket: "backups"}}
+	saved.BackupTargets = []appliance.BackupTarget{
+		{Name: "minio", Endpoint: "https://minio.lab.internal", Bucket: "backups"},
+		{Name: "second", Endpoint: "https://second.lab.internal", Bucket: "backups"},
+	}
 	raw, err := json.Marshal(saved)
 	if err != nil {
 		t.Fatal(err)
@@ -333,6 +336,24 @@ func TestRecoverFromOwnBackupsOverTheInterface(t *testing.T) {
 	rec := admin.do("POST", path, `{"passphrase":"`+statePassphrase+`"}`)
 	if rec.Code < 400 || !strings.Contains(rec.Body.String(), "holds no backups of its own") {
 		t.Fatalf("a recovery with no backups of the appliance's own: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestClusterSpecIsStoredInANewTargetAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, _, store := managementWithTarget(t, h)
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("POST", "/api/clusters", createBody), http.StatusCreated)
+	setUpBackups(t, admin)
+	stored := map[string]string{}
+	h.server.storeSpecsOnce(t.Context(), stored)
+	expect(t, admin.do("PUT", "/api/appliance/etcd-backups", `{"target":"second","everyHours":6,"keep":3,"accessKeyID":"AKID","secretAccessKey":"secret"}`), http.StatusOK)
+	delete(store.data, "clusters/default.web/cluster.yaml")
+	h.server.storeSpecsOnce(t.Context(), stored)
+	if len(store.data["clusters/default.web/cluster.yaml"]) == 0 {
+		t.Fatal("the spec did not reach the new target")
 	}
 }
 
