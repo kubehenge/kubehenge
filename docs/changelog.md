@@ -4,6 +4,48 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-29
+
+### Highlights
+
+- **Backups:** you can restore a backup from the interface again. 0.7.0 and 0.7.1 refused every restore.
+- **etcd snapshots:** downloads are no longer cut short. Download any snapshot saved with an earlier release again.
+- **Cluster specs:** a cluster made again from its spec keeps every worker pool. It can also go into a new namespace with its Secrets.
+- **Upgrades:** automatic Kubernetes upgrades now start on clusters with slow etcd disks.
+- **Logs:** the controller and the web interface write their errors to their logs again.
+
+### Fixed
+
+- **Backups:** a backup can be restored from the interface again. Before, every restore was refused before it began.
+- **Backups:** a cluster with more than 500 backups shows the newest ones again. A new backup is now refused while any other still runs.
+- **Backups:** saved cluster specs now reach the backup target, where none had been stored since 0.5.0. Specs and etcd snapshots also upload to buckets with a default object lock retention.
+- **etcd snapshots:** downloads are no longer cut short and reported as done. Download any snapshot saved with an earlier release again.
+- **etcd snapshots:** a long download from the backup volume is no longer cut off when the volume goes back to sleep.
+- **Cluster specs:** a cluster made again from its spec keeps every worker pool and the control plane's own settings. Before, only the first pool came back, without most of its settings.
+- **Cluster specs:** a spec can now make a cluster in a new namespace, with its Secrets. A missing ConfigMap is refused with advice to apply it with `kubectl` first.
+- **Upgrades:** automatic Kubernetes upgrades could fail to start on a cluster with slow etcd disks, as its disk warning changed at the same moment. They start now.
+- **Upgrades:** an automatic management upgrade that must make a node VM, such as one deleted by hand, now stops first and names it. **Upgrade…** on the Administration page creates it.
+- **Logs:** the controller and the web interface write their errors to their logs again, which they have not since 0.6.0.
+- **Logs:** a node or API that does not answer for a while is no longer logged as an error. A refused token, permission or certificate still is.
+- **Installing:** the management cluster's set-up no longer fails while its providers still become ready one by one. It gives up after ten minutes without progress, or half an hour.
+- **Installing:** on a slow or busy host, the controller now gets five minutes to start, and the Cluster API operator is no longer restarted when its node is busy.
+- **Installing:** when no storage takes containers or templates, the installer says where in Proxmox VE to allow them.
+- **Templates:** where `local` cannot take the downloaded image, `template create` and `refresh` pick the only storage that can. With several, they ask for `--import-storage`.
+- **Clusters:** specs and settings over 64 KiB, such as with a company CA bundle, are no longer refused. The interface takes up to 1.5 MiB.
+- **Clusters:** certificate domains or host names with accented or non-Latin letters, and GitOps Secret names Kubehenge now keeps, no longer block changes and upgrades.
+- **Clusters:** a delete-etcd-snapshots annotation set to anything but "true" no longer blocks later changes. The snapshots are kept.
+- **Clusters:** a new cluster saved while Proxmox VE did not answer is now checked before it is created. A change saved then warns that it was not fully checked.
+- **Deleting:** deleting a paused cluster in the interface or with `kubehenge cluster delete` now resumes it, so it finishes. After `kubectl`, the cluster says how to resume it.
+- **Volumes:** a released volume on shared storage is deleted again, where it was left behind.
+- **Virtual machines:** the list of VMs that no cluster owns is updated again. A VM deleted while Kubehenge reads the list no longer fails the step.
+- **Machines:** you can silence or unsilence a single machine and forget a stuck one again, from the interface and `kubehenge`.
+- **Health:** a stopped autoscaler now raises its warning. A Talos control plane in a namespace the interface does not manage shows instead of a permission error.
+- **Activity:** a cluster's **Activity** view lists who stored or removed one of its credentials.
+
+### Security
+
+- **Secrets:** a failed fetch of Rancher's agent manifest or of a Velero file no longer puts its token or signed link into logs or status.
+
 ## [0.7.1] - 2026-12-28
 
 ### Before you upgrade
