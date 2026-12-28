@@ -127,8 +127,13 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 13. Upgrade the appliance with `install.sh --upgrade`, under the running management cluster, to a release whose interface does not start. It rolls that back with the reason, then upgrades to the newest release and refuses an older one.
 14. See that the management cluster runs what the first release applied, and upgrade it to what the newest one carries. A snapshot is still taken after that.
 15. Set a webhook, ntfy and email target with listeners on the node: each takes a test message and, after five minutes, an event. Sign in with a second factor and with an API token, sign out, and compare the set-up page's pickers with Proxmox VE.
-16. Remove the management cluster from the interface, refused unconfirmed or with a wrong passphrase. Its automatic upgrades' user goes with it and its etcd backups are switched off.
-17. Remove the appliance and check that Proxmox VE is left exactly as it was.
+16. In the plain lane, look after the appliance with `kubehenge`.
+    - An uploaded certificate is served, one that ends within a day is refused, and the installer's comes back.
+    - A VM template is listed. The recovery key is rotated, and the stored spec opens with the new one only.
+    - The etcd backups take another access key, are switched off and on again, and a k3s release is pinned and unpinned.
+    - The state is exported. It is refused beside a management cluster and imported into the appliance emptied of it.
+17. Remove the management cluster from the interface, refused unconfirmed or with a wrong passphrase. Its automatic upgrades' user goes with it and its etcd backups are switched off.
+18. Remove the appliance and check that Proxmox VE is left exactly as it was.
 
 ### The appliance upgrade test
 
