@@ -4618,7 +4618,7 @@ EOF
             fail "the upgrade went past its checks without --yes: ${refusal}"
         fi
         case ${refusal} in
-            *"webhook e2e-risky fails closed"*"add --yes"*) ;;
+            *"may stall: e2e-drain/e2e-risky"*"add --yes"*) ;;
             *) fail "the upgrade was refused for another reason: ${refusal}" ;;
         esac
         asked=$(kubectl -n "${ns}" get "cluster/${name}" -o jsonpath='{.spec.topology.version}')
