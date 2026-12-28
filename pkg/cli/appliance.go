@@ -198,6 +198,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 					Available  []string                `json:"available"`
 					Error      string                  `json:"error"`
 					Warning    string                  `json:"warning"`
+					Rebuilds   string                  `json:"rebuilds"`
 					Status     *appliance.UpdateStatus `json:"status"`
 					Management *managementUpgrade      `json:"management"`
 				}
@@ -210,11 +211,10 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 				t := table(cmd)
 				row(t, "Installed", v.Version)
 				row(t, "Available", orNone(strings.Join(v.Available, ", ")))
-				if v.Error != "" {
-					row(t, "Index", v.Error)
-				}
-				if v.Warning != "" {
-					row(t, "Warning", v.Warning)
+				for _, line := range [][2]string{{"Waiting", rebuildsNote(v.Rebuilds)}, {"Index", v.Error}, {"Warning", v.Warning}} {
+					if line[1] != "" {
+						row(t, line[0], line[1])
+					}
 				}
 				for _, line := range upgradeLines(v.Status) {
 					row(t, line[0], line[1])
@@ -228,6 +228,14 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 	}
 	o.outputFlag(cmd)
 	return cmd
+}
+
+// rebuildsNote says why the release waits, or is empty when none does.
+func rebuildsNote(version string) string {
+	if version == "" {
+		return ""
+	}
+	return version + " rebuilds cluster machines, upgrade by hand"
 }
 
 // upgradeLines says how the updater's last upgrade went.

@@ -261,9 +261,9 @@ func (u *Updater) take() (UpdateRequest, bool, error) {
 	}
 	switch {
 	case req.Version != "" && req.Policy == "":
-	case req.Version == "" && (req.Policy == release.PolicyPatch || req.Policy == release.PolicyMinor):
+	case req.Version == "" && (req.Policy == release.PolicyKeepMachines || req.Policy == release.PolicyPatch):
 	default:
-		return UpdateRequest{}, false, errors.New("upgrade request: a version or a policy of patch or minor")
+		return UpdateRequest{}, false, errors.New("upgrade request: a version or a policy of keep-machines or patch")
 	}
 	return req, true, nil
 }

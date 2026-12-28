@@ -746,7 +746,7 @@ func TestUpdateByPolicy(t *testing.T) {
 	rs := newReleaseServer(t)
 	u, _ := newUpdater(t, rs)
 	u.Current = "0.3.0"
-	if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyMinor}); err != nil {
+	if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyKeepMachines}); err != nil {
 		t.Fatal(err)
 	}
 	if err := u.Run(context.Background()); err != nil {
@@ -803,7 +803,7 @@ func TestUpdateRefuses(t *testing.T) {
 func TestUpdateRefusesBadRequests(t *testing.T) {
 	t.Parallel()
 	rs := newReleaseServer(t)
-	for _, body := range []string{`{"version":"0.2.0","policy":"minor"}`, `{"policy":"off"}`, `{}`, `{"version":"0.2.0","url":"https://evil"}`, `not json`} {
+	for _, body := range []string{`{"version":"0.2.0","policy":"patch"}`, `{"policy":"off"}`, `{"policy":"minor"}`, `{}`, `{"version":"0.2.0","url":"https://evil"}`, `not json`} {
 		u, _ := newUpdater(t, rs)
 		if err := os.WriteFile(filepath.Join(string(u.Spool), "requests", "upgrade.json"), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -942,7 +942,7 @@ func FuzzUnpackStaysInside(f *testing.F) {
 func TestUpdateSecondRequestKeepsTheSuccess(t *testing.T) {
 	t.Parallel()
 	for name, second := range map[string]UpdateRequest{
-		"policy":  {Policy: release.PolicyMinor},
+		"policy":  {Policy: release.PolicyKeepMachines},
 		"version": {Version: "0.3.0"},
 	} {
 		t.Run(name, func(t *testing.T) {

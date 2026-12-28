@@ -111,6 +111,9 @@ const notifyEtcdBackupsKey = "management/etcd-backups"
 // notifyUpgradeWaitKey is the problem that the automatic management-cluster upgrade waits for busy clusters.
 const notifyUpgradeWaitKey = "management/upgrade-waiting"
 
+// notifyUpgradeRebuildsKey is the problem that a release waits for a click as it rebuilds machines.
+const notifyUpgradeRebuildsKey = "management/upgrade-rebuilds"
+
 // notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
@@ -254,6 +257,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	s.findEtcdCredentials(&found)
 	s.findCertificate(&found)
 	s.findUpgradeWait(&found)
+	s.findHeldRelease(ctx, &found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
 	}
@@ -535,6 +539,25 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyExportKey, Severity: notify.Warning, Title: "Export the appliance's state",
 			Text: "The appliance's settings changed since the last export. A new appliance cannot restore without it.", Link: link,
+		})
+	}
+}
+
+// findHeldRelease adds the problem that a patch release waits because it rebuilds machines.
+func (s *Server) findHeldRelease(ctx context.Context, found *notifyFound) {
+	up := s.Upgrades
+	if up == nil {
+		return
+	}
+	settings, err := up.settings()
+	ix, _ := up.index(ctx, time.Hour)
+	if err != nil || ix == nil {
+		return
+	}
+	if v := up.held(ix, settings); v != "" {
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyUpgradeRebuildsKey, Severity: notify.Warning, Title: "Kubehenge " + v + " is waiting",
+			Text: "It rebuilds cluster machines. Upgrade in Administration when that suits you.", Link: s.notifyLink("/administration"),
 		})
 	}
 }

@@ -34,7 +34,7 @@ const upgrades = {
   available: [older, newest],
   checked: "2026-10-13T08:55:00Z",
   steps,
-  settings: { policy: "minor", hour: 3, timeZone: "Europe/Zurich" },
+  settings: { policy: "patch", hour: 3, timeZone: "Europe/Zurich" },
   management: { possible: true, on: true, by: "root@pam", since: "2026-10-01T08:00:00Z", user: "kubehenge@pve" },
 };
 const longError =

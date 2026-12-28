@@ -179,7 +179,7 @@ var reads = map[string][]view{
 		},
 		{
 			name: "upgrades", path: "/api/appliance/upgrades",
-			spec: "appliance version available ~error checked steps settings{policy hour timeZone} settingsError " +
+			spec: "appliance version available rebuilds ~error checked steps settings{policy hour timeZone} settingsError " +
 				"status{state from to time ~error rolledBack step} management{possible on by since user keyLost refused failed " +
 				"waiting imageStorage tokenBlocked}",
 		},

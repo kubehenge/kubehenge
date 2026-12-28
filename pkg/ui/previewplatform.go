@@ -116,7 +116,7 @@ func (s *Server) previewUpgradeSettings(ctx context.Context, u user, req Upgrade
 	}
 	p.change("hour", strconv.Itoa(was.Hour), strconv.Itoa(req.Hour))
 	p.change("time zone", was.TimeZone, req.TimeZone)
-	wider := []release.Policy{release.PolicyOff, release.PolicyPatch, release.PolicyMinor}
+	wider := []release.Policy{release.PolicyOff, release.PolicyKeepMachines, release.PolicyPatch}
 	if slices.Index(wider, req.Policy) < slices.Index(wider, was.Policy) {
 		p.note(warnGuardWeaker, "Fewer automatic upgrades")
 	}

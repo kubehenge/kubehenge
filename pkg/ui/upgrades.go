@@ -72,9 +72,8 @@ const (
 	stateIdle = "idle"
 )
 
-// settings reads the policy. A missing file is the default, which is off. A file that does not
-// parse gives the default too, with the error for the caller to show, so the policy is never off
-// unseen.
+// settings reads the policy. A missing file is the default. A file that does not parse gives off,
+// with the error for the caller to show, so the policy is never off unseen.
 func (u *Upgrades) settings() (UpgradeSettings, error) {
 	s := defaultUpgradeSettings()
 	raw, err := os.ReadFile(u.SettingsPath)
@@ -82,13 +81,19 @@ func (u *Upgrades) settings() (UpgradeSettings, error) {
 		return s, nil //nolint:nilerr // no file is a policy nobody has set
 	}
 	if err = json.Unmarshal(raw, &s); err != nil {
-		return defaultUpgradeSettings(), fmt.Errorf("the saved upgrade settings cannot be read, so automatic upgrades are off until they are saved again: %w", err)
+		off := defaultUpgradeSettings()
+		off.Policy = release.PolicyOff
+		return off, fmt.Errorf("the saved upgrade settings cannot be read, so automatic upgrades are off until they are saved again: %w", err)
+	}
+	// An earlier release's choice of minor releases, which now wait for a click.
+	if s.Policy == "minor" {
+		s.Policy = release.PolicyPatch
 	}
 	return s, nil
 }
 
 func defaultUpgradeSettings() UpgradeSettings {
-	return UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
+	return UpgradeSettings{Policy: release.PolicyKeepMachines, Hour: defaultUpgradeHour, TimeZone: "UTC"}
 }
 
 // location is the settings' time zone, UTC when it no longer loads.
@@ -116,6 +121,17 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 	return ix, ""
 }
 
+// held is the patch release the policy leaves for a person because it rebuilds machines, or empty.
+func (u *Upgrades) held(ix *release.Index, st UpgradeSettings) string {
+	if st.Policy != release.PolicyKeepMachines {
+		return ""
+	}
+	if r := ix.Held(u.Current); r != nil {
+		return r.Version
+	}
+	return ""
+}
+
 type upgradesView struct {
 	// Appliance is false where nothing upgrades Kubehenge, and then the rest is empty.
 	Appliance bool     `json:"appliance"`
@@ -131,6 +147,8 @@ type upgradesView struct {
 	// SettingsError is why the saved settings could not be read, when they could not.
 	SettingsError string                  `json:"settingsError,omitempty"`
 	Status        *appliance.UpdateStatus `json:"status,omitempty"`
+	// Rebuilds is the patch release that waits for a click because it rebuilds cluster machines.
+	Rebuilds string `json:"rebuilds,omitempty"`
 	// Management is whether the management cluster follows the appliance's upgrades on its own.
 	Management *managementAutomatic `json:"management,omitempty"`
 }
@@ -169,6 +187,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	v.Error = errText
 	if ix != nil {
 		v.Warning = ix.Warning(up.Now())
+		v.Rebuilds = up.held(ix, settings)
 	}
 	up.mu.Lock()
 	v.Checked = up.checked
@@ -321,9 +340,9 @@ func (s *Server) upgradeSettingsAllowed(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	switch req.Policy {
-	case release.PolicyOff, release.PolicyPatch, release.PolicyMinor:
+	case release.PolicyOff, release.PolicyKeepMachines, release.PolicyPatch:
 	default:
-		writeError(w, http.StatusUnprocessableEntity, "policy: off, patch or minor")
+		writeError(w, http.StatusUnprocessableEntity, "policy: off, keep-machines or patch")
 		return false
 	}
 	if req.Hour < 0 || req.Hour > 23 {
