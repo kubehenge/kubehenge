@@ -741,6 +741,7 @@ expect 403 "the appliance's activity for a user without Sys.Audit on /" request 
 # mapi <method> <path> [merge patch]: the management cluster's API with its admin kubeconfig, the
 # answer in $work/body.
 mapi() {
+    rm -f "${work}/body"
     code=$(curl -sS --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" \
         -o "${work}/body" -w '%{http_code}' -X "$1" -H 'Content-Type: application/merge-patch+json' \
         ${3:+--data "$3"} "${management_api}$2")

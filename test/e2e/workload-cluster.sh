@@ -359,12 +359,15 @@ guest() {
 }
 # on_machines "<Machine names>" <command>: runs the command on those Machines' VMs.
 on_machines() {
+    machines_status=0
     for m in $1; do
         pm=$(kubectl -n "${ns}" get machine "${m}" -o jsonpath='{.spec.infrastructureRef.name}')
         pm_node=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.status.proxmoxNode}')
         pm_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.spec.virtualMachineID}')
-        guest "${pm_node}" "${pm_vmid}" "$2"
+        # shellcheck disable=SC2310 # guest returns each failure itself.
+        guest "${pm_node}" "${pm_vmid}" "$2" || machines_status=1
     done
+    return "${machines_status}"
 }
 # worker_calm: whether each worker's CPU pressure over the last 10 seconds is under 10%.
 worker_calm() {
@@ -1797,8 +1800,8 @@ EOF
     if [ "${shared}" = 0 ]; then
         zone=$(printf '%s' "${volume}" | cut -d/ -f2)
         until_true 120 "${zone} recorded as holding a volume" volume_node_is "${zone}"
-        without=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
-            jq -r '.status.conditions[]? | select(.type == "VolumesWithoutWorker") | .message')
+        recorded=$(kubectl -n "${ns}" get "cluster/${name}" -o json)
+        without=$(printf '%s' "${recorded}" | jq -r '.status.conditions[]? | select(.type == "VolumesWithoutWorker") | .message')
         [ -z "${without}" ] || fail "the volume's node has no worker: ${without}"
     fi
     owned_volumes=$(owned "${pv_storage}")
@@ -1901,7 +1904,8 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
         vms=$(holder_vms) || return 1
         for vm in $(printf '%s' "${vms}" | jq -r '.[] | "\(.node)/\(.vmid)"'); do
             # shellcheck disable=SC2310 # a failed read fails the caller.
-            pve_get "nodes/${vm%/*}/qemu/${vm#*/}/config" | jq -r '.data | to_entries[] | select(.key | test("^(unused|scsi)[0-9]+$")) | .value | split(",")[0]' ||
+            config=$(pve_get "nodes/${vm%/*}/qemu/${vm#*/}/config") || return 1
+            printf '%s' "${config}" | jq -r '.data | to_entries[] | select(.key | test("^(unused|scsi)[0-9]+$")) | .value | split(",")[0]' ||
                 return 1
         done
     }
@@ -4803,7 +4807,7 @@ EOF
     until_true 120 "VM ${vmid} stopped" sh -c "curl -sS --fail ${curl_ca} -H 'Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}' '${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/current' | jq -e '.data.status == \"stopped\"' > /dev/null"
     pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1" > /dev/null
     wl delete node "${worker}" --ignore-not-found > /dev/null
-    until_true 120 "the hold on ${forgotten} gone" sh -c "! kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name | grep -q ."
+    until_true 120 "the hold on ${forgotten} gone" sh -c "held=\$(kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name) && [ -z \"\$held\" ]"
 fi
 
 step "the logs and events of both clusters hold nothing a healthy run does not"
@@ -4909,7 +4913,8 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
 fi
 
 # Another test may be using the class on the same management cluster.
-if kubectl get clusters --all-namespaces -o json | jq -e --arg c "${class}" '[.items[] | select(.spec.topology.classRef.name == $c)] | length == 0' > /dev/null; then
+clusters=$(kubectl get clusters --all-namespaces -o json)
+if printf '%s' "${clusters}" | jq -e --arg c "${class}" '[.items[] | select(.spec.topology.classRef.name == $c)] | length == 0' > /dev/null; then
     step "${class}'s providers stop with its last cluster"
     until_true 300 "${class}'s providers idle" providers_idle "${class}"
 fi

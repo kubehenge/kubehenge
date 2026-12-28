@@ -160,7 +160,8 @@ check_network_policies() {
     controller_ip=$(kubectl -n kubehenge-system get pod -l app.kubernetes.io/name=kubehenge-controller -o jsonpath='{.items[0].status.podIP}')
     [ -n "${controller_ip}" ] || fail "the controller has no pod address"
     token_jobs=false
-    if kubectl -n kubehenge-system get networkpolicy kubehenge-token-job > /dev/null 2>&1; then
+    token_policy=$(kubectl -n kubehenge-system get networkpolicy kubehenge-token-job --ignore-not-found -o name)
+    if [ -n "${token_policy}" ]; then
         token_jobs=true
         netpol_probe kubehenge-system e2e-token-job app.kubernetes.io/name=kubehenge-token-job
     fi

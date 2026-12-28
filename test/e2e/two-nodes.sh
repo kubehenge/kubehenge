@@ -87,7 +87,8 @@ all_on() {
     [ "${on}" = "$1" ] || return 1
     kubectl -n "${ns}" get cluster/nodes -o json |
         jq -e '.status.controlPlane as $c | .status.workers as $w | $c.replicas == $c.desiredReplicas and $c.upToDateReplicas == $c.replicas and $c.readyReplicas == $c.replicas
-            and $w.replicas == $w.desiredReplicas and $w.upToDateReplicas == $w.replicas and $w.readyReplicas == $w.replicas' > /dev/null
+            and $w.replicas == $w.desiredReplicas and $w.upToDateReplicas == $w.replicas and $w.readyReplicas == $w.replicas
+            and ([.spec.topology.workers.machineDeployments[].replicas] | add) == $w.desiredReplicas' > /dev/null
 }
 online_nodes() { kubectl -n "${ns}" get cluster/nodes -o jsonpath='{.metadata.annotations.kubehenge\.dev/online-nodes}'; }
 online_are() {
