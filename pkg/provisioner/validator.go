@@ -195,7 +195,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	}
 	errs = append(errs, introduced(old, c, validateCertificates)...)
 	errs = append(errs, validateMonitoring(c)...)
-	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
+	errs = append(errs, slices.Concat(validateOIDC(c), introduced(old, c, validateGitOps), v.validateGitOpsRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
 	errs = append(errs, validateUpgradeWindow(old, c)...)
