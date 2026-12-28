@@ -1100,6 +1100,8 @@ upgrader_is absent "switching them off left ${upgrader}"
 body=$(jq -n --arg p "not-${passphrase}" '{passphrase: $p}')
 expect 403 "switching them on with a wrong passphrase" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${body}"
 upgrader_is absent "a wrong passphrase made ${upgrader}"
+# The fifth wrong one within 15 minutes, after which the next try waits.
+sleep 3
 # Left on, so that removing the management cluster has to take them away.
 on=$(jq -n --arg p "${passphrase}" '{passphrase: $p}')
 expect 200 "switching them on again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/management" "${on}"
