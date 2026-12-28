@@ -1,6 +1,6 @@
 ### Before you upgrade
 
-- etcd restores, Headlamp sign-in and Headlamp actions are now on, also where you had switched them off: switch off what you do not want. The upgrade may wait for an administrator to sign in.
+- etcd restores, Headlamp sign-in and Headlamp actions are now on, also where you had switched them off: switch off what you do not want.
 
 ### Changed
 
