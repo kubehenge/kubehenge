@@ -545,8 +545,8 @@ func (rs *rancherSide) agentManifest(ctx context.Context, internal string) ([]by
 	body, err := cs.CoreV1().Services(rancherNamespace).ProxyGet("https", "rancher", "443", path, nil).DoRaw(ctx)
 	if err != nil {
 		// The client's error prints the URL, which holds the token.
-		if ue, ok := errors.AsType[*url.Error](err); ok {
-			err = fmt.Errorf("%s of the manifest: %w", ue.Op, ue.Err)
+		if failed, ok := errors.AsType[*url.Error](err); ok {
+			err = fmt.Errorf("%s of the manifest: %w", failed.Op, failed.Err)
 		}
 		return nil, fmt.Errorf("fetching Rancher's agent manifest: %w", err)
 	}

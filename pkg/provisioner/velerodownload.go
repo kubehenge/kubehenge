@@ -59,8 +59,8 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 	resp, err := (&http.Client{Transport: transport, CheckRedirect: noRedirects}).Do(req)
 	if err != nil {
 		// The client's error prints the URL, which is signed.
-		if ue, ok := errors.AsType[*url.Error](err); ok {
-			err = fmt.Errorf("%s of the file: %w", ue.Op, ue.Err)
+		if failed, ok := errors.AsType[*url.Error](err); ok {
+			err = fmt.Errorf("%s of the file: %w", failed.Op, failed.Err)
 		}
 		return nil, fmt.Errorf("reaching target %s: %w", target.Name, err)
 	}
