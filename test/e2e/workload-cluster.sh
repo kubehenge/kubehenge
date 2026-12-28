@@ -4713,8 +4713,18 @@ EOF
         printf '%s' "${seen}" | grep -q 'e2e-drain/held-.*disruption budget'
     }
     until_true 2400 "the drain of control plane ${old_servers} held by the pod disruption budget" drain_held "${old_servers}"
-    until_true 600 "control plane ${old_servers} removed once its drain timeout passed" absent kubectl -n "${ns}" get machine "${old_servers}"
-    until_true 2400 "the drain of ${old_worker} held by the pod disruption budget" drain_held "${old_worker}"
+    # On Talos the worker's drain runs beside the control plane's, so both are watched at once.
+    worker_held=
+    servers_removed() {
+        # shellcheck disable=SC2310 # polled; a drain not held yet is a no.
+        if [ -z "${worker_held}" ] && drain_held "${old_worker}"; then
+            worker_held=true
+        fi
+        absent kubectl -n "${ns}" get machine "${old_servers}"
+    }
+    until_true 600 "control plane ${old_servers} removed once its drain timeout passed" servers_removed
+    [ -n "${worker_held}" ] ||
+        until_true 2400 "the drain of ${old_worker} held by the pod disruption budget" drain_held "${old_worker}"
     until_true 600 "${old_worker} removed once its drain timeout passed" absent kubectl -n "${ns}" get machine "${old_worker}"
     kubelet=${upgrade%%+*}
     until_true 3600 "every node on ${kubelet}" sh -c "KUBECONFIG=${work}/workload kubectl get nodes -o json | jq -e --arg v '${kubelet}' '(.items | length == 2) and (.items | all(.status.nodeInfo.kubeletVersion | startswith(\$v))) and (.items | all(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\")))' >/dev/null"
