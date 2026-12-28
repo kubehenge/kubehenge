@@ -556,7 +556,7 @@ func backupOf(o *unstructured.Unstructured) backupView {
 	location, _, _ := unstructured.NestedString(o.Object, "spec", "storageLocation")
 	// Writing is what needs SSE-C to be allowed, which AWS no longer does on new buckets.
 	if location == ownLocation && strings.Contains(failure, "AccessDenied") {
-		failure += ". Allow SSE-C on the bucket, or tick No SSE-C on the backup target."
+		failure += ". If the bucket refuses SSE-C, allow it there, or tick No SSE-C on the backup target."
 	}
 	return backupView{
 		Name: o.GetName(), Phase: cmp.Or(phase, "New"),

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -233,6 +234,40 @@ func TestBackupsWaitPutsAndTakesTheSourcesKeys(t *testing.T) {
 		err := workload.Get(ctx, client.ObjectKey{Namespace: VeleroNamespace, Name: name}, backup(name, ""))
 		if kept != (err == nil) || (!kept && !apierrors.IsNotFound(err)) {
 			t.Errorf("backup %s kept %v: %v", name, !kept, err)
+		}
+	}
+}
+
+// Keys without a record of modes have written with SSE-C, and new ones record none.
+func TestBackupKeysWithoutARecordKeepTheSSECLocation(t *testing.T) {
+	t.Parallel()
+	c := backupsCluster(`{"enabled":true,"target":"store"}`)
+	b, _, _ := optionalVariable[Backups](c, backupsVariable)
+	plain := BackupTarget{Endpoint: "https://s3.example.org", Bucket: "backups", NoSSEC: true}
+	legacy := sourceKeysOf("web", "password")
+	legacy.Annotations = map[string]string{backupsInstalledAnnotation: "true"}
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		objects []client.Object
+		want    []string
+	}{
+		"legacy": {[]client.Object{c.DeepCopy(), legacy}, []string{veleroLocation, veleroPlainLocation}},
+		"new":    {[]client.Object{c.DeepCopy()}, []string{veleroPlainLocation}},
+	} {
+		r, _ := newReconciler(t, &fakeCloud{}, tc.objects...)
+		keys, err := r.backupKeys(ctx, c.DeepCopy(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = r.markBackupsInstalled(ctx, keys, modePlain); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range lookup[[]any](t, veleroValues(&testCharts, &b, &plain, c, nil, usedModes(keys)), "configuration", "backupStorageLocation") {
+			got = append(got, lookup[string](t, l, "name"))
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s keys give locations %v, not %v", name, got, tc.want)
 		}
 	}
 }

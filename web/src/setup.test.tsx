@@ -2911,11 +2911,11 @@ describe("backup targets", () => {
     ).toStrictEqual([{ name: "aws", bucket: "aws-backups" }]);
   });
 
-  it("take http only ticked, which implies no SSE-C", () => {
+  it("take http only ticked, without saving a No SSE-C tick", () => {
     const lan = { name: "lan", bucket: "backups", endpoint: "http://192.0.2.10:8333" };
     expect(targetProblems([lan])).toStrictEqual(["Backup target 1: enter an https:// URL, or tick Allow http."]);
     expect(targetProblems([{ ...lan, allowHTTP: true }])).toStrictEqual([]);
-    expect(cleanTargets([{ ...lan, allowHTTP: true }])).toStrictEqual([{ ...lan, noSSEC: true, allowHTTP: true }]);
+    expect(cleanTargets([{ ...lan, allowHTTP: true }])).toStrictEqual([{ ...lan, allowHTTP: true }]);
   });
 
   it("are part of the appliance's settings", () => {

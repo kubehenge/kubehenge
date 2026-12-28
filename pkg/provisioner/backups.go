@@ -224,12 +224,17 @@ func plainBackupPrefix(prefix, namespace, cluster string) string {
 	return targetFolder(prefix, namespace, cluster, "velero-plain")
 }
 
-// usedModes are the modes recorded on a cluster's backup keys.
+// usedModes are the modes recorded on a cluster's backup keys. Keys without the record have
+// written with SSE-C.
 func usedModes(keys *corev1.Secret) []string {
 	if keys == nil {
 		return nil
 	}
-	return strings.Fields(keys.Annotations[backupModesAnnotation])
+	modes, recorded := keys.Annotations[backupModesAnnotation]
+	if !recorded {
+		return []string{modeSSEC}
+	}
+	return strings.Fields(modes)
 }
 
 func modeOf(t *BackupTarget) string {
@@ -683,7 +688,9 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	s = &corev1.Secret{
 		Namespace: cluster.Namespace, Name: BackupKeysSecretName(cluster.Name),
 		Labels: map[string]string{clusterv1.ClusterNameLabel: cluster.Name},
-		Type:   corev1.SecretTypeOpaque,
+		// Present from the start, as usedModes reads its absence as SSE-C.
+		Annotations: map[string]string{backupModesAnnotation: ""},
+		Type:        corev1.SecretTypeOpaque,
 		Data: map[string][]byte{
 			BackupKeysKeyRepository: repository,
 			BackupKeysKeySSEC:       key,
@@ -843,14 +850,17 @@ func (r *Reconciler) veleroCredential(ctx context.Context, cluster *clusterv1.Cl
 // mode.
 func (r *Reconciler) markBackupsInstalled(ctx context.Context, keys *corev1.Secret, mode string) error {
 	used := usedModes(keys)
-	if keys.Annotations[backupsInstalledAnnotation] == strconv.FormatBool(true) && slices.Contains(used, mode) {
+	if !slices.Contains(used, mode) {
+		used = append(used, mode)
+	}
+	modes := strings.Join(used, " ")
+	stored, recorded := keys.Annotations[backupModesAnnotation]
+	if keys.Annotations[backupsInstalledAnnotation] == strconv.FormatBool(true) && recorded && stored == modes {
 		return nil
 	}
 	patch := client.MergeFrom(keys.DeepCopy())
 	metav1.SetMetaDataAnnotation(&keys.ObjectMeta, backupsInstalledAnnotation, strconv.FormatBool(true))
-	if !slices.Contains(used, mode) {
-		metav1.SetMetaDataAnnotation(&keys.ObjectMeta, backupModesAnnotation, strings.Join(append(used, mode), " "))
-	}
+	metav1.SetMetaDataAnnotation(&keys.ObjectMeta, backupModesAnnotation, modes)
 	if err := r.Client.Patch(ctx, keys, patch); err != nil {
 		return fmt.Errorf("marking the backup keys: %w", err)
 	}
