@@ -189,6 +189,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 
 1. Create a cluster from a ClusterClass:
    - with `KUBEHENGE_E2E_NAMESPACE`, as the interface's account in that one of the interface's namespaces, which the k3s run uses
+   - in the `machines` part of that run, through `kubehenge cluster create --from`, which has the interface dry-run the spec first, and `cluster wait --for ready`. `cluster health` then calls the cluster healthy, with every node ready
    - on Talos at the release `KUBEHENGE_E2E_TALOS_VERSION` names, which CI sets by default to the one before the templates' release
    - with its worker at the least memory and cores the class allows with the add-ons the run switches on
    - trusting an OpenID issuer the test serves
@@ -309,9 +310,10 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 6. Scale workers to two and back.
    - On the k3s run it goes through the interface with `kubehenge cluster`, signed in with a Proxmox VE API token. It lists the cluster, fetches its kubeconfig and scales the pool to two.
    - A worker is cordoned and uncordoned, rebooted and still the same machine, replaced and deleted with its pool one smaller.
-   - The same run then reads the cluster's health, events, a pod's log, a boot log and the support bundle. It silences, keeps a machine marked for replacement, stores and deletes a credential, checks the exported spec and reads the cluster's activity.
+   - The same run then reads the cluster's health, events, a pod's log, a boot log and the support bundle. It silences, keeps a machine marked for replacement, stores and deletes a credential, checks the exported spec and reads the cluster's activity. It switches Headlamp on and off with `cluster addon`, and sees it run and go.
    - Nothing may restart meanwhile, the control planes' distribution service included. The rebooted worker is the one replaced, which takes its restarts with it.
 7. Upgrade by one minor version.
+   - In the `machines` part of the k3s run, `cluster upgrade` without `--yes` refuses a webhook that fails closed with no backend, and `cluster accept-upgrade` records it. `cluster upgrade --yes` then warns of the single control plane, and `cluster wait --for upgraded` sees it through.
    - On RKE2 and k3s the old servers refuse the first new server until its cloud-init has ended. Its first start fails and the roll survives it.
    - On Talos the new machines are cloned from the template of the release the nodes were upgraded to and need no upgrade in place.
    - The worker pool replaces its machine without an extra one, so no fifth VM runs beside the rolling control plane. On k3s, whose workers are small, it keeps the default and adds one first.
@@ -319,6 +321,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - A FIPS node OS (`rocky-10-fips`, on RKE2 with canal) boots every node with `fips=1`.
    - Each of its nodes reads `fips_enabled` as 1, holds the `FIPS` policy and `fips.so` and runs `rke2`, `kubelet` and `containerd` as BoringCrypto builds.
 9. Replace a stopped worker, delete the cluster and check nothing is left.
+   - In the `machines` part of the k3s run the delete is `cluster delete --yes`, waited for with `cluster wait --for deleted`.
 
 #### Running part of it
 
