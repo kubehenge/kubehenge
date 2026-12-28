@@ -5,9 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 const validAuditPolicy = "apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n  - level: Metadata\n"
@@ -104,6 +106,12 @@ func TestNodeCustomisationIsCheckedOnlyWhenItChanges(t *testing.T) {
 	}
 	if errs := v.validateNodeCustomisation(context.Background(), nil, now); len(errs) == 0 {
 		t.Error("a new cluster with a missing Secret was let through")
+	}
+	now.Annotations = map[string]string{BroughtSecretsAnnotation: "gone"}
+	dry := false
+	asked := admission.NewContextWithRequest(context.Background(), admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{DryRun: &dry}})
+	if errs := v.validateNodeCustomisation(asked, nil, now); len(errs) == 0 {
+		t.Error("a cluster that is really made counted a Secret that is not there")
 	}
 }
 
