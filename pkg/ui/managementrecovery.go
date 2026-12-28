@@ -390,6 +390,12 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 	if backups == nil {
 		return
 	}
+	// The bucket holds the specs of one set-up of the backups and one definition of its target.
+	setUp, encodeErr := json.Marshal([]any{backups, s.Appliance.SavedSettings()})
+	if encodeErr != nil {
+		s.Log.Warn("reading the backups' set-up to store the specs", "error", encodeErr)
+		return
+	}
 	var list clusterv1.ClusterList
 	if err := kube.List(ctx, &list); err != nil {
 		s.Log.Warn("listing the clusters to store their specs", "error", err)
@@ -411,7 +417,7 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 			s.Log.Warn("reading a cluster's spec", "cluster", key, "error", err)
 			continue
 		}
-		sum += "|" + backups.Target + "|" + strings.Join(backups.SpecRecipients, ",")
+		sum += "|" + string(setUp)
 		if stored[key] == sum {
 			continue
 		}
