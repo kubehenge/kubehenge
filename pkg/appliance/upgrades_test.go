@@ -350,7 +350,7 @@ func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 	if err := a.ApplyUnattended(func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if j := waitFor(t, a); j.State != "failed" || !strings.Contains(j.Error, "node VM kubehenge-cp-1, so it needs an administrator") {
+	if j := waitFor(t, a); j.State != "failed" || !strings.Contains(j.Error, "node VM kubehenge-cp-1, which only an administrator can do") {
 		t.Fatalf("job = %+v", j)
 	}
 

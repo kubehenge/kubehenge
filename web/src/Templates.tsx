@@ -313,7 +313,7 @@ function BuildJob({ job }: { job: Job }): JSX.Element {
     <div aria-live="polite">
       <div className={job.state === "failed" ? "error" : "muted"}>
         {job.state === "running" && `Building, started by ${job.user}…`}
-        {job.state === "succeeded" && `Built by ${job.user}. New clusters can use it within half a minute`}
+        {job.state === "succeeded" && `Built by ${job.user}. New clusters can use it within 30 s`}
         {job.state === "failed" && `Build by ${job.user} failed`}
         {job.state === "failed" && filled(job.error) && <Detail>{job.error}</Detail>}
       </div>
