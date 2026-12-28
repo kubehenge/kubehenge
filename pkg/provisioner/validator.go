@@ -122,6 +122,19 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	return append(warnings, more...), err
 }
 
+// introduced is what validate refuses of c and not of old, so that a value an earlier release
+// stored does not refuse every later write.
+func introduced(old, c *clusterv1.Cluster, validate func(*clusterv1.Cluster) field.ErrorList) field.ErrorList {
+	errs := validate(c)
+	if old == nil || len(errs) == 0 {
+		return errs
+	}
+	had := validate(old)
+	return slices.DeleteFunc(errs, func(e *field.Error) bool {
+		return slices.ContainsFunc(had, func(h *field.Error) bool { return h.Error() == e.Error() })
+	})
+}
+
 // validateRestoreOverRestore refuses a different etcd restore request while one is unfinished, as the
 // interface does: the controller would start the new one with a fresh status and lose what the
 // first one paused. Taking the request away, as the controller does at the end, is no new request.
@@ -180,7 +193,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	}
-	errs = append(errs, validateCertificates(c)...)
+	errs = append(errs, introduced(old, c, validateCertificates)...)
 	errs = append(errs, validateMonitoring(c)...)
 	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
