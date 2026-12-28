@@ -72,7 +72,7 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if err := validateAbandon(old, c); err != nil {
 		return nil, err
 	}
-	if errs := validateDeleteSnapshots(c); len(errs) > 0 {
+	if errs := introduced(old, c, validateDeleteSnapshots); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
 	if errs := validateClusterSilence(old, c, v.Hooks.now()); len(errs) > 0 {
