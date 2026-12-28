@@ -8,7 +8,7 @@ Kubernetes clusters on Proxmox VE. Call `list_clusters` when you do not know the
 - Give your true reason. The person reads it as your words.
 - Asking for the same change again returns the open request. `get_request` without an id lists the open ones, and `withdraw_request` takes one back.
 - After an error, a read may be tried again. For a change, check the state first. It may have run.
-- Call a change's tool before asking the person to confirm it. It says when it is switched off or the cluster is `readOnly`, and asks what they have to decide.
+- When the person asks for a change, call its tool instead of asking them to confirm it first. The tool says when it is switched off or the cluster is `readOnly`, and asks what they have to decide.
 
 ## Faults and ideas
 
