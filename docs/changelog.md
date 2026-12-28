@@ -9,8 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 ### Before you upgrade
 
 - Applying the management cluster replaces control planes in every cluster neither CIS nor `restricted`. The apply starts at an administrator's next session, or by **Upgrade…** in Administration.
-- Every machine of a kubeadm, RKE2 or k3s cluster is replaced if it uses a proxy, a site CA, trusted CAs or registry mirrors. The management proxy counts too.
-- Clusters that take a management proxy with a password now use it, which also replaces their machines. Talos clusters are among them.
+- Clusters without a proxy of their own now use a management proxy that has a password, which replaces every machine in them.
 - Clusters roll one machine at a time in each control plane and pool, and need [spare addresses](install.md#network-and-addresses). To choose when, pause them before you upgrade Kubehenge (**More**, **Pause**).
 - Clusters with no Pod Security level set now allow every pod, not `baseline`. A CIS cluster stays `restricted`.
 - To keep `baseline`, set it before you upgrade Kubehenge. The 0.7.2 interface saves nothing for a cluster already on it, so use `kubectl` on the management cluster.
