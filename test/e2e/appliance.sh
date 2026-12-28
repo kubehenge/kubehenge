@@ -1380,7 +1380,7 @@ until_true 60 "the upgrades as the interface shows them" upgrade_status
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the interface does not say which release waits" --arg b "${broken_version}" '.rebuilds == $b'
 cli "${admin}" upgrades
-cli_says true "rebuilds cluster machines" "the shell does not say why a release waits"
+cli_says true "may rebuild cluster machines" "the shell does not say why a release waits"
 body=$(printf '%s' "${body}" | jq '.policy = "off"')
 expect 200 "upgrades off again" put "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades/settings" "${body}"
 expect 202 "the upgrade to the release that does not start" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/upgrades" \

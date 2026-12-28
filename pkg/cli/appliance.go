@@ -235,7 +235,7 @@ func rebuildsNote(version string) string {
 	if version == "" {
 		return ""
 	}
-	return version + " rebuilds cluster machines, upgrade by hand"
+	return "Upgrading to " + version + " may rebuild cluster machines, so it waits. Upgrade by hand."
 }
 
 // upgradeLines says how the updater's last upgrade went.

@@ -268,7 +268,9 @@ function ReleaseBox({
 function ReleaseWarnings({ held, index }: { held: string | undefined; index: string | undefined }): JSX.Element {
   return (
     <>
-      {held !== undefined && <p className="hint-warning">{held} rebuilds machines, so it waits.</p>}
+      {held !== undefined && (
+        <p className="hint-warning">Upgrading to {held} may rebuild cluster machines, so it waits.</p>
+      )}
       {index !== undefined && <p className="hint-warning">{index}</p>}
     </>
   );
@@ -421,18 +423,20 @@ function LastUpgrade({ upgrades: u }: { upgrades: Upgrades }): JSX.Element | nul
 }
 
 function PolicyField({
+  info = "Installs once a day at the chosen hour. The interface restarts briefly.",
   version,
   policy,
   disabled,
   onChange,
 }: {
+  info?: string;
   version: string;
   policy: UpgradePolicy;
   disabled: boolean;
   onChange: (policy: UpgradePolicy) => void;
 }): JSX.Element {
   return (
-    <Field label="Kubehenge" info="Installs once a day at the chosen hour. The interface restarts briefly.">
+    <Field label="Kubehenge" info={info}>
       {(id) => (
         <select
           id={id}
@@ -478,6 +482,7 @@ export function SetupUpgrades(): JSX.Element {
   return (
     <>
       <PolicyField
+        info="Installs once a day at 03:00 unless changed in Administration. The interface restarts briefly."
         version={data.version}
         policy={data.settings.policy}
         disabled={busy}

@@ -176,7 +176,7 @@ func TestApplianceUpgrades(t *testing.T) {
 
 	var found notifyFound
 	h.server.findHeldRelease(t.Context(), &found)
-	if len(found.problems) != 1 || !strings.Contains(found.problems[0].Title, "0.1.4") || !strings.Contains(found.problems[0].Text, "rebuilds") {
+	if len(found.problems) != 1 || !strings.Contains(found.problems[0].Title, "0.1.4") || !strings.Contains(found.problems[0].Text, "may rebuild") {
 		t.Fatalf("the waiting release was not noticed: %+v", found.problems)
 	}
 
