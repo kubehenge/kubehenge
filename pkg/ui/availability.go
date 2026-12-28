@@ -312,6 +312,14 @@ func (s *Server) refuseWhileChanging(w http.ResponseWriter, c *clusterv1.Cluster
 	return ok
 }
 
+// refuse answers 409 with msg, and nothing without one.
+func refuse(w http.ResponseWriter, msg string) bool {
+	if msg != "" {
+		writeError(w, http.StatusConflict, msg)
+	}
+	return msg != ""
+}
+
 // capitalised starts a refusal's sentence with a capital, as a state word.
 func capitalised(s string) string {
 	if s == "" {

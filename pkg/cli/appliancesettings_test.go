@@ -19,11 +19,29 @@ func TestPrintSettingsWarnsOfAMirrorBehindTheProxy(t *testing.T) {
 		Proxy:         &appliance.Proxy{URL: "http://proxy.example.org:3128"},
 		ReleaseMirror: &appliance.ReleaseMirror{URL: "https://10.1.1.1/releases"},
 	}
-	if err := printSettings(cmd, s); err != nil {
+	if err := printSettings(cmd, s, setupView{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Warning: ") || !strings.Contains(out.String(), "10.1.1.1") {
 		t.Errorf("no warning in\n%s", out.String())
+	}
+}
+
+func TestApplianceSettingsSayWhatEtcdRestoresRun(t *testing.T) {
+	t.Parallel()
+	off := false
+	for want, c := range map[string]struct {
+		set  *bool
+		view setupView
+	}{
+		"On":                          {},
+		"Off":                         {set: &off},
+		"Off, on with the next apply": {view: setupView{EtcdRestoreOff: true}},
+		"Off, needs VM.GuestAgent.Unrestricted on /": {view: setupView{EtcdRestoreOff: true, EtcdRestoreLeftOff: true}},
+	} {
+		if got := restoresSummary(&appliance.Settings{EtcdRestore: c.set}, c.view); got != want {
+			t.Errorf("restoresSummary = %q, want %q", got, want)
+		}
 	}
 }
 
@@ -174,14 +192,14 @@ func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
 	if err != nil || !strings.Contains(out, "ntfy") || !strings.Contains(out, "set by admin@pve") || !strings.Contains(out, "not set") {
 		t.Errorf("list: %v\n%s", err, out)
 	}
-	if _, err = f.run("appliance", "notifications", "set", "email", "--server", "mail:25", "--from", "a@x.example", "--to", "b@x.example", "--password-file", writeTemp(t, "pw\n")); err != nil {
+	if _, err = f.run("appliance", "notifications", "set", "email", "--server", "mail:25", "--from", "a@x.example", "--to", "b@x.example", "--password-file", writeTemp(t, "pw\n"), "--unencrypted"); err != nil {
 		t.Fatal(err)
 	}
 	vals, ok := f.bodies["PUT /api/credentials/notify-email"]["values"].(map[string]any)
 	if !ok {
 		t.Fatal("no values were sent")
 	}
-	if vals["server"] != "mail:25" || vals["password"] != "pw" || vals["token"] != nil || len(vals) != 4 {
+	if vals["server"] != "mail:25" || vals["password"] != "pw" || vals["token"] != nil || vals["unencrypted"] != "true" || len(vals) != 5 {
 		t.Errorf("sent %v", vals)
 	}
 	if out, err = f.run("appliance", "notifications", "delete", "webhook"); err != nil || !strings.Contains(out, "deleted") {

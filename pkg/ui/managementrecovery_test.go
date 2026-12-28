@@ -239,6 +239,32 @@ func TestRecreateOverTheInterfaceChecksBeforeItStarts(t *testing.T) {
 	}
 }
 
+func TestRecreateLeavesEtcdRestoreOffWithoutTheRight(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.clock = time.Now()
+	a, _, _ := managementWithTarget(t, h)
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	setUpBackups(t, admin)
+	taken, err := a.TakeEtcdSnapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutRestoreRight(h)
+	path := "/api/appliance/etcd-backups/snapshots/" + taken.Name + "/recreate"
+	body := `{"passphrase":"` + statePassphrase + `"}`
+	expect(t, admin.do("POST", path, body), http.StatusForbidden)
+	writeManagement(t, a, "applied.json", `{"etcdRestore":false}`)
+	expect(t, admin.do("POST", path, body), http.StatusAccepted)
+	if j := jobEnded(t, a); j.State != "succeeded" {
+		t.Fatalf("recreate: %+v", j)
+	}
+	if got := a.LastApplied(); got.EtcdRestore == nil || *got.EtcdRestore {
+		t.Errorf("applied %+v", got)
+	}
+}
+
 func TestRecreateNamesTheNodeThatLeftTheCluster(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -314,7 +340,7 @@ func TestSnapshotIsRefusedDuringARemoval(t *testing.T) {
 		return errors.New("held for the test")
 	}
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
-	if err := a.Remove(statePassphrase, appliance.KeepBackups, ticket, before, func() {}); err != nil {
+	if err := a.Remove(statePassphrase, appliance.KeepBackups, ticket, before, func(context.Context, *appliance.Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	select {

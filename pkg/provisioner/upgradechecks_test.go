@@ -120,27 +120,27 @@ func TestCheckUpgradeFindsThinFailClosedWebhooks(t *testing.T) {
 	}{
 		{"one endpoint", []runtime.Object{
 			validating("guard", "apps", "guard", fail), slice("apps", "guard", onNode("a", true)),
-		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has 1 ready endpoint"}}},
+		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has one ready copy"}}},
 		{
 			"no endpoint",
 			[]runtime.Object{validating("guard", "apps", "guard", fail)},
-			[]RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has 0 ready endpoints"}},
+			[]RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has no ready copy"}},
 		},
 		{"one of two ready", []runtime.Object{
 			validating("guard", "apps", "guard", fail), slice("apps", "guard", onNode("a", true), onNode("b", false)),
-		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has 1 ready endpoint"}}},
+		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has one ready copy"}}},
 		{"two on one node", []runtime.Object{
 			validating("guard", "apps", "guard", fail), slice("apps", "guard", onNode("a", true), onNode("a", true)),
-		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has all 2 endpoints on one node"}}},
+		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has all 2 copies on one node"}}},
 		{"two on two nodes", []runtime.Object{
 			validating("guard", "apps", "guard", fail), slice("apps", "guard", onNode("a", true), onNode("b", true)),
 		}, nil},
 		{"the default policy fails closed", []runtime.Object{
 			validating("guard", "apps", "guard", nil), slice("apps", "guard", onNode("a", true)),
-		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has 1 ready endpoint"}}},
+		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has one ready copy"}}},
 		{"a mutating webhook", []runtime.Object{
 			mutating("inject", "apps", "inject", fail), slice("apps", "inject", onNode("a", true)),
-		}, []RiskyWebhook{{Kind: "mutating", Name: "inject", Service: "apps/inject", Why: "has 1 ready endpoint"}}},
+		}, []RiskyWebhook{{Kind: "mutating", Name: "inject", Service: "apps/inject", Why: "has one ready copy"}}},
 		{"fails open", []runtime.Object{
 			validating("guard", "apps", "guard", ignore), slice("apps", "guard", onNode("a", true)),
 		}, nil},
@@ -156,7 +156,7 @@ func TestCheckUpgradeFindsThinFailClosedWebhooks(t *testing.T) {
 		}}, nil},
 		{"another Service's endpoints", []runtime.Object{
 			validating("guard", "apps", "guard", fail), slice("apps", "other", onNode("a", true), onNode("b", true)),
-		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has 0 ready endpoints"}}},
+		}, []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has no ready copy"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -284,7 +284,7 @@ func TestAutomaticUpgradeWaitsForWhatTheChecksFind(t *testing.T) {
 		text   string
 	}{
 		{"a removed API", UpgradeFindings{RemovedAPIs: []RemovedAPI{{API: "policy/v1beta1 podsecuritypolicies", RemovedIn: "1.36"}}}, AutoUpgradeSkippedRemovedAPIs, "policy/v1beta1 podsecuritypolicies (removed in 1.36)"},
-		{"a webhook", UpgradeFindings{Webhooks: []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has 1 ready endpoint"}}}, AutoUpgradeSkippedWebhooks, "apps/guard has 1 ready endpoint"},
+		{"a webhook", UpgradeFindings{Webhooks: []RiskyWebhook{{Kind: "validating", Name: "guard", Service: "apps/guard", Why: "has one ready copy"}}}, AutoUpgradeSkippedWebhooks, "apps/guard has one ready copy"},
 		{"no way to check", UpgradeFindings{Unchecked: []string{"the deprecated APIs in use (403 Forbidden)"}}, AutoUpgradeSkippedUnchecked, "403 Forbidden"},
 	} {
 		checker.found = tc.found

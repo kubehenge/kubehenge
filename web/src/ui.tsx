@@ -550,15 +550,27 @@ export function PassphraseDialog({
 }
 
 /** Copy puts text on the clipboard. */
-export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
+export function Copy({
+  text,
+  label,
+  className,
+  onCopied,
+}: {
+  text: string;
+  label: string;
+  className?: string;
+  onCopied?: () => void;
+}): JSX.Element {
   const [copied, setCopied] = useState(false);
   const copy = async (): Promise<void> => {
     await navigator.clipboard.writeText(text);
     setCopied(true);
+    onCopied?.();
   };
   return (
     <button
       type="button"
+      className={className}
       onClick={() => {
         void copy();
       }}

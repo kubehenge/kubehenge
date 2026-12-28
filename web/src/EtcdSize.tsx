@@ -2,6 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
+import { memberSilent } from "./consequences";
 import type { Cluster, EtcdMember, EtcdSizes } from "./types";
 import { Dialog, ErrorBox, Field, Status, age, bytes, errorMessage, filled, stageLabel, useChange, Toast } from "./ui";
 import { quantity, record } from "./values";
@@ -218,7 +219,7 @@ export function EtcdSizeView({
             </>
           }
         >
-          <p>Defragments each etcd member in turn. A member answers nothing while it is defragmented.</p>
+          <p>Defragments each etcd member in turn. {memberSilent}</p>
           <ErrorBox message={actionError} />
         </Dialog>
       )}

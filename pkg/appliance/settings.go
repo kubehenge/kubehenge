@@ -1,6 +1,7 @@
 package appliance
 
 import (
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -22,6 +23,8 @@ const MinPassphrase = 16
 // Settings are the management cluster's inputs the setup wizard collects. The module's other
 // variables keep their defaults.
 type Settings struct {
+	// held are the version_overrides of the one apply that makes a lost node again.
+	held map[string]string
 	// Nodes are the Proxmox VE nodes the management cluster's VMs run on, taken in turn.
 	Nodes          []string `json:"nodes"`
 	ImageDatastore string   `json:"imageDatastore"`
@@ -89,14 +92,16 @@ type Settings struct {
 	// second controller token that holds Sys.Console on /.
 	ProxmoxHA bool `json:"proxmoxHA,omitempty"`
 	// EtcdRestore has the controller restore clusters' etcd through the VMs' guest agents, with a
-	// controller token of its own that holds VM.GuestAgent.Unrestricted on the workload pool.
-	EtcdRestore bool `json:"etcdRestore,omitempty"`
+	// controller token of its own that holds VM.GuestAgent.Unrestricted on the workload pool. Unset,
+	// it is on.
+	EtcdRestore    *bool `json:"etcdRestore,omitempty"`
+	restoreLeftOff bool
 	// HeadlampSignIn has the shared Headlamp sign those who may download a cluster's admin
-	// kubeconfig in as cluster-admin.
-	HeadlampSignIn bool `json:"headlampSignIn,omitempty"`
+	// kubeconfig in as cluster-admin. Unset, it is on.
+	HeadlampSignIn *bool `json:"headlampSignIn,omitempty"`
 	// HeadlampActions has the shared Headlamp offer the Helm app catalog and the Prometheus charts
-	// it ships with. It acts with each user's own credentials in the cluster.
-	HeadlampActions bool `json:"headlampActions,omitempty"`
+	// it ships with. It acts with each user's own credentials in the cluster. Unset, it is on.
+	HeadlampActions *bool `json:"headlampActions,omitempty"`
 	// OfferHARules offers Proxmox VE's HA node-affinity rules, their names and nodes only, to those
 	// who may create or change a cluster without Sys.Audit on / of their own.
 	OfferHARules bool `json:"offerHARules,omitempty"`
@@ -125,6 +130,15 @@ type Settings struct {
 func (s *Settings) KeepsProxySecret(saved *Settings) {
 	if saved != nil {
 		s.Proxy.KeepsSecret(saved.Proxy)
+	}
+}
+
+// KeepsSwitches keeps the saved value of each switch on by default that these settings leave out.
+func (s *Settings) KeepsSwitches(saved *Settings) {
+	if saved != nil {
+		s.EtcdRestore = cmp.Or(s.EtcdRestore, saved.EtcdRestore)
+		s.HeadlampSignIn = cmp.Or(s.HeadlampSignIn, saved.HeadlampSignIn)
+		s.HeadlampActions = cmp.Or(s.HeadlampActions, saved.HeadlampActions)
 	}
 }
 
@@ -166,6 +180,28 @@ var RefreshWeekdays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 // labels.
 func (s *Settings) GivesClusterSysAudit() bool {
 	return s.ClusterSysAudit == nil || *s.ClusterSysAudit
+}
+
+// RestoresEtcd tells whether the settings have the controller restore clusters' etcd itself.
+func (s *Settings) RestoresEtcd() bool {
+	return !s.restoreLeftOff && (s.EtcdRestore == nil || *s.EtcdRestore)
+}
+
+// LeaveEtcdRestoreOff keeps restores off for one run of settings that do not choose them. They stay
+// unchosen.
+func (s *Settings) LeaveEtcdRestoreOff() { s.restoreLeftOff = s.EtcdRestore == nil }
+
+// EtcdRestoreLeftOff tells whether LeaveEtcdRestoreOff holds them off.
+func (s *Settings) EtcdRestoreLeftOff() bool { return s.restoreLeftOff }
+
+// SignsInToHeadlamp tells whether the settings have the shared Headlamp sign administrators in.
+func (s *Settings) SignsInToHeadlamp() bool {
+	return s.HeadlampSignIn == nil || *s.HeadlampSignIn
+}
+
+// OffersHeadlampActions tells whether the settings have the shared Headlamp offer its plugins.
+func (s *Settings) OffersHeadlampActions() bool {
+	return s.HeadlampActions == nil || *s.HeadlampActions
 }
 
 // ReadsNodeBootLogs tells whether the settings let the controller read nodes' boot logs through
@@ -856,4 +892,10 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	hostBits := p.Addr().BitLen() - p.Bits()
 	binary.BigEndian.PutUint32(b[:], binary.BigEndian.Uint32(b[:])|(uint32(1)<<hostBits-1))
 	return netip.AddrFrom4(b)
+}
+
+func (s *Settings) change(changes []func(*Settings)) {
+	for _, change := range changes {
+		change(s)
+	}
 }

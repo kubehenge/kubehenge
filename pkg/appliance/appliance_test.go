@@ -525,13 +525,13 @@ func TestRemove(t *testing.T) {
 	requirePassphrase(t, a)
 	before, gone := 0, 0
 	step := func(_ context.Context, j *Job) error { before++; j.Add("deleting templates"); return nil }
-	refused := a.Remove("the wrong passphrase entirely", KeepBackups, ticket(), step, func() { gone++ })
+	refused := a.Remove("the wrong passphrase entirely", KeepBackups, ticket(), step, func(context.Context, *Job) { gone++ })
 	if j := a.Current(); !errors.Is(refused, ErrPassphrase) || j.Kind == "remove" || before != 0 || gone != 0 || !a.Ready() {
 		t.Fatalf("wrong passphrase: %v, job %+v, before %d, gone %d", refused, j, before, gone)
 	}
 
 	ran := len(tofuCalls(t, a))
-	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), step, func() { gone++ }); err != nil {
+	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), step, func(context.Context, *Job) { gone++ }); err != nil {
 		t.Fatal(err)
 	}
 	j := waitFor(t, a)
@@ -804,7 +804,7 @@ func TestEtcdRestoreReachesTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
 	s := settings("pve1")
-	s.EtcdRestore = true
+	s.EtcdRestore = new(true)
 	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -818,7 +818,7 @@ func TestEtcdRestoreReachesTheModule(t *testing.T) {
 	if vars, err := os.ReadFile(filepath.Join(a.Dir, "management", "terraform.tfvars.json")); err != nil || !strings.Contains(string(vars), `"etcdRestore": true`) {
 		t.Fatalf("tfvars: %v\n%s", err, vars)
 	}
-	if !a.SavedSettings().EtcdRestore {
+	if !a.SavedSettings().RestoresEtcd() {
 		t.Error("the setting was not kept")
 	}
 }
@@ -827,7 +827,7 @@ func TestHeadlampSignInReachesTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
 	s := settings("pve1")
-	s.HeadlampSignIn = true
+	s.HeadlampSignIn = new(true)
 	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -842,7 +842,7 @@ func TestHeadlampSignInReachesTheModule(t *testing.T) {
 	if err != nil || !strings.Contains(string(vars), `"headlampSignIn": true`) {
 		t.Fatalf("tfvars: %v\n%s", err, vars)
 	}
-	if !a.SavedSettings().HeadlampSignIn {
+	if !a.SavedSettings().SignsInToHeadlamp() {
 		t.Fatal("the saved settings forget the sign-in")
 	}
 }
@@ -851,7 +851,7 @@ func TestHeadlampActionsReachTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
 	s := settings("pve1")
-	s.HeadlampActions = true
+	s.HeadlampActions = new(true)
 	if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -866,7 +866,7 @@ func TestHeadlampActionsReachTheModule(t *testing.T) {
 	if err != nil || !strings.Contains(string(vars), `"headlampActions": true`) {
 		t.Fatalf("tfvars: %v\n%s", err, vars)
 	}
-	if !a.SavedSettings().HeadlampActions {
+	if !a.SavedSettings().OffersHeadlampActions() {
 		t.Fatal("the saved settings forget the actions")
 	}
 }

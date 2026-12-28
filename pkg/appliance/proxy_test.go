@@ -224,6 +224,32 @@ func TestKeepsProxySecret(t *testing.T) {
 	(&Settings{Proxy: &Proxy{URL: "http://x"}}).KeepsProxySecret(nil)
 }
 
+func TestKeepsSwitches(t *testing.T) {
+	t.Parallel()
+	on := func(s *Settings) [3]bool {
+		return [3]bool{s.RestoresEtcd(), s.SignsInToHeadlamp(), s.OffersHeadlampActions()}
+	}
+	off := &Settings{EtcdRestore: new(false), HeadlampSignIn: new(false), HeadlampActions: new(false)}
+	left := &Settings{}
+	left.KeepsSwitches(off)
+	if got := on(left); got != [3]bool{} {
+		t.Errorf("switches left out of a save = %v, want them off as saved", got)
+	}
+	back := &Settings{EtcdRestore: new(true), HeadlampSignIn: new(true), HeadlampActions: new(true)}
+	back.KeepsSwitches(off)
+	if got := on(back); got != [3]bool{true, true, true} {
+		t.Errorf("switches sent as on = %v", got)
+	}
+	// Nothing saved, or settings or an export that never chose: the default.
+	for _, saved := range []*Settings{nil, {}} {
+		fresh := &Settings{}
+		fresh.KeepsSwitches(saved)
+		if got := on(fresh); got != [3]bool{true, true, true} {
+			t.Errorf("switches never chosen, saved %v = %v", saved, got)
+		}
+	}
+}
+
 func TestNoProxyListHoldsWhatTheClustersNeed(t *testing.T) {
 	t.Parallel()
 	s := settings("pve1")

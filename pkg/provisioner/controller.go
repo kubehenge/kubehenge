@@ -343,7 +343,8 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 			return false, err
 		}
 	}
-	// A mesh error is returned once the cluster's other steps have run.
+	// These errors are returned once the cluster's other steps have run.
+	cisErr := r.removeCISLeftovers(ctx, cluster, addons)
 	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
@@ -363,7 +364,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting, errors.Join(meshErr, err)
+		classWaiting || monitoringWaiting || uploadWaiting, errors.Join(cisErr, meshErr, err)
 }
 
 // removeRancherWhenFree removes Rancher from a cluster that switched it off, or reports that it
@@ -586,6 +587,11 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 			if addons.backupSources, err = r.backupSources(ctx, cluster, &addons.Backups); err != nil {
 				return addons, "", err
 			}
+			keys, kerr := r.backupKeys(ctx, cluster, false)
+			if kerr != nil {
+				return addons, "", kerr
+			}
+			addons.backupModes = usedModes(keys)
 		}
 	}
 	refused, err := r.refuseRancher(ctx, cluster, addons.Rancher)
@@ -874,7 +880,7 @@ func (r *Reconciler) chartWaits(ctx context.Context, cluster *clusterv1.Cluster,
 		wait = gatewayAPIWaits
 	case veleroProxy(cluster):
 		wait = func(ctx context.Context, c *clusterv1.Cluster) (string, error) {
-			return r.backupsWait(ctx, c, &addons.Backups, addons.backupSources)
+			return r.backupsWait(ctx, c, &addons.Backups, addons.backupTarget, addons.backupSources)
 		}
 	case alloyProxy(cluster):
 		wait = func(ctx context.Context, c *clusterv1.Cluster) (string, error) {

@@ -164,6 +164,8 @@ work=$(mktemp -d)
 make -s -C "$(dirname "$0")/../.." build > /dev/null
 kubehenge="$(dirname "$0")/../../dist/kubehenge"
 distribution=$(echo "${class}" | sed 's/^kubehenge-//')
+hardening_off=false
+[ "${distribution}" != rke2 ] || hardening_off=${cis}
 # The add-ons this run switches on, by their keys in the class's kubehenge.dev/addon-memory; argocd
 # stands for GitOps, Flux and then Argo CD. Logs read Loki through monitoring's Grafana, and the
 # certificates step serves Headlamp and Grafana, so those four share a group. docs/testing.md gives
@@ -3327,6 +3329,29 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         printf '%s\n' "${on_volume}" | grep -qx marker && fail "the volume's data came back with a restore without it"
         wl delete namespace e2e-backup --wait --timeout=5m
 
+        step "the target set to No SSE-C: new backups readable without a key, the older ones still restored"
+        class_targets=$(printf '%s' "${class_json}" | jq -r '.metadata.annotations["kubehenge.dev/backup-targets"]')
+        # offer_targets <JSON> <location>: the class offers the targets, and Velero's schedule backs up
+        # to the location.
+        offer_targets() {
+            jq -n --arg t "$1" '{metadata: {annotations: {"kubehenge.dev/backup-targets": $t}}}' > "${work}/targets.json"
+            kubectl -n kubehenge-system patch clusterclass "${class}" --type=merge --patch-file "${work}/targets.json"
+            kubectl -n "${ns}" annotate cluster "${name}" --overwrite "e2e/targets=$2"
+            until_true 600 "backups going to location $2" sh -c \
+                "[ \"\$(KUBECONFIG='${work}/workload' kubectl -n velero get schedule velero-scheduled -o jsonpath='{.spec.template.storageLocation}')\" = $2 ]"
+            until_true 300 "Velero reaches location $2" velero_location_available "${work}/workload" "$2"
+        }
+        plain_targets=$(printf '%s' "${class_targets}" | jq -c --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" 'map(if .name == $t then .noSSEC = true else . end)')
+        offer_targets "${plain_targets}" plain
+        back_up_now "${work}/workload" "${name}" e2e-plain
+        until_true 1200 "the backup without SSE-C completed" velero_phase "${work}/workload" backup e2e-plain Completed
+        plain_folder=$(target_folder "${name}" velero-plain)
+        s3 -o /dev/null "${s3_endpoint}/${bucket}/${plain_folder}/backups/e2e-plain/e2e-plain.tar.gz"
+        restore_e2e e2e-older '{"includedNamespaces":["e2e-backup-also"]}'
+        wl -n e2e-backup-also get configmap e2e > /dev/null
+        wl delete namespace e2e-backup-also --wait --timeout=5m
+        offer_targets "${class_targets}" default
+
         step "backups of another cluster read, where they may be"
         backups_on=$(jq -cn --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" '{enabled: true, target: $t}')
         # reading <cluster>: the backups variable reading that cluster's backups too.
@@ -4593,7 +4618,7 @@ EOF
             fail "the upgrade went past its checks without --yes: ${refusal}"
         fi
         case ${refusal} in
-            *"webhook e2e-risky fails closed"*"add --yes"*) ;;
+            *"may stall: e2e-drain/e2e-risky"*"add --yes"*) ;;
             *) fail "the upgrade was refused for another reason: ${refusal}" ;;
         esac
         asked=$(kubectl -n "${ns}" get "cluster/${name}" -o jsonpath='{.spec.topology.version}')
@@ -4612,9 +4637,18 @@ EOF
         # controller sets it below.
         try_on=none
         [ "${distribution}" != kubeadm ] || try_on=server
-        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --dry-run="${try_on}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
+        upgrade_patch="{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}"
+        # RKE2's upgrade switches CIS hardening off too, so that one roll shows both.
+        if [ "${hardening_off}" = true ]; then
+            wl -n default create secret generic e2e-hardened --from-literal=key=kept
+            upgrade_patch=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -c --arg v "${upgrade}" \
+                '{spec: {topology: {version: $v, variables: (.spec.topology.variables | map(if .name == "cis" then .value = false else . end))}}}')
+        fi
+        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --dry-run="${try_on}" --type=merge -p "${upgrade_patch}" 2> "${work}/upgrade-warnings"
     fi
     cat "${work}/upgrade-warnings" >&2
+    [ "${hardening_off}" = false ] || grep -q "CIS hardening off" "${work}/upgrade-warnings" ||
+        fail "no warning that CIS hardening is switched off"
     grep -q "Replaces the only control plane" "${work}/upgrade-warnings" ||
         fail "no warning that the upgrade replaces the cluster's only control plane"
     # Kubehenge's kubeadm releases are the templates built, so the channel's target is ${upgrade}.
@@ -4767,6 +4801,34 @@ EOF
         until_true 600 "every machine on Talos ${talos_to} after the upgrade" machines_on_talos "${talos_to}"
         talos_now=$(talos_annotation talos-upgraded)
         [ "${talos_now}" = "${talos_last}" ] || fail "a machine the upgrade made was upgraded in place: ${talos_now}"
+    fi
+    if [ "${hardening_off}" = true ]; then
+        step "CIS hardening off: what RKE2's profile wrote is gone, and Secrets still read"
+        profile_gone() {
+            # shellcheck disable=SC2310 # polled; a failed read is a no.
+            policies=$(wl get networkpolicies -A -o json) && namespaces=$(wl get namespaces -o json) || return 1
+            seen=$(printf '%s%s' "${policies}" "${namespaces}" |
+                jq -r '.items[] | select(.metadata.name == "rke2-flannel-host-networking" or (.metadata.annotations // {} | keys | any(startswith("np.rke2.io")))) | "\(.kind) \(.metadata.name)"') || return 1
+            [ -z "${seen}" ]
+        }
+        # The controller looks again every ten minutes once the last hardened server has gone.
+        until_true 900 "no network policy or namespace of RKE2's CIS profile left" profile_gone
+        new_namespace wl e2e-dns
+        agnhost_pod e2e-dns client pause
+        wl -n e2e-dns wait --for=condition=Ready pod/client --timeout=5m
+        cluster_dns_answers() {
+            # shellcheck disable=SC2310 # polled; a failed query is a no.
+            seen=$(wl -n e2e-dns exec client -- dig +short kubernetes.default.svc.cluster.local 2>&1) &&
+                printf '%s' "${seen}" | grep -q '^[0-9]'
+        }
+        until_true 120 "a pod of its own namespace resolving a name through cluster DNS" cluster_dns_answers
+        wl delete namespace e2e-dns --wait=false
+        for account_ns in kube-system kube-public default kube-node-lease; do
+            mounts=$(wl -n "${account_ns}" get serviceaccount default -o jsonpath='{.automountServiceAccountToken}')
+            [ "${mounts}" != false ] || fail "the default ServiceAccount of ${account_ns} still mounts no token"
+        done
+        kept=$(wl -n default get secret e2e-hardened -o jsonpath='{.data.key}' | base64 -d)
+        [ "${kept}" = kept ] || fail "a Secret stored under CIS hardening reads '${kept}'"
     fi
     # The new control-plane nodes have to carry the authentication configuration too.
     check_sign_in

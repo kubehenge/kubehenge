@@ -232,5 +232,12 @@ SYFT=v1.58.0
 SYFT_SHA256=8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
 release syft anchore/syft "${SYFT}" "syft_${SYFT#v}_linux_amd64.tar.gz" "${SYFT_SHA256}" syft
 
+# The release publishes its MCP Registry entry with it.
+# renovate: datasource=github-release-attachments depName=modelcontextprotocol/registry
+MCP_PUBLISHER=v1.8.45
+MCP_PUBLISHER_SHA256=bc5788bfe84a5766eaed844a17116c12dc4ea1e90d840fa2fa723f7561d05a83
+release mcp-publisher modelcontextprotocol/registry "${MCP_PUBLISHER}" mcp-publisher_linux_amd64.tar.gz \
+    "${MCP_PUBLISHER_SHA256}" mcp-publisher
+
 # The end-to-end lanes behind TLS inspection and a proxy run it (test/e2e/ci/egress.sh).
 lock mitmproxy mitmdump

@@ -20,6 +20,7 @@ func TestBackupTargets(t *testing.T) {
 		"no bucket":         func(t *BackupTarget) { t.Bucket = "" },
 		"bucket with _":     func(t *BackupTarget) { t.Bucket = "my_backups" },
 		"http endpoint":     func(t *BackupTarget) { t.Endpoint = "http://s3.example.org" },
+		"http with query":   func(t *BackupTarget) { t.Endpoint, t.AllowHTTP = "http://s3.example.org?a", true },
 		"endpoint with key": func(t *BackupTarget) { t.Endpoint = "https://key:secret@s3.example.org" },
 		"prefix with /":     func(t *BackupTarget) { t.Prefix = "/site" },
 		"prefix with ..":    func(t *BackupTarget) { t.Prefix = "a/../b" },
@@ -40,6 +41,10 @@ func TestBackupTargets(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	plain := BackupTarget{Name: "lan", Endpoint: "http://192.0.2.10:8333", Bucket: "backups", AllowHTTP: true, NoSSEC: true}
+	if err := plain.Validate(); err != nil {
+		t.Errorf("an allowed http endpoint refused: %v", err)
+	}
 	for name, targets := range map[string][]BackupTarget{
 		"twice":     {good, good},
 		"seventeen": slices.Repeat([]BackupTarget{good}, MaxBackupTargets+1),
@@ -53,8 +58,8 @@ func TestBackupTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `[{"bucket":"backups","ca_certificate":null,"checksums":true,"endpoint":"https://s3.example.org:8333","name":"store","prefix":"site/a","region":null},` +
-		`{"bucket":"aws-backups","ca_certificate":null,"checksums":false,"endpoint":null,"name":"aws","prefix":null,"region":null}]`
+	want := `[{"allow_http":false,"bucket":"backups","ca_certificate":null,"checksums":true,"endpoint":"https://s3.example.org:8333","name":"store","no_sse_c":false,"prefix":"site/a","region":null},` +
+		`{"allow_http":false,"bucket":"aws-backups","ca_certificate":null,"checksums":false,"endpoint":null,"name":"aws","no_sse_c":false,"prefix":null,"region":null}]`
 	if string(raw) != want {
 		t.Fatalf("module targets = %s", raw)
 	}

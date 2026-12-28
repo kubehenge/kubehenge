@@ -44,20 +44,21 @@ const (
 	veleroListLimit = 500
 	// requestedBy on a backup, restore or deletion names the Proxmox VE user who asked for it.
 	requestedBy = "kubehenge.dev/requested-by"
-	// ownLocation is the cluster's own backup location. The others hold the backups of the
-	// clusters it reads.
+	// ownLocation is the cluster's own backup location with SSE-C, the one a store can refuse.
 	ownLocation = "default"
 	// Velero's labels on a deletion, which its CLI sets too. They name the backup it deletes.
 	veleroBackupName = "velero.io/backup-name"
 	veleroBackupUID  = "velero.io/backup-uid"
 )
 
+// stateFailed is what Velero, a pod or a condition reports for something that failed.
+const stateFailed = "Failed"
+
 // Velero's phases of a backup or restore that the interface tells apart.
 const (
 	veleroCompleted       = "Completed"
 	veleroDeleting        = "Deleting"
 	veleroPartiallyFailed = "PartiallyFailed"
-	veleroFailed          = "Failed"
 	veleroInvalid         = "FailedValidation"
 	// veleroProcessed is where a DeleteBackupRequest or DownloadRequest ends.
 	veleroProcessed = "Processed"
@@ -65,7 +66,7 @@ const (
 
 // veleroFinished tells whether a backup or restore in phase has ended, well or not.
 func veleroFinished(phase string) bool {
-	return slices.Contains([]string{veleroCompleted, veleroPartiallyFailed, veleroFailed, veleroInvalid}, phase)
+	return slices.Contains([]string{veleroCompleted, veleroPartiallyFailed, stateFailed, veleroInvalid}, phase)
 }
 
 // unfinished names the first of a Velero list's backups or restores that has not ended, or "".
@@ -433,15 +434,19 @@ func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) err
 		l := &locations.Items[i]
 		phase, _, _ := unstructured.NestedString(l.Object, "status", "phase")
 		message, _, _ := unstructured.NestedString(l.Object, "status", "message")
-		if l.GetName() == ownLocation {
-			view.Location, view.LocationMessage = phase, message
-			continue
-		}
 		source := l.GetAnnotations()[provisioner.BackupSourceAnnotation]
 		if source == "" {
+			// The cluster's own: the one its backups go to before one it keeps older ones in.
+			current, _, _ := unstructured.NestedBool(l.Object, "spec", "default")
+			if provisioner.OwnBackupLocation(l.GetName()) && (current || view.Location == "") {
+				view.Location, view.LocationMessage = phase, message
+			}
 			continue
 		}
 		sources[l.GetName()] = source
+		if slices.ContainsFunc(view.Sources, func(s sourceView) bool { return s.Cluster == source }) {
+			continue
+		}
 		view.Sources = append(view.Sources, sourceView{
 			Cluster: source, Phase: phase, Message: message,
 			VolumeData: l.GetAnnotations()[provisioner.VolumeDataAnnotation] == "true",
@@ -463,7 +468,7 @@ func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) err
 	from := map[string]string{}
 	for i := range backups {
 		b := &backups[i]
-		if b.location != "" && b.location != ownLocation {
+		if !provisioner.OwnBackupLocation(b.location) {
 			b.From = cmp.Or(sources[b.location], strings.TrimPrefix(b.location, "cluster-"))
 		}
 		from[b.Name] = b.From
@@ -549,6 +554,10 @@ func backupOf(o *unstructured.Unstructured) backupView {
 	phase, _, _ := unstructured.NestedString(o.Object, "status", "phase")
 	failure, _, _ := unstructured.NestedString(o.Object, "status", "failureReason")
 	location, _, _ := unstructured.NestedString(o.Object, "spec", "storageLocation")
+	// Writing is what needs SSE-C to be allowed, which AWS no longer does on new buckets.
+	if location == ownLocation && strings.Contains(failure, "AccessDenied") {
+		failure += ". If the bucket refuses SSE-C, allow it there, or tick No SSE-C on the backup target."
+	}
 	return backupView{
 		Name: o.GetName(), Phase: cmp.Or(phase, "New"),
 		Scheduled: o.GetLabels()["velero.io/schedule-name"] != "",
@@ -607,37 +616,45 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 	return view
 }
 
+func (s *Server) backUpChecks(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster) (dynamic.Interface, *unstructured.Unstructured, bool) {
+	if !backupsOf(c).Enabled {
+		writeError(w, http.StatusConflict, "backups are off for this cluster")
+		return nil, nil, false
+	}
+	if s.refuseWhileChanging(w, c) {
+		return nil, nil, false
+	}
+	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
+	if !ok {
+		return nil, nil, false
+	}
+	backups, err := listBackups(ctx, v)
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return nil, nil, false
+	}
+	if name := unfinished(backups, veleroDeleting); name != "" {
+		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is still running. Back up again once it has finished", name))
+		return nil, nil, false
+	}
+	schedule, err := v.Resource(veleroSchedule).Namespace(provisioner.VeleroNamespace).Get(ctx, provisioner.VeleroSchedule, metav1.GetOptions{})
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return nil, nil, false
+	}
+	return v, schedule, true
+}
+
 // backUp starts a backup at once, as the schedule would make one.
 func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
 		return
 	}
-	if !backupsOf(c).Enabled {
-		writeError(w, http.StatusConflict, "backups are off for this cluster")
-		return
-	}
-	if s.refuseWhileChanging(w, c) {
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
-	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
+	v, schedule, ok := s.backUpChecks(ctx, w, r, u, c)
 	if !ok {
-		return
-	}
-	backups, err := listBackups(ctx, v)
-	if err != nil {
-		s.veleroError(w, r, c, err)
-		return
-	}
-	if name := unfinished(backups, veleroDeleting); name != "" {
-		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is still running. Back up again once it has finished", name))
-		return
-	}
-	schedule, err := v.Resource(veleroSchedule).Namespace(provisioner.VeleroNamespace).Get(ctx, provisioner.VeleroSchedule, metav1.GetOptions{})
-	if err != nil {
-		s.veleroError(w, r, c, err)
 		return
 	}
 	template, _, _ := unstructured.NestedMap(schedule.Object, "spec", "template")
@@ -660,6 +677,27 @@ type deleteRequest struct {
 	Confirm string `json:"confirm"`
 }
 
+func (s *Server) backupToDelete(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, c *clusterv1.Cluster, name string,
+) (dynamic.Interface, *unstructured.Unstructured, backupView) {
+	if len(validation.IsDNS1123Subdomain(name)) > 0 {
+		writeError(w, http.StatusNotFound, "no such backup")
+		return nil, nil, backupView{}
+	}
+	if !backupsOf(c).Enabled {
+		writeError(w, http.StatusConflict, "backups are off for this cluster")
+		return nil, nil, backupView{}
+	}
+	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
+	if !ok {
+		return nil, nil, backupView{}
+	}
+	backup, view, ok := s.deletableBackup(ctx, w, r, v, c, name)
+	if !ok {
+		return nil, nil, backupView{}
+	}
+	return v, backup, view
+}
+
 // deleteBackup has Velero delete one of the cluster's own backups before it runs out, with what it
 // holds in the target, through a DeleteBackupRequest, as Velero's CLI does. It needs VM.Allocate on
 // the cluster's pool, as deleting the cluster does.
@@ -673,26 +711,14 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, u user) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if len(validation.IsDNS1123Subdomain(name)) > 0 {
-		writeError(w, http.StatusNotFound, "no such backup")
-		return
-	}
 	if req.Confirm != name {
 		writeError(w, http.StatusUnprocessableEntity, "type the backup's name to confirm")
 		return
 	}
-	if !backupsOf(c).Enabled {
-		writeError(w, http.StatusConflict, "backups are off for this cluster")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
-	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
-	if !ok {
-		return
-	}
-	backup, view, ok := s.deletableBackup(ctx, w, r, v, c, name)
-	if !ok {
+	v, backup, view := s.backupToDelete(ctx, w, r, u, c, name)
+	if backup == nil {
 		return
 	}
 	deletion := deleteBackupRequest(backup, u.ticket.Username)
@@ -723,7 +749,7 @@ func (s *Server) deletableBackup(ctx context.Context, w http.ResponseWriter, r *
 	deletionOf(&view, deletions.Items)
 	var why string
 	switch {
-	case view.location != "" && view.location != ownLocation:
+	case !provisioner.OwnBackupLocation(view.location):
 		why = fmt.Sprintf("backup %s is another cluster's, and is deleted there", name)
 	case view.Deleting:
 		why = fmt.Sprintf("backup %s is being deleted already", name)

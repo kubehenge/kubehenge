@@ -83,6 +83,8 @@ func TestInterfaceKubeconfigEndToEnd(t *testing.T) {
 		{verb: "get", resource: "configmaps", namespace: "kubehenge-system", want: true, name: "kubehenge-release-pins"},
 		{verb: "update", resource: "configmaps", namespace: "kubehenge-system", want: true, name: "kubehenge-release-pins"},
 		{verb: "delete", resource: "configmaps", namespace: "kubehenge-system", want: false, name: "kubehenge-release-pins"},
+		{verb: "get", resource: "configmaps", namespace: "kubehenge-system", want: true, name: "kubehenge-assistants"},
+		{verb: "update", resource: "configmaps", namespace: "kubehenge-system", want: true, name: "kubehenge-assistants"},
 		{verb: "get", resource: "configmaps", namespace: "kubehenge-system", want: true, name: "kubehenge-etcd-health"},
 		{verb: "get", resource: "configmaps", namespace: "kubehenge-system", want: true, name: "kubehenge-unowned-vms"},
 		{verb: "create", resource: "configmaps", namespace: "kubehenge-system", want: false},

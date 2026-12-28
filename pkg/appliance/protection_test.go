@@ -502,7 +502,7 @@ func TestRemoveLiftsTheNodeVMsProtectionBeforeTheDestroy(t *testing.T) {
 	p := recordProtections(a, nil)
 	writePlan(t, a, change{nodeVMAddress + "[0]", []string{"delete"}, 1001}, change{nodeVMAddress + "[1]", []string{"delete"}, 1002})
 	ran := len(tofuCalls(t, a))
-	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove("correct horse battery staple", KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

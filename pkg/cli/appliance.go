@@ -8,10 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,6 +198,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 					Available  []string                `json:"available"`
 					Error      string                  `json:"error"`
 					Warning    string                  `json:"warning"`
+					Rebuilds   string                  `json:"rebuilds"`
 					Status     *appliance.UpdateStatus `json:"status"`
 					Management *managementUpgrade      `json:"management"`
 				}
@@ -212,11 +211,10 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 				t := table(cmd)
 				row(t, "Installed", v.Version)
 				row(t, "Available", orNone(strings.Join(v.Available, ", ")))
-				if v.Error != "" {
-					row(t, "Index", v.Error)
-				}
-				if v.Warning != "" {
-					row(t, "Warning", v.Warning)
+				for _, line := range [][2]string{{"Waiting", rebuildsNote(v.Rebuilds)}, {"Index", v.Error}, {"Warning", v.Warning}} {
+					if line[1] != "" {
+						row(t, line[0], line[1])
+					}
 				}
 				for _, line := range upgradeLines(v.Status) {
 					row(t, line[0], line[1])
@@ -230,6 +228,14 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 	}
 	o.outputFlag(cmd)
 	return cmd
+}
+
+// rebuildsNote says why the release waits, or is empty when none does.
+func rebuildsNote(version string) string {
+	if version == "" {
+		return ""
+	}
+	return "Upgrading to " + version + " may rebuild cluster machines, so it waits. Upgrade by hand."
 }
 
 // upgradeLines says how the updater's last upgrade went.
@@ -431,7 +437,7 @@ func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 		row(t, "Volume export", vol.Export.Name)
 	}
 	if vol.Copy != nil {
-		row(t, "Appliance copy", fmt.Sprintf("%s, %d of %d MiB", cmp.Or(vol.Copy.Snapshot, "none"), vol.Copy.Bytes/mib, vol.Copy.Cap/mib))
+		row(t, "Appliance copy", fmt.Sprintf("%s, %d of %d MiB", cmp.Or(vol.Copy.Snapshot, noneName), vol.Copy.Bytes/mib, vol.Copy.Cap/mib))
 	}
 }
 
@@ -935,34 +941,6 @@ func (o *applianceOptions) get(ctx context.Context, cmd *cobra.Command, s *appli
 	return nil
 }
 
-// secretFrom reads a secret from file, when named, else from the environment variable env.
-func secretFrom(file, env string) (string, error) {
-	if file == "" {
-		return os.Getenv(env), nil
-	}
-	raw, err := readNamedFile(file)
-	if err != nil {
-		return "", err
-	}
-	return string(trimNewline(raw)), nil
-}
-
-// readNamedFile reads a file the person running the command named. Its error names the file once,
-// where the system's own names it twice.
-func readNamedFile(path string) ([]byte, error) {
-	raw, err := os.ReadFile(path) //nolint:gosec // the file the person running the command named
-	var pathErr *fs.PathError
-	switch {
-	case err == nil:
-		return raw, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("%s does not exist. Give the path of an existing file", path)
-	case errors.As(err, &pathErr):
-		return nil, fmt.Errorf("reading %s: %w", path, pathErr.Err)
-	}
-	return nil, fmt.Errorf("reading %s: %w", path, err)
-}
-
 // retryPoll asks again after a failed poll, as a restarting interface or a proxy's 502 fails one.
 // It returns the last failure, at once when ctx has ended.
 func retryPoll(ctx context.Context, poll func() error) error {
@@ -1001,13 +979,6 @@ func row(t *tabwriter.Writer, cells ...string) {
 
 func flush(t *tabwriter.Writer) error {
 	if err := t.Flush(); err != nil {
-		return fmt.Errorf("writing the answer: %w", err)
-	}
-	return nil
-}
-
-func say(cmd *cobra.Command, line string) error {
-	if _, err := fmt.Fprintln(cmd.OutOrStdout(), line); err != nil {
 		return fmt.Errorf("writing the answer: %w", err)
 	}
 	return nil

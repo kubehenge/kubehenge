@@ -49,6 +49,14 @@ func runPrivileges(ha, etcdRestore bool) []string {
 	return privileges
 }
 
+// leaveEtcdRestoreOff keeps restores off in a run by someone without the right they take, where
+// nobody chose them and the management cluster runs without.
+func (s *Server) leaveEtcdRestoreOff(settings *appliance.Settings, privs pve.Privileges) {
+	if !privs.Has(restorePrivilege) && !s.Appliance.RunsEtcdRestore() {
+		settings.LeaveEtcdRestoreOff()
+	}
+}
+
 type setupView struct {
 	// Appliance tells whether the interface runs in the appliance, which sets up the management
 	// cluster. Otherwise it was given one.
@@ -61,6 +69,10 @@ type setupView struct {
 	Blocked  map[string]block    `json:"blocked,omitempty"`
 	Job      *appliance.JobView  `json:"job,omitempty"`
 	Settings *appliance.Settings `json:"settings,omitempty"`
+	// EtcdRestoreOff tells that the last apply left restores off, which the settings do not choose.
+	EtcdRestoreOff bool `json:"etcdRestoreOff,omitempty"`
+	// EtcdRestoreLeftOff tells that this user's apply would leave etcd restores off.
+	EtcdRestoreLeftOff bool `json:"etcdRestoreLeftOff,omitempty"`
 	// SettingsStamp names the saved settings, for a save to say which ones it was made from.
 	SettingsStamp string `json:"settingsStamp,omitempty"`
 	// Backup tells whether a Proxmox VE backup job includes the appliance, which holds the only
@@ -72,6 +84,9 @@ type setupView struct {
 	ApplianceVMID      int        `json:"applianceVMID,omitempty"`
 	// AddressMoved tells that the appliance no longer has the address its certificate is for.
 	AddressMoved *addressMove `json:"addressMoved,omitempty"`
+	// SessionIdleSeconds and SessionMaxSeconds are how long a browser sign-in lasts unused and in all.
+	SessionIdleSeconds int `json:"sessionIdleSeconds,omitempty"`
+	SessionMaxSeconds  int `json:"sessionMaxSeconds,omitempty"`
 	// SettingWarnings are the settings that were wrong and got their default.
 	SettingWarnings []string `json:"settingWarnings,omitempty"`
 	// DiskFull tells that the appliance's disk is nearly full.
@@ -169,6 +184,13 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.TargetKeys = s.targetKeyStates(r.Context())
 	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
+	run := appliance.Settings{}
+	if saved := a.SavedSettings(); saved != nil {
+		run = *saved
+	}
+	s.leaveEtcdRestoreOff(&run, privs)
+	v.EtcdRestoreLeftOff = run.EtcdRestoreLeftOff()
+	v.EtcdRestoreOff = a.EtcdRestoreOff()
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
@@ -192,6 +214,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 		v.CertificateExpires = &expires
 	}
 	v.SettingWarnings = s.SettingWarnings
+	v.SessionIdleSeconds, v.SessionMaxSeconds = int(s.SessionIdleTimeout.Seconds()), int(s.SessionMaxAge.Seconds())
 	v.AddressMoved, v.DiskFull = s.addressMoved(r.Host), s.diskFull(r.Context())
 	if !v.Ready || v.ApplianceVMID == 0 || !privs.Has("Sys.Audit") {
 		return true
@@ -579,7 +602,7 @@ func (s *Server) remove(w http.ResponseWriter, r *http.Request, u user) {
 	if req.RemoveBackups {
 		backups = appliance.DeleteBackups
 	}
-	err = a.Remove(req.Passphrase, backups, ticket, s.beforeRemoval(ticket), func() { s.activeKube.Store(nil) }) //nolint:contextcheck // the job outlives the request on purpose
+	err = a.Remove(req.Passphrase, backups, ticket, s.beforeRemoval(ticket), s.afterRemoval(ticket)) //nolint:contextcheck // the job outlives the request on purpose
 	switch {
 	case jobConflict(err):
 		writeError(w, http.StatusConflict, err.Error())
@@ -598,10 +621,49 @@ const settingsHeader = "X-Kubehenge-Settings"
 // settingsChanged answers a save made against settings someone has saved over since.
 const settingsChanged = "the management settings changed meanwhile. Reload and try again"
 
+func (s *Server) setupChecks(w http.ResponseWriter, r *http.Request, u user, settings *appliance.Settings, keys setupKeys) (appliance.Findings, []string, bool) {
+	a := s.Appliance
+	if a == nil {
+		writeError(w, http.StatusNotFound, notManaged)
+		return appliance.Findings{}, nil, false
+	}
+	// The interface never had the proxy's password, so it comes back empty unless typed anew.
+	settings.KeepsProxySecret(a.SavedSettings())
+	releasing := a.ReleasesHA(settings)
+	privs, err := s.Accounts.Privileges(r.Context(), u.ticket, "/")
+	if err != nil {
+		s.proxmoxError(w, r, err)
+		return appliance.Findings{}, nil, false
+	}
+	s.leaveEtcdRestoreOff(settings, privs)
+	settings.KeepsSwitches(a.SavedSettings())
+	if !s.require(w, r, u, "/", runPrivileges(settings.ProxmoxHA || releasing, settings.RestoresEtcd())...) {
+		return appliance.Findings{}, nil, false
+	}
+	if !s.targetsMayChange(w, r, u, s.droppedTargets(settings), keys, settings.BackupTargets) {
+		return appliance.Findings{}, nil, false
+	}
+	findings, placed, err := s.setupPreflight(r.Context(), u, settings)
+	if err != nil {
+		s.writeSetupError(w, r, err)
+		return appliance.Findings{}, nil, false
+	}
+	if len(findings.Errors) > 0 {
+		writeError(w, http.StatusUnprocessableEntity, strings.Join(findings.Errors, " "))
+		return appliance.Findings{}, nil, false
+	}
+	if settings.Moves(placed) && !s.require(w, r, u, "/pool/"+managementPool, migratePrivilege) {
+		return appliance.Findings{}, nil, false
+	}
+	return findings, placed, true
+}
+
+const notManaged = "this interface does not manage its management cluster"
+
 func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil {
-		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")
+		writeError(w, http.StatusNotFound, notManaged)
 		return
 	}
 	var req struct {
@@ -612,28 +674,11 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 	if !readObjectJSON(w, r, &req) {
 		return
 	}
-	// The interface never had the proxy's password, so it comes back empty unless typed anew.
-	req.Settings.KeepsProxySecret(a.SavedSettings())
-	releasing := a.ReleasesHA(&req.Settings)
-	if !s.require(w, r, u, "/", runPrivileges(req.Settings.ProxmoxHA || releasing, req.Settings.EtcdRestore)...) {
+	_, placed, ok := s.setupChecks(w, r, u, &req.Settings, req.TargetKeys)
+	if !ok {
 		return
 	}
 	dropped := s.droppedTargets(&req.Settings)
-	if !s.targetsMayChange(w, r, u, dropped, req.TargetKeys, req.Settings.BackupTargets) {
-		return
-	}
-	findings, placed, err := s.setupPreflight(r.Context(), u, &req.Settings)
-	if err != nil {
-		s.writeSetupError(w, r, err)
-		return
-	}
-	if len(findings.Errors) > 0 {
-		writeError(w, http.StatusUnprocessableEntity, strings.Join(findings.Errors, " "))
-		return
-	}
-	if req.Settings.Moves(placed) && !s.require(w, r, u, "/pool/"+managementPool, migratePrivilege) {
-		return
-	}
 	// The run needs the whole of a ticket's life, so it gets a new one rather than the session's.
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
@@ -714,6 +759,15 @@ func (s *Server) beforeRemoval(ticket *pve.Ticket) func(context.Context, *applia
 			return err
 		}
 		return s.dropUpgrader(ctx, ticket, j)
+	}
+}
+
+// afterRemoval leaves the management cluster that is gone and removes the assistants with it. It
+// runs only once the removal is through, so one that fails keeps them.
+func (s *Server) afterRemoval(ticket *pve.Ticket) func(context.Context, *appliance.Job) {
+	return func(ctx context.Context, j *appliance.Job) {
+		s.activeKube.Store(nil)
+		s.dropAssistants(ctx, ticket, j)
 	}
 }
 

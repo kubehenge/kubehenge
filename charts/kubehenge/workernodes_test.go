@@ -318,26 +318,13 @@ func TestNodeLabelsAndTaintsAreValidatedByTheClass(t *testing.T) {
 	}
 }
 
-func TestCISMayBeSwitchedOnAndNeverOff(t *testing.T) {
+func TestCISMayBeSwitchedOnAndOff(t *testing.T) {
 	t.Parallel()
 	for _, file := range []string{"kubeadm.yaml", "rke2.yaml", "k3s.yaml", "talos.yaml"} {
 		schema := renderClass(t, file).variables["cis"]
-		for _, c := range []struct {
-			old, value any
-			want       string
-		}{
-			{false, true, ""},
-			{false, false, ""},
-			{true, true, ""},
-			{nil, true, ""},
-			{true, false, "CIS hardening cannot be switched off once it is on"},
-		} {
-			errs := validateVariable(t, schema, c.value, c.old)
-			switch {
-			case c.want == "" && len(errs) > 0:
+		for _, c := range []struct{ old, value any }{{false, true}, {true, false}, {nil, true}} {
+			if errs := validateVariable(t, schema, c.value, c.old); len(errs) > 0 {
 				t.Errorf("%s: %v to %v: %v", file, c.old, c.value, errs)
-			case c.want != "" && (len(errs) == 0 || !strings.Contains(errs.ToAggregate().Error(), c.want)):
-				t.Errorf("%s: %v to %v: %v, want %q", file, c.old, c.value, errs, c.want)
 			}
 		}
 	}

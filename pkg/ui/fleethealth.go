@@ -14,6 +14,9 @@ import (
 // the worst, for the rail to say why, and a few after it.
 const fleetHealthItems = 3
 
+// fleetHealthPods is how many failing pods of a cluster the fleet's summary names.
+const fleetHealthPods = 5
+
 // fleetHealthShared is how long one round of the fleet's summaries serves the same user's requests.
 const fleetHealthShared = 10 * time.Second
 
@@ -33,6 +36,9 @@ type fleetHealthView struct {
 	Problems int `json:"problems,omitempty"`
 	// FailingPods counts workload pods, which are no part of the fields above.
 	FailingPods int `json:"failingPods,omitempty"`
+	// Failing names the first of those pods, and MorePods counts the rest.
+	Failing  []attentionView `json:"failing,omitempty"`
+	MorePods int             `json:"morePods,omitempty"`
 	// Backups is absent for a cluster without backups, or whose backups could not be read.
 	Backups *fleetBackups `json:"backups,omitempty"`
 }
@@ -128,6 +134,12 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 			}
 		}
 	}
+	var failing []attentionView
+	for i := range items {
+		if items[i].Pod != nil && items[i].Severity != severityProgress && len(failing) < fleetHealthPods {
+			failing = append(failing, items[i])
+		}
+	}
 	items = slices.DeleteFunc(items, func(a attentionView) bool { return a.Section == sectionPods })
 	problems := 0
 	for i := range items {
@@ -150,6 +162,8 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 		More:        more,
 		Problems:    problems,
 		FailingPods: pods,
+		Failing:     failing,
+		MorePods:    pods - len(failing),
 		Backups:     v.backups,
 	}
 }

@@ -151,8 +151,6 @@ var demoAnswers = map[string]int{
 	"/api/clusters/clusters/web/control-plane-recovery": http.StatusUnprocessableEntity,
 	// The interface asks for the key only where GitOps reads its repository with one, which no demo cluster does.
 	"/api/clusters/clusters/web/gitops/key": http.StatusConflict,
-	// A backup's log is fetched through a Velero download request, which nothing in the demo serves.
-	"/api/clusters/clusters/web/backups/before-ingress-change/log": http.StatusGatewayTimeout,
 }
 
 // Every read the interface makes answers in the demo, as server.go lists them.

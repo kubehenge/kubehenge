@@ -28,7 +28,8 @@ type Report struct {
 }
 
 const (
-	issueURL = "https://github.com/kubehenge/kubehenge/issues/new"
+	// IssueURL is where the bug form is.
+	IssueURL = "https://github.com/kubehenge/kubehenge/issues/new"
 	// maxURL is under the length GitHub accepts for an address. The error is cut to fit it.
 	maxURL = 7000
 	// shrinkRatio is how much of the excess one step cuts: an encoded character is up to nine bytes.
@@ -62,15 +63,19 @@ func (r *Report) build() string {
 	var what strings.Builder
 	fmt.Fprintf(&what, "Failed step: %s\n\nError:\n```\n%s\n```\n\n", r.Step, r.Error)
 	what.WriteString("The support bundle is attached.")
-	dist, ok := distributionOptions[strings.ToLower(r.Distribution)]
-	if !ok {
-		dist = notWorkload
-	}
 	q := url.Values{}
 	q.Set("template", "bug.yml")
 	q.Set("what", what.String())
 	q.Set("kubehenge", r.Kubehenge)
 	q.Set("proxmox", r.Proxmox)
-	q.Set("distribution", dist)
-	return issueURL + "?" + q.Encode()
+	q.Set("distribution", DistributionOption(r.Distribution))
+	return IssueURL + "?" + q.Encode()
+}
+
+// DistributionOption is the bug form's choice for a distribution's name.
+func DistributionOption(name string) string {
+	if option, ok := distributionOptions[strings.ToLower(name)]; ok {
+		return option
+	}
+	return notWorkload
 }

@@ -178,7 +178,7 @@ func tofuCalls(t *testing.T, a *Appliance) [][]string {
 var notOffered = []string{
 	"cluster_name", "cpu_type", "management_pool", "node_cores", "node_cpu_units", "node_disk_gb", "node_memory_mb",
 	"node_memory_min_mb", "provider_images", "provider_manifests", "proxmox_api_token",
-	"template_pool", "version_overrides", "watch", "workload_pool",
+	"template_pool", "watch", "workload_pool",
 }
 
 func TestTheRootConfigPassesEveryModuleVariable(t *testing.T) {
@@ -227,7 +227,7 @@ func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := a.Remove("correct horse battery staple", backupsOf[deleteVolume], ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+			if err := a.Remove("correct horse battery staple", backupsOf[deleteVolume], ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 				t.Fatal(err)
 			}
 			if j := waitFor(t, a); j.State != StateSucceeded {
@@ -266,7 +266,7 @@ func TestRemovingAPartMadeClusterAppliesNothing(t *testing.T) {
 		}
 	}
 	applied := len(tofuCalls(t, a))
-	if err := a.Remove("correct horse battery staple", DeleteBackups, ticket(), func(context.Context, *Job) error { return nil }, func() {}); err != nil {
+	if err := a.Remove("correct horse battery staple", DeleteBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) {}); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded {

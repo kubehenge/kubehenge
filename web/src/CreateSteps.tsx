@@ -414,7 +414,7 @@ export const useClassTalos = (cls: ClusterClass | undefined): TalosReleases | un
   useTalosReleases(variable(cls, "talosVersion") !== undefined);
 
 // How long after the network settings last change the wizard probes them.
-const probeAfter = 500;
+export const probeAfter = 500;
 
 /**
  * ProbeOn is where addresses are probed: the bridge of a node that reports its network, the VLAN

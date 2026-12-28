@@ -70,12 +70,16 @@ func OpenTarget(t *BackupTarget, credential map[string][]byte) (ObjectStore, err
 // OpenTargetVia is OpenTarget over transport, which then carries the proxy and every authority the
 // connection trusts, the target's own included. Nil reaches the target as OpenTarget does.
 func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[string][]byte) (ObjectStore, error) { //nolint:ireturn // as OpenTarget
-	endpoint, lookup := awsEndpoint, minio.BucketLookupAuto
+	endpoint, lookup, secure := awsEndpoint, minio.BucketLookupAuto, true
 	if t.Endpoint != "" {
-		u, err := url.Parse(t.Endpoint)
-		if err != nil || !strings.HasPrefix(t.Endpoint, "https://") || u.Host == "" || strings.Trim(u.Path, "/") != "" {
-			return nil, fmt.Errorf("target %s: endpoint %q is not an https:// address without a path", t.Name, t.Endpoint)
+		u, err := t.endpointURL()
+		if err != nil {
+			return nil, err
 		}
+		if strings.Trim(u.Path, "/") != "" {
+			return nil, t.badEndpoint()
+		}
+		secure = u.Scheme == schemeHTTPS
 		// S3-compatible stores take the bucket in the path, as Velero is told to send it.
 		endpoint, lookup = u.Host, minio.BucketLookupPath
 	}
@@ -90,7 +94,7 @@ func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[
 	secret := strings.TrimSpace(string(credential[backupSecretAccessKey]))
 	c, err := minio.New(endpoint, &minio.Options{
 		Creds:        credentials.NewStaticV4(id, secret, ""),
-		Secure:       true,
+		Secure:       secure,
 		Region:       cmp.Or(t.Region, defaultBackupRegion),
 		BucketLookup: lookup,
 		Transport:    transport,
@@ -101,7 +105,7 @@ func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[
 	return &s3Store{client: c, bucket: t.Bucket}, nil
 }
 
-// targetTransport reaches a target over HTTPS, verifying its certificate against the system's CAs
+// targetTransport reaches a target, over HTTPS verifying its certificate against the system's CAs
 // and the target's own.
 func targetTransport(t *BackupTarget) (*http.Transport, error) {
 	roots, err := x509.SystemCertPool()
@@ -125,14 +129,14 @@ func targetTransport(t *BackupTarget) (*http.Transport, error) {
 // key sent with it may go.
 func (t *BackupTarget) serves(link string) bool {
 	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "https" || u.User != nil {
+	if err != nil || u.User != nil {
 		return false
 	}
 	if t.Endpoint == "" {
-		return u.Hostname() == awsEndpoint || strings.HasSuffix(u.Hostname(), ".amazonaws.com")
+		return u.Scheme == schemeHTTPS && (u.Hostname() == awsEndpoint || strings.HasSuffix(u.Hostname(), ".amazonaws.com"))
 	}
-	e, err := url.Parse(t.Endpoint)
-	return err == nil && strings.EqualFold(e.Host, u.Host)
+	e, err := t.endpointURL()
+	return err == nil && u.Scheme == e.Scheme && strings.EqualFold(e.Host, u.Host)
 }
 
 type s3Store struct {

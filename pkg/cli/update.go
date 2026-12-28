@@ -359,6 +359,7 @@ result with "kubehenge release sign".`,
 	f.StringVar(&tofu.Version, "tofu-version", "", "the OpenTofu release the new release's appliance runs")
 	f.StringVar(&tofu.URL, "tofu-url", "", "https URL of that OpenTofu archive")
 	f.StringVar(&tofu.SHA256, "tofu-sha256", "", "SHA-256 of the OpenTofu archive, in hex")
+	f.BoolVar(&add.KeepsMachines, "keeps-machines", false, "upgrading to the new release from the previous one rebuilds no cluster machine")
 	for _, name := range []string{"version", "url", "sha256"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
@@ -381,11 +382,4 @@ func previousIndex(path string, keys []ed25519.PublicKey) (*release.Index, error
 		return nil, fmt.Errorf("the previous index: %w", err)
 	}
 	return ix, nil
-}
-
-func trimNewline(b []byte) []byte {
-	for len(b) > 0 && (b[len(b)-1] == '\n' || b[len(b)-1] == '\r') {
-		b = b[:len(b)-1]
-	}
-	return b
 }

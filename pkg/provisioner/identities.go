@@ -181,7 +181,8 @@ var workloadIdentities = []workloadIdentity{
 		// The provisioner makes the velero namespace before Velero's chart, and removes it with
 		// Velero.
 		// Deleting a backup goes through Velero's DeleteBackupRequest, and a restore's results through
-		// a DownloadRequest, whose link only a holder of the backup's SSE-C key can follow.
+		// a DownloadRequest, whose link only a holder of the backup's SSE-C key can follow where it
+		// was written with one.
 		id: IdentityBackups, namespace: VeleroNamespace, wanted: backsUp,
 		rules: []rbacv1.PolicyRule{
 			{APIGroups: []string{veleroAPIGroup}, Resources: []string{

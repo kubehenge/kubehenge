@@ -2,6 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { GateButton } from "./blocked";
+import { managementRemoved } from "./consequences";
 import { useFleet } from "./fleet";
 import { Dialog, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
 
@@ -105,7 +106,7 @@ export function RemoveDialog({ onClose, onStarted }: { onClose: () => void; onSt
         </>
       }
     >
-      <p>Deletes the management cluster, templates, pools, users and roles.</p>
+      <p>{managementRemoved}</p>
       <p>Keeps the backup volume, VM kubehenge-backups, with its etcd snapshots and exports.</p>
       <label className="check">
         <input type="checkbox" checked={removeBackups} onChange={(e) => setRemoveBackups(e.target.checked)} /> Delete

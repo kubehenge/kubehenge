@@ -194,8 +194,6 @@ module "management_cluster" {
   site_ca            = var.site_ca
   proxy              = var.proxy
   time_servers       = var.time_servers
-  # test/e2e/workload-cluster.sh restores each cluster's etcd through the guest agent.
-  etcd_restore = true
   # The RKE2 and k3s tests hold their upgrade's first new server out long enough to see the roll
   # reported as stalled, and test/e2e/workload-cluster.sh holds a deletion up as long.
   watch = { stall_minutes = 2 }
@@ -218,11 +216,6 @@ module "management_cluster" {
 
   # The k3s test's cluster is created in it with the interface's account (test/e2e/ci/run.sh).
   extra_cluster_namespaces = ["e2e-team"]
-
-  # Checked by the workload cluster tests: the k3s test's cluster, in one of the interface's
-  # namespaces, gets the sign-in identities, and the others' clusters, in namespaces of their own, do
-  # not.
-  headlamp_sign_in = true
 }
 
 output "kubeconfig" {

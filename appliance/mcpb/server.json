@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.kubehenge/kubehenge",
+  "title": "Kubehenge: Kubernetes on Proxmox VE",
+  "description": "Kubernetes clusters on Proxmox VE, through your Kubehenge appliance.",
+  "version": "0.0.0",
+  "websiteUrl": "https://kubehenge.dev",
+  "repository": {
+    "url": "https://github.com/kubehenge/kubehenge",
+    "source": "github",
+    "id": "1423495880"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/kubehenge/kubehenge/releases/download/v0.0.0/kubehenge-cli_0.0.0_all.mcpb",
+      "version": "0.0.0",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

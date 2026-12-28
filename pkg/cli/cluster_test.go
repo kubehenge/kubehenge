@@ -187,7 +187,7 @@ func loggedIn(t *testing.T, url, token string) context.Context {
 	t.Helper()
 	ctx := context.WithValue(t.Context(), loginFileKey{}, filepath.Join(t.TempDir(), "login.json"))
 	if token != "" {
-		if err := (&login{URL: url, Token: token}).save(ctx); err != nil {
+		if err := (&login{URL: url, Token: token}).Save(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -344,6 +344,10 @@ func TestClusterCreateInANamespace(t *testing.T) {
 			_, _ = io.WriteString(w, `{"error":"namespace: kube-system holds Kubernetes', the providers' or Kubehenge's own objects"}`)
 			return
 		}
+		if r.URL.Path == "/api/clusters/proposal" {
+			_, _ = io.WriteString(w, `{"cluster":{"name":"web","namespace":"team-a"},"choices":[],"questions":[]}`)
+			return
+		}
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"namespace":"team-a","name":"web"}`)
 	}))
@@ -356,7 +360,10 @@ func TestClusterCreateInANamespace(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "kube-system holds Kubernetes'") {
 		t.Errorf("create in kube-system: %v", err)
 	}
-	want := []string{`{"class":"talos","name":"web","namespace":"team-a"}`, `{"class":"talos","name":"web","namespace":"kube-system"}`}
+	want := []string{
+		`{"distribution":"talos","name":"web","namespace":"team-a"}`, `{"name":"web","namespace":"team-a"}`,
+		`{"distribution":"talos","name":"web","namespace":"kube-system"}`,
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if !slices.Equal(sent, want) {
@@ -461,7 +468,7 @@ func TestClusterCommandsSetTheHostOutageGrace(t *testing.T) {
 		{[]string{"update", "web", "--host-outage-grace-minutes", "3"}, "give 0, or 5 to 10080"},
 		{[]string{"update", "web", "--host-outage-grace-minutes", "10081"}, "give 0, or 5 to 10080"},
 		{[]string{"update", "web"}, "give --cis, --host-outage-grace-minutes, --label, --taint, a node customisation flag"},
-		{[]string{"update", "web", "--cis=false"}, "cannot be switched off"},
+		{[]string{"update", "web", "--cis=false"}, "add --yes"},
 		{[]string{"update", "web", "--taint", "dedicated=db"}, "--taint"},
 		{[]string{"create", "-f", file, "--host-outage-grace-minutes", "4"}, "give 0, or 5 to 10080"},
 	} {

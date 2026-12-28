@@ -32,6 +32,7 @@ const (
 // Upgraders make, narrow and delete the Proxmox VE user automatic upgrades act as.
 type Upgraders interface {
 	CheckAccessControl(ctx context.Context, t *pve.Ticket) error
+	OldAccessControl(ctx context.Context, t *pve.Ticket) []string
 	CreateUpgrader(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
 	ReplaceUpgraderToken(ctx context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error)
 	ListTokens(ctx context.Context, t *pve.Ticket, userid string) ([]pve.APIToken, error)
@@ -264,20 +265,20 @@ func (s *Server) keepNewToken(ctx context.Context, t *pve.Ticket, spec *pve.Upgr
 	if slices.ContainsFunc(listed, func(l pve.APIToken) bool { return l.Name == spec.Token }) {
 		spec.Token += "-2"
 	}
-	mint, narrow := s.Accounts.CreateUpgrader, true
+	mint, narrow, roles := s.Accounts.CreateUpgrader, true, appliance.UpgraderRolesDigest()
 	if there {
 		if err = s.dropToken(ctx, t, upgraderUser, spec.Token); err != nil {
 			return err
 		}
 		if kept := a.UnattendedOn(); kept != nil && kept.KeyLost {
-			mint, narrow = s.Accounts.ReplaceUpgraderToken, kept.Narrow
+			mint, narrow, roles = s.Accounts.ReplaceUpgraderToken, kept.Narrow, kept.Roles
 		}
 	}
 	token, err := mint(ctx, t, spec)
 	if err != nil {
 		return fmt.Errorf("making %s: %w", upgraderUser, err)
 	}
-	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: narrow})
+	err = a.KeepUnattended(appliance.Unattended{Passphrase: passphrase, Token: token, By: t.Username, Since: s.now(), Narrow: narrow, Roles: roles})
 	switch {
 	case err != nil && there:
 		return errors.Join(err, s.Accounts.DeleteToken(ctx, t, upgraderUser, spec.Token))
@@ -327,7 +328,7 @@ func (s *Server) ownTokens(ctx context.Context, t *pve.Ticket) ownTokenNames {
 
 // markNarrow records that the kept user holds the upgrader's grants alone.
 func (s *Server) markNarrow(kept *appliance.UnattendedInfo) error {
-	if kept.Narrow {
+	if kept.Narrow && kept.Roles == appliance.UpgraderRolesDigest() {
 		return nil
 	}
 	if err := s.Appliance.MarkUnattendedNarrow(); err != nil {
@@ -680,6 +681,12 @@ func (s *Server) managementNodesWait() string {
 		}
 	}
 	if len(down) == 0 {
+		if err := s.Appliance.ForgetRemaking(); err != nil {
+			s.Log.Warn("forgetting the management nodes made again", "error", err)
+		}
+		return ""
+	}
+	if s.makesAgain(ctx, set) {
 		return ""
 	}
 	verb := " does not."
@@ -691,6 +698,25 @@ func (s *Server) managementNodesWait() string {
 		s.Log.Warn("automatic management-cluster upgrade waits for its nodes", "nodes", down)
 	}
 	return wait
+}
+
+// makesAgain tells whether the upgrade makes every node that is down again first.
+func (s *Server) makesAgain(ctx context.Context, set provisioner.EtcdSet) bool {
+	token, err := s.Appliance.UnattendedToken()
+	if err != nil {
+		return false
+	}
+	user, _, _ := strings.Cut(token, "!")
+	ticket := &pve.Ticket{Username: user, Token: token}
+	vms, err := s.Accounts.PoolMembers(ctx, ticket, managementPool)
+	if err != nil {
+		s.Log.Warn("reading the management VMs before the automatic upgrade", "error", err)
+	}
+	hosts, err := s.Accounts.ClusterMembers(ctx, ticket)
+	if err != nil {
+		s.Log.Warn("reading the Proxmox VE cluster's nodes before the automatic upgrade", "error", err)
+	}
+	return len(appliance.LostNodes(set, vms, hosts, s.Appliance.Remaking())) > 0
 }
 
 // waitForManagementUpgrade records and tells whether busy clusters or the management nodes hold the

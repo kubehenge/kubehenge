@@ -35,6 +35,8 @@ here=$(dirname "$0")
 . "${here}/interface-checks.sh"
 # shellcheck source=log-scan.sh
 . "${here}/log-scan.sh"
+# shellcheck source=assistant-checks.sh
+. "${here}/assistant-checks.sh"
 checks_fetch() { checks_fetch_appliance "$@"; }
 ctid=${KUBEHENGE_E2E_APPLIANCE_ID:?} address=${KUBEHENGE_E2E_APPLIANCE_ADDRESS:?}
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
@@ -520,10 +522,9 @@ if ! diff "${work}/running-before" "${work}/running-after" >&2; then
     fail "the import replaced or restarted something (< before the export, > after the apply)"
 fi
 
-step "remove the cluster and the template"
-body=$(jq -n --arg n "${cluster_name}" '{confirm: $n}')
-expect 202 "deleting the cluster" delete "${work}/admin.jar" "${admin_csrf}" "${ui}${cluster_path}" "${body}"
-until_true 1800 "the cluster to be gone" cluster_gone
+assistant_deletes_cluster
+
+step "remove the template"
 expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
 for vmid in $(jq -r '.templates[].vmid' "${work}/body"); do
     expect 204 "deleting template ${vmid}" delete "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates/${vmid}"
@@ -536,6 +537,9 @@ body=$(jq -n --arg p "${passphrase}" '{passphrase: $p, confirm: "remove", remove
 expect 202 "the removal" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/remove" "${body}"
 until_true 3600 "the removal to end" job_ended
 job_was remove succeeded false
+pvesh get "/access/users/${admin}/token" --output-format json |
+    jq -e 'any(.[]; .tokenid | startswith("kubehenge-mcp-")) | not' > /dev/null ||
+    fail "the removal left an assistant's API token"
 
 scan_journal "${ctid}"
 scan_report "$(basename "$0" .sh)"

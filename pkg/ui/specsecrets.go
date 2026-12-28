@@ -62,31 +62,28 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	if s.refuseCreate(w, r, u) {
 		return
 	}
-	var in struct {
-		specUpload
-
-		// WithoutSecrets is what released command lines send, and changes nothing.
-		WithoutSecrets bool `json:"withoutSecrets"`
-	}
+	var in specUpload
 	if !readObjectJSON(w, r, &in) {
 		return
 	}
-	spec, secrets, ok := readSpec(w, in.Spec)
+	plan, ok := s.planSpec(w, r, u, &in)
 	if !ok {
 		return
 	}
-	secrets, skipped, err := s.belonging(r.Context(), spec, secrets)
-	if err != nil {
-		s.kubeError(w, r, err)
-		return
+	spec, restore, skipped := plan.spec, plan.restore, plan.skipped
+	for i := range plan.lost {
+		skipped = append(skipped, plan.leftOut(i))
 	}
-	restore, lost := s.openSpecSecrets(r.Context(), u, spec.Name, secrets, in.Opened)
-	for i := range lost {
-		skipped = append(skipped, lost[i].String()+": "+provisioner.LeftOutEffect(spec, lost[i].name))
+	// request is the create the spec stands for, with the access key of its backup target where one
+	// was typed.
+	request := func() createRequest {
+		req := createRequestOf(spec)
+		req.BackupKey = in.BackupKey
+		return req
 	}
 	// A dry run applies every check and the user's rights, so that nothing is written for a request
 	// the real one refuses.
-	check := createRequestOf(spec)
+	check := request()
 	for _, sec := range restore {
 		check.brought = append(check.brought, sec.Name)
 	}
@@ -103,7 +100,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	// A new namespace comes first, as its Secrets may be written only with the role made in it.
-	req := createRequestOf(spec)
+	req := request()
 	fresh, ok := s.createNamespace(w, r, &req, u)
 	if !ok || fresh && !s.makeNamespace(r.Context(), w, &u, req.Namespace) {
 		return
@@ -122,7 +119,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		writeError(w, http.StatusInternalServerError, "no cluster was created, because its Secrets were not restored: "+err.Error())
 		return
 	}
-	got := s.createWith(r, u, new(createRequestOf(spec)), nil)
+	got := s.createWith(r, u, new(request()), nil)
 	switch skipped = append(skipped, refused...); {
 	case got.status != http.StatusCreated:
 		s.removeSecrets(r.Context(), made)
@@ -163,8 +160,6 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		specUpload
 
 		Earlier bool `json:"earlier"`
-		// Identity is an offline age identity for this one request, never kept or logged.
-		Identity string `json:"identity"`
 	}
 	if !readObjectJSON(w, r, &in) {
 		return
@@ -177,14 +172,9 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("the file is the spec of cluster %s/%s, not of %s/%s", spec.Namespace, spec.Name, c.Namespace, c.Name))
 		return
 	}
-	var ids []age.Identity
-	if in.Identity != "" {
-		var err error
-		if ids, err = appliance.ParseSpecIdentities(strings.NewReader(in.Identity)); err != nil {
-			// The parser's error may quote the key.
-			writeError(w, http.StatusUnprocessableEntity, "the offline key is not an age identity")
-			return
-		}
+	ids, ok := offlineIdentities(w, in.Identity)
+	if !ok {
+		return
 	}
 	secrets, skipped, err := s.belonging(r.Context(), c, secrets)
 	if err != nil {
@@ -197,7 +187,7 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	if len(wanted) > 0 && !in.Earlier && spec.Annotations[provisioner.ClusterUIDAnnotation] != string(c.UID) {
-		writeCertificateError(w, http.StatusPreconditionFailed, "earlierCluster", earlierCluster(c, spec, wanted), secretNames(wanted))
+		writeCertificateError(w, http.StatusPreconditionFailed, "earlierCluster", earlierCluster(c, spec, wanted), specSecretNames(wanted))
 		return
 	}
 	opened, lost := s.openSpecSecrets(r.Context(), u, c.Name, wanted, in.Opened, ids...)
@@ -224,7 +214,7 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 	writeJSON(w, http.StatusOK, map[string][]string{"restored": names, "skipped": append(skipped, refused...)})
 }
 
-func secretNames(secrets []provisioner.SpecSecret) []string {
+func specSecretNames(secrets []provisioner.SpecSecret) []string {
 	names := make([]string, len(secrets))
 	for i := range secrets {
 		names[i] = secrets[i].Name
@@ -242,7 +232,7 @@ func earlierCluster(c, spec *clusterv1.Cluster, wanted []provisioner.SpecSecret)
 	}
 	return fmt.Sprintf("the file is the spec of an earlier cluster %s/%s%s not of the one there now%s. Restoring puts back %s. Secrets that are there and whole stay, and so does what their keys encrypted",
 		c.Namespace, c.Name, cmp.Or(made(time.Parse(time.RFC3339, spec.Annotations[provisioner.ClusterMadeAnnotation])), ","),
-		strings.TrimSuffix(made(c.CreationTimestamp.Time, nil), ","), strings.Join(secretNames(wanted), ", "))
+		strings.TrimSuffix(made(c.CreationTimestamp.Time, nil), ","), strings.Join(specSecretNames(wanted), ", "))
 }
 
 // missingSecrets are the spec's Secrets the cluster lacks, with those it holds empty or damaged.
@@ -315,10 +305,66 @@ func (s *Server) belonging(ctx context.Context, c *clusterv1.Cluster, secrets []
 // specUpload is a spec as a client sends it.
 type specUpload struct {
 	Spec string `json:"spec"`
+	// WithoutSecrets is what released command lines send, and changes nothing. An assistant's card
+	// asks for no offline key with it.
+	WithoutSecrets bool `json:"withoutSecrets"`
 	// Opened holds Secrets the client opened with an identity it keeps offline, so that the
 	// private key never reaches the appliance.
 	Opened []openedSecret `json:"opened"`
+	// Identity is an offline age identity for this one request, never kept or logged.
+	Identity  string            `json:"identity"`
+	BackupKey map[string]string `json:"backupKey"`
 }
+
+// specPlan is a spec that was read, with its Secrets opened.
+type specPlan struct {
+	spec    *clusterv1.Cluster
+	secrets []provisioner.SpecSecret
+	restore []*corev1.Secret
+	lost    []unopenedSecret
+	// skipped names the Secrets that do not belong to the cluster.
+	skipped []string
+}
+
+func (p *specPlan) leftOut(i int) string {
+	return p.lost[i].String() + ": " + provisioner.LeftOutEffect(p.spec, p.lost[i].name)
+}
+
+func (s *Server) planSpec(w http.ResponseWriter, r *http.Request, u user, in *specUpload) (*specPlan, bool) {
+	spec, secrets, ok := readSpec(w, in.Spec)
+	if !ok {
+		return nil, false
+	}
+	ids, ok := offlineIdentities(w, in.Identity)
+	if !ok {
+		return nil, false
+	}
+	secrets, skipped, err := s.belonging(r.Context(), spec, secrets)
+	if err != nil {
+		s.kubeError(w, r, err)
+		return nil, false
+	}
+	p := &specPlan{spec: spec, secrets: secrets, skipped: skipped}
+	p.restore, p.lost = s.openSpecSecrets(r.Context(), u, spec.Name, secrets, in.Opened, ids...)
+	return p, true
+}
+
+const notAnIdentity = "the offline key is not an age identity"
+
+func offlineIdentities(w http.ResponseWriter, identity string) ([]age.Identity, bool) {
+	if identity == "" {
+		return nil, true
+	}
+	ids, err := appliance.ParseSpecIdentities(strings.NewReader(identity))
+	if err != nil {
+		// The parser's error may quote the key.
+		writeError(w, http.StatusUnprocessableEntity, notAnIdentity)
+		return nil, false
+	}
+	return ids, true
+}
+
+var errOpeningTakes = errors.New("opening it takes the recovery key (--identity),")
 
 // readSpec reads the Cluster and the Secrets of a spec.
 func readSpec(w http.ResponseWriter, raw string) (*clusterv1.Cluster, []provisioner.SpecSecret, bool) {
@@ -363,6 +409,11 @@ type unopenedSecret struct {
 
 func (n unopenedSecret) String() string {
 	return fmt.Sprintf("Secret %s/%s (%v)", n.namespace, n.name, n.why)
+}
+
+// wantsKey says that the Secret failed only for want of its recovery key.
+func (n unopenedSecret) wantsKey() bool {
+	return errors.Is(n.why, appliance.ErrWrongSpecKey) || errors.Is(n.why, appliance.ErrNoSpecKey)
 }
 
 // openSpecSecrets opens the Secrets of the spec of the cluster named, and names each one it cannot.
@@ -438,7 +489,7 @@ func (s *Server) mayOpenFor(ctx context.Context, u user, cluster string) error {
 	if held[privChange] {
 		return nil
 	}
-	return fmt.Errorf("sealed for cluster %s: opening it takes the recovery key (--identity), %s on %s, or an administrator", cluster, privChange, pool)
+	return fmt.Errorf("sealed for cluster %s: %w %s on %s, or an administrator", cluster, errOpeningTakes, privChange, pool)
 }
 
 // restoreSecrets writes the opened Secrets and returns those it wrote: a Secret read from the

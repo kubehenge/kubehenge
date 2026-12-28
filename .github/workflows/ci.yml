@@ -44,6 +44,7 @@ jobs:
         include:
           - {name: Go lint (Linux), target: lint-go, os: linux, cache: lint-go-linux}
           - {name: Go lint (Windows), target: lint-go, os: windows, cache: lint-go-windows}
+          - {name: Client builds, target: lint-client, cache: lint-client}
           - {name: gopls, target: lint-gopls, cache: lint-gopls}
           - {name: Lint, target: lint-other, cache: lint-other}
           - {name: Unit, target: unit, cache: unit}

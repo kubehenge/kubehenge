@@ -130,6 +130,15 @@ func (f *fakeAccounts) CheckAccessControl(context.Context, *pve.Ticket) error {
 	return f.accessControlErr
 }
 
+func (f *fakeAccounts) OldAccessControl(context.Context, *pve.Ticket) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.accessControlErr == nil {
+		return nil
+	}
+	return []string{f.accessControlErr.Error()}
+}
+
 func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -662,6 +671,7 @@ func newHarness(t *testing.T, objects ...client.Object) *harness {
 				"Permissions.Modify", "User.Modify", "Group.Allocate", "Realm.AllocateUser", "Pool.Allocate", "Datastore.AllocateTemplate", "Sys.Audit",
 				"Pool.Audit", "VM.Config.CPU", "VM.Config.Cloudinit", "VM.Config.Disk", "VM.Config.HWType", "VM.Config.Memory",
 				"VM.Config.Network", "VM.Config.Options", "Datastore.Allocate", "SDN.Audit", "Sys.AccessNetwork",
+				"VM.GuestAgent.Unrestricted",
 			}},
 			"viewer@pve": {"/pool/kubehenge/default.one": {"VM.Audit"}},
 			"dev@pve": {

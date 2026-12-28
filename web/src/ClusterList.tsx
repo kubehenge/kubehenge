@@ -4,6 +4,7 @@ import { createNeeds, GateButton } from "./blocked";
 import { backsUp, clonePath, clusterActions, clusterPath, intentPath, type Intent } from "./cluster-paths";
 import { FirstCluster } from "./FirstCluster";
 import {
+  PendingDeletions,
   PodsNote,
   CreateButton,
   FleetProvider,
@@ -104,6 +105,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
   const greyed = kept || ((fleet?.stale === true || fleet?.healthRead.stale === true) && clusters !== undefined);
   return (
     <>
+      <PendingDeletions named />
       {canManage && (
         <div className="fleet-notices">
           <FleetNotices />
@@ -523,6 +525,7 @@ function ClusterTable({
                   )}
                   <PodsNote cluster={c} />
                   {hasKeptPlan(c) && <div className="staged-value">Changes in the plan</div>}
+                  <PendingDeletions cluster={id} />
                 </td>
                 <td className="nowrap fleet-dist">
                   {distributionName(c.distribution)}

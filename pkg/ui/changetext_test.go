@@ -119,7 +119,7 @@ func TestChangeTextKeepsEveryValueItDoesNotName(t *testing.T) {
 func TestAnEntryKeepsItsValuesBounded(t *testing.T) {
 	t.Parallel()
 	side := strings.Repeat("x", shownBytes)
-	kept, more := bounded(slices.Repeat([]valueChange{{Was: side, Is: side}}, 34))
+	kept, more := boundedValues(slices.Repeat([]valueChange{{Was: side, Is: side}}, 34))
 	if len(kept) != 4 || more != 30 {
 		t.Errorf("kept %d, more %d", len(kept), more)
 	}

@@ -30,7 +30,11 @@ extend-ignore-re = [
   "\\(Unauthorized\\)|\\*Unauthorized\\*",
   # OpenID Connect's discovery field and Prometheus' ServiceMonitor field.
   "authorization_endpoint",
-  "\\[?\"authorization\"(:|\\]|,)",
+  # OAuth's and MCP's names, as their specifications spell them.
+  "authorization_(code|servers|response_iss_parameter_supported)",
+  "oauth-authorization-server",
+  "/oauth/authorize",
+  "\\[?\"authorization\"(:|\\]|,|\\})",
   "credentialsAuthKey += \"authorization\"",
   # The same header in the pattern that redacts it.
   "\\(authorization\"\\?",
@@ -38,6 +42,8 @@ extend-ignore-re = [
   "AuthorizationPolicy",
   # The kubelet's configuration field.
   "[Ss]erializeImagePulls",
+  # MCP's handshake method, as its specification names it.
+  "\"initialize\"",
   # go-proxmox's error text.
   "not authorized",
   # Cluster API's status field.
@@ -101,6 +107,9 @@ extend-ignore-identifiers-re = [
   "^Organization$",
   "^Initialization$",
   "^ClusterInitializationStatus$",
+  # MCP's handshake method, in names and comments.
+  "^(mcpI|i)nitialize$",
+  "^TestMCPKeepsWhatAnInitializeAgreed$",
   "^ControlPlaneInitialized$",
   "^ClusterControlPlaneInitialized(Condition|Reason)$",
   "^Finalize(Options)?$",
@@ -113,10 +122,13 @@ extend-ignore-identifiers-re = [
 ]
 
 [type.ts]
-# SVG's colour keyword, the DOM's scrolling option and Playwright's route method.
-extend-ignore-identifiers-re = ["^currentColor$", "^fulfill$"]
+# SVG's colour keyword, the DOM's scrolling option, React's input attribute and Playwright's route
+# method.
+extend-ignore-identifiers-re = ["^currentColor$", "^fulfill$", "^autoCapitalize$"]
 extend-ignore-re = [
   "block: \"center\"",
+  # VS Code's command, by its name.
+  "Chat: Open Customizations",
   # Velero's backup phases.
   "\"Finalizing(PartiallyFailed)?\"",
 ]

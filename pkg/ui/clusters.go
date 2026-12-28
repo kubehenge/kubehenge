@@ -30,6 +30,7 @@ import (
 	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/redact"
@@ -306,6 +307,8 @@ type clusterView struct {
 	CreatedBy    string    `json:"createdBy,omitempty"`
 	AutoUpgraded string    `json:"autoUpgraded,omitempty"`
 	Deleting     bool      `json:"deleting"`
+	// AssistantsReadOnly is whether assistants only read the cluster.
+	AssistantsReadOnly bool `json:"assistantsReadOnly"`
 	// Paused is whether Cluster API has stopped reconciling the cluster, so that nothing upgrades,
 	// renews certificates or replaces machines.
 	Paused       bool                       `json:"paused"`
@@ -523,26 +526,27 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 	ours := managed.has(c.Namespace)
 	dist, _ := distribution(c.Spec.Topology.ClassRef.Name)
 	v := clusterView{
-		Namespace:    c.Namespace,
-		Name:         c.Name,
-		Class:        c.Spec.Topology.ClassRef.Name,
-		Distribution: dist,
-		Version:      c.Spec.Topology.Version,
-		Generation:   c.Generation,
-		Paused:       ptr.Deref(c.Spec.Paused, false),
-		Created:      c.CreationTimestamp.Time,
-		CreatedBy:    c.Annotations[createdBy],
-		AutoUpgraded: c.Annotations[autoUpgraded],
-		Deleting:     !c.DeletionTimestamp.IsZero(),
-		Phase:        c.Status.Phase,
-		Available:    meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition),
-		Conditions:   []conditionView{},
-		Variables:    map[string]json.RawMessage{},
-		Pool:         pool,
-		Pods:         c.Spec.ClusterNetwork.Pods.CIDRBlocks,
-		Services:     c.Spec.ClusterNetwork.Services.CIDRBlocks,
-		Blocked:      clusterBlocks(c, s.now()),
-		Allowed:      allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
+		Namespace:          c.Namespace,
+		Name:               c.Name,
+		Class:              c.Spec.Topology.ClassRef.Name,
+		Distribution:       dist,
+		Version:            c.Spec.Topology.Version,
+		Generation:         c.Generation,
+		Paused:             ptr.Deref(c.Spec.Paused, false),
+		Created:            c.CreationTimestamp.Time,
+		CreatedBy:          c.Annotations[createdBy],
+		AutoUpgraded:       c.Annotations[autoUpgraded],
+		Deleting:           !c.DeletionTimestamp.IsZero(),
+		AssistantsReadOnly: assist.ReadOnly(c.Annotations),
+		Phase:              c.Status.Phase,
+		Available:          meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition),
+		Conditions:         []conditionView{},
+		Variables:          map[string]json.RawMessage{},
+		Pool:               pool,
+		Pods:               c.Spec.ClusterNetwork.Pods.CIDRBlocks,
+		Services:           c.Spec.ClusterNetwork.Services.CIDRBlocks,
+		Blocked:            clusterBlocks(c, s.now()),
+		Allowed:            allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
 	}
 	if nodes := c.Annotations[provisioner.VolumeNodesAnnotation]; nodes != "" {
 		v.VolumeNodes = strings.Split(nodes, ",")
@@ -1129,6 +1133,58 @@ type createRequest struct {
 	brought []string
 }
 
+// plannedCluster is a create request that passed its checks.
+type plannedCluster struct {
+	class *clusterv1.ClusterClass
+	c     *clusterv1.Cluster
+	pool  string
+	// fresh says that the namespace is made for it.
+	fresh bool
+}
+
+// markBrought has a dry run count the Secrets a spec's file holds as there.
+func markBrought(c *clusterv1.Cluster, names []string) {
+	if len(names) > 0 {
+		metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.BroughtSecretsAnnotation, strings.Join(names, ","))
+	}
+}
+
+// prepareCreate runs the checks of a create request and builds its cluster.
+func (s *Server) prepareCreate(w http.ResponseWriter, r *http.Request, u user, req *createRequest) (plannedCluster, bool) {
+	var none plannedCluster
+	if msg := req.invalid(); msg != "" {
+		writeError(w, http.StatusUnprocessableEntity, msg)
+		return none, false
+	}
+	fresh, ok := s.createNamespace(w, r, req, u)
+	if !ok {
+		return none, false
+	}
+	class, ok := s.createClass(w, r, u, req)
+	if !ok {
+		return none, false
+	}
+	if !ciliumNameFits(w, req, class) {
+		return none, false
+	}
+	pool, err := s.poolPath(req.Namespace, req.Name)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
+		return none, false
+	}
+	if !s.mayCreate(w, r, u, class, req) {
+		return none, false
+	}
+	c := s.newCluster(u, req)
+	if !s.specPoolsAllowed(w, r, u, class, req, c) {
+		return none, false
+	}
+	if !s.machinesFit(w, r, u, class, c) {
+		return none, false
+	}
+	return plannedCluster{class: class, c: c, pool: pool, fresh: fresh}, true
+}
+
 func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	s.create(w, r, u, nil)
 }
@@ -1148,36 +1204,11 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *cre
 			return
 		}
 	}
-	if msg := req.invalid(); msg != "" {
-		writeError(w, http.StatusUnprocessableEntity, msg)
-		return
-	}
-	fresh, ok := s.createNamespace(w, r, req, u)
+	planned, ok := s.prepareCreate(w, r, u, req)
 	if !ok {
 		return
 	}
-	class, ok := s.createClass(w, r, u, req)
-	if !ok {
-		return
-	}
-	if !ciliumNameFits(w, req, class) {
-		return
-	}
-	pool, err := s.poolPath(req.Namespace, req.Name)
-	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
-		return
-	}
-	if !s.mayCreate(w, r, u, class, req) {
-		return
-	}
-	c := s.newCluster(u, req)
-	if !s.specPoolsAllowed(w, r, u, class, req, c) {
-		return
-	}
-	if !s.machinesFit(w, r, u, class, c) {
-		return
-	}
+	c, pool, fresh := planned.c, planned.pool, planned.fresh
 	dryRun := r.URL.Query().Get("dryRun") == metav1.DryRunAll
 	if fresh && !dryRun && !s.makeNamespace(ctx, w, &u, c.Namespace) {
 		return
@@ -1187,9 +1218,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *cre
 		return
 	}
 	if dryRun {
-		if len(req.brought) > 0 {
-			metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.BroughtSecretsAnnotation, strings.Join(req.brought, ","))
-		}
+		markBrought(c, req.brought)
 		s.checkCreate(w, r, u, c)
 		return
 	}
@@ -1615,6 +1644,8 @@ type changeRequest struct {
 	// ControlPlaneTimeouts sets the control planes' waits for a removed machine's node. It replaces
 	// all three, and a timeout it leaves out is the class's.
 	ControlPlaneTimeouts *provisioner.NodeTimeouts `json:"controlPlaneTimeouts"`
+	// Confirm names the cluster, which switching CIS hardening off takes.
+	Confirm string `json:"confirm,omitempty"`
 }
 
 // changed is a change read and checked, applied to the cluster in memory, with the cluster as it was.
@@ -1754,6 +1785,9 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	var values []valueChange
 	ctx, warned := collectWarnings(r.Context())
 	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
+		if provisioner.SwitchesCISOff(ch.before, ch.c) && ch.req.Confirm != ch.c.Name {
+			return apierrors.NewBadRequest(fmt.Sprintf("%s Confirm with the cluster's name, %q", provisioner.CISSwitchedOff, ch.c.Name))
+		}
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {
 			return err
@@ -1778,7 +1812,7 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	c, access := ch.c, ch.access
-	kept, more := bounded(values)
+	kept, more := boundedValues(values)
 	// The log line, which the journal and a support bundle hold, names the settings only.
 	logged := withChangedValues(r.Context(), changedValuesOf{line: strings.Join(settings, ", "), changes: kept, more: more})
 	s.Log.InfoContext(logged, "changed cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, detailSettings, strings.Join(names, ", "))
@@ -1959,8 +1993,8 @@ type valueChange struct {
 	Cut  bool   `json:"cut,omitempty"`
 }
 
-// bounded keeps the values that fit in one entry, and counts the others.
-func bounded(values []valueChange) ([]valueChange, int) {
+// boundedValues keeps the values that fit in one entry, and counts the others.
+func boundedValues(values []valueChange) ([]valueChange, int) {
 	size := 0
 	for i, v := range values {
 		size += len(v.Name) + len(v.Was) + len(v.Is)
@@ -2091,7 +2125,7 @@ func applyTopology(c *clusterv1.Cluster, req *changeRequest) string {
 			return "pool " + provisioner.PoolLabel(name, provisioner.TopologyPools(c)) + " is autoscaled. Switch autoscaling off to set its workers"
 		}
 		if !setWorkerReplicas(c, name, n) {
-			return "the cluster has no worker pool " + name
+			return noPool(c, name)
 		}
 	}
 	return ""

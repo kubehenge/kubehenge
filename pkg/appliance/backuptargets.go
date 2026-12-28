@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
@@ -12,7 +13,7 @@ import (
 // The keys for it come with each cluster, never with the target.
 type BackupTarget struct {
 	Name string `json:"name"`
-	// Endpoint is the store's https:// URL. It is unset for AWS S3 itself.
+	// Endpoint is the store's https:// URL, or http:// with AllowHTTP. It is unset for AWS S3 itself.
 	Endpoint string `json:"endpoint,omitempty"`
 	Bucket   string `json:"bucket"`
 	Region   string `json:"region,omitempty"`
@@ -21,6 +22,10 @@ type BackupTarget struct {
 	CACertificate string `json:"caCertificate,omitempty"`
 	// NoChecksums keeps the AWS SDK from sending the checksums some stores refuse.
 	NoChecksums bool `json:"noChecksums,omitempty"`
+	// NoSSEC writes Velero's backups without an SSE-C key, for a store that cannot encrypt with one.
+	NoSSEC bool `json:"noSSEC,omitempty"`
+	// AllowHTTP takes an http:// endpoint.
+	AllowHTTP bool `json:"allowHTTP,omitempty"`
 }
 
 // MaxBackupTargets is how many targets the chart's schema allows.
@@ -51,8 +56,12 @@ func (t *BackupTarget) Validate() error {
 	case t.Prefix != "" && (len(t.Prefix) > maxTargetPrefix || !targetPrefix.MatchString(t.Prefix)):
 		return fmt.Errorf("target %s: prefix %q: folders of letters, digits and !_.*'()- apart by /, none starting with a dot, without one at either end", t.Name, t.Prefix)
 	}
-	if t.Endpoint != "" && !provisioner.PlainHTTPS(t.Endpoint) {
-		return fmt.Errorf("target %s: endpoint %q: an https:// URL without query, fragment or user", t.Name, t.Endpoint)
+	secured := t.Endpoint
+	if rest, ok := strings.CutPrefix(t.Endpoint, "http://"); ok && t.AllowHTTP {
+		secured = "https://" + rest
+	}
+	if t.Endpoint != "" && !provisioner.PlainHTTPS(secured) {
+		return fmt.Errorf("target %s: endpoint %q: an https:// URL, or http:// where the target allows it, without query, fragment or user", t.Name, t.Endpoint)
 	}
 	if t.CACertificate != "" {
 		if ok := x509.NewCertPool().AppendCertsFromPEM([]byte(t.CACertificate)); !ok {
@@ -93,6 +102,8 @@ func moduleBackupTargets(targets []BackupTarget) []map[string]any {
 			"prefix":         nilIfEmpty(t.Prefix),
 			"ca_certificate": nilIfEmpty(t.CACertificate),
 			"checksums":      !t.NoChecksums,
+			"no_sse_c":       t.NoSSEC,
+			"allow_http":     t.AllowHTTP,
 		})
 	}
 	return out

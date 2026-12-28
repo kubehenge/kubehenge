@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -301,6 +300,32 @@ func TestUnattendedApply(t *testing.T) {
 	}
 }
 
+// Restores left off for someone without the right they take stay off unattended, and unchosen.
+func TestUnattendedApplyKeepsEtcdRestoreLeftOff(t *testing.T) {
+	t.Parallel()
+	a, ready := newAppliance(t)
+	first := settings("pve1")
+	first.LeaveEtcdRestoreOff()
+	if err := a.Apply(first, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	<-ready
+	if err := a.KeepUnattended(Unattended{Passphrase: "correct horse battery staple", Token: upgraderAPI}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ApplyUnattended(func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" {
+		t.Fatalf("job = %+v", j)
+	}
+	<-ready
+	if got := a.LastApplied(); got.EtcdRestore == nil || *got.EtcdRestore || a.SavedSettings().EtcdRestore != nil {
+		t.Errorf("applied %+v, saved %+v", got, a.SavedSettings())
+	}
+}
+
 // An automatic run that cannot go ahead says why in its record, which the interface shows.
 func TestUnattendedApplyWithoutAManagementCluster(t *testing.T) {
 	t.Parallel()
@@ -330,7 +355,17 @@ func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A user given an earlier release's roles stops before it plans anything.
 	if err := a.KeepUnattended(Unattended{Token: upgraderAPI, Narrow: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ApplyUnattended(func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "failed" || j.Error != ErrNeedsAdministrator.Error() {
+		t.Fatalf("with older roles, job = %+v", j)
+	}
+	if err := a.KeepUnattended(Unattended{Token: upgraderAPI, Narrow: true, Roles: UpgraderRolesDigest()}); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.UnattendedOn(); got == nil || !got.Narrow {
@@ -340,17 +375,6 @@ func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != "failed" || j.Error != ErrNeedsAdministrator.Error() {
-		t.Fatalf("job = %+v", j)
-	}
-
-	plan = fmt.Sprintf(`{"resource_changes":[{"address":%q,"change":{"actions":["create"],"after":{"name":"kubehenge-cp-1"}}}]}`, nodeVMAddress+"[1]")
-	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.ApplyUnattended(func(context.Context, []byte) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if j := waitFor(t, a); j.State != "failed" || !strings.Contains(j.Error, "node VM kubehenge-cp-1, which only an administrator can do") {
 		t.Fatalf("job = %+v", j)
 	}
 
@@ -367,27 +391,8 @@ func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 	if err := a.MarkUnattendedNarrow(); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.UnattendedOn(); got == nil || !got.Narrow {
+	if got := a.UnattendedOn(); got == nil || !got.Narrow || got.Roles != UpgraderRolesDigest() {
 		t.Fatalf("after moving to the narrow roles, UnattendedOn = %+v", got)
-	}
-}
-
-func TestRefuseNewNodeVMs(t *testing.T) {
-	t.Parallel()
-	node := nodeVMAddress + "[1]"
-	for actions, want := range map[string]bool{
-		`["create"]`:          true,
-		`["delete","create"]`: true,
-		`["create","delete"]`: true,
-		`["update"]`:          false,
-		`["delete"]`:          false,
-		`["no-op"]`:           false,
-	} {
-		plan := fmt.Sprintf(`{"resource_changes":[{"address":%q,"change":{"actions":%s,"after":{"name":"kubehenge-cp-1"}}},{"address":"module.management.proxmox_download_file.talos","change":{"actions":["create"],"after":{}}}]}`, node, actions)
-		err := refuseNewNodeVMs([]byte(plan))
-		if (err != nil) != want || (want && !strings.Contains(err.Error(), "node VM kubehenge-cp-1, ")) {
-			t.Errorf("refuseNewNodeVMs(%s) = %v", actions, err)
-		}
 	}
 }
 

@@ -120,6 +120,9 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if RemovesEveryWorker(old, c) {
 		warnings = append(warnings, NoWorkersLeft)
 	}
+	if SwitchesCISOff(old, c) {
+		warnings = append(warnings, CISSwitchedOff)
+	}
 	warnings = append(warnings, upgradeWarnings(old, c)...)
 	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
 	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)

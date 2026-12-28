@@ -5,6 +5,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { App } from "./App";
+import { actions, grant, listing } from "./assistants-fixtures";
 import { expectNoViolations } from "./axe";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
@@ -21,6 +22,8 @@ await Promise.all([
   import("./ClusterDetail"),
   import("./CreateCluster"),
   import("./Health"),
+  import("./Assistants"),
+  import("./Approvals"),
 ]);
 
 const when = "2026-01-02T03:04:05Z";
@@ -130,6 +133,7 @@ const signedIn: Record<string, Route> = {
   "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, backup: true } },
   "GET /api/appliance/upgrades": { body: { appliance: true, version: "v0.1.0", available: [], steps: [] } },
   "GET /api/clusters": { body: [cluster("web")] },
+  "GET /api/assistants/requests": { body: { requests: [] } },
   "GET /api/fleet/health": { body: [] },
   // The header reads the versions to say whether Upgrade has a target.
   ...Object.fromEntries(
@@ -1018,7 +1022,42 @@ const interfaceCertificate = (over: Record<string, unknown> = {}): Record<string
 });
 const certificatePath = "/administration/certificates";
 
+const assistantRoutes: Record<string, Route> = {
+  "GET /api/assistants": { body: listing },
+  "GET /api/assistants/actions": { body: actions },
+};
+
 const cases: Case[] = [
+  { name: "assistants", path: "/assistants", routes: assistantRoutes, ready: text("No assistants yet") },
+  {
+    name: "assistants, with one",
+    path: "/assistants",
+    routes: {
+      ...assistantRoutes,
+      "GET /api/assistants": {
+        body: { ...listing, administrator: true, grants: [grant], leftTokens: [{ person: "dev@pve", id: "old" }] },
+      },
+    },
+    ready: text("laptop"),
+  },
+  {
+    name: "assistant consent",
+    path: "/assistants/consent?request=r1",
+    routes: {
+      ...assistantRoutes,
+      "GET /api/assistants/consent/r1": {
+        body: {
+          client: "Codex",
+          user: "dev@pve",
+          redirect: "127.0.0.1:1455",
+          onward: "",
+          ends: "2026-01-01T00:10:00Z",
+        },
+      },
+    },
+    ready: text("This computer"),
+  },
+  { name: "approvals", path: "/approvals", ready: text("Nothing to approve") },
   {
     name: "keyboard shortcuts and palette",
     path: "/",
@@ -1120,7 +1159,9 @@ const cases: Case[] = [
     ready: loaded,
     walk: async (check, user) => {
       await user.click(await screen.findByRole("button", { name: "Edit" }));
-      await user.click(await screen.findByLabelText("Restore through guest agent"));
+      const restores = await screen.findByLabelText("Restore through guest agent");
+      await user.click(restores);
+      await user.click(restores);
       await screen.findByRole("dialog", { name: "Allow guest agent restores" });
       await check("Allow guest agent restores");
       await user.click(

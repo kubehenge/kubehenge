@@ -467,6 +467,8 @@ export interface HealthEvent {
 
 /** One thing a user did, or tried, through the interface. */
 export interface ActivityEntry {
+  /** Which of the user's assistants did it. */
+  assistant?: string;
   at: string;
   user: string;
   what: string;
@@ -1079,7 +1081,7 @@ export interface TemplateRefreshSettings {
 /** An S3 store clusters back up to, each under a folder of its own beneath the prefix. */
 export interface BackupTarget {
   name: string;
-  /** The store's https:// URL. None for AWS S3 itself. */
+  /** The store's https:// URL, or http:// with allowHTTP. None for AWS S3 itself. */
   endpoint?: string;
   bucket: string;
   region?: string;
@@ -1087,6 +1089,8 @@ export interface BackupTarget {
   caCertificate?: string;
   /** Keeps the AWS SDK from sending the checksums some stores refuse. */
   noChecksums?: boolean;
+  noSSEC?: boolean;
+  allowHTTP?: boolean;
 }
 
 /** A backup Velero made of a cluster, or is making. */
@@ -1399,6 +1403,8 @@ export interface Job {
   error?: string;
   /** Set when the run was refused for a state older than the management cluster's. */
   stale?: StaleState;
+  /** What a removal could not delete, each with where to delete it. */
+  leftBehind?: string[];
   // Null until the job writes its first line.
   log?: string[] | null;
   /** How many lines the whole log has, when log holds only the last of them. */
@@ -1536,8 +1542,13 @@ export interface SetupStatus {
   settings?: ManagementSettings;
   /** Names the saved settings, which a save sends back so another's change is not undone unseen. */
   settingsStamp?: string;
+  etcdRestoreOff?: boolean;
+  etcdRestoreLeftOff?: boolean;
   /** Whether a Proxmox VE backup job includes the appliance. Absent when not known. */
   backup?: boolean;
+  /** How long a browser sign-in lasts unused, and in all. */
+  sessionIdleSeconds?: number;
+  sessionMaxSeconds?: number;
   /** When the interface's certificate runs out. For administrators only. */
   certificateExpires?: string;
   /** When the management cluster's admin credentials run out. An apply renews them. */
@@ -1750,7 +1761,7 @@ export interface ManagementAutomatic {
   left?: string;
 }
 
-export type UpgradePolicy = "off" | "patch" | "minor";
+export type UpgradePolicy = "off" | "keep-machines" | "patch";
 
 /** The Kubernetes versions a distribution offers: the newest of each minor, newest first. */
 export interface Versions {
@@ -1930,6 +1941,8 @@ export interface Upgrades {
   available: string[];
   error?: string;
   warning?: string;
+  /** The patch release that waits for a click because it rebuilds cluster machines. */
+  rebuilds?: string;
   /** Why the saved automatic upgrade settings could not be read, when they could not. */
   settingsError?: string;
   /** When the releases were last looked for, whether that worked or not. */
@@ -1973,6 +1986,12 @@ export interface CreateRequest {
   backupKey?: Record<string, string>;
 }
 
+/** The server's proposed defaults for a new cluster. */
+export interface ClusterProposal {
+  cluster: CreateRequest;
+  choices: { field: string; value: string }[];
+}
+
 export interface ChangeRequest {
   version?: string;
   /** Stops Cluster API reconciling the cluster, or resumes it. */
@@ -1986,6 +2005,8 @@ export interface ChangeRequest {
   /** Replaces all the control planes' timeouts. Those left out are the class's. */
   controlPlaneTimeouts?: NodeTimeouts;
   variables?: Record<string, unknown>;
+  /** Names the cluster, which switching CIS hardening off takes. */
+  confirm?: string;
 }
 
 /** What a change does to a cluster's machines. */

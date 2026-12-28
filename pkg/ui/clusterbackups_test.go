@@ -718,7 +718,7 @@ func TestVeleroLogOfAShortLog(t *testing.T) {
 	zw := gzip.NewWriter(&packed)
 	_, _ = zw.Write([]byte("one\ntwo"))
 	_ = zw.Close()
-	got, err := veleroLogOf(&packed, 3)
+	got, err := veleroLogOf(&packed, 3, logSearch{})
 	if err != nil || got.More || !slices.Equal(got.Lines, []string{"one", "two"}) {
 		t.Errorf("log %+v, %v", got, err)
 	}
@@ -759,6 +759,22 @@ func TestReadingAnotherClustersBackups(t *testing.T) {
 	// Keeping a cluster it reads takes no right on that cluster.
 	delete(h.accounts.grants["dev@pve"], "/pool/kubehenge/default.shop")
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"variables":{"backups":{"enabled":true,"target":"store","schedule":"0 3 * * *","readFrom":["shop"]}}}`), http.StatusOK)
+}
+
+func TestBackupRefusedForSSECNamesBothWaysOut(t *testing.T) {
+	t.Parallel()
+	refused := func(location string) string {
+		return backupOf(velero("Backup", "a", nil, map[string]any{
+			"spec":   map[string]any{"storageLocation": location},
+			"status": map[string]any{"phase": "Failed", "failureReason": "error uploading: AccessDenied"},
+		})).Failure
+	}
+	if got := refused("default"); !strings.Contains(got, "If the bucket refuses SSE-C, allow it there, or tick No SSE-C") {
+		t.Errorf("refused saying %q", got)
+	}
+	if got := refused("plain"); got != "error uploading: AccessDenied" {
+		t.Errorf("without SSE-C, refused saying %q", got)
+	}
 }
 
 func TestBackupsAttention(t *testing.T) {
