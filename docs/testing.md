@@ -299,6 +299,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - The Secret `kubehenge-etcd-s3` in `kube-system` verifies the store's certificate, with the control planes replaced.
    - A snapshot the server takes itself is found in the cluster's `<distribution>-etcd` folder.
    - Switching it off with the snapshots removes the Secret and replaces the control planes again.
+   - In the lanes with backups, the `kubehenge` command and the web page's routes then take, list, download and plan the restore of an etcd snapshot and defragment etcd. They back up and restore a namespace, change the backup schedule and delete the backup.
 6. Scale workers to two and back.
    - On the k3s run it goes through the interface with `kubehenge cluster`, signed in with a Proxmox VE API token. It lists the cluster, fetches its kubeconfig and scales the pool to two.
    - A worker is cordoned and uncordoned, rebooted and still the same machine, replaced and deleted with its pool one smaller.
