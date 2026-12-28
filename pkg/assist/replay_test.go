@@ -30,6 +30,16 @@ func TestAReplayFillsThePathAndTheConfirmation(t *testing.T) {
 	}
 }
 
+func TestSwitchingCISOffTakesTheClustersName(t *testing.T) {
+	t.Parallel()
+	for _, settings := range []string{`{"variables":{"cis":false}}`, `{"variables":{"cis":null}}`} {
+		r, err := ReplayOf(ActionSettings, &Args{Namespace: "default", Cluster: "one", Body: []byte(settings)})
+		if err != nil || r.Confirm != "one" || !strings.Contains(string(r.Body), `"confirm":"one"`) {
+			t.Errorf("%s: %+v %v", settings, r, err)
+		}
+	}
+}
+
 func TestAReplayRefusesWhatItCannotName(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

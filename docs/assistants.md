@@ -65,7 +65,7 @@ This applies to **Allowed** changes that lose a cluster, machine, volume, backup
 | Wait 15 minutes, with Cancel (recommended) | It shows in **Approvals** with **Cancel**. Every notification target gets a link there. |
 | Ask me | It waits for your approval. |
 
-A backup you asked for is taken before the change runs. If it fails, the change waits for your approval. An allowed change also waits when it needs a secret, or when an upgrade check found something nobody accepted.
+A backup you asked for is taken before the change runs. If it fails, the change waits for your approval. An allowed change also waits when it needs a secret, or when an upgrade check found something nobody accepted, or it switches CIS hardening off.
 
 ### Keep one cluster read-only
 

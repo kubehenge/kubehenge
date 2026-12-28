@@ -13,6 +13,8 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 const teamNodes = `{"labels":[{"key":"team","value":"a"}],"taints":[{"key":"dedicated","value":"db","effect":"NoSchedule"}]}`
@@ -74,7 +76,7 @@ func TestLabelsAndTaintsReplaceThePoolsNodes(t *testing.T) {
 	}
 }
 
-func TestCISMayBeSwitchedOnLater(t *testing.T) {
+func TestCISMayBeSwitchedOnAndOffConfirmed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
 	b := h.browser()
@@ -89,6 +91,13 @@ func TestCISMayBeSwitchedOnLater(t *testing.T) {
 		t.Errorf("plan = %+v", p.Changes)
 	}
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"variables":{"cis":true}}`), http.StatusOK)
+
+	rec = b.do("PATCH", "/api/clusters/default/one", `{"variables":{"cis":false}}`)
+	expect(t, rec, http.StatusUnprocessableEntity)
+	if !strings.Contains(rec.Body.String(), provisioner.CISSwitchedOff) {
+		t.Errorf("the refusal says %s", rec.Body)
+	}
+	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"variables":{"cis":false},"confirm":"one"}`), http.StatusOK)
 }
 
 // The roll is the cluster's webhook, which shows in the integration tier: the interface only lets

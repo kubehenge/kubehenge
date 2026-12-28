@@ -1644,6 +1644,8 @@ type changeRequest struct {
 	// ControlPlaneTimeouts sets the control planes' waits for a removed machine's node. It replaces
 	// all three, and a timeout it leaves out is the class's.
 	ControlPlaneTimeouts *provisioner.NodeTimeouts `json:"controlPlaneTimeouts"`
+	// Confirm names the cluster, which switching CIS hardening off takes.
+	Confirm string `json:"confirm,omitempty"`
 }
 
 // changed is a change read and checked, applied to the cluster in memory, with the cluster as it was.
@@ -1783,6 +1785,9 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	var values []valueChange
 	ctx, warned := collectWarnings(r.Context())
 	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
+		if provisioner.SwitchesCISOff(ch.before, ch.c) && ch.req.Confirm != ch.c.Name {
+			return apierrors.NewBadRequest(fmt.Sprintf("%s Confirm with the cluster's name, %q", provisioner.CISSwitchedOff, ch.c.Name))
+		}
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {
 			return err

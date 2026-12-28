@@ -83,4 +83,13 @@ func TestClusterUpdateSwitchesCISOn(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &body); err != nil || !body.Variables["cis"] {
 		t.Errorf("sent %q", sent)
 	}
+	if out, err := runCluster(t, srv.URL, token, "update", "web", "--cis=false", "--yes"); err != nil || out != "cluster web changed\n" {
+		t.Fatalf("update --cis=false = %q, %v", out, err)
+	}
+	fake.mu.Lock()
+	sent = fake.sent
+	fake.mu.Unlock()
+	if want := `{"confirm":"web","variables":{"cis":false}}`; !strings.Contains(sent[len(sent)-1], want) {
+		t.Errorf("sent %q, want %s", sent[len(sent)-1], want)
+	}
 }

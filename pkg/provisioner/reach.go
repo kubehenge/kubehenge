@@ -73,6 +73,19 @@ const SingleControlPlaneRoll = "Replaces the only control plane. The API stops i
 // the interface's plan and as the admission webhook's warning to kubectl.
 const NoWorkersLeft = "Removes every worker. Pods stay pending until one is added."
 
+// CISSwitchedOff is the warning given before a change takes CIS hardening off a cluster.
+const CISSwitchedOff = "CIS hardening off: every machine in the cluster is rebuilt and the cluster gets weaker."
+
+// SwitchesCISOff tells whether a change takes CIS hardening off a cluster that has it.
+func SwitchesCISOff(old, c *clusterv1.Cluster) bool {
+	if old == nil {
+		return false
+	}
+	was, _, _ := optionalVariable[bool](old, cisVariable)
+	is, _, err := optionalVariable[bool](c, cisVariable)
+	return was && !is && err == nil
+}
+
 // RemovesEveryWorker tells whether a change leaves a cluster that runs workers with none, even at
 // the most its autoscaler may add.
 func RemovesEveryWorker(old, c *clusterv1.Cluster) bool {

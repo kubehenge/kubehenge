@@ -291,12 +291,27 @@ func ReplayOf(action string, a *Args) (Replay, error) {
 		}
 		out.Path += "?" + url.Values{r.query: {given[r.query]}}.Encode()
 	}
+	// Switching CIS hardening off rebuilds every machine, so a person types the cluster's name.
+	if r.method == http.MethodPatch && r.pattern == clusterPattern && switchesCISOff(a.Body) {
+		r.confirm = "name"
+	}
 	body, err := r.bodyOf(a, out.Values)
 	if err != nil {
 		return Replay{}, err
 	}
 	out.Body, out.Confirm = body, cmp.Or(r.word, out.Values[r.confirm])
 	return out, nil
+}
+
+func switchesCISOff(settings json.RawMessage) bool {
+	var body struct {
+		Variables map[string]json.RawMessage `json:"variables"`
+	}
+	if json.Unmarshal(settings, &body) != nil {
+		return false
+	}
+	v, ok := body.Variables["cis"]
+	return ok && (string(v) == "false" || string(v) == "null")
 }
 
 // bodyOf is the request's body, nil when it has none.

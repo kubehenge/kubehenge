@@ -343,7 +343,8 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 			return false, err
 		}
 	}
-	// A mesh error is returned once the cluster's other steps have run.
+	// These errors are returned once the cluster's other steps have run.
+	cisErr := r.removeCISLeftovers(ctx, cluster, addons)
 	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
@@ -363,7 +364,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting, errors.Join(meshErr, err)
+		classWaiting || monitoringWaiting || uploadWaiting, errors.Join(cisErr, meshErr, err)
 }
 
 // removeRancherWhenFree removes Rancher from a cluster that switched it off, or reports that it

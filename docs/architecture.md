@@ -869,7 +869,7 @@ Every cluster gets the part of the [CIS Kubernetes Benchmark](https://www.cisecu
 
 ### CIS hardening
 
-CIS hardening (`cis: true`), which can be switched on after creation and never off, adds what costs workloads something:
+CIS hardening (`cis: true`), which can be switched on and off after creation, adds what costs workloads something:
 
 - Pod Security Admission enforces `restricted`, whatever `podSecurity` says. The exempt namespaces stay exempt.
 - Every container that sets no seccomp profile of its own runs under the container runtime's default.
@@ -878,6 +878,8 @@ CIS hardening (`cis: true`), which can be switched on after creation and never o
   - etcd runs as a user of its own.
   - The pods in `kube-system`, `kube-public` and `default` take connections only from their own namespace, DNS and a few of RKE2's own services aside.
   - With monitoring on, Kubehenge's controller lets Prometheus through to CoreDNS's metrics.
+
+Switching it off replaces every node too. Secrets encryption, the audit log and etcd's settings are the same either way. RKE2 leaves the network policies of its CIS profile and the restriction on the `default` ServiceAccounts behind, so Kubehenge's controller removes what the profile wrote, and its own CoreDNS policy.
 
 #### Benchmark checks
 

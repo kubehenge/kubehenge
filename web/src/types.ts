@@ -1999,6 +1999,8 @@ export interface ChangeRequest {
   /** Replaces all the control planes' timeouts. Those left out are the class's. */
   controlPlaneTimeouts?: NodeTimeouts;
   variables?: Record<string, unknown>;
+  /** Names the cluster, which switching CIS hardening off takes. */
+  confirm?: string;
 }
 
 /** What a change does to a cluster's machines. */
