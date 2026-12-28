@@ -159,7 +159,7 @@ func interfaceStorages(ctx context.Context, c *interfaceClient, body *interfaceB
 			body.ImportStorage = localStorage
 			return nil
 		}
-		return fmt.Errorf("listing the storages to choose one for the template: %w. Name them with --storage and --import-storage", err)
+		return fmt.Errorf("listing the storages to choose for the template: %w. Name them with --storage and --import-storage", err)
 	}
 	res := make([]storageResource, 0, len(list))
 	for i := range list {
