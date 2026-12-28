@@ -49,6 +49,7 @@ import {
   withRoom,
   withTalosRelease,
   withSiteZone,
+  templateMissing,
   type FieldKey,
   type Form,
   type Step,
@@ -59,11 +60,13 @@ import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { useDatacenterFirewall } from "./Firewall";
 import { hasTemplate } from "./FirstCluster";
 import { useFleet } from "./fleet";
+import { choosable } from "./node-os";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
 import { StepBar, type StepState } from "./SetupParts";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import { notCopied } from "./start-from-features";
+import { missingReleases } from "./Talos";
 import type { Block, Bridge, Cluster, ClusterClass, CreateRequest, NodeDNS, PveNode, Storage, Versions } from "./types";
 import {
   CopiedFrom,
@@ -76,6 +79,7 @@ import {
   siteZoneOf,
   sole,
   useOpenAtTop,
+  usePoll,
 } from "./ui";
 import { record } from "./values";
 
@@ -369,6 +373,43 @@ function createButtonLabel(busy: boolean, making: boolean, idle: string): string
   return making ? "Making namespace…" : "Creating…";
 }
 
+const pollTemplates = 15_000;
+
+// useTemplateWait reads the choices again while the form shows one that only a missing VM template holds,
+// and gives the Talos releases as last read.
+function useTemplateWait(
+  form: Form,
+  cls: ClusterClass | undefined,
+  show: (read: { classes: ClusterClass[]; versions: { os: string; offered: Versions } | undefined }) => void,
+): ReturnType<typeof useClassTalos> {
+  const first = useClassTalos(cls);
+  const [again, setAgain] = useState<typeof first | null>(null);
+  const talos = again ?? first;
+  const oses = cls?.nodeOSes ?? [];
+  const releaseHeld =
+    variable(cls, "talosVersion") !== undefined && talos !== undefined && missingReleases(talos).length > 0;
+  const held =
+    releaseHeld || (oses.length > 0 ? oses.some((o) => choosable(o) && filled(o.noTemplate)) : filled(cls?.noTemplate));
+  // Kubeadm's versions on a node OS wait for its template too.
+  const waitingOS = filled(templateMissing(form, cls)) ? versionsNodeOS(form, cls) : undefined;
+  usePoll(async () => {
+    if (!held || cls === undefined) {
+      return null;
+    }
+    const classes = await api.classes();
+    const releases = releaseHeld ? await api.talosReleases() : null;
+    // Read after the classes, so a template they show as built has its versions too.
+    const versions =
+      waitingOS === undefined ? undefined : { os: waitingOS, offered: await api.versions(cls.distribution, waitingOS) };
+    if (releases !== null) {
+      setAgain(releases);
+    }
+    show({ classes, versions });
+    return null;
+  }, pollTemplates);
+  return talos;
+}
+
 export function CreateCluster({
   canTrust,
   namespaces,
@@ -437,7 +478,15 @@ export function CreateCluster({
   // Kubeadm offers the versions with a template on the node OS chosen.
   const kubeadmOS = versionsNodeOS(entered, cls);
   const offered = cls ? versionsBy[versionsKey(cls.distribution, kubeadmOS)] : undefined;
-  const talos = useClassTalos(cls);
+  const talos = useTemplateWait(entered, cls, ({ classes: listed, versions }) => {
+    setClasses(listed);
+    if (versions !== undefined && cls !== undefined) {
+      const { os, offered: built } = versions;
+      setVersionsBy((all) => ({ ...all, [versionsKey(cls.distribution, os)]: built }));
+      // Another class or node OS chosen meanwhile keeps its own version.
+      setEntered((f) => (f.className === cls.name && versionsNodeOS(f, cls) === os ? withOfferedVersion(f, built) : f));
+    }
+  });
 
   useEffect(() => {
     let current = true;
