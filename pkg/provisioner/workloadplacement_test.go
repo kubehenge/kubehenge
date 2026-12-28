@@ -238,6 +238,7 @@ func TestSitesKeepAClusterToTheNodesThatHaveItsBridge(t *testing.T) {
 		{"a VNet applied on two nodes", Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve1", "pve2"}}}, "v1", 0, []string{"pve1", "pve2"}},
 		{"a VNet whose zone is not applied anywhere", Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": nil}}, "v1", 0, nil},
 		{"a VNet in a zone the token cannot see", Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}}, "v1", 0, []string{"pve1", "pve2", "pve3"}},
+		{"a VNet with no zone status is where the nodes list it", Sites{Bridges: bridges, VNets: map[string]string{"vmbr1": "z1"}, ZoneNodes: map[string][]string{}}, "vmbr1", 0, []string{"pve3"}},
 		{"bridges nobody could read", Sites{}, "vmbr1", 0, []string{"pve1", "pve2", "pve3"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -260,6 +261,9 @@ func TestHooksRefuseABridgeNoAllowedNodeHas(t *testing.T) {
 		refused string
 	}{
 		{"a bridge on another node", &Sites{Bridges: bridges}, "vmbr1", `["pve1","pve2"]`, "bridge vmbr1 is on pve3, not on the nodes this cluster may use (pve1, pve2)"},
+		{"a VNet listed by a node whose zone is not in the resources", &Sites{Bridges: map[string][]string{"pve1": {"v1"}}, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve3"}}}, "v1", `["pve1"]`, ""},
+		{"a simple VNet with an unread node outside its zone", &Sites{Bridges: map[string][]string{"pve1": {"v1"}}, VNets: map[string]string{"v1": "z1"}, SimpleVNets: map[string]bool{"v1": true}}, "v1", `["pve1","pve2"]`, ""},
+		{"a bridge named as an unapplied VNet", &Sites{Bridges: map[string][]string{"pve1": {"v1"}}, VNets: map[string]string{"v1": "z1"}, UnappliedVNets: map[string]bool{"v1": true}}, "v1", `["pve1"]`, ""},
 		{"a VNet applied on another node", &Sites{Bridges: bridges, VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve3"}}}, "v1", `["pve1","pve2"]`, "VNet v1 is on pve3, not on the nodes this cluster may use (pve1, pve2)"},
 		{"a VNet saved but not applied", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": {"pve1"}}, UnappliedVNets: map[string]bool{"v1": true}}, "v1", `["pve1"]`, "VNet v1 is saved but not applied. Apply the SDN configuration in Proxmox VE first"},
 		{"a VNet applied nowhere", &Sites{VNets: map[string]string{"v1": "z1"}, ZoneNodes: map[string][]string{"z1": nil}}, "v1", `["pve1"]`, "VNet v1 is on no node"},
@@ -278,7 +282,7 @@ func TestHooksRefuseABridgeNoAllowedNodeHas(t *testing.T) {
 			resp := callBeforeClusterCreate(t, h, web)
 			_, createErr := (&ClusterValidator{Hooks: h}).ValidateCreate(t.Context(), web)
 			if tc.refused == "" {
-				if resp.Status == runtimehooksv1.ResponseStatusFailure && strings.Contains(resp.Message, "bridge") || createErr != nil && strings.Contains(createErr.Error(), "bridge") {
+				if resp.Status == runtimehooksv1.ResponseStatusFailure && namesTheNetwork(resp.Message) || createErr != nil && namesTheNetwork(createErr.Error()) {
 					t.Errorf("refused a cluster whose bridge a node has: %q, %v", resp.Message, createErr)
 				}
 				return
@@ -312,6 +316,18 @@ func TestAnUpdateOfTheNodesOrTheNetworkIsHeldToTheBridge(t *testing.T) {
 	}
 	if errs := v.validatePlacement(t.Context(), h.reads(), on12, on12.DeepCopy(), class); len(errs) != 0 {
 		t.Errorf("an update of something else was held to the bridge: %v", errs)
+	}
+
+	// A cluster made before the simple zone could be seen keeps taking unrelated changes.
+	h.Sites = fakeSites{sites: &Sites{Bridges: map[string][]string{"pve1": {"v1"}, "pve2": {"v1"}}, VNets: map[string]string{"v1": "z1"}, SimpleVNets: map[string]bool{"v1": true}}}
+	spanning := networkOn(t, "v1", 0, variableOf(allowedNodesVariable, `["pve1","pve2"]`))
+	restored := storedCluster("web", "other", spanning.Spec.Topology.Variables[1:]...)
+	if errs := v.validatePlacement(t.Context(), h.reads(), spanning, restored, class); len(errs) != 0 {
+		t.Errorf("a storage change was held to the simple zone: %v", errs)
+	}
+	narrow := networkOn(t, "v1", 0, variableOf(allowedNodesVariable, `["pve1"]`))
+	if errs := v.validatePlacement(t.Context(), h.reads(), narrow, spanning, class); len(errs) == 0 || !strings.Contains(errs[0].Detail, "simple zone") {
+		t.Errorf("spreading the cluster over a simple zone was admitted: %v", errs)
 	}
 }
 
@@ -450,13 +466,20 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 			http.Error(w, "permission check failed", http.StatusForbidden)
 			return
 		case "/api2/json/cluster/sdn/vnets":
-			data = []map[string]any{{"vnet": "v1", "zone": "z1"}, {"vnet": "aware", "zone": "z1", "vlanaware": 1}, {"vnet": "flat", "zone": "z2"}}
+			// "turned" is VLAN-aware in what runs, with the change back still pending.
+			turned := map[string]any{"vnet": "turned", "zone": "z1"}
+			if r.URL.Query().Get("running") == "1" {
+				turned["vlanaware"] = 1
+			}
+			data = []map[string]any{{"vnet": "v1", "zone": "z1"}, {"vnet": "aware", "zone": "z1", "vlanaware": 1}, {"vnet": "flat", "zone": "z2"}, turned}
 		case "/api2/json/cluster/sdn/zones":
 			data = []map[string]any{{"zone": "z1", "type": "vlan"}, {"zone": "z2", "type": "simple"}}
 		case "/api2/json/cluster/resources":
 			data = []map[string]any{
-				{"type": "sdn", "sdn": "z1", "node": "pve1", "status": "ok"},
+				{"type": "sdn", "sdn": "z1", "node": "pve1", "status": "available"},
 				{"type": "sdn", "sdn": "z1", "node": "pve2", "status": "error"},
+				{"type": "sdn", "sdn": "z2", "node": "pve1", "status": "available"},
+				{"type": "sdn", "sdn": "z2", "node": "pve2", "status": "pending"},
 			}
 		}
 		if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
@@ -470,8 +493,11 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 	if !slices.Equal(s.Bridges["pve1"], []string{"vmbr0", "vmbr1"}) || len(s.Bridges) != 1 {
 		t.Errorf("bridges = %v, want pve1's, with the node that refused and the one that is down left unknown", s.Bridges)
 	}
-	if s.VNets["v1"] != "z1" || !slices.Equal(s.ZoneNodes["z1"], []string{"pve1"}) {
-		t.Errorf("VNets %v and zones %v, want v1 in z1 applied on pve1 only", s.VNets, s.ZoneNodes)
+	if s.VNets["v1"] != "z1" || !slices.Equal(s.ZoneNodes["z1"], []string{"pve1", "pve2"}) {
+		t.Errorf("VNets %v and zones %v, want v1 in z1 on pve2 too, where another VNet failed", s.VNets, s.ZoneNodes)
+	}
+	if !slices.Equal(s.ZoneNodes["z2"], []string{"pve1", "pve2"}) {
+		t.Errorf("z2 is on %v, want pve2 too, which has yet to reload", s.ZoneNodes["z2"])
 	}
 	if !maps.Equal(s.TaggingVNets, map[string]bool{"v1": true}) {
 		t.Errorf("tagging VNets = %v, want v1 alone: aware is VLAN-aware and flat is in a simple zone", s.TaggingVNets)
@@ -482,4 +508,8 @@ func TestSitesReadTheBridgesAndTheZonesTheTokenSees(t *testing.T) {
 	if !slices.Equal(s.Nodes, []string{"pve1", "pve2", "pve3"}) {
 		t.Errorf("nodes = %v, want every node Proxmox VE lists, the offline one too", s.Nodes)
 	}
+}
+
+func namesTheNetwork(refusal string) bool {
+	return strings.Contains(refusal, "bridge") || strings.Contains(refusal, "VNet")
 }

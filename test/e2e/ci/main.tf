@@ -56,6 +56,11 @@ variable "proxmox_nodes" {
   default = ["pve"]
 }
 
+variable "workload_bridges" {
+  type    = list(string)
+  default = ["vmbr0"]
+}
+
 variable "datastore" {
   type    = string
   default = "local"
@@ -158,6 +163,7 @@ module "management_cluster" {
   proxmox_nodes          = var.proxmox_nodes
   proxmox_ha             = var.proxmox_ha
   mtu                    = var.mtu
+  workload_bridges       = var.workload_bridges
 
   proxmox_fallback_endpoints = var.proxmox_fallback_endpoints
 

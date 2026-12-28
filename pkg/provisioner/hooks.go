@@ -308,7 +308,7 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 		func() error { return h.checkNodeOS(ctx, reads, cluster) },
 		func() error { return h.checkNUMA(ctx, reads, cluster, class) },
 		func() error { return h.checkTemplateNode(cluster, class) },
-		func() error { return h.checkPlacement(ctx, reads, cluster) },
+		func() error { return h.checkPlacement(ctx, reads, nil, cluster) },
 		func() error {
 			v := &ClusterValidator{Hooks: h}
 			firewall, _ := v.validateFirewall(ctx, reads, nil, cluster)

@@ -1046,6 +1046,19 @@ run "vnets_are_granted_in_their_zones" {
   }
 
   assert {
+    condition = toset([for k in keys(proxmox_acl.provisioner) : k if strcontains(k, "/sdn/")]) == toset([
+      "/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network",
+      "/sdn/zones/evpn1/web kubehenge-cluster-api-network",
+      "/sdn/zones/vlanz/corp kubehenge-cluster-api-network",
+      "/sdn/zones/evpn1/web kubehenge-provisioner-network",
+      "/sdn/zones/vlanz/corp kubehenge-provisioner-network",
+      "/sdn/zones/evpn1 kubehenge-provisioner-network",
+      "/sdn/zones/vlanz kubehenge-provisioner-network",
+    ]) && proxmox_virtual_environment_role.provisioner_network[0].privileges == toset(["SDN.Audit"])
+    error_message = "the controller audits each workload VNet and its zone, and no node bridge"
+  }
+
+  assert {
     condition = (
       yamldecode(helm_release.kubehenge.values[0]).clusters.bridges == ["vmbr0", "web", "corp"] &&
       yamldecode(helm_release.kubehenge.values[0]).clusters.bridgePaths == ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/evpn1/web", "/sdn/zones/vlanz/corp"]

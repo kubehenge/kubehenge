@@ -338,7 +338,7 @@ func (v *ClusterValidator) validatePlacement(ctx context.Context, reads *pveRead
 	if old != nil && !slices.ContainsFunc([]string{"storage", StorageClassesVariable, allowedNodesVariable, NodeOSVariable, networkVariable}, func(name string) bool { return variableChanged(old, c, name) }) {
 		return errs
 	}
-	if err := reads.admit(ctx, v.Hooks.checkPlacement(ctx, reads, c)); err != nil {
+	if err := reads.admit(ctx, v.Hooks.checkPlacement(ctx, reads, old, c)); err != nil {
 		errs = append(errs, field.Forbidden(variables.Key(allowedNodesVariable), err.Error()))
 	}
 	return errs
