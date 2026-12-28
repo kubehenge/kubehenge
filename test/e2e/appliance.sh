@@ -52,7 +52,7 @@ ca=/etc/pve/pve-root-ca.pem
 admin=kubehenge-e2e-admin@pve user=kubehenge-e2e-user@pve upgrader=kubehenge-upgrader@pve
 # The HA rule offered to cluster creators, and the guest it needs: Proxmox VE takes a rule only for
 # HA resources, and a resource only for a guest that exists.
-ha_rule=kubehenge-e2e-placement ha_vmid=
+ha_rule=kubehenge-e2e-placement ha_vmid='' spec_vmid=
 password=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 passphrase=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
 work=$(mktemp -d)
@@ -76,6 +76,7 @@ finish() {
         pvesh delete "/cluster/ha/resources/vm:${ha_vmid}" > /dev/null 2>&1 || true
         qm destroy "${ha_vmid}" --purge > /dev/null 2>&1 || true
     fi
+    [ -z "${spec_vmid}" ] || qm destroy "${spec_vmid}" --purge > /dev/null 2>&1 || true
     for u in "${admin}" "${user}"; do
         pvesh delete "/access/users/${u}" > /dev/null 2>&1 || true
     done
@@ -925,7 +926,20 @@ body_has "the target does not list both snapshots" --arg a "${first}" --arg b "$
     '[.snapshots[].name] == [$b, $a] and (.error // "") == ""'
 
 step "a cluster's spec, written to the backup target with its Secrets sealed and read back"
-# Paused from the start, so no VM is made for it. Its addresses are documentation ones.
+# Paused from the start, so no VM is made for it. Its addresses are documentation ones. A cluster is
+# admitted only with a VM template of its release, which an empty VM with a template's tags stands in for.
+talos=$(management_get /api/v1/nodes | jq -r '.items[0].status.nodeInfo.osImage | capture("\\((?<v>v[^)]+)\\)").v')
+kubernetes=$(management_get /api/v1/nodes | jq -r '.items[0].status.nodeInfo.kubeletVersion')
+spec_vmid=$(pvesh get /cluster/nextid --output-format json | jq -r .)
+qm create "${spec_vmid}" --name "kubehenge-talos-${talos}" --pool kubehenge-templates --memory 64 \
+    --tags "kubehenge;talos-${talos}" > /dev/null
+qm template "${spec_vmid}" > /dev/null
+template_offered() {
+    mapi GET /apis/cluster.x-k8s.io/v1beta2/namespaces/kubehenge-system/clusterclasses/kubehenge-talos
+    seen=$(jq -r '.metadata.annotations["kubehenge.dev/talos-templates"] // ""' "${work}/body")
+    [ "${seen}" = "${talos}" ]
+}
+until_true 600 "the Talos template offered to new clusters" template_offered
 spec_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 spec_secrets=/api/v1/namespaces/clusters/secrets
 spec_clusters=/apis/cluster.x-k8s.io/v1beta2/namespaces/clusters/clusters
@@ -934,9 +948,11 @@ body=$(jq -n --arg m "${spec_marker}" '{apiVersion: "v1", kind: "Secret", type: 
     metadata: {name: "e2e-spec.backup", labels: {"kubehenge.dev/user-credential": "backup", "kubehenge.dev/credential-cluster": "e2e-spec"}},
     stringData: {accessKeyID: "e2e", secretAccessKey: $m}}')
 mapi POST "${spec_secrets}" "${body}"
-body=$(jq '{apiVersion: "cluster.x-k8s.io/v1beta2", kind: "Cluster", metadata: {name: "e2e-spec"}, spec: {paused: true, topology: {
-    classRef: {name: "kubehenge-rke2", namespace: "kubehenge-system"}, version: "v1.36.5+rke2r1",
+body=$(jq --arg t "${talos}" --arg k "${kubernetes}" '{apiVersion: "cluster.x-k8s.io/v1beta2", kind: "Cluster", metadata: {name: "e2e-spec"}, spec: {paused: true, topology: {
+    classRef: {name: "kubehenge-talos", namespace: "kubehenge-system"}, version: $k,
     controlPlane: {replicas: 1}, variables: [
+        {name: "talosVersion", value: $t},
+        {name: "controlPlaneMachine", value: {cores: 4, memoryMiB: 6144}},
         {name: "controlPlaneEndpoint", value: "192.0.2.10"},
         {name: "storage", value: .workloadDatastores[0]},
         {name: "network", value: {bridge: .workloadBridges[0], addresses: ["192.0.2.20-192.0.2.29"], prefix: 24,
@@ -948,7 +964,7 @@ spec_stored() {
     # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
     s3 -o "${work}/spec.yaml" "${s3_endpoint}/kubehenge-e2e/ci/clusters/clusters.e2e-spec/cluster.yaml" 2> /dev/null &&
         request "${work}/admin.jar" "${spec_path}/spec" &&
-        grep -q '^# Secrets: sealed, 1$' "${work}/spec.yaml" &&
+        grep -q '^# Secrets: sealed, [1-9]' "${work}/spec.yaml" &&
         [ "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/spec.yaml")" = "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/body")" ]
 }
 until_true 300 "the cluster's spec in the target" spec_stored
@@ -972,6 +988,8 @@ spec_cluster_gone() {
     [ "${got}" = 404 ]
 }
 until_true 300 "the cluster gone" spec_cluster_gone
+qm destroy "${spec_vmid}" --purge > /dev/null
+spec_vmid=
 
 step "the management cluster's etcd restored from the appliance"
 # A Secret in the management cluster made after the snapshot, which the restore takes back.
