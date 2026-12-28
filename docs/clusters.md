@@ -558,7 +558,11 @@ The deploy key stays when GitOps is switched off, for switching it on again. Rem
 
 ##### Argo CD and Flux interfaces
 
-Argo CD signs in through the cluster's first identity provider, its local admin disabled. The provider's groups listed as admins administer it. List them as the provider sends them, without the prefix. Nobody else has any rights in it. Without an identity provider nobody can sign in, and it syncs all the same. With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
+With an identity provider, Argo CD signs in through the cluster's first one, its local admin disabled. The provider's groups listed as admins administer it. List them as the provider sends them, without the prefix. The provider's other users have no rights in it.
+
+Without an identity provider, sign in as `admin`. Argo CD generates the password, which those with the kubeconfig read with `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d`. Adding an identity provider disables the admin, and removing it enables the admin again.
+
+With a host name it is served through the ingress controller. Without one, reach it with `kubectl -n argocd port-forward svc/argocd-server 8080:80`.
 
 Flux's web interface is off by default. Switched on, it shows every Flux object and the workloads they deployed at its host name. Those signed in can reconcile, suspend and resume them, with their RBAC rights. It signs in with a client secret.
 
