@@ -46,7 +46,7 @@ func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string
 	if err := keepEarlierSpec(ctx, b.store, key, spec); err != nil {
 		return fmt.Errorf("keeping the earlier spec of %s/%s in target %s: %w", namespace, name, b.target.Name, err)
 	}
-	if _, err := b.store.Put(ctx, key, bytes.NewReader(spec), specContentType()); err != nil {
+	if _, err := b.store.Put(ctx, key, bytes.NewReader(spec), nil); err != nil {
 		return fmt.Errorf("storing the spec of %s/%s in target %s: %w", namespace, name, b.target.Name, err)
 	}
 	return nil
@@ -75,12 +75,8 @@ func keepEarlierSpec(ctx context.Context, store provisioner.ObjectStore, key str
 			return nil
 		}
 	}
-	_, err = store.Put(ctx, provisioner.EarlierClusterSpecKey(key), bytes.NewReader(old), specContentType())
+	_, err = store.Put(ctx, provisioner.EarlierClusterSpecKey(key), bytes.NewReader(old), nil)
 	return err //nolint:wrapcheck // the caller names the spec
-}
-
-func specContentType() map[string]string {
-	return map[string]string{"content-type": "application/yaml"}
 }
 
 // StoredClusterSpec reads a cluster's spec from the target and when it was written, or nothing where
@@ -332,7 +328,7 @@ func (a *Appliance) resealStored(ctx context.Context, store provisioner.ObjectSt
 	if err != nil {
 		return err
 	}
-	if _, err = store.Put(ctx, key, bytes.NewReader(sealed), map[string]string{"content-type": "application/yaml"}); err != nil {
+	if _, err = store.Put(ctx, key, bytes.NewReader(sealed), nil); err != nil {
 		return fmt.Errorf("writing it: %w", err)
 	}
 	back, err := readStored(ctx, store, key)
