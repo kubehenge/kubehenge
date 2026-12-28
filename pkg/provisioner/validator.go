@@ -497,37 +497,36 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	if err != nil {
 		return field.ErrorList{field.Invalid(path, nil, err.Error())}
 	}
+	var errs field.ErrorList
 	if g.Enabled && g.sshURL() && g.KnownHosts != "" {
 		if hostsErr := checkKnownHosts(g.KnownHosts, g.Repository.URL); hostsErr != nil {
-			return field.ErrorList{field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error())}
+			errs = append(errs, field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error()))
 		}
 	}
 	if g.Enabled && g.knownHostsNeeded() && g.KnownHosts == "" {
-		return field.ErrorList{field.Required(path.Child("knownHosts"),
-			"a repository reached over SSH needs its host's keys as known_hosts lines; Kubehenge does not read them from the network")}
+		errs = append(errs, field.Required(path.Child("knownHosts"),
+			"a repository reached over SSH needs its host's keys as known_hosts lines; Kubehenge does not read them from the network"))
 	}
 	if g.Enabled && g.Repository.CABundle != "" {
 		if caErr := g.checkRepositoryCA(); caErr != nil {
-			return field.ErrorList{field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error())}
+			errs = append(errs, field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error()))
 		}
 	}
 	if g.Enabled {
-		if errs := g.checkSecretNames(path); len(errs) > 0 {
-			return errs
-		}
+		errs = append(errs, g.checkSecretNames(path)...)
 	}
 	if !g.Enabled || (!g.UI && len(g.Admins) == 0) {
-		return nil
+		return errs
 	}
 	provider, err := signInProvider(c)
 	if err != nil {
-		return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "variables").Key("oidc"), nil, err.Error())}
+		return append(errs, field.Invalid(field.NewPath("spec", "topology", "variables").Key("oidc"), nil, err.Error()))
 	}
 	if provider != nil {
-		return nil
+		return errs
 	}
 	if g.UI {
-		return field.ErrorList{field.Forbidden(path.Child("ui"), "Flux's web interface needs an OIDC provider. Add one to the cluster")}
+		return append(errs, field.Forbidden(path.Child("ui"), "Flux's web interface needs an OIDC provider. Add one to the cluster"))
 	}
-	return field.ErrorList{field.Forbidden(path.Child("admins"), "Argo CD administrators need an OIDC provider. Add one to the cluster")}
+	return append(errs, field.Forbidden(path.Child("admins"), "Argo CD administrators need an OIDC provider. Add one to the cluster"))
 }

@@ -4,6 +4,7 @@ package provisioner
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -106,8 +107,19 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 			t.Errorf("a later write to %s: %v", name, err)
 		}
 	}
+	// A stored Secret name hides no fault that comes beside it.
+	admins := clusterOf("kubehenge-k3s", "secret", 1, map[string]string{
+		gitopsVariable: `{"enabled":true,"admins":["ops"],"auth":"existingSecret","existingSecret":"kubehenge-repository",` + repository + `}`,
+	})
+	raw, err := json.Marshal(map[string]any{"spec": map[string]any{"topology": map[string]any{"variables": admins.Spec.Topology.Variables}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.Patch(ctx, admins, client.RawPatch(types.MergePatchType, raw)); err == nil || !strings.Contains(err.Error(), "need an OIDC provider") {
+		t.Errorf("administrators without a provider: %v, want them refused", err)
+	}
 	// A value that comes now is still refused.
-	err := c.Patch(ctx, clusterOf("kubehenge-k3s", "domain", 1, nil), client.RawPatch(types.MergePatchType,
+	err = c.Patch(ctx, clusterOf("kubehenge-k3s", "domain", 1, nil), client.RawPatch(types.MergePatchType,
 		[]byte(`{"metadata":{"annotations":{"`+DeleteEtcdSnapshotsAnnotation+`":"no"}},"spec":{"topology":{"controlPlane":{"replicas":5}}}}`)))
 	if err == nil || !strings.Contains(err.Error(), DeleteEtcdSnapshotsAnnotation) {
 		t.Errorf("a new value of the annotation: %v, want it refused", err)
