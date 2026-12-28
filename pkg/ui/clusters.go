@@ -27,6 +27,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -1140,7 +1141,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *cre
 	}
 	if req == nil {
 		req = &createRequest{}
-		if !readJSON(w, r, req) {
+		if !readObjectJSON(w, r, req) {
 			return
 		}
 	}
@@ -1627,7 +1628,7 @@ type changed struct {
 // request is answered as such. It tells whether write succeeded. Otherwise the request is answered.
 func (s *Server) writeChange(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, write func(context.Context, *changed) error) (*changed, bool) {
 	var req changeRequest
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return nil, false
 	}
 	var ch *changed
@@ -2287,8 +2288,24 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	s.resumeDeleted(context.WithoutCancel(ctx), u, c)
 	s.Log.InfoContext(r.Context(), "deleted cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// resumeDeleted resumes a cluster whose delete was accepted, as Cluster API deletes nothing of a
+// paused one. It runs after the delete, so nothing is built in between. A failure is only logged:
+// the deletion's status then says how to resume it.
+func (s *Server) resumeDeleted(ctx context.Context, u user, c *clusterv1.Cluster) {
+	fresh := &clusterv1.Cluster{}
+	err := u.kube.Get(ctx, client.ObjectKeyFromObject(c), fresh)
+	if err == nil && fresh.UID == c.UID && annotations.IsPaused(fresh, fresh) {
+		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q,"annotations":{%q:null}},"spec":{"paused":null}}`, c.UID, clusterv1.PausedAnnotation)
+		err = u.kube.Patch(ctx, fresh, client.RawPatch(types.MergePatchType, patch))
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		s.Log.ErrorContext(ctx, "resuming a deleted cluster", "cluster", c.Namespace+"/"+c.Name, "error", err)
+	}
 }
 
 // deletionAnnotations are what lets a cluster be deleted, and what the request asks to go with it.

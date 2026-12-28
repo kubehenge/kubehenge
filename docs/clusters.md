@@ -2030,6 +2030,8 @@ The annotation goes through even on a cluster that no longer meets a rule, such 
 
 While the cluster is being deleted, its page lists what the deletion waits on. That is each object whose finalizer holds it, with what that object reports. Examples are a node drain a disruption budget refuses, or a VM on a node that is offline.
 
+Cluster API deletes nothing of a paused cluster. Deleting one in the interface or with `kubehenge cluster delete` therefore resumes it. A paused cluster deleted with kubectl or GitOps stays paused, and its page and annotation give the command that resumes it.
+
 A deletion still waiting after 20 minutes is reported stalled. One that can never finish can be abandoned ([troubleshooting.md](troubleshooting.md#a-cluster-does-not-finish-deleting)).
 
 ## Add-ons and your policies

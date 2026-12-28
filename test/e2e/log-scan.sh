@@ -9,9 +9,10 @@
 #   scan_report <lane>                         the findings not in test/e2e/log-allow.txt
 #
 # Such a finding fails the lane when it is harm (scan_harms): an error of Kubehenge's own, a crash, a
-# memory kill, a container restarted more than once, or a pod not Ready at the end. Any other line of
-# a component Kubehenge only installs is reported, in <scan file without .txt>.reported, which
-# test/e2e/ci/reported.sh gathers from every lane of a run.
+# memory kill, a container restarted more than once, a pod not Ready at the end, or a CSI capacity
+# request for a node without its zone. Any other line of a component Kubehenge only installs is
+# reported, in <scan file without .txt>.reported, which test/e2e/ci/reported.sh gathers from every
+# lane of a run.
 #
 # A getter prints what a GET of the Kubernetes API path it is given answers: kubectl get --raw on
 # the runner, management_get in the appliance's lanes. KUBEHENGE_E2E_LOG_SCAN is fail or warn
@@ -109,6 +110,10 @@ scan_cluster() {
         "${scan_getter}" "${scan_path}" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
         cat "${scan_one}/log" >> "${scan_one}/all.log"
         grep -E "${scan_patterns}" "${scan_one}/log" | scan_lines "${scan_comp}" log || true
+        # The controller always logs as it starts, so an empty log means its lines are lost.
+        if [ "${scan_comp}" = management:kubehenge-system/kubehenge-controller/controller ] && [ ! -s "${scan_one}/log" ]; then
+            printf '%s\tempty\tthe log is empty\t1\t\n' "${scan_comp}" >> "${scan_dir}/findings"
+        fi
         if [ "${scan_restarted}" = true ]; then
             "${scan_getter}" "${scan_path}&previous=true" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
             cat "${scan_one}/log" >> "${scan_one}/all.log"
@@ -129,8 +134,10 @@ scan_crash='panic:|^panic|"level":"d?panic"|goroutine [0-9]+ \[|Traceback \(most
 # scan_harms <component> <kind> <text> <count>: whether a finding the allow-list does not name fails the
 # lane. A restart's count is that of the container restarted most often.
 scan_harms() {
+    # The CSI plugin asked for the capacity of a node without its zone label, which fails without end.
+    case $3 in *'zone must be provided'*) return 0 ;; *) ;; esac
     case $2 in
-        oom | notready) return 0 ;;
+        oom | notready | empty) return 0 ;;
         restart)
             [ "${KUBEHENGE_E2E_RESTARTS:-fail}" != report ] || return 1
             [ "$4" -le 1 ] || return 0

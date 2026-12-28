@@ -276,6 +276,12 @@ func NodeUnreachable(err error) bool {
 	return ok && (strings.HasPrefix(apiErr.Status, "595") || strings.HasPrefix(apiErr.Status, "596"))
 }
 
+// StaleDigest reports whether Proxmox VE refused a write because what it covers changed since the
+// digest was read.
+func StaleDigest(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "by other user")
+}
+
 func hasTag(tags, tag string) bool {
 	return slices.Contains(strings.Split(tags, ";"), tag)
 }

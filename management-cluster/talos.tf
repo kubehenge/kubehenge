@@ -121,8 +121,8 @@ data "talos_machine_configuration" "node" {
       # networks so the VIP is never taken. Talos refuses that setting in .machine.kubelet beside
       # this document. The zone label names the Proxmox VE node the VM runs on, which a migration
       # changes, so Kubehenge alone sets it. The appliance does after each apply, the controller
-      # before each wake of the backup store and on a node still without one. The CSI node plugin
-      # restarts until it is set. Set here, a kubelet start would put back the node the VM was made on. Talos refuses .machine.nodeLabels beside this
+      # before each wake of the backup store and on a node still without one. Set here, a kubelet start
+      # would put back the node the VM was made on. Talos refuses .machine.nodeLabels beside this
       # document too.
       yamlencode(merge({
         apiVersion = "v1alpha1"

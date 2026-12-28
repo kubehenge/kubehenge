@@ -68,7 +68,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		// WithoutSecrets is what released command lines send, and changes nothing.
 		WithoutSecrets bool `json:"withoutSecrets"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readObjectJSON(w, r, &in) {
 		return
 	}
 	spec, secrets, ok := readSpec(w, in.Spec)
@@ -166,7 +166,7 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 		// Identity is an offline age identity for this one request, never kept or logged.
 		Identity string `json:"identity"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readObjectJSON(w, r, &in) {
 		return
 	}
 	spec, secrets, ok := readSpec(w, in.Spec)

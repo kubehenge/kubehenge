@@ -282,6 +282,10 @@ func TestVeleroDownload(t *testing.T) {
 	if _, err := ts.VeleroDownload(ctx, c, "web", store.URL+"/backups/results"); err == nil {
 		t.Error("read without the cluster's keys")
 	}
+	store.Close()
+	if _, err := ts.VeleroDownload(ctx, c, "shop", store.URL+"/backups/results?X-Amz-Signature=sesame"); err == nil || strings.Contains(err.Error(), "sesame") || !Passing(err) {
+		t.Errorf("a store that does not answer: %v", err)
+	}
 }
 
 func TestTargetServes(t *testing.T) {

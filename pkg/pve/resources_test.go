@@ -3,13 +3,11 @@ package pve
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -58,15 +56,7 @@ func serveAPI(t *testing.T, mux *http.ServeMux) *Accounts {
 	t.Helper()
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	ca := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	a, err := NewAccounts(Config{URL: srv.URL, CAFile: ca})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a
+	return newAccountsFor(t, srv)
 }
 
 // clusterResources is /cluster/resources as Proxmox VE filters it per user: alice holds
@@ -630,5 +620,18 @@ func TestCardMACsReadsEveryCard(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"bc:24:11:00:00:02", "bc:24:11:2e:5d:6a"}; !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestStaleDigest(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]bool{
+		"500 checksum mismatch (file change by other user?)":               true,
+		"500 detected modified configuration - file changed by other user": true,
+		"500 unable to open file":                                          false,
+	} {
+		if got := StaleDigest(fmt.Errorf("writing: %w", &APIError{Status: text})); got != want {
+			t.Errorf("StaleDigest(%q) = %v, want %v", text, got, want)
+		}
 	}
 }
