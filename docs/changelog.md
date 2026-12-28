@@ -8,7 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Before you upgrade
 
-- Applying the management cluster replaces control planes of clusters without CIS or `restricted`. It starts on **Upgrade…**, or a [setup](install.md#who-may-set-it-up) sign-in if no passphrase holds it.
+- Applying the management cluster replaces control planes of clusters without CIS or `restricted`. It starts on **Upgrade…**, or a sign-in with [setup rights](install.md#who-may-set-it-up) if no passphrase holds it.
 - If Setup has a proxy with a password, clusters without a proxy of their own now use it, which replaces all their machines.
 - Replacing goes one machine at a time and needs [spare addresses](install.md#network-and-addresses). To choose when, pause a cluster before you upgrade Kubehenge (**More**, **Pause**).
 - A cluster with no Pod Security level set now allows every pod, where `baseline` refused privileged and host-access pods. CIS clusters stay `restricted`.
@@ -51,7 +51,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Argo CD** without an identity provider signs in its local `admin` with a [generated password](clusters.md#argo-cd-and-flux-interfaces). k3s now opens the firewall ports of `LoadBalancer` Services.
 - **RKE2 and k3s:** a new patch release is checked and pinned on first use, and stays in use after an upgrade ([how](upgrading.md#releases-kubehenge-does-not-pin)).
 - **Cluster specs:** `cluster create --from` names each Secret it cannot open and asks first, and `--without-secrets` is deprecated.
-- **Management cluster:** a release that changes Proxmox VE roles upgrades it at a sign-in with setup privileges. A restored appliance renews automatic upgrades so, unless it needs a passphrase.
+- **Management cluster:** new Proxmox VE roles now upgrade it at a sign-in with setup privileges. A restored appliance turns automatic upgrades back on too, unless a passphrase is needed.
 - **Lost node VMs:** an apply that finds fewer than half of them gone makes them again before any version changes, automatic upgrades included.
 - **etcd restores:** they need `VM.GuestAgent.Unrestricted` on `/`. An apply by someone without it still works and leaves them off until someone who holds it applies.
 - **SDN:** a VNet saved but not applied, a cluster spanning nodes in a simple zone, a VLAN tag on a tagged VNet and a node MTU above its zone's are now refused.
