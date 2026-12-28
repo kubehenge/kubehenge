@@ -724,7 +724,6 @@ ${release_mirror}
 EOF
 if [ "${by_command}" = true ]; then
     serve_interface
-    # --from has the interface dry-run the spec before it creates the cluster.
     kh_all create --from "${work}/cluster.yaml" --no-wait
 else
     creator create -f "${work}/cluster.yaml"

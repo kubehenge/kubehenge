@@ -83,9 +83,12 @@ else
             --secret-access-key-file "${care}/$2" --passphrase-file /root/e2e-passphrase
     }
     set_up "${s3_key}next" wrong
-    [ "${cli_ok}" = false ] || fail "a secret access key the target refuses was taken"
+    cli_says false "reading the snapshots' key: reading ci/management/identity.age: Access Denied" \
+        "a secret access key the target refuses was not refused for that"
     set_up "${s3_key}next" next
     cli_says true e2e "the backups' access key was not changed"
+    stored=$(pct exec "${ctid}" -- cat /var/lib/kubehenge/etcd-backup/keys.json | jq -r .accessKeyID)
+    [ "${stored}" = "${s3_key}next" ] || fail "the appliance does not keep the new access key"
     cli "${admin}" etcd-backups take
     cli_says true "Taken: " "no snapshot was taken with the new access key"
     cli "${admin}" etcd-backups key -f "${care}/snapshot.key" --passphrase-file /root/e2e-passphrase

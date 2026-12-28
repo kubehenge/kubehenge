@@ -190,7 +190,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 
 1. Create a cluster from a ClusterClass:
    - with `KUBEHENGE_E2E_NAMESPACE`, as the interface's account in that one of the interface's namespaces, which the k3s run uses
-   - in the `machines` part of that run, through `kubehenge cluster create --from`, which has the interface dry-run the spec first, and `cluster wait --for ready`. `cluster health` then calls the cluster healthy, with every node ready
+   - in the `machines` part of that run, through `kubehenge cluster create --from` and `cluster wait --for ready`. `cluster health` then calls the cluster healthy, with every node ready
    - on Talos at the release `KUBEHENGE_E2E_TALOS_VERSION` names, which CI sets by default to the one before the templates' release
    - with its worker at the least memory and cores the class allows with the add-ons the run switches on
    - trusting an OpenID issuer the test serves
