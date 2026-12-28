@@ -1,10 +1,10 @@
 #!/bin/sh
 # Whether an outside outage ended an end-to-end test (e2e-try.yml): the last "Error:" block of its
-# log, which is where OpenTofu and Helm end, shows a 5xx, "service unavailable" or a TLS
-# internal error from a registry or a download host. So does an image pull that timed out reaching one of the big registries, as
-# the cluster events in the log show it. So does Talos's etcd left Failed on an image pull that a
-# registry answered with 429 or 5xx, or that timed out, unless the apply completed or a test failed
-# after it. Nothing else counts, whatever the rest of the log holds.
+# log, which is where OpenTofu and Helm end, shows a 5xx, "service unavailable" or a TLS internal
+# error from a registry or a download host. So does an image pull that timed out reaching one of
+# the big registries, as the cluster events in the log show it. So does Talos's etcd left Failed on
+# an image pull that a registry answered with 429 or 5xx, or that timed out, unless the apply
+# completed or a test failed after it. Nothing else counts, whatever the rest of the log holds.
 #
 #   test/e2e/ci/outage.sh <test log>
 #
