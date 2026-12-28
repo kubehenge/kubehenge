@@ -614,7 +614,7 @@ func (a *Appliance) forgetRemoved() error {
 	for _, name := range []string{
 		a.KubeconfigPath(), a.TokenPath(), filepath.Join(a.workdir(), "terraform.tfstate.backup"), a.appliedPath(), a.etcdStartsPath(), a.talosconfigCopyPath(),
 		a.etcdBackupFile("volume.json"), a.etcdBackupFile("volume-status.json"), a.etcdBackupFile(volumeTalosconfig), a.etcdBackupFile(snapshotKeyName),
-		a.removingPath(), filepath.Join(a.workdir(), "terraform.tfstate"),
+		a.removingPath(), a.remakingPath(), filepath.Join(a.workdir(), "terraform.tfstate"),
 	} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("clearing the removed cluster's state: %w", err)

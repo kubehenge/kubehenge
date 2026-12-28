@@ -190,6 +190,8 @@ func TestAutomaticManagementUpgradeGoesAheadOnlyForAGoneVM(t *testing.T) {
 		"stopped":         {all, nil, false},
 		"partial listing": {all[:1], nil, false},
 		"listing refused": {without, pve.ErrForbidden, false},
+		// An offline host's VM stays listed, without its name.
+		"offline host": {append(slices.Clone(without), pve.Member{VMID: 101}), nil, false},
 	} {
 		h := newHarness(t)
 		withUpgrades(t, h)

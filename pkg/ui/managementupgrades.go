@@ -680,7 +680,13 @@ func (s *Server) managementNodesWait() string {
 			down = append(down, m.Machine)
 		}
 	}
-	if len(down) == 0 || len(down) == 1 && len(set.Members) >= 3 && s.makesAgain(ctx, set, down[0]) {
+	if len(down) == 0 {
+		if err := s.Appliance.ForgetRemaking(); err != nil {
+			s.Log.Warn("forgetting the management nodes made again", "error", err)
+		}
+		return ""
+	}
+	if s.makesAgain(ctx, set) {
 		return ""
 	}
 	verb := " does not."
@@ -694,24 +700,23 @@ func (s *Server) managementNodesWait() string {
 	return wait
 }
 
-// makesAgain tells whether the upgrade makes the node again first: its VM is gone, or a run that
-// set out to make it did not see it come back.
-func (s *Server) makesAgain(ctx context.Context, set provisioner.EtcdSet, node string) bool {
-	a := s.Appliance
-	if node == a.Remaking() {
-		return true
-	}
-	token, err := a.UnattendedToken()
+// makesAgain tells whether the upgrade makes every node that is down again first.
+func (s *Server) makesAgain(ctx context.Context, set provisioner.EtcdSet) bool {
+	token, err := s.Appliance.UnattendedToken()
 	if err != nil {
 		return false
 	}
 	user, _, _ := strings.Cut(token, "!")
-	vms, err := s.Accounts.PoolMembers(ctx, &pve.Ticket{Username: user, Token: token}, managementPool)
+	ticket := &pve.Ticket{Username: user, Token: token}
+	vms, err := s.Accounts.PoolMembers(ctx, ticket, managementPool)
 	if err != nil {
 		s.Log.Warn("reading the management VMs before the automatic upgrade", "error", err)
-		return false
 	}
-	return slices.Contains(appliance.GoneNodes(set, vms), node)
+	hosts, err := s.Accounts.ClusterMembers(ctx, ticket)
+	if err != nil {
+		s.Log.Warn("reading the Proxmox VE cluster's nodes before the automatic upgrade", "error", err)
+	}
+	return len(appliance.LostNodes(set, vms, hosts, s.Appliance.Remaking())) > 0
 }
 
 // waitForManagementUpgrade records and tells whether busy clusters or the management nodes hold the

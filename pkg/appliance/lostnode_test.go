@@ -44,19 +44,25 @@ func appliedVersions(t *testing.T, a *Appliance) []map[string]string {
 func TestALostNodeIsMadeAgainBeforeAVersionChanges(t *testing.T) {
 	t.Parallel()
 	held := map[string]string{"talos": "v1.0.0", "kubernetes": "v1.1.0"}
+	gone, healthy := []bool{true, true, false}, []bool{true, true, true}
 	for name, c := range map[string]struct {
 		health []bool
 		listed []int
-		fail   bool
+		// unnamed is the host of a VM listed without a name, or "".
+		unnamed string
+		fail    bool
 		// applies are the version_overrides of each apply.
 		applies []map[string]string
 		want    string
 	}{
-		"one of three gone": {[]bool{true, true, false}, []int{0, 1}, false, []map[string]string{held, nil}, ""},
-		"first apply fails": {[]bool{true, true, false}, []int{0, 1}, true, []map[string]string{held}, "kubehenge-cp-2 did not come back"},
-		"two gone":          {[]bool{true, false, false}, []int{0}, false, nil, "kubehenge-cp-1, kubehenge-cp-2 have no VM any more"},
-		"nothing gone":      {[]bool{true, true, true}, []int{0, 1, 2}, false, []map[string]string{nil}, ""},
-		"a stopped VM":      {[]bool{true, true, false}, []int{0, 1, 2}, false, []map[string]string{nil}, ""},
+		"one of three gone":    {gone, []int{0, 1}, "", false, []map[string]string{held, nil}, ""},
+		"first apply fails":    {gone, []int{0, 1}, "", true, []map[string]string{held}, "kubehenge-cp-2 did not come back"},
+		"two of five":          {[]bool{true, true, true, false, false}, []int{0, 1, 2}, "", false, []map[string]string{held, nil}, ""},
+		"two of three":         {[]bool{true, false, false}, []int{0}, "", false, []map[string]string{nil}, ""},
+		"a removed host's VM":  {gone, []int{0, 1}, "e", false, []map[string]string{held, nil}, ""},
+		"an offline host's VM": {gone, []int{0, 1}, "d", false, []map[string]string{nil}, ""},
+		"nothing gone":         {healthy, []int{0, 1, 2}, "", false, []map[string]string{nil}, ""},
+		"a stopped VM":         {gone, []int{0, 1, 2}, "", false, []map[string]string{nil}, ""},
 	} {
 		a, _ := newAppliance(t)
 		apply := func(s *Settings) *JobView {
@@ -74,6 +80,9 @@ func TestALostNodeIsMadeAgainBeforeAVersionChanges(t *testing.T) {
 		for _, i := range c.listed {
 			reads.vms = append(reads.vms, pve.Member{VMID: 100 + i, Node: reads.members[i], Name: MemberName(i)})
 		}
+		if c.unnamed != "" {
+			reads.vms = append(reads.vms, pve.Member{VMID: 109, Node: c.unnamed})
+		}
 		a.Reads = reads
 		a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return etcdOf(c.health...), true, nil }
 		next := threeNodes("a", "b", "d")
@@ -81,15 +90,12 @@ func TestALostNodeIsMadeAgainBeforeAVersionChanges(t *testing.T) {
 			next.ExtraClusterNamespaces = []string{"fail"}
 		}
 		j := apply(next)
-		var got []map[string]string
-		if c.want == "" || c.applies != nil {
-			got = appliedVersions(t, a)
-		}
+		got := appliedVersions(t, a)
 		if !slices.EqualFunc(got, c.applies, maps.Equal) || !strings.Contains(j.Error, c.want) || (j.State == "succeeded") != (c.want == "") {
 			t.Errorf("%s: job %s %q, applies %v", name, j.State, j.Error, got)
 		}
-		if remaking := a.Remaking(); (remaking != "") != c.fail {
-			t.Errorf("%s: still making %q again", name, remaking)
+		if remaking := a.Remaking(); (len(remaking) > 0) != c.fail {
+			t.Errorf("%s: still making %v again", name, remaking)
 		}
 	}
 }
@@ -131,12 +137,36 @@ func TestNodesOnDifferentTalosVersionsHoldNone(t *testing.T) {
 func TestAListingThatLacksAHealthyNodesVMNamesNoneGone(t *testing.T) {
 	t.Parallel()
 	for name, vms := range map[string][]pve.Member{
-		"empty":   nil,
-		"partial": {{Name: "kubehenge-cp-0"}},
-		"another": {{Name: "web"}},
+		"empty":    nil,
+		"partial":  {{Name: "kubehenge-cp-0"}},
+		"another":  {{Name: "web"}},
+		"nameless": {{Name: "kubehenge-cp-0"}, {Name: "kubehenge-cp-1"}, {VMID: 102}},
 	} {
-		if gone := GoneNodes(etcdOf(true, true, false), vms); gone != nil {
+		if gone := goneNodes(etcdOf(true, true, false), vms); gone != nil {
 			t.Errorf("%s: %v", name, gone)
+		}
+	}
+}
+
+func TestTheNodesToMakeAgainAreForgottenOnceAllAreHealthyOrTheClusterIsRemoved(t *testing.T) {
+	t.Parallel()
+	for name, forget := range map[string]func(*Appliance) error{
+		"all healthy": func(a *Appliance) error {
+			a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return etcdOf(true, true, true), true, nil }
+			_, err := a.lostNodes(t.Context(), &foundNodes{})
+			return err
+		},
+		"removed": (*Appliance).forgetRemoved,
+	} {
+		a, _ := newAppliance(t)
+		if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(a.remakingPath(), []byte("kubehenge-cp-2"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := forget(a); err != nil || a.Remaking() != nil {
+			t.Errorf("%s: %v, still making %v again", name, err, a.Remaking())
 		}
 	}
 }
