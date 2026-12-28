@@ -100,7 +100,7 @@ layout() {
     has_mtu "${mtu}"
     until_true 60 "the interface answers at ${net}.40" answers "${net}.40"
     if [ "${mtu}" = 9000 ]; then
-        pct exec "${ctid}" -- ping -M 'do' -s 8972 -c 3 -W 5 "${net}.2"
+        pct exec "${ctid}" -- ping -M 'do' -s 8972 -c 3 -W 5 "${net}.1"
         pct reboot "${ctid}"
         until_true 180 "the interface answers after a restart" answers "${net}.40"
         has_mtu "${mtu}"
