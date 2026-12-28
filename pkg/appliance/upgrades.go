@@ -561,7 +561,7 @@ func refuseNewNodeVMs(shown []byte) error {
 	if len(names) == 0 {
 		return nil
 	}
-	return fmt.Errorf("this upgrade makes the management node VM %s, so it needs an administrator, as Proxmox VE lets only Sys.Modify on / set a VM's start order: Upgrade… on the Administration page runs it with your session", strings.Join(names, ", "))
+	return fmt.Errorf("this upgrade makes the management node VM %s, which only an administrator can do. Upgrade… on the Administration page runs it with your session", strings.Join(names, ", "))
 }
 
 // accessTypes are the module's resources only an administrator may change.
