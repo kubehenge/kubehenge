@@ -12,8 +12,9 @@
 
 s3_pid=
 
-# s3_store <ClusterClass JSON>: serves the target the class offers as KUBEHENGE_E2E_BACKUP_TARGET
-# with SeaweedFS, in s3_pid, with a bucket made: the target in target, its address, bucket and
+# s3_store <ClusterClass JSON> [<curl argument>...]: serves the target the class offers as
+# KUBEHENGE_E2E_BACKUP_TARGET with SeaweedFS, in s3_pid, with a bucket made with the curl
+# arguments: the target in target, its address, bucket and
 # region in s3_endpoint, bucket and region, and s3 reaching it with the store's keys.
 s3_store() {
     target=$(printf '%s' "$1" | jq -c --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" \
@@ -23,6 +24,7 @@ s3_store() {
     bucket=$(printf '%s' "${target}" | jq -r .bucket)
     region=$(printf '%s' "${target}" | jq -r '.region // "us-east-1"')
     s3_port=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).port or 443)' "${s3_endpoint}")
+    shift
     seaweedfs "${work}"
     s3_key=e2e$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
     s3_secret=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
@@ -32,7 +34,7 @@ s3_store() {
     seaweedfs_server "${work}" "${s3_port}" "${work}/s3.json" "${KUBEHENGE_E2E_BACKUP_CERT}" "${KUBEHENGE_E2E_BACKUP_KEY}"
     # shellcheck disable=SC2034 # the sourcing test stops the store with it.
     s3_pid=$!
-    until_true 120 "the S3 store takes a bucket" seaweedfs_answers "${work}" s3 -X PUT -o /dev/null "${s3_endpoint}/${bucket}"
+    until_true 120 "the S3 store takes a bucket" seaweedfs_answers "${work}" s3 -X PUT "$@" -o /dev/null "${s3_endpoint}/${bucket}"
 }
 s3() { curl -sS --fail --cacert "${KUBEHENGE_E2E_BACKUP_CA}" --aws-sigv4 "aws:amz:${region}:s3" --user "${s3_key}:${s3_secret}" "$@"; }
 

@@ -55,7 +55,7 @@ ca=/etc/pve/pve-root-ca.pem
 admin=kubehenge-e2e-admin@pve user=kubehenge-e2e-user@pve upgrader=kubehenge-upgrader@pve
 # The HA rule offered to cluster creators, and the guest it needs: Proxmox VE takes a rule only for
 # HA resources, and a resource only for a guest that exists.
-ha_rule=kubehenge-e2e-placement ha_vmid=
+ha_rule=kubehenge-e2e-placement ha_vmid='' spec_vmid=
 password=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 passphrase=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
 work=$(mktemp -d)
@@ -86,6 +86,7 @@ finish() {
         pvesh delete "/cluster/ha/resources/vm:${ha_vmid}" > /dev/null 2>&1 || true
         qm destroy "${ha_vmid}" --purge > /dev/null 2>&1 || true
     fi
+    [ -z "${spec_vmid}" ] || qm destroy "${spec_vmid}" --purge > /dev/null 2>&1 || true
     for u in "${admin}" "${user}"; do
         pvesh delete "/access/users/${u}" > /dev/null 2>&1 || true
     done
@@ -738,12 +739,14 @@ body_has "the credential's download is not on Activity with the administrator" -
     '.entries | any(.what == $w and .user == $u)'
 expect 403 "the appliance's activity for a user without Sys.Audit on /" request "${work}/user.jar" "${ui}/api/activity"
 
-# mapi <method> <path> [merge patch]: the management cluster's API with its admin kubeconfig, the
-# answer in $work/body.
+# mapi <method> <path> [object or merge patch]: the management cluster's API with its admin
+# kubeconfig, the answer in $work/body.
 mapi() {
     rm -f "${work}/body"
+    type=application/merge-patch+json
+    [ "$1" != POST ] || type=application/json
     code=$(curl -sS --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" \
-        -o "${work}/body" -w '%{http_code}' -X "$1" -H 'Content-Type: application/merge-patch+json' \
+        -o "${work}/body" -w '%{http_code}' -X "$1" -H "Content-Type: ${type}" \
         ${3:+--data "$3"} "${management_api}$2")
     [ "${code}" -lt 300 ] || fail_with_body "$1 $2 answered ${code}"
 }
@@ -1102,6 +1105,75 @@ expect 200 "the snapshots in the target" request "${work}/admin.jar" "${backups}
 # shellcheck disable=SC2016 # jq's variables, not the shell's.
 body_has "the target does not list both snapshots" --arg a "${first}" --arg b "${second}" \
     '[.snapshots[].name] == [$b, $a] and (.error // "") == ""'
+
+step "a cluster's spec, written to the backup target with its Secrets sealed and read back"
+# Paused from the start, so no VM is made for it. Its addresses are documentation ones. A cluster is
+# admitted only with a VM template of its release, which an empty VM with a template's tags stands in for.
+talos=$(management_get /api/v1/nodes | jq -r '.items[0].status.nodeInfo.osImage | capture("\\((?<v>v[^)]+)\\)").v')
+kubernetes=$(management_get /api/v1/nodes | jq -r '.items[0].status.nodeInfo.kubeletVersion')
+spec_vmid=$(pvesh get /cluster/nextid --output-format json | jq -r .)
+qm create "${spec_vmid}" --name "kubehenge-talos-${talos}" --pool kubehenge-templates --memory 64 \
+    --tags "kubehenge;talos-${talos}" > /dev/null
+qm template "${spec_vmid}" > /dev/null
+template_offered() {
+    mapi GET /apis/cluster.x-k8s.io/v1beta2/namespaces/kubehenge-system/clusterclasses/kubehenge-talos
+    seen=$(jq -r '.metadata.annotations["kubehenge.dev/talos-templates"] // ""' "${work}/body")
+    [ "${seen}" = "${talos}" ]
+}
+until_true 600 "the Talos template offered to new clusters" template_offered
+spec_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+spec_secrets=/api/v1/namespaces/clusters/secrets
+spec_clusters=/apis/cluster.x-k8s.io/v1beta2/namespaces/clusters/clusters
+spec_path=${ui}/api/clusters/clusters/e2e-spec
+body=$(jq -n --arg m "${spec_marker}" '{apiVersion: "v1", kind: "Secret", type: "kubehenge.dev/user-credential",
+    metadata: {name: "e2e-spec.backup", labels: {"kubehenge.dev/user-credential": "backup", "kubehenge.dev/credential-cluster": "e2e-spec"}},
+    stringData: {accessKeyID: "e2e", secretAccessKey: $m}}')
+mapi POST "${spec_secrets}" "${body}"
+body=$(jq --arg t "${talos}" --arg k "${kubernetes}" '{apiVersion: "cluster.x-k8s.io/v1beta2", kind: "Cluster", metadata: {name: "e2e-spec"}, spec: {paused: true, topology: {
+    classRef: {name: "kubehenge-talos", namespace: "kubehenge-system"}, version: $k,
+    controlPlane: {replicas: 1}, variables: [
+        {name: "talosVersion", value: $t},
+        {name: "controlPlaneMachine", value: {cores: 4, memoryMiB: 6144}},
+        {name: "controlPlaneEndpoint", value: "192.0.2.10"},
+        {name: "storage", value: .workloadDatastores[0]},
+        {name: "network", value: {bridge: .workloadBridges[0], addresses: ["192.0.2.20-192.0.2.29"], prefix: 24,
+            gateway: "192.0.2.1", dnsServers: ["192.0.2.1"]}}]}}}' "${settings}")
+mapi POST "${spec_clusters}" "${body}"
+# spec_stored: whether the target holds the spec as the interface hands it out now, apart from the
+# sealed values, which age encrypts differently each time.
+spec_stored() {
+    # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
+    s3 -o "${work}/spec.yaml" "${s3_endpoint}/kubehenge-e2e/ci/clusters/clusters.e2e-spec/cluster.yaml" 2> /dev/null &&
+        request "${work}/admin.jar" "${spec_path}/spec" &&
+        grep -q '^# Secrets: sealed, [1-9]' "${work}/spec.yaml" &&
+        [ "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/spec.yaml")" = "$(grep -v 'kubehenge.dev/sealed-data:' "${work}/body")" ]
+}
+until_true 300 "the cluster's spec in the target" spec_stored
+grep -q 'kubehenge.dev/sealed-data:' "${work}/spec.yaml" || fail "the stored spec holds no sealed values"
+encoded=$(printf '%s' "${spec_marker}" | base64)
+grep -r -q -F -e "${spec_marker}" -e "${encoded}" "${work}/s3-data" "${work}/spec.yaml" &&
+    fail "the target holds the Secret's value unencrypted"
+mapi DELETE "${spec_secrets}/e2e-spec.backup"
+body=$(jq -n --rawfile s "${work}/spec.yaml" '{spec: $s}')
+expect 200 "restoring the Secret from the stored spec" post "${work}/admin.jar" "${admin_csrf}" "${spec_path}/secrets" "${body}"
+body_is '.restored == ["e2e-spec.backup"]' "the stored spec did not give the Secret back"
+mapi GET "${spec_secrets}/e2e-spec.backup"
+body_is ".data.secretAccessKey == \"${encoded}\"" "the restored Secret does not hold the value it had"
+mapi PATCH "${spec_clusters}/e2e-spec" '{"metadata":{"annotations":{"kubehenge.dev/allow-deletion":"true"}}}'
+mapi DELETE "${spec_clusters}/e2e-spec"
+# Cluster API leaves a paused cluster it has seen before in its deletion, and has already let go of any other.
+mapi GET "${spec_clusters}?fieldSelector=metadata.name%3De2e-spec"
+if jq -e '.items | length > 0' "${work}/body" > /dev/null; then
+    mapi PATCH "${spec_clusters}/e2e-spec" '{"spec":{"paused":false}}'
+fi
+spec_cluster_gone() {
+    request "${work}/admin.jar" "${spec_path}"
+    got=$(cat "${work}/status")
+    [ "${got}" = 404 ]
+}
+until_true 300 "the cluster gone" spec_cluster_gone
+qm destroy "${spec_vmid}" --purge > /dev/null
+spec_vmid=
 
 step "the management cluster's etcd restored from the appliance"
 # A Secret in the management cluster made after the snapshot, which the restore takes back.
