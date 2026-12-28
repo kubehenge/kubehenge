@@ -980,6 +980,11 @@ mapi GET "${spec_secrets}/e2e-spec.backup"
 body_is ".data.secretAccessKey == \"${encoded}\"" "the restored Secret does not hold the value it had"
 mapi PATCH "${spec_clusters}/e2e-spec" '{"metadata":{"annotations":{"kubehenge.dev/allow-deletion":"true"}}}'
 mapi DELETE "${spec_clusters}/e2e-spec"
+# Cluster API leaves a paused cluster it has seen before in its deletion, and has already let go of any other.
+mapi GET "${spec_clusters}?fieldSelector=metadata.name%3De2e-spec"
+if jq -e '.items | length > 0' "${work}/body" > /dev/null; then
+    mapi PATCH "${spec_clusters}/e2e-spec" '{"spec":{"paused":false}}'
+fi
 spec_cluster_gone() {
     request "${work}/admin.jar" "${spec_path}"
     got=$(cat "${work}/status")
