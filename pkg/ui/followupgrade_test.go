@@ -275,7 +275,8 @@ func TestASessionsRunCutOffByARestartStartsAgain(t *testing.T) {
 	h.clock = time.Now()
 	b := h.browser()
 	b.signIn("admin@pve")
-	for starts, again := range map[int]bool{sessionRestarts + 1: false, sessionRestarts: true} {
+	for _, starts := range []int{sessionRestarts + 1, sessionRestarts} {
+		again := starts == sessionRestarts
 		if err := a.RecordSessionStarts("0.2.0", starts, time.Time{}); err != nil {
 			t.Fatal(err)
 		}
