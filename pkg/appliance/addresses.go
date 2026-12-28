@@ -30,7 +30,11 @@ func (a *Appliance) KeepAddresses(ctx context.Context) {
 	defer t.Stop()
 	failing := ""
 	for {
-		failing = a.logAddressesOutcome(failing, a.recordAddresses(ctx, nil))
+		err := a.recordAddresses(ctx, nil)
+		if ctx.Err() != nil {
+			return
+		}
+		failing = a.logAddressesOutcome(failing, err)
 		select {
 		case <-ctx.Done():
 			return
