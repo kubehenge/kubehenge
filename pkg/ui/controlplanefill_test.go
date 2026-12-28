@@ -24,6 +24,7 @@ func cond(t string, s metav1.ConditionStatus) metav1.Condition {
 func k3sCluster() *clusterv1.Cluster {
 	c := &clusterv1.Cluster{}
 	c.Spec.Topology.Version = "v1.37.2+k3s1"
+	c.Spec.ControlPlaneRef.Kind = k3sControlPlaneKind
 	// What Cluster API writes for a provider on the older contract: 0 available, as seen on k3s.
 	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{
 		DesiredReplicas: ptr.To[int32](1), ReadyReplicas: ptr.To[int32](1), AvailableReplicas: ptr.To[int32](0),
@@ -79,9 +80,42 @@ func TestFillControlPlaneCountsOnlyWhatMachinesSay(t *testing.T) {
 	}
 }
 
+// The k3s provider leaves a zero out, so the Cluster's figures stay at the last ones seen.
+func TestFillControlPlaneCountsAK3sControlPlaneFromItsMachines(t *testing.T) {
+	t.Parallel()
+	ready := []metav1.Condition{
+		cond(clusterv1.MachineReadyCondition, metav1.ConditionTrue),
+		cond(clusterv1.MachineAvailableCondition, metav1.ConditionTrue), cond(clusterv1.MachineUpToDateCondition, metav1.ConditionTrue),
+	}
+	rolling := []metav1.Condition{
+		cond(clusterv1.MachineReadyCondition, metav1.ConditionFalse),
+		cond(clusterv1.MachineUpToDateCondition, metav1.ConditionFalse),
+	}
+	for name, tc := range map[string]struct {
+		available, upToDate int32
+		machine             []metav1.Condition
+		want                replicasView
+	}{
+		"stale zero": {available: 0, upToDate: 1, machine: ready, want: replicasView{Desired: 1, Ready: 1, Available: 1, UpToDate: 1}},
+		"stale one":  {available: 1, upToDate: 1, machine: rolling, want: replicasView{Desired: 1}},
+	} {
+		c := k3sCluster()
+		c.Status.ControlPlane.AvailableReplicas, c.Status.ControlPlane.UpToDateReplicas = &tc.available, &tc.upToDate
+		if !needsMachines(c) {
+			t.Errorf("%s: the Machines are not read", name)
+		}
+		v := viewOfCluster(c)
+		fillControlPlane(c, &v, []clusterv1.Machine{cpMachine("v1.37.2+k3s1", tc.machine...)})
+		if v.ControlPlane != tc.want {
+			t.Errorf("%s: control plane = %+v, want %+v", name, v.ControlPlane, tc.want)
+		}
+	}
+}
+
 func TestFillControlPlaneKeepsAReportingControlPlane(t *testing.T) {
 	t.Parallel()
 	c := k3sCluster()
+	c.Spec.ControlPlaneRef.Kind = "KubeadmControlPlane"
 	c.Status.ControlPlane = &clusterv1.ClusterControlPlaneStatus{
 		DesiredReplicas: ptr.To[int32](3), ReadyReplicas: ptr.To[int32](2), AvailableReplicas: ptr.To[int32](2), UpToDateReplicas: ptr.To[int32](1),
 	}

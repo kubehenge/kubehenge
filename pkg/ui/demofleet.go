@@ -1079,6 +1079,8 @@ func (f *demoFleet) machine(d *demoCluster, role string, i int, created time.Tim
 			Addresses: clusterv1.MachineAddresses{{Type: clusterv1.MachineInternalIP, Address: fmt.Sprintf("10.20.%d.%d", d.Subnet, host)}},
 			Conditions: []metav1.Condition{{
 				Type: clusterv1.MachineReadyCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineReadyReason, LastTransitionTime: metav1.NewTime(born.Add(4 * time.Minute)),
+			}, {
+				Type: clusterv1.MachineAvailableCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineAvailableReason, LastTransitionTime: metav1.NewTime(born.Add(4 * time.Minute)),
 			}},
 		},
 	}
