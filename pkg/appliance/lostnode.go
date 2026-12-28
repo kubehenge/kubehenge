@@ -13,9 +13,33 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// GoneNodes are the unhealthy management nodes whose VM Proxmox VE's listing lacks while it shows
-// every healthy one's. A listing that shows no member's VM, or lacks a healthy one's, says nothing.
-func GoneNodes(set provisioner.EtcdSet, vms []pve.Member) []string {
+// LostNodes are the management nodes to make again before a version changes: unhealthy, with their
+// VM gone or set out for by an earlier run, fewer than half of the members, and every other healthy.
+// hosts are the Proxmox VE cluster's nodes, or none when they cannot be read.
+func LostNodes(set provisioner.EtcdSet, vms []pve.Member, hosts, remaking []string) []string {
+	if len(hosts) > 0 {
+		vms = slices.DeleteFunc(slices.Clone(vms), func(v pve.Member) bool { return !slices.Contains(hosts, v.Node) })
+	}
+	gone := goneNodes(set, vms)
+	var lost []string
+	for _, m := range set.Members {
+		if !m.Healthy && (slices.Contains(gone, m.Machine) || slices.Contains(remaking, m.Machine)) {
+			lost = append(lost, m.Machine)
+		}
+	}
+	if 2*len(lost) >= len(set.Members) || set.Healthy() != len(set.Members)-len(lost) {
+		return nil
+	}
+	return lost
+}
+
+// goneNodes are the unhealthy management nodes whose VM Proxmox VE's listing lacks while it shows
+// every healthy one's. An offline host's VM is soon listed without its name, so a listing with such
+// a VM says nothing.
+func goneNodes(set provisioner.EtcdSet, vms []pve.Member) []string {
+	if slices.ContainsFunc(vms, func(v pve.Member) bool { return v.Name == "" }) {
+		return nil
+	}
 	var gone []string
 	for _, m := range set.Members {
 		switch {
@@ -26,52 +50,44 @@ func GoneNodes(set provisioner.EtcdSet, vms []pve.Member) []string {
 			gone = append(gone, m.Machine)
 		}
 	}
-	if len(gone) == len(set.Members) {
-		return nil
-	}
 	return gone
 }
 
 func (a *Appliance) remakingPath() string { return filepath.Join(a.workdir(), "remaking") }
 
-// Remaking is the node a run set out to make again and did not see come back, or "".
-func (a *Appliance) Remaking() string {
-	name, err := os.ReadFile(a.remakingPath())
+// Remaking are the nodes a run set out to make again and did not see come back.
+func (a *Appliance) Remaking() []string {
+	names, err := os.ReadFile(a.remakingPath())
 	if err != nil {
-		return ""
+		return nil
 	}
-	return string(name)
+	return strings.Fields(string(names))
 }
 
-// lostNode is the one management node to make again before a version changes, or "".
-func (a *Appliance) lostNode(ctx context.Context, vms []pve.Member) (string, error) {
+// ForgetRemaking drops those names, once every node is healthy.
+func (a *Appliance) ForgetRemaking() error { return removeFile(a.remakingPath()) }
+
+func (a *Appliance) lostNodes(ctx context.Context, change *foundNodes) ([]string, error) {
 	if a.ManagementEtcd == nil {
-		return "", nil
+		return nil, nil
 	}
 	set, found, err := a.ManagementEtcd(ctx)
-	if err != nil || !found || len(set.Members) < 3 {
-		return "", nil //nolint:nilerr // an apply also repairs a cluster that does not answer
+	if err != nil || !found || len(set.Members) == 0 {
+		return nil, nil //nolint:nilerr // an apply also repairs a cluster that does not answer
 	}
-	gone := GoneNodes(set, vms)
-	if len(gone) > 1 {
-		return "", fmt.Errorf("%s have no VM any more, and only one lost node can be made again. Recreate the management cluster from a snapshot", strings.Join(gone, ", "))
+	if set.Healthy() == len(set.Members) {
+		return nil, a.ForgetRemaking()
 	}
-	remaking := a.Remaking()
-	for _, m := range set.Members {
-		if !m.Healthy && set.Healthy() == len(set.Members)-1 && (slices.Contains(gone, m.Machine) || m.Machine == remaking) {
-			return m.Machine, nil
-		}
-	}
-	return "", nil
+	return LostNodes(set, change.vms, change.members, a.Remaking()), nil
 }
 
-// applyCluster applies the module, after making a lost node again.
-func (a *Appliance) applyCluster(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, vms []pve.Member) error {
-	lost, err := a.lostNode(ctx, vms)
+// applyCluster applies the module, after making lost nodes again.
+func (a *Appliance) applyCluster(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, change *foundNodes) error {
+	lost, err := a.lostNodes(ctx, change)
 	if err != nil {
 		return err
 	}
-	if lost != "" {
+	if len(lost) > 0 {
 		if err = a.remake(ctx, j, env, s, ids, ticket, lost); err != nil {
 			return err
 		}
@@ -80,9 +96,9 @@ func (a *Appliance) applyCluster(ctx context.Context, j *Job, env []string, s *S
 	return a.applyWatched(ctx, j, env, s, ticket)
 }
 
-// remake makes a lost node's VM again on the versions applied today, so that no other node reboots
-// for a version while it is missing. The apply ends once Talos reads every node as healthy.
-func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, name string) error {
+// remake makes the lost nodes' VMs again on the versions applied today, so that no other node reboots
+// for a version while one is missing. The apply ends once Talos reads every node as healthy.
+func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, lost []string) error {
 	pulled, err := a.read(ctx, env, "state", "pull")
 	if err != nil {
 		return err
@@ -91,17 +107,18 @@ func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Setting
 		return err
 	}
 	defer func() { s.held = nil }()
-	if err = WriteFileAtomic(a.remakingPath(), []byte(name)); err != nil {
+	if err = WriteFileAtomic(a.remakingPath(), []byte(strings.Join(lost, "\n"))); err != nil {
 		return err
 	}
 	if err = a.writeConfig(s, ids); err != nil {
 		return err
 	}
-	j.Add("Making " + name + " again before anything else changes")
+	names := strings.Join(lost, ", ")
+	j.Add("Making " + names + " again before anything else changes")
 	if err = a.applyWatched(ctx, j, env, s, ticket); err != nil {
-		return fmt.Errorf("%s did not come back, and the Talos and Kubernetes versions are as before: %w", name, err)
+		return fmt.Errorf("%s did not come back, and the Talos and Kubernetes versions are as before: %w", names, err)
 	}
-	if err = removeFile(a.remakingPath()); err != nil {
+	if err = a.ForgetRemaking(); err != nil {
 		return err
 	}
 	s.held = nil

@@ -147,7 +147,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 		return nil, err
 	}
 	a.keepTalosconfig(ctx, j, env, passphrase)
-	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change.vms); err != nil {
+	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change); err != nil {
 		return nil, err
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
