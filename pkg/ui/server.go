@@ -892,14 +892,26 @@ func refusalReason(e *pve.APIError) string {
 
 const maxBody = 64 << 10
 
+// maxObjectBody is etcd's request limit, for what ends up in one Kubernetes object.
+const maxObjectBody = 3 << 19
+
 // readJSON decodes a request body. Only application/json is accepted: a form on another site can
 // send a POST without the preflight a JSON request needs.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readJSONUpTo(w, r, v, maxBody)
+}
+
+// readObjectJSON is readJSON for a body with settings, variables or a spec file, CA bundles among them.
+func readObjectJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readJSONUpTo(w, r, v, maxObjectBody)
+}
+
+func readJSONUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct != "application/json" {
 		writeError(w, http.StatusUnsupportedMediaType, "send application/json")
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "malformed request: "+decodeProblem(err))

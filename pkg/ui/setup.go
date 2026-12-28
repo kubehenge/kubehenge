@@ -558,7 +558,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		Settings   appliance.Settings `json:"settings"`
 		Passphrase string             `json:"passphrase"`
 	}
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return
 	}
 	// The interface never had the proxy's password, so it comes back empty unless typed anew.
