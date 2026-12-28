@@ -57,6 +57,7 @@ password=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 passphrase=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
 work=$(mktemp -d)
 audit_waiting=
+notify_pids=
 
 finish() {
     status=$?
@@ -77,7 +78,9 @@ finish() {
         qm destroy "${ha_vmid}" --purge > /dev/null 2>&1 || true
     fi
     [ -z "${spec_vmid}" ] || qm destroy "${spec_vmid}" --purge > /dev/null 2>&1 || true
-    for u in "${admin}" "${user}"; do
+    # shellcheck disable=SC2086 # a list of process IDs.
+    [ -z "${notify_pids}" ] || kill ${notify_pids} || true
+    for u in "${admin}" "${user}" kubehenge-e2e-totp@pve; do
         pvesh delete "/access/users/${u}" > /dev/null 2>&1 || true
     done
     [ -z "${s3_pid}" ] || seaweedfs_stop "${s3_pid}"
@@ -1197,6 +1200,9 @@ esac
 # through the module. The others keep it, which takes it out of the module's state.
 remove_backups=false
 [ -z "${KUBEHENGE_E2E_RECREATE:-}" ] || remove_backups=true
+
+# shellcheck source=sign-in-and-notify.sh
+. "${here}/sign-in-and-notify.sh"
 
 sign_in "${work}/admin.jar" "${admin}"
 admin_csrf=${csrf}
