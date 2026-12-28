@@ -366,11 +366,11 @@ func (s *Server) previewClusterBackups(ctx context.Context, u user, p *preview, 
 	defer cancel()
 	v, why, err := s.velero(ctx, u, c, provisioner.IdentityBackups)
 	if err == nil && why == "" {
-		var list *unstructured.UnstructuredList
-		if list, err = v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).List(ctx, metav1.ListOptions{Limit: veleroListLimit}); err == nil {
-			for i := range list.Items {
-				p.read("Backup", &list.Items[i])
-				p.keep("Backup", list.Items[i].GetName())
+		var backups []unstructured.Unstructured
+		if backups, err = listBackups(ctx, v); err == nil {
+			for i := range backups {
+				p.read("Backup", &backups[i])
+				p.keep("Backup", backups[i].GetName())
 			}
 			return
 		}
