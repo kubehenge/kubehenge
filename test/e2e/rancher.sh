@@ -213,6 +213,22 @@ sleep 60
 kubelet=$(rancher get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}')
 [ "${kubelet}" = "${KUBEHENGE_E2E_RANCHER_VERSION}" ] || fail "Rancher's cluster was upgraded past the versions Rancher runs on"
 
+step "without an identity provider, Argo CD signs in its local admin"
+set_variable downstream gitops '{"enabled":true,"repository":{"url":"https://git.invalid/clusters.git"}}'
+until_true 900 "Argo CD available" downstream -n argocd wait --for=condition=Available deployment/argocd-server --timeout=10s
+KUBECONFIG="${work}/downstream" kubectl -n argocd port-forward service/argocd-server 0:80 > "${work}/argocd-forward.log" 2>&1 &
+argocd_pid=$!
+await_forward "${work}/argocd-forward.log" "${argocd_pid}"
+signed_in() {
+    # shellcheck disable=SC2310 # polled; a failed read is only a retry.
+    encoded=$(downstream -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}') || return 1
+    printf '%s' "${encoded}" | base64 -d | jq -Rc '{username: "admin", password: .}' |
+        curl -sS --fail --max-time 10 -H 'Content-Type: application/json' -d @- "http://127.0.0.1:${forward_port}/api/v1/session" |
+        jq -e '(.token // "") != ""' > /dev/null
+}
+until_true 120 "Argo CD's admin signed in" signed_in
+kill "${argocd_pid}"
+
 step "deleting the k3s cluster removes it from Rancher first"
 webhook_retried kubectl -n "${ns}" annotate cluster/downstream cluster/rancher kubehenge.dev/allow-deletion=true > /dev/null
 kubectl -n "${ns}" delete cluster/downstream --wait=false
