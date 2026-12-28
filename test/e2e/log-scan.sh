@@ -9,9 +9,10 @@
 #   scan_report <lane>                         the findings not in test/e2e/log-allow.txt
 #
 # Such a finding fails the lane when it is harm (scan_harms): an error of Kubehenge's own, a crash, a
-# memory kill, a container restarted more than once, or a pod not Ready at the end. Any other line of
-# a component Kubehenge only installs is reported, in <scan file without .txt>.reported, which
-# test/e2e/ci/reported.sh gathers from every lane of a run.
+# memory kill, a container restarted more than once, a pod not Ready at the end, or a CSI capacity
+# request for a node without its zone. Any other line of a component Kubehenge only installs is
+# reported, in <scan file without .txt>.reported, which test/e2e/ci/reported.sh gathers from every
+# lane of a run.
 #
 # A getter prints what a GET of the Kubernetes API path it is given answers: kubectl get --raw on
 # the runner, management_get in the appliance's lanes. KUBEHENGE_E2E_LOG_SCAN is fail or warn
@@ -129,6 +130,8 @@ scan_crash='panic:|^panic|"level":"d?panic"|goroutine [0-9]+ \[|Traceback \(most
 # scan_harms <component> <kind> <text> <count>: whether a finding the allow-list does not name fails the
 # lane. A restart's count is that of the container restarted most often.
 scan_harms() {
+    # The CSI plugin asked for the capacity of a node without its zone label, which fails without end.
+    case $3 in *'zone must be provided'*) return 0 ;; *) ;; esac
     case $2 in
         oom | notready) return 0 ;;
         restart)
