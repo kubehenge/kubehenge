@@ -526,13 +526,20 @@ func (r *pveReads) admit(ctx context.Context, err error) error {
 // checkPlacement refuses a cluster whose storage is available on none of the online nodes it may
 // use, or whose templates cannot be cloned on any of them. While none is online there is nothing
 // to judge by.
-func (h *Hooks) checkPlacement(ctx context.Context, r *pveReads, c *clusterv1.Cluster) error {
+func (h *Hooks) checkPlacement(ctx context.Context, r *pveReads, old, c *clusterv1.Cluster) error {
 	if h.Nodes == nil || h.Sites == nil {
 		return nil
 	}
 	online, sites, err := r.allowedOnline(ctx, c)
 	if err != nil {
 		return err
+	}
+	// A change that keeps the bridge and the nodes is not held to a simple zone the cluster already
+	// spans.
+	if old != nil && sites != nil && clusterBridge(old) == clusterBridge(c) && !variableChanged(old, c, allowedNodesVariable) {
+		kept := *sites
+		kept.SimpleVNets = nil
+		sites = &kept
 	}
 	return sites.Refusal(c, online)
 }

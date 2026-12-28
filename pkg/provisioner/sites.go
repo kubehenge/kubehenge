@@ -158,8 +158,10 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	for _, v := range vnets {
 		s.VNets[v.VNet] = v.Zone
 	}
+	inUse := vnets
 	var running []sdnVNet
 	if err := p.Client.Get(ctx, "/cluster/sdn/vnets?running=1", &running); err == nil {
+		inUse = running
 		applied := map[string]bool{}
 		for _, v := range running {
 			applied[v.VNet] = true
@@ -169,11 +171,10 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 			s.UnappliedVNets[v.VNet] = !applied[v.VNet]
 		}
 	}
-	s.TaggingVNets, s.SimpleVNets = p.zoneKinds(ctx, vnets)
+	s.TaggingVNets, s.SimpleVNets = p.zoneKinds(ctx, inUse)
 	var zones []struct {
-		SDN    string `json:"sdn"`
-		Node   string `json:"node"`
-		Status string `json:"status"`
+		SDN  string `json:"sdn"`
+		Node string `json:"node"`
 	}
 	if err := p.Client.Get(ctx, "/cluster/resources?type=sdn", &zones); err != nil {
 		log.V(1).Info("reading where the SDN zones are applied", "error", err.Error())
@@ -181,12 +182,8 @@ func (p *Proxmox) readNetworks(ctx context.Context, s *Sites) {
 	}
 	s.ZoneNodes = map[string][]string{}
 	for _, z := range zones {
-		applied := s.ZoneNodes[z.SDN]
-		// A zone is listed for each node it is on, as available or, until that node reloads, pending.
-		if z.Status != "error" {
-			applied = append(applied, z.Node)
-		}
-		s.ZoneNodes[z.SDN] = applied
+		// A zone is listed for each node it is on. One broken VNet marks its whole zone "error".
+		s.ZoneNodes[z.SDN] = append(s.ZoneNodes[z.SDN], z.Node)
 	}
 }
 
@@ -524,14 +521,19 @@ func clusterBridge(c *clusterv1.Cluster) string {
 // not see, and a name found on no node at all (which cannot be told from a VNet the token does not
 // see) leave the node in.
 func (s *Sites) hasBridge(bridge, node string) bool {
+	// The node's own list goes first: Proxmox VE 9 leaves its nodes' zones out of the cluster's
+	// resources, so a cluster with older nodes too shows the zone on those alone.
+	list, read := s.Bridges[node]
+	if slices.Contains(list, bridge) {
+		return true
+	}
 	if s.UnappliedVNets[bridge] {
 		return false
 	}
 	if applied, known := s.ZoneNodes[s.VNets[bridge]]; known {
 		return slices.Contains(applied, node)
 	}
-	list, read := s.Bridges[node]
-	if !read || slices.Contains(list, bridge) {
+	if !read {
 		return true
 	}
 	return !slices.ContainsFunc(slices.Collect(maps.Values(s.Bridges)), func(other []string) bool { return slices.Contains(other, bridge) })
@@ -539,18 +541,14 @@ func (s *Sites) hasBridge(bridge, node string) bool {
 
 // bridgeNodes are the nodes the bridge or VNet is known to be on, sorted.
 func (s *Sites) bridgeNodes(bridge string) []string {
-	var nodes []string
-	if applied, known := s.ZoneNodes[s.VNets[bridge]]; known {
-		nodes = slices.Clone(applied)
-	} else {
-		for node, list := range s.Bridges {
-			if slices.Contains(list, bridge) {
-				nodes = append(nodes, node)
-			}
+	nodes := slices.Clone(s.ZoneNodes[s.VNets[bridge]])
+	for node, list := range s.Bridges {
+		if slices.Contains(list, bridge) {
+			nodes = append(nodes, node)
 		}
 	}
 	slices.Sort(nodes)
-	return nodes
+	return slices.Compact(nodes)
 }
 
 func bridgeRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
@@ -558,13 +556,18 @@ func bridgeRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	if bridge == "" {
 		return nil
 	}
-	has := 0
+	has, known := 0, 0
+	on := s.bridgeNodes(bridge)
 	for _, n := range names {
 		if s.hasBridge(bridge, n) {
 			has++
+			if slices.Contains(on, n) {
+				known++
+			}
 		}
 	}
-	if has > 1 && s.SimpleVNets[bridge] {
+	// A node that could not be read may well be outside the zone, so it does not count here.
+	if known > 1 && s.SimpleVNets[bridge] {
 		return fmt.Errorf("VNet %s is in a simple zone, which does not connect nodes. Use a VLAN, VXLAN or EVPN zone, or allow only one node", bridge)
 	}
 	if has > 0 {
@@ -577,12 +580,12 @@ func bridgeRefusal(s *Sites, c *clusterv1.Cluster, names []string) error {
 	if _, isVNet := s.VNets[bridge]; isVNet {
 		kind, fix = "VNet", "Apply its zone to one of them"
 	}
-	on := "no node"
-	if nodes := s.bridgeNodes(bridge); len(nodes) > 0 {
-		on = strings.Join(nodes, ", ")
+	where := "no node"
+	if len(on) > 0 {
+		where = strings.Join(on, ", ")
 	}
 	return fmt.Errorf("%s %s is on %s, not on the nodes this cluster may use (%s). %s or allow a node that has it",
-		kind, bridge, on, strings.Join(names, ", "), fix)
+		kind, bridge, where, strings.Join(names, ", "), fix)
 }
 
 func templateRefusal(s *Sites, t *TemplateSite, names []string) error {
