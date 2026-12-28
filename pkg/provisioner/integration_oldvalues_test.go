@@ -50,12 +50,14 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 	if len(restore) == 0 {
 		t.Fatal("no webhook configuration of the chart's")
 	}
+	const repository = `"repository":{"url":"https://g.example.org/a"}`
 	stored := []struct {
 		name string
 		net  int
 		vars map[string]string
 	}{
 		{"domain", 1, map[string]string{certificatesVariable: `{"enabled":true,"issuer":"ca","domain":"büro.lan"}`}},
+		{"secret", 2, map[string]string{gitopsVariable: `{"enabled":true,"auth":"existingSecret","existingSecret":"kubehenge-repository",` + repository + `}`}},
 	}
 	probe := clusterOf("kubehenge-k3s", "probe", 9, stored[0].vars)
 	checked := func(want bool) {
@@ -84,7 +86,7 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 	}
 	checked(true)
 
-	for _, name := range []string{"domain"} {
+	for _, name := range []string{"domain", "secret"} {
 		cluster := clusterOf("kubehenge-k3s", name, 1, nil)
 		cluster.ObjectMeta = metav1.ObjectMeta{Namespace: cluster.Namespace, Name: name}
 		err := c.Patch(ctx, cluster, client.RawPatch(types.MergePatchType, []byte(`{"spec":{"topology":{"controlPlane":{"replicas":3}}}}`)))
