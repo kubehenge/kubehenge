@@ -1196,7 +1196,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *cre
 	}
 	if req == nil {
 		req = &createRequest{}
-		if !readJSON(w, r, req) {
+		if !readObjectJSON(w, r, req) {
 			return
 		}
 	}
@@ -1657,7 +1657,7 @@ type changed struct {
 // request is answered as such. It tells whether write succeeded. Otherwise the request is answered.
 func (s *Server) writeChange(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, write func(context.Context, *changed) error) (*changed, bool) {
 	var req changeRequest
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return nil, false
 	}
 	var ch *changed

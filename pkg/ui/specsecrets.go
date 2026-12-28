@@ -63,7 +63,7 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	var in specUpload
-	if !readJSON(w, r, &in) {
+	if !readObjectJSON(w, r, &in) {
 		return
 	}
 	plan, ok := s.planSpec(w, r, u, &in)
@@ -161,7 +161,7 @@ func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u
 
 		Earlier bool `json:"earlier"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readObjectJSON(w, r, &in) {
 		return
 	}
 	spec, secrets, ok := readSpec(w, in.Spec)

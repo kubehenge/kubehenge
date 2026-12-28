@@ -645,7 +645,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		Passphrase string             `json:"passphrase"`
 		TargetKeys setupKeys          `json:"targetKeys"`
 	}
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return
 	}
 	_, placed, ok := s.setupChecks(w, r, u, &req.Settings, req.TargetKeys)
