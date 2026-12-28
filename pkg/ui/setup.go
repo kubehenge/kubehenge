@@ -69,6 +69,8 @@ type setupView struct {
 	Blocked  map[string]block    `json:"blocked,omitempty"`
 	Job      *appliance.JobView  `json:"job,omitempty"`
 	Settings *appliance.Settings `json:"settings,omitempty"`
+	// EtcdRestoreOff tells that the last apply left restores off, which the settings do not choose.
+	EtcdRestoreOff bool `json:"etcdRestoreOff,omitempty"`
 	// EtcdRestoreLeftOff tells that this user's apply would leave etcd restores off.
 	EtcdRestoreLeftOff bool `json:"etcdRestoreLeftOff,omitempty"`
 	// SettingsStamp names the saved settings, for a save to say which ones it was made from.
@@ -188,6 +190,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	}
 	s.leaveEtcdRestoreOff(&run, privs)
 	v.EtcdRestoreLeftOff = run.EtcdRestoreLeftOff()
+	v.EtcdRestoreOff = a.EtcdRestoreOff()
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()

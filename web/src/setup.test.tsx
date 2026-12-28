@@ -2373,6 +2373,27 @@ describe("setup", () => {
     expect(reads(calls, "GET /api/setup")).toBe(idle + 2);
   });
 
+  it.each([
+    [{ etcdRestoreOff: true }, "By hand, on with the next apply"],
+    [{ etcdRestoreLeftOff: true }, "By hand, needs VM.GuestAgent.Unrestricted on /"],
+  ])("says that etcd restores do not run: %o", async (flags, shown) => {
+    window.history.replaceState(null, "", "/administration/management");
+    const saved = {
+      nodes: ["pve1"],
+      nodeAddresses: ["192.0.2.11/24"],
+      workloadDatastores: ["local-lvm"],
+      workloadBridges: ["vmbr0"],
+      dnsServers: ["192.0.2.1"],
+    };
+    fakeServer({
+      ...administrator,
+      ...administration,
+      "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings: saved, ...flags } },
+    });
+    render(<App />);
+    await expect(screen.findByText(shown)).resolves.toBeInTheDocument();
+  });
+
   it("shows the management cluster's settings and applies them again with the passphrase alone", async () => {
     window.history.replaceState(null, "", "/administration/management");
     const saved = {

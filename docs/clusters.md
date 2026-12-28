@@ -1966,7 +1966,7 @@ A restore:
 
 #### Restore run by Kubehenge
 
-Unless an administrator switched off [etcd restores](install-settings.md#etcd-restores), **Restore…** asks for the cluster's name. Kubehenge then runs these steps itself through the control-plane VMs' guest agents. The section shows which step it is at.
+Unless [etcd restores](install-settings.md#etcd-restores) are switched off, or were left off for want of `VM.GuestAgent.Unrestricted`, **Restore…** asks for the cluster's name. Kubehenge then runs these steps itself through the control-plane VMs' guest agents. The section shows which step it is at.
 
 Before Kubehenge stops anything, it takes a snapshot of etcd as it is into the same target. It names that snapshot in the restore's status, so that a restore from the wrong snapshot can be undone with another. A cluster whose etcd does not answer is restored without one. The status says why.
 

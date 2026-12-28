@@ -35,14 +35,14 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
-				saved, raw, err := savedSettings(ctx, s)
+				saved, view, err := readSetup(ctx, s)
 				if err != nil {
 					return err
 				}
 				if o.output != "" {
-					return printAnswer(cmd, raw, o.output)
+					return printAnswer(cmd, view.Settings, o.output)
 				}
-				return printSettings(cmd, saved)
+				return printSettings(cmd, saved, view)
 			})
 		},
 	}
@@ -52,7 +52,7 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 }
 
 // printSettings lists the settings in the interface's groups, under its labels.
-func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
+func printSettings(cmd *cobra.Command, s *appliance.Settings, view setupView) error {
 	list := func(v []string, none string) string {
 		if len(v) == 0 {
 			return none
@@ -105,7 +105,7 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 		}},
 		{"Services", [][2]string{
 			{"Proxmox VE HA", on(s.ProxmoxHA)},
-			{"etcd restores", onByDefault(s.EtcdRestore)},
+			{"etcd restores", restoresSummary(s, view)},
 			{"Headlamp sign-in", onByDefault(s.HeadlampSignIn)},
 			{"Headlamp actions", onByDefault(s.HeadlampActions)},
 			{"HA rule placements", on(s.OfferHARules)},
@@ -136,6 +136,19 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings) error {
 	return nil
 }
 
+// restoresSummary says whether etcd restores run, and why not where the settings do not choose.
+func restoresSummary(s *appliance.Settings, view setupView) string {
+	switch {
+	case view.EtcdRestoreLeftOff:
+		return "Off, needs VM.GuestAgent.Unrestricted on /"
+	case view.EtcdRestoreOff:
+		return "Off, on with the next apply"
+	case s.RestoresEtcd():
+		return "On"
+	}
+	return "Off"
+}
+
 func vmIDRangeSummary(r *provisioner.VMIDRange) string {
 	if r == nil {
 		return orNone("")
@@ -162,6 +175,10 @@ type setupView struct {
 	Allowed      bool            `json:"allowed"`
 	Settings     json.RawMessage `json:"settings"`
 	BusyClusters []string        `json:"busyClusters"`
+	// EtcdRestoreOff tells that restores do not run although the settings do not switch them off,
+	// and EtcdRestoreLeftOff that the user's apply would not switch them on.
+	EtcdRestoreOff     bool `json:"etcdRestoreOff"`
+	EtcdRestoreLeftOff bool `json:"etcdRestoreLeftOff"`
 }
 
 // readSetup reads the saved settings and the rest of the setup page, such as the clusters busy now.

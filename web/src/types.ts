@@ -1540,6 +1540,7 @@ export interface SetupStatus {
   settings?: ManagementSettings;
   /** Names the saved settings, which a save sends back so another's change is not undone unseen. */
   settingsStamp?: string;
+  etcdRestoreOff?: boolean;
   etcdRestoreLeftOff?: boolean;
   /** Whether a Proxmox VE backup job includes the appliance. Absent when not known. */
   backup?: boolean;

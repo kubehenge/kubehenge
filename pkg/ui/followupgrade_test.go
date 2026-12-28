@@ -413,6 +413,9 @@ func TestManagementUpgradeLeavesEtcdRestoreOffWithoutTheRight(t *testing.T) {
 			if got := a.LastApplied(); got.EtcdRestore == nil || *got.EtcdRestore || a.SavedSettings().EtcdRestore != nil {
 				t.Errorf("applied %+v, saved %+v", got, a.SavedSettings())
 			}
+			if rec := b.do("GET", "/api/setup", ""); !strings.Contains(rec.Body.String(), `"etcdRestoreOff":true`) {
+				t.Errorf("not told that restores are off: %s", rec.Body)
+			}
 		})
 	}
 }

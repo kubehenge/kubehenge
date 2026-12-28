@@ -42,6 +42,17 @@ func (a *Appliance) keepEtcdRestoreOff(s *Settings) {
 	}
 }
 
+// EtcdRestoreOff tells whether the last apply left restores off in settings that do not choose them.
+func (a *Appliance) EtcdRestoreOff() bool {
+	saved := a.SavedSettings()
+	if saved == nil {
+		return false
+	}
+	run := *saved
+	a.keepEtcdRestoreOff(&run)
+	return run.EtcdRestoreLeftOff()
+}
+
 // RunsEtcdRestore tells whether the management cluster restores etcd through the guest agent. A
 // record from before says nothing, and settings saved then name restores only when they are on.
 func (a *Appliance) RunsEtcdRestore() bool {

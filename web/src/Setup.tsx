@@ -1581,7 +1581,11 @@ const reviewed = (f: SetupForm): ManagementSettings =>
   f.restoreLeftOff ? { ...settings(f), etcdRestore: false } : settings(f);
 
 /** summaryGroups are the saved settings under the setup form's own groups, each setting shown. */
-function summaryGroups(s: ManagementSettings, applied: string | undefined): [string, [string, ReactNode][]][] {
+function summaryGroups(
+  s: ManagementSettings,
+  applied: string | undefined,
+  restores?: string,
+): [string, [string, ReactNode][]][] {
   // The groups of the setup form, so that a saved setting is found where it is changed.
   const groups: [string, [string, ReactNode][]][] = [
     ["Placement", placementRows(s)],
@@ -1623,7 +1627,7 @@ function summaryGroups(s: ManagementSettings, applied: string | undefined): [str
             ? s.backupTargets.map((t) => targetSummary(t)).join(", ")
             : "None",
         ],
-        ["etcd restores", s.etcdRestore === false ? "By hand" : "Guest agent"],
+        ["etcd restores", restores ?? (s.etcdRestore === false ? "By hand" : "Guest agent")],
       ],
     ],
   ];
@@ -1839,6 +1843,14 @@ function ReviewSettings({
   );
 }
 
+// restoresOff says why etcd restores do not run although the settings do not switch them off.
+function restoresOff(status: SetupStatus): string | undefined {
+  if (status.etcdRestoreLeftOff === true) {
+    return "By hand, needs VM.GuestAgent.Unrestricted on /";
+  }
+  return status.etcdRestoreOff === true ? "By hand, on with the next apply" : undefined;
+}
+
 function ManagedSummary({
   status,
   settings: s,
@@ -1853,7 +1865,7 @@ function ManagedSummary({
   const [applying, setApplying] = useState(false);
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
-  const groups = summaryGroups(status.etcdRestoreLeftOff === true ? { ...s, etcdRestore: false } : s, undefined);
+  const groups = summaryGroups(s, undefined, restoresOff(status));
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
   const nodeWhy = cut.length === 0 ? undefined : silentNodes(cut);
   const againWhy = applyWhy ?? nodeWhy;
