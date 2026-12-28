@@ -200,6 +200,15 @@ function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefine
       remedy: "Check the backup target under Backups.",
     });
   }
+  if (h.specsUnstored !== undefined) {
+    found.push({
+      key: "specs",
+      severity: "error",
+      title: `Specs not stored: ${h.specsUnstored.clusters.join(", ")}`,
+      detail: h.specsUnstored.reason,
+      remedy: "Check the backup target under Backups.",
+    });
+  }
   const unowned = h.unowned?.vms ?? [];
   if (unowned.length > 0) {
     found.push({

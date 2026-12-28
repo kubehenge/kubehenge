@@ -164,7 +164,7 @@ Any other line of a component that Kubehenge only installs is reported and fails
 
 `KUBEHENGE_E2E_LOG_SCAN` is `fail` by default and in `e2e-try.yml`, except in pull requests. There it is `warn`, so what would fail goes to the job log and summary while the lane goes on. The whole scan is uploaded as `e2e-log-scan-<lane>`. `make rescan RUN=<run id>` matches a run's saved scans against the current allow-list. `test/unit/log-scan.sh` tests it.
 
-The appliance upgrade test also creates an RKE2 cluster on the published release, upgrades the appliance, grows the cluster by a worker, and runs the checks. The website build asserts that `releases/index.json` verifies with the release key and names the newest release.
+The appliance upgrade test also creates an RKE2 cluster on the published release, upgrades the appliance, grows the cluster by a worker, and runs the checks. After the management cluster's upgrade, it waits until the cluster's machines have held settled for two minutes. The control plane's machines and the worker's may each be replaced or kept. The website build asserts that `releases/index.json` verifies with the release key and names the newest release.
 
 ### The management grow test
 
