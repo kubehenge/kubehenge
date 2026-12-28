@@ -163,8 +163,8 @@ The appliance upgrade test also creates an RKE2 cluster on the published release
 
 `make e2e-management-grow` takes these steps, in the nightly run only. Each node has 3584 MiB (`TF_VAR_node_memory_mb`), so three nodes are its peak, 3 x 3584 = 10752 MiB.
 
-1. Apply the management cluster with one node address. One node is Ready with one etcd member (talosctl's `get etcdmembers`), and the API answers on the cluster's address. Record the node's VM ID, SMBIOS UUID and MAC addresses, and the Proxmox VE inventory from before the apply.
-2. Apply again with three node addresses. Three nodes are Ready with three etcd members, the API answers on the cluster's address, and the first node's VM keeps its ID, UUID and MAC addresses. A management cluster does not shrink, so there is no step back.
+1. Apply the management cluster with one node address. One node is Ready with one etcd member (talosctl's `get etcdmembers`), and the API answers on the cluster's address. Record the node's VM ID, SMBIOS UUID and MAC addresses, and the Proxmox VE inventory from before the apply. Then set the firewall flag on the node's network card by hand.
+2. Apply again with three node addresses. Three nodes are Ready with three etcd members, the API answers on the cluster's address, and the first node's VM keeps its ID, UUID and MAC addresses. Its card keeps the firewall flag, and the node has not restarted. A management cluster does not shrink, so there is no step back.
 3. Destroy the management cluster. Proxmox VE's inventory is the one from the start.
 
 ### Memory and CPU figures
@@ -299,6 +299,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - A snapshot the server takes itself is found in the cluster's `<distribution>-etcd` folder.
    - Switching it off with the snapshots removes the Secret and replaces the control planes again.
 6. Scale workers to two and back.
+   - First, add a registry mirror to the running cluster. It replaces every node, and a new pod pulls its image through it. Behind a proxy a proxy exception is added with it, which every node but Talos's then holds. The add-on part that runs behind a proxy does this too.
    - On the k3s run it goes through the interface with `kubehenge cluster`, signed in with a Proxmox VE API token. It lists the cluster, fetches its kubeconfig and scales the pool to two.
    - A worker is cordoned and uncordoned, rebooted and still the same machine, replaced and deleted with its pool one smaller.
    - Nothing may restart meanwhile, the control planes' distribution service included. The rebooted worker is the one replaced, which takes its restarts with it.
@@ -317,7 +318,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 
 - `lifecycle` (the `kubeadm`, `rke2`, `k3s` and `talos` tests) sizes the nodes at the least the class allows with the add-ons a cluster starts with, the load balancer and Rancher's agent. It switches on no other add-on.
 - `etcd` (`rke2-etcd`, `k3s-etcd`) is the first half of RKE2's and k3s's `lifecycle`: the snapshot, restore and own upload.
-- `machines` (`rke2-machines`, `k3s-machines`) is the second: the load balancer off, scaling, the upgrade and the paused, expiring and dead workers, and a worker the management cluster forgot (its object deleted while the VM runs), whose address a new machine is refused until the VM is destroyed.
+- `machines` (`rke2-machines`, `k3s-machines`) is the second: the load balancer off, the added registry mirror, scaling, the upgrade and the paused, expiring and dead workers, and a worker the management cluster forgot (its object deleted while the VM runs), whose address a new machine is refused until the VM is destroyed.
 
 ##### The add-on parts
 
@@ -326,7 +327,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
 - kubeadm's and Talos's control planes grow more with those four, more still on a CNI other than the class's default. There `addons-b` has Kyverno and backups while `addons-c` has Istio and GitOps.
 - RKE2's least worker of 4 GiB leaves its control plane the least room. There `addons-b` has Kyverno, `addons-c` Istio and backups, `addons-d` GitOps.
 
-The add-on parts leave out the steps that replace a machine. Those are RKE2's and k3s's own upload, the load balancer off, scaling, the upgrade and the dead worker. Every part but `machines` runs the etcd snapshot and restore. Every part checks SELinux at its end and on Talos runs the upgrade in place.
+The add-on parts leave out the steps that replace a machine. Those are RKE2's and k3s's own upload, the load balancer off, scaling, the upgrade and the dead worker. The part behind a proxy still adds the registry mirror and proxy exception, which replaces its machines. Every part but `machines` runs the etcd snapshot and restore. Every part checks SELinux at its end and on Talos runs the upgrade in place.
 
 ## Demo mode
 

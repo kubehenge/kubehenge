@@ -21,8 +21,8 @@
 # newer Talos release with every add-on on, switch backups, certificates and GitOps off, take an
 # etcd snapshot into the same store, read it back and restore etcd from it through the guest agent
 # (on Talos through the Talos API), on RKE2 and k3s have the servers upload a snapshot of their
-# own there and switch that off, switch the load balancer off, scale its workers up and down,
-# upgrade it by one minor version (for RKE2 and k3s with the first new server's join refused at
+# own there and switch that off, switch the load balancer off, add a registry mirror,
+# scale its workers up and down, upgrade it by one minor version (for RKE2 and k3s with the first new server's join refused at
 # first), replace a node that dies, delete it, and check that nothing of it is left on Proxmox VE.
 #
 #   test/e2e/workload-cluster.sh <ClusterClass> <version> <upgrade version>
@@ -4147,6 +4147,64 @@ if [ -n "${addons}" ]; then
     fi
 fi
 
+behind_proxy=false
+case ${KUBEHENGE_E2E_EGRESS:-} in proxy*) behind_proxy=true ;; *) ;; esac
+# change_site_settings: adds a registry mirror to the running cluster, and behind a proxy an
+# exception to it, as a user does. Every node is replaced, and a pod pulls through the new mirror.
+change_site_settings() {
+    [ -n "${KUBEHENGE_E2E_REGISTRY:-}" ] || return 0
+    step "a registry mirror added to the running cluster"
+    # The CSI proxy's image, which the registry holds, asked for under a host that does not exist.
+    mirrored=$(wl -n kube-system get pods -o json |
+        jq -r '[.items[].spec.initContainers[]? | select(.name == "kubehenge-csi-proxy") | .image][0] // empty | sub("^[^/]*"; "mirror.e2e.invalid")')
+    [ -n "${mirrored}" ] || fail "no kubehenge-csi-proxy image to pull through the mirror"
+    site_machines() { kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o json; }
+    site_before=$(site_machines | jq -r '[.items[].metadata.name] | join(" ")')
+    site_count=$(printf '%s' "${site_before}" | wc -w)
+    # Paused, so that both settings roll the nodes once.
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p '{"spec":{"paused":true}}'
+    set_variable registryMirrors "$(jq -cn --arg e "http://${KUBEHENGE_E2E_REGISTRY}" \
+        '[{registry: "ghcr.io", endpoints: [$e]}, {registry: "mirror.e2e.invalid", endpoints: [$e]}]')"
+    if [ "${behind_proxy}" = true ]; then
+        set_variable egressProxy '{"noProxy":["added.e2e.invalid"]}'
+    fi
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p '{"spec":{"paused":false}}'
+    site_replaced() {
+        # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
+        machines=$(site_machines) || return 1
+        printf '%s' "${machines}" | jq -e --arg old " ${site_before} " --argjson n "${site_count}" '(.items | length) == $n and
+            all(.items[]; .metadata.name as $m | .metadata.deletionTimestamp == null and .status.phase == "Running" and
+                ($old | contains(" " + $m + " ") | not))' > /dev/null
+    }
+    until_true 2700 "every machine replaced for the new mirror" site_replaced
+    if [ "${distribution}" = talos ]; then
+        until_true 2700 "every node on Talos ${talos_to}" talos_upgraded
+    fi
+    kubectl -n "${ns}" wait --for=condition=RollingOut=False "cluster/${name}" --timeout=20m
+    kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
+    site_ready() {
+        wl get nodes -o json | jq -e --argjson n "${site_count}" '(.items | length) == $n and
+            all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' > /dev/null
+    }
+    until_true 900 "every new node ready" site_ready
+    new_namespace wl e2e-mirror
+    wl -n e2e-mirror run pulled --image="${mirrored}" --restart=Never --override-type=strategic \
+        --overrides='{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"pulled","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+    image_pulled() {
+        wl -n e2e-mirror get pod pulled -o json | jq -e '(.status.containerStatuses[0].imageID // "") != ""' > /dev/null
+    }
+    until_true 300 "a new pod's image pulled through the new mirror" image_pulled
+    wl delete namespace e2e-mirror --wait=false
+    # Talos's nodes have no guest agent shell to look with.
+    if [ "${behind_proxy}" = true ] && [ "${distribution}" != talos ]; then
+        for site_machine in $(site_machines | jq -r '.items[].metadata.name'); do
+            # shellcheck disable=SC2310 # a failed command is what the test fails on.
+            on_machines "${site_machine}" 'grep -rqs added.e2e.invalid /etc' ||
+                fail "${site_machine} lacks the new proxy exception"
+        done
+    fi
+}
+
 if [ "${replaces_machines}" = true ]; then
     step "the load balancer switched off"
     servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
@@ -4180,6 +4238,8 @@ if [ "${replaces_machines}" = true ]; then
         until_true 600 "servicelb answers for the Service on a node's address" on_node
     fi
     wl delete namespace e2e-lb --wait --timeout=5m
+
+    change_site_settings
 
     # A worker being removed still holds its VM's memory, so the count includes Machines being deleted:
     # the next step's second control plane must not boot beside it.
@@ -4673,6 +4733,11 @@ EOF
     pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1" > /dev/null
     wl delete node "${worker}" --ignore-not-found > /dev/null
     until_true 120 "the hold on ${forgotten} gone" sh -c "! kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name | grep -q ."
+fi
+
+# The one workload lane behind a proxy runs an add-on part, which replaces no machine otherwise.
+if [ "${replaces_machines}" = false ] && [ "${behind_proxy}" = true ]; then
+    change_site_settings
 fi
 
 step "the logs and events of both clusters hold nothing a healthy run does not"
