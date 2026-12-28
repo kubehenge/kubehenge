@@ -78,18 +78,6 @@ func (p *TemplateVersions) Start(ctx context.Context) error {
 	}
 }
 
-// PublishOffered records at once the templates the interface offers new clusters (the kubeadm
-// versions, the node OSes of RKE2 and k3s, the Talos releases), so a template just built is offered
-// without waiting for the next look. It is made for a caller with its own Proxmox VE session and
-// leaves the rest of a look to the controller.
-func (p *TemplateVersions) PublishOffered(ctx context.Context) error {
-	seen, err := listPoolTemplates(ctx, p.Proxmox)
-	if err != nil {
-		return err
-	}
-	return p.offer(ctx, &seen)
-}
-
 func (p *TemplateVersions) offer(ctx context.Context, seen *poolTemplates) error {
 	kubeadm, err := encodeKubeadmVersions(seen.kubeadm)
 	if err != nil {
