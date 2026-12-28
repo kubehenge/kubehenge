@@ -112,14 +112,14 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 
 1. Install the appliance from a release archive with `appliance/install.sh`, on a certificate the Proxmox VE cluster's CA signed for its address.
 2. Sign in with Proxmox VE users. A wrong password and a user without privileges are refused.
-3. Set the management cluster up from the interface. A second setup and an upgrade from the shell are refused while it runs.
+3. In the plain lane, start a setup and cancel it with `kubehenge appliance cancel` once it has made something on Proxmox VE. Set the management cluster up from the interface, which carries on from there. A second setup and an upgrade from the shell are refused while it runs.
 4. Offer placement by an HA rule to a cluster creator without `Sys.Audit` on `/`, who sees only the rule's name and nodes. An administrator reads it in full.
 5. Create a ConfigMap with the management cluster's admin kubeconfig. With the settings' `apiAuditLog`, Activity lists the creation with its user and the kubeconfig's download with the administrator.
 6. Reach the shared Headlamp behind the interface's sign-in.
    - With the settings' `headlampActions` it offers the Helm app catalog and the Prometheus charts it ships.
    - It refuses a chart from a path on the appliance, a Helm repository over HTTP and a port forward.
 7. Log out of a cluster in it as its frontend does, which clears the token cookie, then open the cluster again from the interface's link. The logout is refused to those who do not see the cluster and to a request from another origin or none.
-8. Back the management cluster's etcd up into an S3 store served on the node, refused to a user without privileges and, once a passphrase is required, to a wrong one. A scheduled snapshot and one asked for are stored encrypted and listed. The spec of a paused cluster is written there with its Secrets sealed. It reads as the interface's download does and gives a deleted Secret back.
+8. Back the management cluster's etcd up into an S3 store served on the node, refused to a user without privileges and, once a passphrase is required, to a wrong one. A scheduled snapshot and one asked for are stored encrypted and listed. In the plain lane, a refused interface token is replaced with `kubehenge appliance reconnect`, which refuses a wrong passphrase. The spec of a paused cluster is written there with its Secrets sealed. It reads as the interface's download does and gives a deleted Secret back.
 9. Restore the newer snapshot from the appliance's shell with `kubehenge appliance`, which refuses a wrong passphrase as the interface does. A Secret made since is gone and the ClusterClasses are there.
 10. Show the backups, list and take a snapshot and show the upgrades with `kubehenge appliance`. A user without privileges is refused in the interface's words.
 11. Switch automatic upgrades of the management cluster on, refused with a wrong passphrase, which makes their Proxmox VE user. Switch them off, which removes it, then on again.
@@ -132,6 +132,7 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
     - A VM template is listed. The recovery key is rotated, and the stored spec opens with the new one only.
     - The etcd backups take another access key, are switched off and on again, and a k3s release is pinned and unpinned.
     - The state is exported. It is refused beside a management cluster and imported into the appliance emptied of it.
+    - The settings are printed, edited and applied again. An older state's apply is refused until it is taken over, and then the added namespace is offered.
 17. Remove the management cluster from the interface, refused unconfirmed or with a wrong passphrase. Its automatic upgrades' user goes with it and its etcd backups are switched off.
 18. Remove the appliance and check that Proxmox VE is left exactly as it was.
 
