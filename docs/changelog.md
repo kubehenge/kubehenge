@@ -77,6 +77,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Proxmox VE:** boot logs and the duplicate address check work with `qemu-server` older than 9.1.5. A snapshot holder VM on a node that is down is found, not made twice.
 - **Installing:** the installer shows why a container ID or `--proxmox-ca` file is refused.
 - **Reinstalling:** the installer no longer calls the address of an appliance deleted moments ago in use.
+- **Upgrading by hand:** Administration no longer reports `install.sh --upgrade` as cut off when an automatic upgrade falls due while it runs.
 - **Installing:** a cancelled or cut-off setup no longer stops the next one with roles or names that already exist. A cancel now waits while Proxmox VE users and roles are made.
 - **Interface:** **Ready for reboot** names every cluster a node would stop, a missing privilege says what to grant, backup times use the site's zone and more pages fit a phone.
 
