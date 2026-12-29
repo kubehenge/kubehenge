@@ -30,6 +30,8 @@ extend-ignore-re = [
   "\\(Unauthorized\\)|\\*Unauthorized\\*",
   # OpenID Connect's discovery field and Prometheus' ServiceMonitor field.
   "authorization_endpoint",
+  # Prometheus' template function.
+  "\\$value \\| humanize",
   # OAuth's and MCP's names, as their specifications spell them.
   "authorization_(code|servers|response_iss_parameter_supported)",
   "oauth-authorization-server",
