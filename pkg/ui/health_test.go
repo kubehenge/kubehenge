@@ -389,7 +389,7 @@ func TestHealthShowsTheAlertsThatFire(t *testing.T) {
 		{"labels":{"alertname":"KubePodCrashLooping","severity":"warning","namespace":"web","pod":"api","container":"api"},"annotations":{"summary":"Pod is crash looping.","description":"Pod web/api (api) is in waiting state (reason: \"CrashLoopBackOff\") on cluster ."},"startsAt":"` + at(20*time.Minute) + `"},
 		{"labels":{"alertname":"TargetDown","severity":"warning","namespace":"kube-system"},"annotations":{"summary":"One or more targets are unreachable."},"startsAt":"` + at(30*time.Minute) + `"},
 		{"labels":{"alertname":"KubeNodeNotReady","severity":"critical"},"annotations":{"summary":"Node is not ready."},"startsAt":"` + at(10*time.Minute) + `"},
-		{"labels":{"alertname":"KubeCPUOvercommit","severity":"warning"},"annotations":{"summary":"Cluster has overcommitted CPU resource requests.","description":"Cluster  has overcommitted CPU resource requests for Pods by 0.50 CPU shares and cannot tolerate node failure."},"startsAt":"` + at(time.Minute) + `"}
+		{"fingerprint":"0f1e2d3c","labels":{"alertname":"KubeCPUOvercommit","severity":"warning"},"annotations":{"summary":"Cluster has overcommitted CPU resource requests.","description":"Cluster  has overcommitted CPU resource requests for Pods by 0.50 CPU shares and cannot tolerate node failure."},"startsAt":"` + at(time.Minute) + `"}
 	]`
 	b := h.browser()
 	b.signIn("viewer@pve")
@@ -405,8 +405,10 @@ func TestHealthShowsTheAlertsThatFire(t *testing.T) {
 	if i < 0 || v.Attention[i].Section != sectionAlerts || v.Attention[i].Severity != severityWarning {
 		t.Errorf("needs attention %+v", v.Attention)
 	}
-	said := "Cluster has overcommitted CPU resource requests. Cluster has overcommitted CPU resource requests for Pods by 0.50 CPU shares and cannot tolerate node failure."
-	if !slices.ContainsFunc(v.Attention, func(a attentionView) bool { return a.What == "CPU overcommit" && a.Message == said }) {
+	said := "Cluster has overcommitted CPU resource requests.\nCluster has overcommitted CPU resource requests for Pods by 0.50 CPU shares and cannot tolerate node failure."
+	if !slices.ContainsFunc(v.Attention, func(a attentionView) bool {
+		return a.What == "CPU overcommit" && a.Message == said && a.Fingerprint == "0f1e2d3c"
+	}) {
 		t.Errorf("needs attention %+v, want the description after the summary", v.Attention)
 	}
 	if !slices.Contains(workloads.connected(), "alerts-token") {
@@ -821,11 +823,21 @@ func TestAlertTitleIsPlainWords(t *testing.T) {
 		"APIsDown":             "APIs down",
 		"TargetDown":           "Target down",
 		"Watchdog":             "Watchdog",
+		"Über Alert":           "Über alert",
+		"KubeÉtatDown":         "État down",
 		"":                     "",
 	} {
 		if got := alertTitle(name); got != want {
 			t.Errorf("alertTitle(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestAlertMessageKeepsTheMessageBesideTheSummary(t *testing.T) {
+	t.Parallel()
+	annotations := map[string]string{"summary": "Disk full", "message": "Volume data is full."}
+	if got := alertMessage(annotations, "Disk full"); got != "Disk full.\nVolume data is full." {
+		t.Errorf("alertMessage = %q", got)
 	}
 }
 
