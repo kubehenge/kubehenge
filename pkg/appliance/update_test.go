@@ -1030,3 +1030,56 @@ func TestRecoverRecordsAnInstallScriptCutOff(t *testing.T) {
 		t.Error("the record was written again")
 	}
 }
+
+func TestUpdateWhileTheInstallScriptRuns(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		req  UpdateRequest
+		held bool
+		want error
+	}{
+		"automatic":    {req: UpdateRequest{Policy: release.PolicyPatch}, held: true},
+		"to a version": {req: UpdateRequest{Version: "0.2.0"}, held: true, want: errShellRunning},
+		"cut off":      {req: UpdateRequest{Policy: release.PolicyPatch}, want: errShellCutOff},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			u, restarts := newUpdater(t, newReleaseServer(t))
+			if err := os.MkdirAll(u.aside(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(u.aside(), shellPendingFile), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if c.held {
+				unlock, err := LockJobs(u.ApplianceDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer unlock()
+			}
+			before := UpdateStatus{State: StateSucceeded, From: "0.0.9", To: u.Current}
+			u.write(&before)
+			if err := u.Spool.Request(c.req); err != nil {
+				t.Fatal(err)
+			}
+			if err := u.Run(context.Background()); !errors.Is(err, c.want) || *restarts != 0 {
+				t.Fatalf("Run = %v, restarts %d, want %v", err, *restarts, c.want)
+			}
+			if u.Spool.Pending() {
+				t.Error("the request is still there")
+			}
+			st := u.Spool.Status()
+			switch {
+			case st == nil:
+				t.Fatal("no status")
+			case c.want == nil:
+				if *st != before {
+					t.Errorf("status = %+v, want it left as %+v", st, before)
+				}
+			case st.State != StateFailed || st.Error != c.want.Error():
+				t.Errorf("status = %+v, want failed with %q", st, c.want)
+			}
+		})
+	}
+}
