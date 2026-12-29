@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -637,31 +636,4 @@ func TestTemplateWorkWaitsForTheManagementClusterToAnswer(t *testing.T) {
 	a.signIn("admin@pve")
 	expect(t, a.do("POST", "/api/template-builds", `{"distribution":"k3s"}`), http.StatusConflict)
 	expect(t, a.do("POST", "/api/templates/9004/rollout", ""), http.StatusConflict)
-}
-
-func TestTemplateBuildSucceedsWhenOfferingItFails(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	withTemplates(t, h)
-	h.server.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) {
-		return 9010, nil
-	}
-	var mu sync.Mutex
-	offers := 0
-	h.server.OfferTemplates = func(context.Context, client.Client, *pve.Ticket) error {
-		mu.Lock()
-		defer mu.Unlock()
-		offers++
-		return errors.New("the API said no")
-	}
-	a := h.browser()
-	a.signIn("admin@pve")
-	body := `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","nodeOS":"rocky-10","node":"pve1","storage":"ceph","importStorage":"local"}`
-	expect(t, a.do("POST", "/api/templates", body), http.StatusAccepted)
-	job := templateBuildEnded(h.server.Appliance)
-	mu.Lock()
-	defer mu.Unlock()
-	if job.State != "succeeded" || offers != 1 {
-		t.Fatalf("job %+v after %d offers", job, offers)
-	}
 }

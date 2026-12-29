@@ -41,7 +41,7 @@ func (a *Appliance) StoreClusterSpec(ctx context.Context, namespace, name string
 	if err != nil {
 		return fmt.Errorf("sealing the spec of %s/%s: %w", namespace, name, err)
 	}
-	if _, err := b.store.Put(ctx, provisioner.ClusterSpecKey(b.target.Prefix, namespace, name), bytes.NewReader(spec), map[string]string{"content-type": "application/yaml"}); err != nil {
+	if _, err := b.store.Put(ctx, provisioner.ClusterSpecKey(b.target.Prefix, namespace, name), bytes.NewReader(spec), nil); err != nil {
 		return fmt.Errorf("storing the spec of %s/%s in target %s: %w", namespace, name, b.target.Name, err)
 	}
 	return nil
@@ -274,7 +274,7 @@ func (a *Appliance) resealStored(ctx context.Context, store provisioner.ObjectSt
 	if err != nil {
 		return err
 	}
-	if _, err = store.Put(ctx, key, bytes.NewReader(sealed), map[string]string{"content-type": "application/yaml"}); err != nil {
+	if _, err = store.Put(ctx, key, bytes.NewReader(sealed), nil); err != nil {
 		return fmt.Errorf("writing it: %w", err)
 	}
 	back, err := readStored(ctx, store, key)

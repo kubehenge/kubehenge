@@ -373,7 +373,10 @@ resource "helm_release" "cluster_api_operator" {
   timeout          = 900
 
   values = [yamlencode(merge({
-    image             = { manager = { tag = local.capi_operator.image } }
+    image = { manager = { tag = local.capi_operator.image } }
+    # A CPU limit throttles the manager until its liveness probe restarts it on a loaded node. Helm
+    # drops the chart's value for a null.
+    resources         = { manager = { limits = { cpu = null } } }
     watchConfigSecret = true
     # The providers chart stores each provider's manifests in a ConfigMap only after Helm has changed
     # the provider, so the operator's first tries find none and back off. Without this watch it looks
@@ -414,7 +417,8 @@ resource "helm_release" "cluster_api_providers" {
   replace     = true
   max_history = 10
   wait        = true
-  timeout     = 900
+  # Past the deadline of each of the chart's hook Jobs, so that a Job fails with its own words.
+  timeout = 2700
 
   values = [yamlencode(merge({
     chartDigest = local.chart_digests.cluster_api_providers

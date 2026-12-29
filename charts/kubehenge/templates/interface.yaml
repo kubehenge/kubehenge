@@ -102,7 +102,7 @@ rules:
     resources: [machinedeployments, machinehealthchecks]
     verbs: [get, list]
   - apiGroups: [controlplane.cluster.x-k8s.io]
-    resources: [kubeadmcontrolplanes, rke2controlplanes, kthreescontrolplanes]
+    resources: [kubeadmcontrolplanes, rke2controlplanes, kthreescontrolplanes, taloscontrolplanes]
     verbs: [get]
   - apiGroups: [addons.cluster.x-k8s.io]
     resources: [helmreleaseproxies]
@@ -123,7 +123,7 @@ rules:
     verbs: [list]
   - apiGroups: [apps]
     resources: [deployments]
-    verbs: [list]
+    verbs: [get, list]
   # What the management cluster's support bundle holds beyond the above: the pods and Jobs that
   # failed and the providers that are not ready, never a Secret.
   - apiGroups: [""]
@@ -475,12 +475,11 @@ spec:
   validationActions: [Deny]
 {{- /*
 RBAC cannot narrow a patch to one annotation, so this policy holds the interface's changes to
-Machines to two of Cluster API's marks: remediation, which a cluster's health check acts on as on a
-node that stays not ready, and deletion, which picks the machine a shrinking pool deletes first.
-Setting them or taking them back, and nothing else of the Machine.
+Machines to four marks, set or taken back: Cluster API's remediation and deletion marks, a silence,
+and the request to forget a machine, whose last refusal it may only take away.
 */}}
-{{- $marks := "['cluster.x-k8s.io/remediate-machine', 'cluster.x-k8s.io/delete-machine']" }}
-{{- $outside := "the interface changes nothing of a Machine but the cluster.x-k8s.io/remediate-machine and cluster.x-k8s.io/delete-machine annotations" }}
+{{- $marks := "['cluster.x-k8s.io/remediate-machine', 'cluster.x-k8s.io/delete-machine', 'kubehenge.dev/silence', 'kubehenge.dev/forget-machine']" }}
+{{- $outside := "the interface changes nothing of a Machine but the cluster.x-k8s.io/remediate-machine, cluster.x-k8s.io/delete-machine, kubehenge.dev/silence and kubehenge.dev/forget-machine annotations" }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -512,6 +511,7 @@ spec:
         || (has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations
         && oldObject.metadata.annotations[k] == object.metadata.annotations[k])))
         && (!has(oldObject.metadata.annotations) || oldObject.metadata.annotations.all(k, k in {{ $marks }}
+        || k == 'kubehenge.dev/forget-refused'
         || (has(object.metadata.annotations) && k in object.metadata.annotations)))
       message: {{ $outside }}
 ---

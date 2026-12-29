@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -342,6 +343,17 @@ func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 		t.Fatalf("job = %+v", j)
 	}
 
+	plan = fmt.Sprintf(`{"resource_changes":[{"address":%q,"change":{"actions":["create"],"after":{"name":"kubehenge-cp-1"}}}]}`, nodeVMAddress+"[1]")
+	if err := os.WriteFile(filepath.Join(a.Dir, "plan.json"), []byte(plan), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ApplyUnattended(func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "failed" || !strings.Contains(j.Error, "node VM kubehenge-cp-1, which only an administrator can do") {
+		t.Fatalf("job = %+v", j)
+	}
+
 	if err := a.KeepUnattended(Unattended{Token: upgraderAPI}); err != nil {
 		t.Fatal(err)
 	}
@@ -357,6 +369,25 @@ func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 	}
 	if got := a.UnattendedOn(); got == nil || !got.Narrow {
 		t.Fatalf("after moving to the narrow roles, UnattendedOn = %+v", got)
+	}
+}
+
+func TestRefuseNewNodeVMs(t *testing.T) {
+	t.Parallel()
+	node := nodeVMAddress + "[1]"
+	for actions, want := range map[string]bool{
+		`["create"]`:          true,
+		`["delete","create"]`: true,
+		`["create","delete"]`: true,
+		`["update"]`:          false,
+		`["delete"]`:          false,
+		`["no-op"]`:           false,
+	} {
+		plan := fmt.Sprintf(`{"resource_changes":[{"address":%q,"change":{"actions":%s,"after":{"name":"kubehenge-cp-1"}}},{"address":"module.management.proxmox_download_file.talos","change":{"actions":["create"],"after":{}}}]}`, node, actions)
+		err := refuseNewNodeVMs([]byte(plan))
+		if (err != nil) != want || (want && !strings.Contains(err.Error(), "node VM kubehenge-cp-1, ")) {
+			t.Errorf("refuseNewNodeVMs(%s) = %v", actions, err)
+		}
 	}
 }
 

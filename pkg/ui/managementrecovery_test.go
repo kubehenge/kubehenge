@@ -48,7 +48,10 @@ func managementWithTarget(t *testing.T, h *harness) (*appliance.Appliance, *mana
 	a.Talos = talos
 	a.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) { return store, nil }
 	saved := a.SavedSettings()
-	saved.BackupTargets = []appliance.BackupTarget{{Name: "minio", Endpoint: "https://minio.lab.internal", Bucket: "backups"}}
+	saved.BackupTargets = []appliance.BackupTarget{
+		{Name: "minio", Endpoint: "https://minio.lab.internal", Bucket: "backups"},
+		{Name: "second", Endpoint: "https://second.lab.internal", Bucket: "backups"},
+	}
 	raw, err := json.Marshal(saved)
 	if err != nil {
 		t.Fatal(err)
@@ -336,6 +339,65 @@ func TestRecoverFromOwnBackupsOverTheInterface(t *testing.T) {
 	}
 }
 
+func TestClusterSpecIsStoredInANewTargetAtOnce(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, _, store := managementWithTarget(t, h)
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("POST", "/api/clusters", createBody), http.StatusCreated)
+	setUpBackups(t, admin)
+	stored := map[string]string{}
+	h.server.storeSpecsOnce(t.Context(), stored)
+	expect(t, admin.do("PUT", "/api/appliance/etcd-backups", `{"target":"second","everyHours":6,"keep":3,"accessKeyID":"AKID","secretAccessKey":"secret"}`), http.StatusOK)
+	delete(store.data, "clusters/default.web/cluster.yaml")
+	h.server.storeSpecsOnce(t.Context(), stored)
+	if len(store.data["clusters/default.web/cluster.yaml"]) == 0 {
+		t.Fatal("the spec did not reach the new target")
+	}
+}
+
+func TestClusterSpecIsStoredAgainAfterTheBackupsOrTheTargetChange(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a, _, store := managementWithTarget(t, h)
+	admin := h.browser()
+	admin.signIn("admin@pve")
+	expect(t, admin.do("POST", "/api/clusters", createBody), http.StatusCreated)
+	setUpBackups(t, admin)
+	stored := map[string]string{}
+	h.server.storeSpecsOnce(t.Context(), stored)
+	storedAgain := func(after string) {
+		t.Helper()
+		puts := store.puts.Load()
+		h.server.storeSpecsOnce(t.Context(), stored)
+		h.server.storeSpecsOnce(t.Context(), stored)
+		if got := store.puts.Load() - puts; got != 1 {
+			t.Fatalf("%s: %d writes, want 1", after, got)
+		}
+	}
+	edit := func(change func(*appliance.BackupTarget)) {
+		t.Helper()
+		saved := a.SavedSettings()
+		change(&saved.BackupTargets[0])
+		raw, err := json.Marshal(saved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(a.Dir, "management", "settings.json"), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect(t, admin.do("DELETE", "/api/appliance/etcd-backups", ""), http.StatusNoContent)
+	edit(func(target *appliance.BackupTarget) { target.Bucket = "other" })
+	setUpBackups(t, admin)
+	storedAgain("set up again with another bucket")
+	edit(func(target *appliance.BackupTarget) { target.Endpoint = "https://moved.lab.internal" })
+	storedAgain("an edited endpoint")
+	setUpBackups(t, admin)
+	storedAgain("a save that changes nothing")
+}
+
 func TestClusterSpecIsStoredOnChangeAndRecreatesTheCluster(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -405,25 +467,5 @@ func TestClusterSpecIsStoredOnChangeAndRecreatesTheCluster(t *testing.T) {
 	md := again.Spec.Topology.Workers.MachineDeployments[0]
 	if again.Spec.Topology.Version != "v1.37.9+rke2r1" || md.Replicas != nil || md.Metadata.Annotations[provisioner.AutoscalerMaxAnnotation] != "4" {
 		t.Fatalf("recreated %+v", again.Spec.Topology)
-	}
-}
-
-func TestSpecAutoscalingTakesOnlySizesThatFitTheRequest(t *testing.T) {
-	t.Parallel()
-	spec := func(minimum, maximum string) *clusterv1.Cluster {
-		c := &clusterv1.Cluster{}
-		c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{}}
-		c.Spec.Topology.Workers.MachineDeployments[0].Metadata.Annotations = map[string]string{
-			provisioner.AutoscalerMinAnnotation: minimum, provisioner.AutoscalerMaxAnnotation: maximum,
-		}
-		return c
-	}
-	if got := createRequestOf(spec("1", "4")).WorkerAutoscaling; got == nil || got.Min != 1 || got.Max != 4 {
-		t.Errorf("1 to 4 gives %+v", got)
-	}
-	for _, sizes := range [][2]string{{"1", "4294967297"}, {"-2147483649", "4"}, {"1", "many"}, {"", ""}} {
-		if got := createRequestOf(spec(sizes[0], sizes[1])).WorkerAutoscaling; got != nil {
-			t.Errorf("%s to %s gives %+v, want no autoscaling", sizes[0], sizes[1], got)
-		}
 	}
 }

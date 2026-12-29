@@ -72,7 +72,7 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if err := validateAbandon(old, c); err != nil {
 		return nil, err
 	}
-	if errs := validateDeleteSnapshots(c); len(errs) > 0 {
+	if errs := introduced(old, c, validateDeleteSnapshots); len(errs) > 0 {
 		return nil, invalid(c, errs)
 	}
 	if errs := validateClusterSilence(old, c, v.Hooks.now()); len(errs) > 0 {
@@ -122,6 +122,19 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	return append(warnings, more...), err
 }
 
+// introduced is what validate refuses of c and not of old, so that a value an earlier release
+// stored does not refuse every later write.
+func introduced(old, c *clusterv1.Cluster, validate func(*clusterv1.Cluster) field.ErrorList) field.ErrorList {
+	errs := validate(c)
+	if old == nil || len(errs) == 0 {
+		return errs
+	}
+	had := validate(old)
+	return slices.DeleteFunc(errs, func(e *field.Error) bool {
+		return slices.ContainsFunc(had, func(h *field.Error) bool { return h.Error() == e.Error() })
+	})
+}
+
 // validateRestoreOverRestore refuses a different etcd restore request while one is unfinished, as the
 // interface does: the controller would start the new one with a fresh status and lose what the
 // first one paused. Taking the request away, as the controller does at the end, is no new request.
@@ -140,6 +153,8 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 	return out
 }
 
+const uncheckedChange = "Proxmox VE did not answer, so this change was not fully checked against it"
+
 // check holds a cluster to every rule it can be checked against at admission.
 // It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
@@ -150,7 +165,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	defer cancel()
 	reads := v.Hooks.reads()
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
-	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, old, c)
+	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, reads, old, c)
 	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
@@ -178,9 +193,9 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	}
-	errs = append(errs, validateCertificates(c)...)
+	errs = append(errs, introduced(old, c, validateCertificates)...)
 	errs = append(errs, validateMonitoring(c)...)
-	errs = append(errs, slices.Concat(validateOIDC(c), validateGitOps(c), v.validateGitOpsRight(ctx, old, c))...)
+	errs = append(errs, slices.Concat(validateOIDC(c), introduced(old, c, validateGitOps), v.validateGitOpsRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
 	errs = append(errs, validateUpgradeWindow(old, c)...)
@@ -189,6 +204,19 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, validateAutoscaling(old, c, v.Hooks.ManagementAPI)...)
 	errs = append(errs, validateHostOutageGrace(c)...)
 	errs = append(errs, validateEtcd(old, c, class, v.Hooks.now())...)
+	errs = append(errs, v.validateAddressesAndTalos(ctx, old, c)...)
+	errs = append(errs, v.validateGrants(old, c, class)...)
+	// The creation hook judges a new cluster again, but nothing judges a change.
+	if old != nil && reads.skipped {
+		warnings = append(warnings, uncheckedChange)
+	}
+	return warnings, invalid(c, errs)
+}
+
+// validateAddressesAndTalos holds a cluster to its node addresses, Talos release and BGP settings.
+func (v *ClusterValidator) validateAddressesAndTalos(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
+	var errs field.ErrorList
+	topology := field.NewPath("spec", "topology")
 	if err := checkNodeAddresses(old, c); err != nil {
 		errs = append(errs, field.Forbidden(topology.Child("variables").Key(networkVariable), err.Error()))
 	}
@@ -203,8 +231,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 			errs = append(errs, field.Forbidden(topology.Child("variables").Key(networkVariable), err.Error()))
 		}
 	}
-	errs = append(errs, v.validateGrants(old, c, class)...)
-	return warnings, invalid(c, errs)
+	return errs
 }
 
 // invalid is Invalid, not the plain denial a validator's error becomes, so that the interface shows
@@ -272,7 +299,7 @@ func (v *ClusterValidator) validateNodeOS(ctx context.Context, reads *pveReads, 
 	if old != nil && !variableChanged(old, c, NodeOSVariable) && !variableChanged(old, c, allowedNodesVariable) {
 		return nil
 	}
-	if err := admitOnReadFailure(ctx, v.Hooks.checkNodeOS(ctx, reads, c)); err != nil {
+	if err := reads.admit(ctx, v.Hooks.checkNodeOS(ctx, reads, c)); err != nil {
 		return field.ErrorList{field.Forbidden(field.NewPath("spec", "topology", "variables").Key(NodeOSVariable), err.Error())}
 	}
 	return nil
@@ -306,7 +333,7 @@ func (v *ClusterValidator) validatePlacement(ctx context.Context, reads *pveRead
 	if old != nil && !slices.ContainsFunc([]string{"storage", StorageClassesVariable, allowedNodesVariable, NodeOSVariable, networkVariable}, func(name string) bool { return variableChanged(old, c, name) }) {
 		return errs
 	}
-	if err := admitOnReadFailure(ctx, v.Hooks.checkPlacement(ctx, reads, c)); err != nil {
+	if err := reads.admit(ctx, v.Hooks.checkPlacement(ctx, reads, c)); err != nil {
 		errs = append(errs, field.Forbidden(variables.Key(allowedNodesVariable), err.Error()))
 	}
 	return errs
@@ -318,7 +345,7 @@ func (v *ClusterValidator) validateNUMA(ctx context.Context, reads *pveReads, ol
 	if old != nil && !machinesChanged(old, c) {
 		return nil
 	}
-	if err := admitOnReadFailure(ctx, v.Hooks.checkNUMA(ctx, reads, c, class)); err != nil {
+	if err := reads.admit(ctx, v.Hooks.checkNUMA(ctx, reads, c, class)); err != nil {
 		return field.ErrorList{field.Forbidden(field.NewPath("spec", "topology"), err.Error())}
 	}
 	return nil
@@ -470,37 +497,36 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	if err != nil {
 		return field.ErrorList{field.Invalid(path, nil, err.Error())}
 	}
+	var errs field.ErrorList
 	if g.Enabled && g.sshURL() && g.KnownHosts != "" {
 		if hostsErr := checkKnownHosts(g.KnownHosts, g.Repository.URL); hostsErr != nil {
-			return field.ErrorList{field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error())}
+			errs = append(errs, field.Invalid(path.Child("knownHosts"), nil, hostsErr.Error()))
 		}
 	}
 	if g.Enabled && g.knownHostsNeeded() && g.KnownHosts == "" {
-		return field.ErrorList{field.Required(path.Child("knownHosts"),
-			"a repository reached over SSH needs its host's keys as known_hosts lines; Kubehenge does not read them from the network")}
+		errs = append(errs, field.Required(path.Child("knownHosts"),
+			"a repository reached over SSH needs its host's keys as known_hosts lines; Kubehenge does not read them from the network"))
 	}
 	if g.Enabled && g.Repository.CABundle != "" {
 		if caErr := g.checkRepositoryCA(); caErr != nil {
-			return field.ErrorList{field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error())}
+			errs = append(errs, field.Invalid(path.Child("repository", "caBundle"), nil, caErr.Error()))
 		}
 	}
 	if g.Enabled {
-		if errs := g.checkSecretNames(path); len(errs) > 0 {
-			return errs
-		}
+		errs = append(errs, g.checkSecretNames(path)...)
 	}
 	if !g.Enabled || (!g.UI && len(g.Admins) == 0) {
-		return nil
+		return errs
 	}
 	provider, err := signInProvider(c)
 	if err != nil {
-		return field.ErrorList{field.Invalid(field.NewPath("spec", "topology", "variables").Key("oidc"), nil, err.Error())}
+		return append(errs, field.Invalid(field.NewPath("spec", "topology", "variables").Key("oidc"), nil, err.Error()))
 	}
 	if provider != nil {
-		return nil
+		return errs
 	}
 	if g.UI {
-		return field.ErrorList{field.Forbidden(path.Child("ui"), "Flux's web interface needs an OIDC provider. Add one to the cluster")}
+		return append(errs, field.Forbidden(path.Child("ui"), "Flux's web interface needs an OIDC provider. Add one to the cluster"))
 	}
-	return field.ErrorList{field.Forbidden(path.Child("admins"), "Argo CD administrators need an OIDC provider. Add one to the cluster")}
+	return append(errs, field.Forbidden(path.Child("admins"), "Argo CD administrators need an OIDC provider. Add one to the cluster"))
 }

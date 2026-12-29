@@ -76,6 +76,8 @@ Another hook (`kubehenge wait providers`) holds the release until the providers 
 - Every provider Deployment has rolled out.
 - All of that holds for 30 seconds with the same Deployments. Right after an install, the operator can install a provider again from a stale read and recreate its Deployments.
 
+It gives up after ten minutes in which no further provider or Deployment became ready, and after half an hour at the latest. Its Job's deadline and Helm's timeout are longer, so the hook's own words reach the run's log.
+
 Each provider's probes allow 5 s. Its liveness probe tolerates six misses. The k3s providers have no probes. On a busy host, upstream's 1 s probe restarts Cluster API's only replica. Its webhooks then refuse every change.
 
 #### Provider images built by Kubehenge
@@ -1426,7 +1428,7 @@ Runs of the management-cluster module, the updater and `install.sh --upgrade` sh
 
 An apply needs the state's key and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps the key, unless a passphrase is required, and no credential by default.
 
-With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds the Administrator role on `/`.
+With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds [roles of its own](upgrading.md#automatically-after-kubehenge), never Administrator. A run that changes users, roles or ACLs, or makes a node VM, stops and needs an administrator's **Upgrade…**.
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 

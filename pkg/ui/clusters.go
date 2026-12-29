@@ -27,6 +27,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -1118,9 +1119,18 @@ type createRequest struct {
 	// BackupKey is the cluster's own access key for its backup target. It is stored before the
 	// cluster, which then owns it.
 	BackupKey map[string]string `json:"backupKey,omitempty"`
+	// spec is set only by a create from an exported spec.
+	spec *clusterv1.Cluster
+	// brought names the Secrets that spec's file holds, which a dry run counts as there.
+	brought []string
 }
 
 func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
+	s.create(w, r, u, nil)
+}
+
+// create checks a create request, the body's when req is nil, and makes its cluster.
+func (s *Server) create(w http.ResponseWriter, r *http.Request, u user, req *createRequest) {
 	ctx, cancel := context.WithTimeout(r.Context(), createTimeout)
 	defer cancel()
 	ctx = context.WithValue(ctx, nodesReadKey{}, &nodesRead{})
@@ -1128,23 +1138,25 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if s.refuseCreate(w, r, u) {
 		return
 	}
-	var req createRequest
-	if !readJSON(w, r, &req) {
-		return
+	if req == nil {
+		req = &createRequest{}
+		if !readObjectJSON(w, r, req) {
+			return
+		}
 	}
 	if msg := req.invalid(); msg != "" {
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
-	fresh, ok := s.createNamespace(w, r, &req, u)
+	fresh, ok := s.createNamespace(w, r, req, u)
 	if !ok {
 		return
 	}
-	class, ok := s.createClass(w, r, u, &req)
+	class, ok := s.createClass(w, r, u, req)
 	if !ok {
 		return
 	}
-	if !ciliumNameFits(w, &req, class) {
+	if !ciliumNameFits(w, req, class) {
 		return
 	}
 	pool, err := s.poolPath(req.Namespace, req.Name)
@@ -1152,10 +1164,13 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
 		return
 	}
-	if !s.mayCreate(w, r, u, class, &req) {
+	if !s.mayCreate(w, r, u, class, req) {
 		return
 	}
-	c := s.newCluster(u, &req)
+	c := s.newCluster(u, req)
+	if !s.specPoolsAllowed(w, r, u, class, req, c) {
+		return
+	}
 	if !s.machinesFit(w, r, u, class, c) {
 		return
 	}
@@ -1163,16 +1178,25 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, u user) {
 	if fresh && !dryRun && !s.makeNamespace(ctx, w, &u, c.Namespace) {
 		return
 	}
-	key, ok := s.storeKeyAhead(w, r, u, &req, pool, c)
+	key, ok := s.storeKeyAhead(w, r, u, req, pool, c)
 	if !ok {
 		return
 	}
 	if dryRun {
+		if len(req.brought) > 0 {
+			metav1.SetMetaDataAnnotation(&c.ObjectMeta, provisioner.BroughtSecretsAnnotation, strings.Join(req.brought, ","))
+		}
 		s.checkCreate(w, r, u, c)
 		return
 	}
+	s.writeCreate(w, r, u, req, pool, c, key)
+}
+
+// writeCreate makes a checked request's cluster and answers with it.
+func (s *Server) writeCreate(w http.ResponseWriter, r *http.Request, u user, req *createRequest, pool string, c *clusterv1.Cluster, key *corev1.Secret) {
+	ctx := r.Context()
 	warnCtx, warned := collectWarnings(ctx)
-	if err = u.kube.Create(warnCtx, c); err != nil {
+	if err := u.kube.Create(warnCtx, c); err != nil {
 		s.dropKeyAhead(r, u, key)
 		s.kubeError(w, r, err)
 		return
@@ -1504,6 +1528,9 @@ func (s *Server) newCluster(u user, req *createRequest) *clusterv1.Cluster {
 			Name: name, Value: apiextensionsv1.JSON{Raw: req.Variables[name]},
 		})
 	}
+	if req.spec != nil {
+		keepSpec(c, req.spec)
+	}
 	return c
 }
 
@@ -1600,7 +1627,7 @@ type changed struct {
 // request is answered as such. It tells whether write succeeded. Otherwise the request is answered.
 func (s *Server) writeChange(ctx context.Context, w http.ResponseWriter, r *http.Request, u user, write func(context.Context, *changed) error) (*changed, bool) {
 	var req changeRequest
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return nil, false
 	}
 	var ch *changed
@@ -2148,8 +2175,24 @@ func (s *Server) deleteCluster(w http.ResponseWriter, r *http.Request, u user) {
 		s.kubeError(w, r, err)
 		return
 	}
+	s.resumeDeleted(context.WithoutCancel(ctx), u, c)
 	s.Log.InfoContext(r.Context(), "deleted cluster", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name)
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// resumeDeleted resumes a cluster whose delete was accepted, as Cluster API deletes nothing of a
+// paused one. It runs after the delete, so nothing is built in between. A failure is only logged:
+// the deletion's status then says how to resume it.
+func (s *Server) resumeDeleted(ctx context.Context, u user, c *clusterv1.Cluster) {
+	fresh := &clusterv1.Cluster{}
+	err := u.kube.Get(ctx, client.ObjectKeyFromObject(c), fresh)
+	if err == nil && fresh.UID == c.UID && annotations.IsPaused(fresh, fresh) {
+		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q,"annotations":{%q:null}},"spec":{"paused":null}}`, c.UID, clusterv1.PausedAnnotation)
+		err = u.kube.Patch(ctx, fresh, client.RawPatch(types.MergePatchType, patch))
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		s.Log.ErrorContext(ctx, "resuming a deleted cluster", "cluster", c.Namespace+"/"+c.Name, "error", err)
+	}
 }
 
 // deletionAnnotations are what lets a cluster be deleted, and what the request asks to go with it.

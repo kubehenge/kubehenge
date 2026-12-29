@@ -2193,10 +2193,10 @@ run "every_helm_release_that_waits_has_a_long_timeout" {
 
   assert {
     condition = alltrue([
-      for r in [helm_release.cert_manager, helm_release.cluster_api_operator, helm_release.cluster_api_providers, helm_release.kubehenge] :
+      for r in [helm_release.cert_manager, helm_release.cluster_api_operator, helm_release.kubehenge] :
       r.wait && r.timeout == 900
-    ])
-    error_message = "a release that waits needs Helm's timeout raised from 300 to 900 seconds for slow image pulls"
+    ]) && helm_release.cluster_api_providers.wait && helm_release.cluster_api_providers.timeout == 2700
+    error_message = "a release that waits needs Helm's timeout raised from 300 seconds for slow image pulls, and the providers' past their hooks' deadlines"
   }
 }
 

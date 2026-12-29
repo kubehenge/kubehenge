@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/events"
+	"k8s.io/client-go/util/retry"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -596,7 +597,9 @@ const autoUpgraded = "kubehenge.dev/auto-upgraded"
 // Upgrader starts the automatic upgrades clusters ask for, one step at a time, inside their
 // windows. Cluster API carries each upgrade out. The BeforeClusterUpgrade hook still applies.
 type Upgrader struct {
-	Client         client.Client
+	Client client.Client
+	// Reader reads live, past the cache, after a patch conflicted. Unset, Client is read.
+	Reader         client.Reader
 	ClassNamespace string
 	Releases       Releases
 	// RancherKubernetes holds back the cluster that runs Rancher, as the hook would.
@@ -667,22 +670,21 @@ func (u *Upgrader) RunOnce(ctx context.Context) {
 		if to == "" {
 			// An upgrade takes the newest node images itself, so a refresh is only looked for
 			// when none starts.
-			if err := u.refresh(ctx, c); err != nil {
+			if err = u.refresh(ctx, c); err != nil {
 				log.Error(err, "node image refresh", "cluster", client.ObjectKeyFromObject(c))
 			}
 			continue
 		}
 		from := c.Spec.Topology.Version
-		// The target was chosen from what was read. A version the user set since, or a cluster that
-		// stopped being settled, makes the patch fail on the resource version and is looked at anew.
-		base := client.MergeFromWithOptions(c.DeepCopy(), client.MergeFromWithOptimisticLock{})
-		if c.Annotations == nil {
-			c.Annotations = map[string]string{}
-		}
-		c.Annotations[autoUpgraded] = fmt.Sprintf("%s to %s at %s", from, to, u.Now().UTC().Format(time.RFC3339))
-		c.Spec.Topology.Version = to
-		if err := u.Client.Patch(ctx, c, base); err != nil {
+		started, err := u.patchUnmoved(ctx, c, func(c *clusterv1.Cluster) {
+			c.Annotations[autoUpgraded] = fmt.Sprintf("%s to %s at %s", from, to, u.Now().UTC().Format(time.RFC3339))
+			c.Spec.Topology.Version = to
+		})
+		if err != nil {
 			log.Error(err, "starting an automatic upgrade", "cluster", client.ObjectKeyFromObject(c))
+			continue
+		}
+		if !started {
 			continue
 		}
 		log.Info("automatic upgrade started", "cluster", client.ObjectKeyFromObject(c), "from", from, "to", to)
@@ -695,6 +697,42 @@ func (u *Upgrader) RunOnce(ctx context.Context) {
 		}
 		u.supportAt = u.Now()
 	}
+}
+
+// patchUnmoved patches c with change, locked on the version read. A status or annotation written
+// since has it read the cluster live and patch that. It reports false, having written nothing, when
+// what the decision rests on changed meanwhile.
+func (u *Upgrader) patchUnmoved(ctx context.Context, c *clusterv1.Cluster, change func(*clusterv1.Cluster)) (bool, error) {
+	read, moved := c, false
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if read == nil {
+			read = &clusterv1.Cluster{}
+			// One that is gone reads empty, which its UID tells.
+			if err := client.IgnoreNotFound(liveOr(u.Reader, u.Client).Get(ctx, client.ObjectKeyFromObject(c), read)); err != nil {
+				return fmt.Errorf("reading the cluster: %w", err)
+			}
+			moved = read.UID != c.UID || read.Generation != c.Generation || !read.DeletionTimestamp.IsZero() || !settled(read) ||
+				read.Annotations[NodeImageRolloutAnnotation] != c.Annotations[NodeImageRolloutAnnotation]
+			if moved {
+				return nil
+			}
+		}
+		patched := read.DeepCopy()
+		if patched.Annotations == nil {
+			patched.Annotations = map[string]string{}
+		}
+		change(patched)
+		if err := u.Client.Patch(ctx, patched, client.MergeFromWithOptions(read, client.MergeFromWithOptimisticLock{})); err != nil {
+			read = nil
+			return fmt.Errorf("patching the cluster: %w", err)
+		}
+		patched.DeepCopyInto(c)
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("changing the cluster: %w", err)
+	}
+	return !moved, nil
 }
 
 // watch sends on wake when a round could find something to do. A full channel already holds a
@@ -888,25 +926,26 @@ func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 		return err
 	}
 	if !open && rollout == "" {
-		opens, err := policy.Window.Next(now)
-		if err != nil {
-			return err
+		opens, nextErr := policy.Window.Next(now)
+		if nextErr != nil {
+			return nextErr
 		}
 		return u.hold(ctx, c, fmt.Sprintf("%s at %s", templates.BuildTag(to), opens.UTC().Format(time.RFC3339)))
 	}
 	if !settled(c) {
 		return nil
 	}
-	base := client.MergeFromWithOptions(c.DeepCopy(), client.MergeFromWithOptimisticLock{})
-	if c.Annotations == nil {
-		c.Annotations = map[string]string{}
-	}
-	c.Annotations[NodeImageAnnotation] = w.at.Format(time.RFC3339)
-	c.Annotations[NodeImageRefreshedAnnotation] = fmt.Sprintf("%s to %s at %s", templates.BuildTag(from), templates.BuildTag(to), now.Format(time.RFC3339))
-	delete(c.Annotations, NodeImageHeldAnnotation)
-	delete(c.Annotations, NodeImageRolloutAnnotation)
-	if err := u.Client.Patch(ctx, c, base); err != nil {
+	started, err := u.patchUnmoved(ctx, c, func(c *clusterv1.Cluster) {
+		c.Annotations[NodeImageAnnotation] = w.at.Format(time.RFC3339)
+		c.Annotations[NodeImageRefreshedAnnotation] = fmt.Sprintf("%s to %s at %s", templates.BuildTag(from), templates.BuildTag(to), now.Format(time.RFC3339))
+		delete(c.Annotations, NodeImageHeldAnnotation)
+		delete(c.Annotations, NodeImageRolloutAnnotation)
+	})
+	if err != nil {
 		return fmt.Errorf("moving the node image time: %w", err)
+	}
+	if !started {
+		return nil
 	}
 	ctrl.LoggerFrom(ctx).WithName("upgrader").Info("node image refresh started", "cluster", client.ObjectKeyFromObject(c), "from", templates.BuildTag(from), "to", templates.BuildTag(to))
 	return nil
@@ -946,22 +985,23 @@ func (u *Upgrader) talosPatch(ctx context.Context, c *clusterv1.Cluster) error {
 		// A patch release that drops the cluster's Kubernetes waits for the person to move both.
 		return nil //nolint:nilerr // not a failure of the upgrader
 	}
-	base := client.MergeFromWithOptions(c.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	value, err := json.Marshal(to)
 	if err != nil {
 		return fmt.Errorf("the Talos release: %w", err)
 	}
-	for i := range c.Spec.Topology.Variables {
-		if c.Spec.Topology.Variables[i].Name == TalosVersionVariable {
-			c.Spec.Topology.Variables[i].Value.Raw = value
+	started, err := u.patchUnmoved(ctx, c, func(c *clusterv1.Cluster) {
+		for i := range c.Spec.Topology.Variables {
+			if c.Spec.Topology.Variables[i].Name == TalosVersionVariable {
+				c.Spec.Topology.Variables[i].Value.Raw = value
+			}
 		}
-	}
-	if c.Annotations == nil {
-		c.Annotations = map[string]string{}
-	}
-	c.Annotations[autoUpgraded] = fmt.Sprintf("Talos %s to %s at %s", current, to, u.Now().UTC().Format(time.RFC3339))
-	if err := u.Client.Patch(ctx, c, base); err != nil {
+		c.Annotations[autoUpgraded] = fmt.Sprintf("Talos %s to %s at %s", current, to, u.Now().UTC().Format(time.RFC3339))
+	})
+	if err != nil {
 		return fmt.Errorf("starting an automatic Talos upgrade: %w", err)
+	}
+	if !started {
+		return nil
 	}
 	ctrl.LoggerFrom(ctx).WithName("upgrader").Info("automatic Talos upgrade started", "cluster", client.ObjectKeyFromObject(c), "from", current, "to", to)
 	return nil

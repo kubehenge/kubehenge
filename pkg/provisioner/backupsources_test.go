@@ -19,10 +19,12 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/events"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // testScheme reads Secrets and Cluster API's clusters and classes.
@@ -282,6 +284,10 @@ func TestVeleroDownload(t *testing.T) {
 	if _, err := ts.VeleroDownload(ctx, c, "web", store.URL+"/backups/results"); err == nil {
 		t.Error("read without the cluster's keys")
 	}
+	store.Close()
+	if _, err := ts.VeleroDownload(ctx, c, "shop", store.URL+"/backups/results?X-Amz-Signature=sesame"); err == nil || strings.Contains(err.Error(), "sesame") || !Passing(err) {
+		t.Errorf("a store that does not answer: %v", err)
+	}
 }
 
 func TestTargetServes(t *testing.T) {
@@ -310,5 +316,30 @@ func TestTargetServes(t *testing.T) {
 		if got := aws.serves(link); got != want {
 			t.Errorf("%s served by AWS: %v", link, got)
 		}
+	}
+}
+
+// Removing Velero takes its resource definitions with it, and a client that saw them before then is
+// told "could not find the requested resource" rather than that the kind is unknown.
+func TestRemoveOldSourcesWithoutVeleroTypes(t *testing.T) {
+	t.Parallel()
+	listing := func(failure error) client.Client {
+		return fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+				if _, backups := list.(*unstructured.UnstructuredList); backups {
+					return failure
+				}
+				return c.List(ctx, list, opts...)
+			},
+		}).Build()
+	}
+	answer := func(code int) error {
+		return apierrors.NewGenericServerResponse(code, "get", schema.GroupResource{Group: veleroAPIGroup, Resource: "backups"}, "", "", 0, true)
+	}
+	if err := removeOldSources(context.Background(), listing(answer(http.StatusNotFound)), nil); err != nil {
+		t.Errorf("no backup type: %v", err)
+	}
+	if err := removeOldSources(context.Background(), listing(answer(http.StatusForbidden)), nil); err == nil {
+		t.Error("a refused listing passed for no backups")
 	}
 }

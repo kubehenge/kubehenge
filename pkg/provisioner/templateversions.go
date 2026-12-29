@@ -68,7 +68,7 @@ func (p *TemplateVersions) Start(ctx context.Context) error {
 	defer t.Stop()
 	for {
 		if err := p.publish(ctx); err != nil && ctx.Err() == nil {
-			ctrl.LoggerFrom(ctx).WithName("template-versions").Error(err, "recording the templates on the ClusterClasses")
+			logFailure(ctrl.LoggerFrom(ctx).WithName("template-versions"), err, "recording the templates on the ClusterClasses")
 		}
 		select {
 		case <-ctx.Done():
@@ -76,18 +76,6 @@ func (p *TemplateVersions) Start(ctx context.Context) error {
 		case <-t.C:
 		}
 	}
-}
-
-// PublishOffered records at once the templates the interface offers new clusters (the kubeadm
-// versions, the node OSes of RKE2 and k3s, the Talos releases), so a template just built is offered
-// without waiting for the next look. It is made for a caller with its own Proxmox VE session and
-// leaves the rest of a look to the controller.
-func (p *TemplateVersions) PublishOffered(ctx context.Context) error {
-	seen, err := listPoolTemplates(ctx, p.Proxmox)
-	if err != nil {
-		return err
-	}
-	return p.offer(ctx, &seen)
 }
 
 func (p *TemplateVersions) offer(ctx context.Context, seen *poolTemplates) error {

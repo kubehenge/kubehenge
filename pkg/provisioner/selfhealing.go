@@ -121,7 +121,7 @@ start:
 	wg.Wait()
 	for i, err := range errs {
 		if err != nil {
-			log.Error(err, "watching a cluster", "cluster", owned[i].Namespace+"/"+owned[i].Name)
+			logFailure(log, err, "watching a cluster", "cluster", owned[i].Namespace+"/"+owned[i].Name)
 		}
 	}
 }

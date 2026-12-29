@@ -110,6 +110,10 @@ scan_cluster() {
         "${scan_getter}" "${scan_path}" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
         cat "${scan_one}/log" >> "${scan_one}/all.log"
         grep -E "${scan_patterns}" "${scan_one}/log" | scan_lines "${scan_comp}" log || true
+        # The controller always logs as it starts, so an empty log means its lines are lost.
+        if [ "${scan_comp}" = management:kubehenge-system/kubehenge-controller/controller ] && [ ! -s "${scan_one}/log" ]; then
+            printf '%s\tempty\tthe log is empty\t1\t\n' "${scan_comp}" >> "${scan_dir}/findings"
+        fi
         if [ "${scan_restarted}" = true ]; then
             "${scan_getter}" "${scan_path}&previous=true" > "${scan_one}/log" 2> /dev/null || : > "${scan_one}/log"
             cat "${scan_one}/log" >> "${scan_one}/all.log"
@@ -133,7 +137,7 @@ scan_harms() {
     # The CSI plugin asked for the capacity of a node without its zone label, which fails without end.
     case $3 in *'zone must be provided'*) return 0 ;; *) ;; esac
     case $2 in
-        oom | notready) return 0 ;;
+        oom | notready | empty) return 0 ;;
         restart)
             [ "${KUBEHENGE_E2E_RESTARTS:-fail}" != report ] || return 1
             [ "$4" -le 1 ] || return 0

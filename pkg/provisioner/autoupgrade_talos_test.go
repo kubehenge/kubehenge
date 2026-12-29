@@ -151,6 +151,22 @@ func TestTalosPatchWaitsForAClusterThatIsRolling(t *testing.T) {
 	}
 }
 
+func TestTalosPatchStartsPastAWriteMadeMeanwhile(t *testing.T) {
+	t.Parallel()
+	u := &Upgrader{Releases: fixedReleases{}}
+	u.TalosImages = duringCheck{fakeTalosImages: fakeTalosImages{"v1.14.4"}, write: func() {
+		c := clusterAfter(t, u.Client, "talos")
+		c.Status.Phase = "Provisioned"
+		if err := u.Client.Status().Update(context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	got := clusterAfter(t, upgradeRound(t, u, talosOn("v1.14.0", "v1.36.5", `{"mode":"off"}`)), "talos")
+	if v, err := TalosVersion(got); err != nil || v != "v1.14.4" || got.Status.Phase != "Provisioned" {
+		t.Errorf("Talos %s, %v, phase %q", v, err, got.Status.Phase)
+	}
+}
+
 func TestUpgraderMovesTalosToTheNewestPatchInsideTheWindow(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()

@@ -327,7 +327,13 @@ func (r *VMFirewall) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.
 				return ctrl.Result{}, nil
 			}
 		}
-		return ctrl.Result{}, r.failed(ctx, cluster, pm, firewallWriteFailed, err)
+		err = r.failed(ctx, cluster, pm, firewallWriteFailed, err)
+		if pve.StaleDigest(err) {
+			// The write was refused whole, and the next look reads what is there now.
+			ctrl.LoggerFrom(ctx).V(1).Info("the VM changed while it was written, looking again", "reason", err.Error())
+			return ctrl.Result{RequeueAfter: firewallUnsettled}, nil
+		}
+		return ctrl.Result{}, err
 	}
 	r.succeeded(ctx, cluster, pm, guest, changed)
 	if len(changed) == 0 && guest.Status == guestRunning && !booting(guest) {
@@ -897,7 +903,8 @@ func (r *VMFirewall) condition(ctx context.Context, c *clusterv1.Cluster, pm *un
 	if equalConditions(before.Status.Conditions, m.Status.Conditions) {
 		return
 	}
-	if err := r.Client.Status().Patch(ctx, m, client.MergeFrom(before)); err != nil {
+	err := r.Client.Status().Patch(ctx, m, client.MergeFrom(before))
+	if client.IgnoreNotFound(err) != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "recording the VM firewall's state on the machine", "cluster", c.Name)
 	}
 }

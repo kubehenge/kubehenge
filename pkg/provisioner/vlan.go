@@ -26,7 +26,7 @@ func (v *ClusterValidator) validateVLAN(ctx context.Context, reads *pveReads, ol
 	}
 	sites, err := reads.lookAtSites(ctx)
 	if err != nil {
-		_ = admitOnReadFailure(ctx, err)
+		_ = reads.admit(ctx, err)
 		return nil
 	}
 	if !sites.TaggingVNets[n.Bridge] {

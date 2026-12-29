@@ -177,10 +177,15 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err := o.parseTrustedProxies(); err != nil {
 		return err
 	}
+	logger, err := o.logs.zapLogger()
+	if err != nil {
+		return err
+	}
+	setControllerLogger(logger)
 	if o.demo {
 		return o.runDemo(ctx)
 	}
-	if err := o.checkServeFlags(); err != nil {
+	if err = o.checkServeFlags(); err != nil {
 		return err
 	}
 	if o.a.Dir != "" {
@@ -221,13 +226,6 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err = o.loadCertificate(time.Now()); err != nil {
 		return err
 	}
-	// Without a logger, controller-runtime drops its own messages and says so once.
-	logger, err := o.logs.zapLogger()
-	if err != nil {
-		return err
-	}
-	setControllerLogger(logger)
-
 	if o.a.Dir == "" {
 		cfg, cfgErr := ctrl.GetConfig()
 		if cfgErr != nil {
@@ -447,13 +445,6 @@ func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) 
 	}
 	s.Sites = func(ctx context.Context, t *pve.Ticket) (*provisioner.Sites, error) {
 		return readSites(ctx, pveConfig, t)
-	}
-	s.OfferTemplates = func(ctx context.Context, kube client.Client, t *pve.Ticket) error {
-		session, connErr := pve.ConnectSession(pveConfig, t)
-		if connErr != nil {
-			return fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
-		}
-		return (&provisioner.TemplateVersions{Client: kube, ClassNamespace: s.ClassNamespace, Proxmox: session}).PublishOffered(ctx)
 	}
 }
 
