@@ -62,6 +62,19 @@ func writeFile(t *testing.T, name string, data ...[]byte) string {
 	return path
 }
 
+func unhurried(c *ServiceCheck) *ServiceCheck {
+	at := time.Unix(0, 0)
+	c.Wait = 10 * time.Second
+	c.Now = func() time.Time { return at }
+	c.After = func(d time.Duration) <-chan time.Time {
+		at = at.Add(d)
+		ch := make(chan time.Time, 1)
+		ch <- at
+		return ch
+	}
+	return c
+}
+
 // After an administrator gave the interface a certificate, an upgrade's health check expects that
 // one, since the installer's file is no longer what is served. A stored file that does not read is
 // not served, so the check goes back to the installer's.
@@ -75,9 +88,9 @@ func TestServiceCheckExpectsTheCertificateAnAdministratorGave(t *testing.T) {
 	check := func(stored string) error {
 		c := &ServiceCheck{
 			CertFile: writeFile(t, "tls.crt", installer.cert), StoredFile: stored, Address: srv.Listener.Addr().String(),
-			Wait: time.Second, Settle: time.Millisecond, Restarts: func(context.Context) (int, error) { return 0, nil },
+			Settle: time.Millisecond, Restarts: func(context.Context) (int, error) { return 0, nil },
 		}
-		return c.Healthy(t.Context())
+		return unhurried(c).Healthy(t.Context())
 	}
 	if err := check(writeFile(t, InterfaceCertificateFile, []byte("# source: uploaded\n"), given.key, given.cert)); err != nil {
 		t.Errorf("serving the stored certificate: %v", err)
@@ -120,9 +133,9 @@ func TestServiceCheckNamesTheStoredFileItExpected(t *testing.T) {
 	stored := writeFile(t, InterfaceCertificateFile, []byte("# source: uploaded\n"), given.key, given.cert)
 	c := &ServiceCheck{
 		CertFile: writeFile(t, "tls.crt", installer.cert), StoredFile: stored, Address: srv.Listener.Addr().String(),
-		Wait: time.Second, Settle: time.Millisecond, Restarts: func(context.Context) (int, error) { return 0, nil },
+		Settle: time.Millisecond, Restarts: func(context.Context) (int, error) { return 0, nil },
 	}
-	if err := c.Healthy(t.Context()); err == nil || !strings.Contains(err.Error(), "serves a certificate other than "+stored) {
+	if err := unhurried(c).Healthy(t.Context()); err == nil || !strings.Contains(err.Error(), "serves a certificate other than "+stored) {
 		t.Errorf("serving the installer's certificate where the stored one is expected: %v", err)
 	}
 }

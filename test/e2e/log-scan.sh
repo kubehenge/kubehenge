@@ -113,8 +113,8 @@ scan_cluster() {
     done
     # Every container's log, and the previous one's where it restarted.
     jq -r '.items[] | . as $pod | (.status.containerStatuses // [])[]
-        | [$pod.metadata.namespace, $pod.metadata.name, .name, (.restartCount > 0 | tostring)] | @tsv' "${scan_one}/pods.json" | tr -d '\r' > "${scan_one}/containers"
-    while IFS="$(printf '\t')" read -r scan_ns scan_pod scan_container scan_restarted; do
+        | [$pod.metadata.namespace, $pod.metadata.name, .name, (.restartCount > 0 | tostring), (.state.running != null | tostring)] | @tsv' "${scan_one}/pods.json" | tr -d '\r' > "${scan_one}/containers"
+    while IFS="$(printf '\t')" read -r scan_ns scan_pod scan_container scan_restarted scan_running; do
         scan_comp=${scan_prefix}:${scan_ns}/${scan_pod}/${scan_container}
         scan_comp=$(printf '%s' "${scan_comp}" | sed -E 's|/([a-z0-9-]+)-[a-z0-9]{5,10}-[a-z0-9]{5}/|/\1/|; s|/([a-z0-9-]+)-[a-z0-9]{5}/|/\1/|')
         scan_path="/api/v1/namespaces/${scan_ns}/pods/${scan_pod}/log?container=${scan_container}&timestamps=true&tailLines=5000"
@@ -122,7 +122,7 @@ scan_cluster() {
         cat "${scan_one}/log" >> "${scan_one}/all.log"
         grep -E "${scan_patterns}" "${scan_one}/log" | scan_lines "${scan_comp}" log || true
         # The controller always logs as it starts, so an empty log means its lines are lost.
-        if [ "${scan_comp}" = management:kubehenge-system/kubehenge-controller/controller ] && [ ! -s "${scan_one}/log" ]; then
+        if [ "${scan_running}" = true ] && [ "${scan_comp}" = management:kubehenge-system/kubehenge-controller/controller ] && [ ! -s "${scan_one}/log" ]; then
             printf '%s\tempty\tthe log is empty\t1\t\n' "${scan_comp}" >> "${scan_dir}/findings"
         fi
         if [ "${scan_restarted}" = true ]; then
