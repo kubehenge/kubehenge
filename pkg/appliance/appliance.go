@@ -472,8 +472,8 @@ func (a *Appliance) CheckPassphrase(ctx context.Context, passphrase string) erro
 	if err != nil {
 		return err
 	}
-	if fault := a.stateFileFault(); fault != nil {
-		return fault
+	if err := a.stateReadable(key); err != nil {
+		return err
 	}
 	_, err = a.openState(ctx, a.stateEnv(key))
 	return err
@@ -646,21 +646,24 @@ func (a *Appliance) forgetRemovedWithCopy() error {
 	return a.forgetRemoved()
 }
 
-// stateOutput reads one output of the encrypted state with the state's key, outside any run.
-func (a *Appliance) stateOutput(ctx context.Context, key, name string) (string, error) {
+func (a *Appliance) stateReadable(key string) error {
 	if err := ValidPassphrase(key); err != nil {
-		return "", err
+		return err
 	}
 	a.mu.Lock()
 	running := a.job.running()
 	a.mu.Unlock()
 	if running {
-		return "", ErrBusy
+		return ErrBusy
 	}
 	if _, err := os.Stat(a.statePath()); err != nil {
-		return "", fmt.Errorf("there is no management cluster state yet: %s is missing", a.statePath())
+		return fmt.Errorf("there is no management cluster state yet: %s is missing", a.statePath())
 	}
-	if err := a.stateFileFault(); err != nil {
+	return a.stateFileFault()
+}
+
+func (a *Appliance) stateOutput(ctx context.Context, key, name string) (string, error) {
+	if err := a.stateReadable(key); err != nil {
 		return "", err
 	}
 	out, err := a.output(ctx, a.stateEnv(key), name)
