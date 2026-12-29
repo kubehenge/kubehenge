@@ -25,7 +25,7 @@ func newMCPRemoveCommand() *cobra.Command {
 		Use:   "remove NAME",
 		Short: "Remove an assistant",
 		Long: `Remove an assistant, as Remove on the Assistants page does: it cannot connect any more. NAME is
-its name or id there. It takes the sign-in of kubehenge login. Run on the assistant's own
+its name or id there. Sign in first with kubehenge login. Run on the assistant's own
 computer, it deletes the sign-in kept there too.`,
 		Example: `  kubehenge mcp remove "Claude Code on laptop"`,
 		Args:    argsSay(cobra.ExactArgs(1), "give the assistant's name or id"),

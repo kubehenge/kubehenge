@@ -171,7 +171,7 @@ func decideAllowed(c *Call, a *Action) Decision {
 	case c.NoAllowed == nil:
 		return refuse(CodeUnreadableCall, "Administrator's setting unreadable")
 	case *c.NoAllowed:
-		return wait(CodeAllowedBanned, "An administrator forbids allowed")
+		return wait(CodeAllowedBanned, "An administrator has every assistant ask first")
 	case c.Facts.NeedsSecret:
 		return wait(CodeSecret, "Needs a secret")
 	case c.Facts.Warning != "":

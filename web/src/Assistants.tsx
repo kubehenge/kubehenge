@@ -247,7 +247,7 @@ export function Assistants(): JSX.Element {
                       viewOnly={list.viewOnly}
                       onClose={() => setChanging(undefined)}
                       onRights={(raised) => {
-                        setNote(raised ? "Reconnect the client to see new switches." : undefined);
+                        setNote(raised ? "Reconnect the client to get the new rights." : undefined);
                         reload();
                       }}
                       onSaved={() => {
@@ -342,7 +342,7 @@ function Grants({
             {others && <th>Person</th>}
             <th>Client</th>
             <th>Rights</th>
-            <th>Last here</th>
+            <th>Last seen</th>
             <th>Ends</th>
             <th>
               <span className="visually-hidden">Actions</span>
@@ -369,7 +369,7 @@ function Grants({
               <td data-label="Rights">
                 <AccessCell grant={g} actions={actions} forbidAllowed={list.forbidAllowed} />
               </td>
-              <td data-label="Last here" title={never(g.lastUse) ? undefined : dateTime(g.lastUse)}>
+              <td data-label="Last seen" title={never(g.lastUse) ? undefined : dateTime(g.lastUse)}>
                 {never(g.lastUse) ? "Never" : `${age(g.lastUse)} ago`}
               </td>
               <td data-label="Ends" title={g.ends === undefined ? undefined : dateTime(g.ends)}>
