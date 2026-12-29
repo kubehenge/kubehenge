@@ -45,7 +45,7 @@ Restoring a cluster's etcd from a snapshot ([clusters.md](clusters.md#restore-et
 
 That privilege amounts to a root shell in every cluster's VMs. Whoever reads its Secret (`kubehenge-proxmox-restore`) or holds the admin kubeconfig can read every Secret of every cluster and change any workload. It reaches no Proxmox VE node and no VM outside the workload pool.
 
-The controller never holds it. A short-lived Job holds it for each step that someone with `Sys.Modify` on the cluster's pool asked for ([architecture.md](architecture.md#tokens-kept-out-of-the-controller)). An apply with the setting on needs `VM.GuestAgent.Unrestricted` on `/` in your own account too. Where nobody chose the setting and the management cluster runs without it, an apply by someone without that privilege leaves it off and unchosen. The setup shows why, and the next apply by someone who holds it switches it on. With it off, you run the same steps by hand from the list the interface shows.
+The controller never holds it. A short-lived Job holds it for each step that someone with `Sys.Modify` on the cluster's pool asked for ([architecture.md](architecture.md#tokens-kept-out-of-the-controller)). An apply with the setting on needs `VM.GuestAgent.Unrestricted` on `/` in your own account too. If nobody has chosen the setting and the management cluster runs without it, an apply by someone without that privilege leaves it off, still not chosen. The setup shows why, and the next apply by someone who holds it switches it on. With it off, you run the same steps by hand from the list the interface shows.
 
 ## Backup targets
 
@@ -53,7 +53,7 @@ Each target is an S3 store and a bucket in it. Add one in the setup under **Serv
 
 The store should take server-side encryption with keys the client sends (SSE-C). Every cluster has Velero encrypt what it writes with it. AWS S3 now blocks SSE-C on new buckets, and on existing buckets in accounts that hold no SSE-C objects. Allow it on the bucket first ([AWS's steps](https://docs.aws.amazon.com/AmazonS3/latest/userguide/blocking-unblocking-s3-c-encryption-gpb.html)), or a backup fails with `AccessDenied`.
 
-Two settings, both off by default, take a store that cannot do that. Both are strongly advised against.
+Two settings, both off by default, let you use a store that cannot do that. Both are strongly advised against.
 
 - **No SSE-C**: backups are written without SSE-C. Whoever reads the bucket can read the cluster's objects, passwords included. Volume data stays encrypted with the repository password.
 - **Allow http**: the endpoint may be `http://`. Storage keys and cluster objects can be read on the network. S3 takes no SSE-C key over http, so backups are written without it.
@@ -74,7 +74,7 @@ Either can be changed later. New backups then go to the target's other folder, `
 
 ### Keys
 
-Each target can hold one S3 access key. Once the management cluster runs, **Add backup target** and **Edit** take it under **Administration**, **Backups**, and each target says **Key set** or **No key**. A key saved on its own takes effect at once. Make it in the store with the right to read, write, list and delete in the bucket or prefix. These take it unless they have a key of their own:
+Each target can hold one S3 access key. Once the management cluster runs, you enter it in **Add backup target** or **Edit** under **Administration**, **Backups**, and each target says **Key set** or **No key**. A key saved on its own takes effect at once. Make it in the store with the right to read, write, list and delete in the bucket or prefix. These use it unless they have a key of their own:
 
 - the etcd snapshots Kubehenge takes of every cluster.
 - the management cluster's etcd backups.
@@ -82,9 +82,9 @@ Each target can hold one S3 access key. Once the management cluster runs, **Add 
 
 A cluster that takes the target's key holds it in Secrets its admins can read, so they reach every cluster's folder. To keep a cluster to its own folder, give it a key of its own, limited to `<prefix>/<namespace>.<cluster>/` ([clusters.md](clusters.md#change-settings)).
 
-A changed key reaches every place that takes it. Until it has, the target names the clusters still on the old one, and those whose snapshots fail. A removed key is replaced by no other key: snapshots stop, while clusters and the management cluster's etcd backups keep the old one.
+A changed key reaches every place that takes it. Until it has, the target names the clusters still on the old one, and those whose snapshots fail. Nothing replaces a removed key: snapshots stop, while clusters and the management cluster's etcd backups keep the old one.
 
-With kubectl or GitOps, the target's key is a Secret of type `kubehenge.dev/user-credential` in the interface's namespace, named `kubehenge-backup-target-<target>`. It holds `accessKeyID` and `secretAccessKey`. Label it `kubehenge.dev/user-credential: backup` and `kubehenge.dev/backup-target: <target>`. A cluster takes it with `backups.sharedCredential: true`, which needs the right to get that Secret. In the appliance's CLI: `kubehenge appliance target-key set <target> --from-file accessKeyID=FILE --from-file secretAccessKey=FILE`.
+With kubectl or GitOps, the target's key is a Secret of type `kubehenge.dev/user-credential` in the interface's namespace, named `kubehenge-backup-target-<target>`. It holds `accessKeyID` and `secretAccessKey`. Label it `kubehenge.dev/user-credential: backup` and `kubehenge.dev/backup-target: <target>`. A cluster takes it with `backups.sharedCredential: true`, which needs the right to get that Secret. On the appliance's command line: `kubehenge appliance target-key set <target> --from-file accessKeyID=FILE --from-file secretAccessKey=FILE`.
 
 ## Management cluster etcd backups
 
@@ -238,7 +238,7 @@ The controller keeps two ServiceAccounts in the `kube-system` of every cluster i
 
 ## Headlamp actions
 
-Without them, the shared Headlamp shows and changes a cluster's objects and drains its nodes with each user's own credentials. With them, on by default, it also offers two plugins it ships with. The app catalog lists, installs, upgrades, rolls back and uninstalls Helm releases. The Prometheus plugin charts a cluster's metrics. Neither needs a Proxmox VE privilege beyond the setup's own.
+Without them, the shared Headlamp shows and changes a cluster's objects and drains its nodes with each user's own credentials. With them, on by default, it also offers two plugins it ships with. The app catalogue lists, installs, upgrades, rolls back and uninstalls Helm releases. The Prometheus plugin charts a cluster's metrics. Neither needs a Proxmox VE privilege beyond the setup's own.
 
 ### What the plugins grant and risk
 
@@ -253,7 +253,7 @@ Without them, the shared Headlamp shows and changes a cluster's objects and drai
 ### Not offered either way
 
 - Port forwards, which Headlamp offers in its desktop app alone. A forward listens on the machine Headlamp runs on, here the appliance, for everyone signed in to the cluster.
-- The external proxy, which would fetch any address from the appliance. The app catalog's search of Artifact Hub needs it, which is why that goes too.
+- The external proxy, which would fetch any address from the appliance. The app catalogue's search of Artifact Hub needs it, which is why that goes too.
 - Headlamp's own metrics, which count every user's requests to every cluster.
 
 ## Back up the appliance

@@ -225,7 +225,7 @@ Kubehenge's controller writes each cluster VM's Proxmox VE firewall, with its ow
 - **Set back.** An edit of a complete VM's firewall is set back, with a `FirewallSetBack` event on the Cluster.
 - **When it cannot write.** After a minute the Machine gets `FirewallNotWritten` with Proxmox VE's answer, and the Cluster one warning per cause. The next full write clears it.
 - **A change reaches running nodes.** The firewall variable and `securityGroups` change no machine template, so no node is replaced.
-- **Rights.** `VM.Config.Network` on the workload pool, and `SDN.Use` on each workload bridge or VNet through the `<cluster name>-cluster-api-network` role.
+- **Rights.** `VM.Config.Network` on the workload pool, and `SDN.Use` on each workload bridge or VNet through the `<name>-cluster-api-network` role.
 
 ### Deleting volumes
 
@@ -333,7 +333,7 @@ So the ClusterClasses leave the nodes to an external patch the controller serves
 
 The same patch has RKE2 and k3s nodes install their release from files they check, in place of their bootstrap providers' online install. That install runs whatever install script and release a tag names on the day a node boots. Neither project signs its releases or images. Kubehenge therefore carries the SHA-256s of each release's checksum file and install script (`pkg/provisioner/releasepins.txt`). `make release-pins` writes the file from the newest five minor versions' releases.
 
-A release the build does not pin is pinned on first use. As the API server admits a new cluster or a version change, the controller reads the release's checksum file and install script, from the release mirror when one is set. It stores their digests in the ConfigMap of the administrators' pins, and every later step uses those. A dry run stores nothing. The release is read beside Proxmox VE. A release that cannot be read within 2.5 seconds, or whose files are not what they should be, is refused with the reason. A slow read goes on, so trying again finds it done. The same holds for a pin that cannot be stored.
+A release the build does not pin is pinned on first use. When the API server admits a new cluster or a version change, the controller reads the release's checksum file and install script, from the release mirror when one is set. It stores their digests in the ConfigMap of the administrators' pins, and every later step uses those. A dry run stores nothing. The read runs alongside the reads from Proxmox VE. A release that cannot be read within 2.5 seconds, or whose files are not what they should be, is refused with the reason. A slow read goes on, so trying again finds it done. A pin that cannot be stored is refused the same way.
 
 A stored pin wins over one in the build, so a later Kubehenge that ships other checksums for the release replaces no node. The interface marks such a pin.
 
@@ -483,7 +483,7 @@ Add-ons are Helm charts installed per cluster by the Cluster API Add-on Provider
 | Headlamp | Kubernetes web UI per cluster |
 | Monitoring | Prometheus, Alertmanager and Grafana per cluster, with kube-prometheus-stack's dashboards and alerts |
 | Logs | Loki per cluster, fed by Grafana Alloy on every node or through the Kubernetes API, read in monitoring's Grafana |
-| Backups | Velero backs up each cluster's resources and volumes to an S3 store an administrator set, encrypted with the cluster's own keys, resources only with SSE-C on. It also restores them |
+| Backups | Velero backs up each cluster's resources and volumes to an S3 store an administrator set, encrypted with the cluster's own keys, the resources only while SSE-C is on. It also restores them |
 | etcd snapshots | the cluster's etcd taken by Kubehenge's controller into the same stores, encrypted with the cluster's own key. It is restored on the control-plane nodes |
 | Pod security | a Pod Security Standard level enforced by Pod Security Admission, by Kyverno's policies, or both |
 | CIS hardening | the rest of the CIS Kubernetes Benchmark, beyond the baseline every cluster gets, with RKE2's own CIS profile |
@@ -610,7 +610,7 @@ Before the chart installs, the controller writes the keys and the store's access
 
 Velero signs in to the store with the cluster's own credential, typed into the interface, or with `sharedCredential` the target's. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.
 
-A backup target's key, in the Secret `kubehenge-backup-target-<target>` in the interface's namespace, reaches every cluster's folder. The controller takes the etcd snapshots of clusters without a key of their own with it. It goes into a cluster only where `backups.sharedCredential` records it, which the webhook holds to those who may get the Secret. Its admins can then reach the other clusters' backups. The appliance keeps a copy for the management cluster's backups, and replaces it only with a newer one.
+A backup target's key, in the Secret `kubehenge-backup-target-<target>` in the interface's namespace, reaches every cluster's folder. The controller takes the etcd snapshots of clusters without a key of their own with it. It goes into a cluster only where `backups.sharedCredential` is set, which the webhook allows only to those who may get the Secret. Its admins can then reach the other clusters' backups. The appliance keeps a copy for the management cluster's backups, and replaces it only with a newer one.
 
 #### Velero's rights
 
