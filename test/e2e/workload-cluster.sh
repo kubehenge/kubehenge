@@ -1092,11 +1092,11 @@ if [ -n "${KUBEHENGE_E2E_MANAGEMENT_DIR:-}" ]; then
     check_providers_upgraded ${behind_names_lane}
     step "the cluster is reconciled after the management cluster's upgrade"
     until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
-    until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
     step "the cluster's machines rolled out to the upgraded providers' templates, and stable"
     # The upgraded Cluster API computes the machine templates afresh and rotates those that differ,
     # which replaces the machines one at a time. Later steps need the nodes that stay.
     until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
+    until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
     echo "rolled out: ${seen}"
 fi
 
