@@ -69,6 +69,10 @@ func waitForInterrupt(dir string) int {
 // accessStage prints what a targeted apply does. While <dir>/../hold-access is there, it waits for
 // <dir>/../release, and an interrupt leaves <dir>/../access-cut.
 func accessStage(dir string) int {
+	// The stage writes no api_endpoint, which the full apply does.
+	if err := os.WriteFile(filepath.Join(dir, "..", "no-endpoint"), nil, 0o600); err != nil {
+		return 3
+	}
 	if _, err := os.Stat(filepath.Join(dir, "..", "hold-access")); err == nil {
 		interrupt := make(chan os.Signal, 1)
 		signal.Notify(interrupt, os.Interrupt)
@@ -91,6 +95,29 @@ func accessStage(dir string) int {
 	fmt.Println(`{"@level":"info","@message":"Plan: 1 to add, 0 to change, 0 to destroy.","type":"change_summary"}`)
 	fmt.Println(`{"@level":"info","@message":"proxmox_virtual_environment_role.audit: Creation complete after 0s","type":"apply_complete"}`)
 	fmt.Println(`{"@level":"info","@message":"Apply complete! Resources: 1 added, 0 changed, 0 destroyed.","type":"change_summary"}`)
+	return 0
+}
+
+// stateList lists what <dir>/../state-list holds, else one resource. As OpenTofu, it refuses a
+// missing state file and a state the passphrase does not open. A destroyed one holds nothing.
+func stateList(dir string) int {
+	held, listed := os.ReadFile(filepath.Join(dir, "..", "state-list"))
+	_, pushed := os.Stat(filepath.Join(dir, "..", "state-pushed"))
+	_, kept := os.Stat(filepath.Join(dir, "terraform.tfstate"))
+	if listed != nil && pushed != nil && kept != nil {
+		fmt.Fprintln(os.Stderr, "Error: No state file was found")
+		return 1
+	}
+	if !opens(dir) {
+		return 1
+	}
+	if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil {
+		return 0
+	}
+	if listed != nil {
+		held = []byte("module.management.proxmox_virtual_environment_role.audit\n")
+	}
+	fmt.Print(string(held))
 	return 0
 }
 
@@ -149,6 +176,7 @@ func run(dir string, args []string) int {
 			}
 			return 0
 		}
+		_ = os.Remove(filepath.Join(dir, "..", "no-endpoint"))
 		if err := os.WriteFile(filepath.Join(dir, "..", "mid-apply"), nil, 0o600); err != nil {
 			return 3
 		}
@@ -241,12 +269,7 @@ func run(dir string, args []string) int {
 	case "state":
 		// A test lists what the state holds in <dir>/../state-list.
 		if len(args) > 1 && args[1] == "list" {
-			// A destroyed state holds nothing, and opens only with the key.
-			if _, err := os.Stat(filepath.Join(dir, "..", "destroyed")); err == nil && !opens(dir) {
-				return 1
-			}
-			held, _ := os.ReadFile(filepath.Join(dir, "..", "state-list"))
-			fmt.Print(string(held))
+			return stateList(dir)
 		}
 		// What a test finds in <dir>/../state-rm is what was taken out of the state.
 		if len(args) > 1 && args[1] == "rm" {
@@ -295,6 +318,10 @@ func run(dir string, args []string) int {
 			}
 			fmt.Print("admin-kubeconfig")
 		case "api_endpoint":
+			if _, err := os.Stat(filepath.Join(dir, "..", "no-endpoint")); err == nil {
+				fmt.Fprintln(os.Stderr, `Error: Output "api_endpoint" not found`)
+				return 1
+			}
 			fmt.Print("https://10.0.0.20:6443")
 		case "talosconfig":
 			fmt.Print(talosconfig)

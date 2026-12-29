@@ -122,6 +122,57 @@ func TestACancelWaitsForTheAccessStage(t *testing.T) {
 	}
 }
 
+// cancelledInTheAccessStage is a first setup cancelled during the access stage, whose state holds
+// resources and no api_endpoint.
+func cancelledInTheAccessStage(t *testing.T) *Appliance {
+	t.Helper()
+	a, ready := newAppliance(t)
+	writeChanges(t, a, changeOf(roleAddress, roleType, "create"))
+	if err := os.WriteFile(filepath.Join(a.Dir, "hold-access"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Apply(settings("pve1"), nil, testPassphrase, ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "held the access stage", func() bool {
+		_, err := os.Stat(filepath.Join(a.Dir, "holding-access"))
+		return err == nil
+	})
+	if err := a.Cancel("admin@pve"); err != nil {
+		t.Fatal(err)
+	}
+	releaseApply(t, a)
+	waitFor(t, a)
+	if err := os.WriteFile(filepath.Join(a.Dir, "management", "terraform.tfstate"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requirePassphrase(t, a)
+	return a
+}
+
+func TestRemovalAfterACancelInTheAccessStage(t *testing.T) {
+	t.Parallel()
+	a := cancelledInTheAccessStage(t)
+	gone := 0
+	if err := a.Remove(testPassphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() { gone++ }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != StateSucceeded || gone != 1 || a.HasState() {
+		t.Fatalf("removal: %+v, gone %d, state %v", j, gone, a.HasState())
+	}
+}
+
+func TestCheckPassphraseAfterACancelInTheAccessStage(t *testing.T) {
+	t.Parallel()
+	a := cancelledInTheAccessStage(t)
+	if err := a.CheckPassphrase(context.Background(), testPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CheckPassphrase(context.Background(), "the wrong passphrase entirely"); !errors.Is(err, ErrPassphrase) {
+		t.Fatalf("wrong passphrase: %v", err)
+	}
+}
+
 func TestNoStageWithoutNewAccess(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
