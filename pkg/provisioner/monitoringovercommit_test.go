@@ -18,6 +18,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
+type overcommitGroup struct{ Rules []map[string]any }
+
+type overcommitSpec struct{ Groups []overcommitGroup }
+
 // overcommitAlerts renders the pinned kube-prometheus-stack with values and returns its overcommit
 // alerts by name.
 func overcommitAlerts(t *testing.T, chart string, values map[string]any) map[string]map[string]any {
@@ -34,7 +38,7 @@ func overcommitAlerts(t *testing.T, chart string, values map[string]any) map[str
 	for range 3 {
 		out.Reset()
 		stderr.Reset()
-		cmd := exec.CommandContext(context.Background(), "helm", "template", monitoringRelease, chart,
+		cmd := exec.CommandContext(context.Background(), "helm", "template", monitoringRelease, chart, //nolint:gosec // helm with the test's own arguments
 			"--namespace", MonitoringNamespace, "--kube-version", "1.36.0", "--values", file)
 		cmd.Stdout, cmd.Stderr = &out, &stderr
 		if err = cmd.Run(); err == nil {
@@ -49,9 +53,7 @@ func overcommitAlerts(t *testing.T, chart string, values map[string]any) map[str
 	for {
 		var doc struct {
 			Kind string
-			Spec struct {
-				Groups []struct{ Rules []map[string]any }
-			}
+			Spec overcommitSpec
 		}
 		if err = decoder.Decode(&doc); errors.Is(err, io.EOF) {
 			return found
@@ -64,8 +66,8 @@ func overcommitAlerts(t *testing.T, chart string, values map[string]any) map[str
 		}
 		for _, group := range doc.Spec.Groups {
 			for _, rule := range group.Rules {
-				name, _ := rule["alert"].(string)
-				if name != overcommitCPU && name != overcommitMemory {
+				name, ok := rule["alert"].(string)
+				if !ok || (name != overcommitCPU && name != overcommitMemory) {
 					continue
 				}
 				if _, twice := found[name]; twice {
@@ -81,7 +83,7 @@ func TestMonitoringOvercommitAlertsReplaceTheCharts(t *testing.T) {
 	t.Parallel()
 	read := func(path string, into any) {
 		t.Helper()
-		raw, err := os.ReadFile(path)
+		raw, err := os.ReadFile(path) //nolint:gosec // the test's own paths
 		if err != nil {
 			t.Fatal(err)
 		}

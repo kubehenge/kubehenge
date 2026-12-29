@@ -15,7 +15,7 @@ const (
 // node where at least two nodes take ordinary pods.
 func overcommitExpr(resource string) string {
 	requests := fmt.Sprintf("sum by (cluster) (namespace_%s:kube_pod_container_resource_requests:sum{})", resource)
-	allocatable := fmt.Sprintf(`kube_node_status_allocatable{job="kube-state-metrics",resource="%s"}`, resource)
+	allocatable := fmt.Sprintf(`kube_node_status_allocatable{job="kube-state-metrics",resource=%q}`, resource)
 	return fmt.Sprintf(`(
   %[1]s - (sum by (cluster) (%[2]s) - max by (cluster) (%[2]s)) > 0
   and
@@ -37,7 +37,7 @@ func overcommitRule(alert, resource, amount, summary string) map[string]any {
 		"labels": map[string]any{
 			"severity": "warning",
 		},
-		"annotations": map[string]any{
+		annotationsKey: map[string]any{
 			"description": "Cluster {{ $labels.cluster }} has overcommitted " + amount + " and cannot tolerate node failure.",
 			"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/" + strings.ToLower(alert),
 			"summary":     summary,
@@ -54,7 +54,7 @@ func overcommitValues(values map[string]any) {
 		"rules": []any{
 			overcommitRule(overcommitCPU, "cpu", `CPU resource requests for Pods by {{ printf "%.2f" $value }} CPU shares`,
 				"Cluster has overcommitted CPU resource requests."),
-			overcommitRule(overcommitMemory, "memory", "memory resource requests for Pods by {{ $value | humanize }} bytes",
+			overcommitRule(overcommitMemory, "memory", "memory resource requests for Pods by {{ $value | humanize }} bytes", //nolint:misspell // Prometheus' own function name
 				"Cluster has overcommitted memory resource requests."),
 		},
 	}}}}
