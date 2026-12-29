@@ -40,6 +40,7 @@ func TestCleanupDropsTheContainersNeighbour(t *testing.T) {
 func TestCleanupKeepsAnotherHostsNeighbour(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
+	h.take("192.0.2.200")
 	cleanupOf(t, h, "192.0.2.200 lladdr 02:00:00:00:00:09 REACHABLE\n")
 	if h.exec.count("ip neigh del") != 0 {
 		t.Fatalf("another host's entry was deleted: %v", h.exec.calls)

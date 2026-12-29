@@ -98,33 +98,38 @@ func TestOutsideSubnetSaysSo(t *testing.T) {
 	}
 }
 
-// A neighbour that answered lately holds its address, whatever a probe would find.
+// An entry set by hand holds its address, whatever a probe would find.
 func TestNeighbourTableMakesAnAddressInUse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
-	h.exec.on("ip neigh show 192.0.2.60 dev vmbr0", "192.0.2.60 lladdr 02:00:00:00:00:01 REACHABLE\n")
+	h.exec.on("ip neigh show 192.0.2.60 dev vmbr0", "192.0.2.60 lladdr 02:00:00:00:00:01 PERMANENT\n")
 	got := h.node.CheckAddress(context.Background(), "192.0.2.60", Link{"vmbr0", "192.0.2.1", true})
 	if !got.Taken() || !strings.Contains(got.Detail, "neighbour table") {
 		t.Errorf("a neighbour-table entry was not in use: %+v", got)
 	}
 }
 
-// A neighbour the node only remembers, such as a failed attempt's container, frees its address once
-// nothing answers the probe, and still holds it where the probe cannot tell.
+// A neighbour the node remembers, such as a container just deleted, frees its address once nothing
+// answers the probe, and still holds it where the probe cannot tell.
 func TestRememberedNeighbourIsProbed(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, opts{})
-	h.exec.on("ip neigh show 192.0.2.60 dev vmbr0", "192.0.2.60 lladdr 02:00:00:00:00:01 STALE\n")
-	ctx := context.Background()
-	if got := h.node.CheckAddress(ctx, "192.0.2.60", Link{"vmbr0", "192.0.2.1", true}); got.State != AddrFree {
-		t.Errorf("a silent remembered neighbour was not free: %+v", got)
-	}
-	if got := h.node.CheckAddress(ctx, "192.0.2.60", Link{"vmbr0", "", false}); !got.Taken() || !strings.Contains(got.Detail, "neighbour table") {
-		t.Errorf("a remembered neighbour the probe cannot judge was not in use: %+v", got)
-	}
-	h.take("192.0.2.60")
-	if got := h.node.CheckAddress(ctx, "192.0.2.60", Link{"vmbr0", "192.0.2.1", true}); !got.Taken() {
-		t.Errorf("a remembered neighbour that answers was not in use: %+v", got)
+	for _, state := range []string{"REACHABLE", "STALE"} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t, opts{})
+			h.exec.on("ip neigh show 192.0.2.60 dev vmbr0", "192.0.2.60 lladdr 02:00:00:00:00:01 "+state+"\n")
+			ctx := context.Background()
+			if got := h.node.CheckAddress(ctx, "192.0.2.60", Link{"vmbr0", "192.0.2.1", true}); got.State != AddrFree {
+				t.Errorf("a silent remembered neighbour was not free: %+v", got)
+			}
+			if got := h.node.CheckAddress(ctx, "192.0.2.60", Link{"vmbr0", "", false}); !got.Taken() || !strings.Contains(got.Detail, "neighbour table") {
+				t.Errorf("a remembered neighbour the probe cannot judge was not in use: %+v", got)
+			}
+			h.take("192.0.2.60")
+			if got := h.node.CheckAddress(ctx, "192.0.2.60", Link{"vmbr0", "192.0.2.1", true}); !got.Taken() {
+				t.Errorf("a remembered neighbour that answers was not in use: %+v", got)
+			}
+		})
 	}
 }
 
