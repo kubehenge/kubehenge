@@ -405,7 +405,7 @@ func (g *grantRequest) problem(now time.Time) string {
 	case !g.Ends.IsZero() && !g.Ends.After(now):
 		return assist.ErrEnds.Error()
 	case !validLoss(g.Loss):
-		return "A deletion runs at once, waits or asks"
+		return "A change that loses data runs at once, waits or asks"
 	}
 	return ""
 }
@@ -505,7 +505,7 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	if !validLoss(req.Loss) {
-		writeError(w, http.StatusUnprocessableEntity, "A deletion runs at once, waits or asks")
+		writeError(w, http.StatusUnprocessableEntity, "A change that loses data runs at once, waits or asks")
 		return
 	}
 	g, ok := s.reachable(w, r, u)

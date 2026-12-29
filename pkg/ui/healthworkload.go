@@ -30,7 +30,7 @@ import (
 const notSetUp = "Read access to this cluster is not set up yet. " + setsUpAccess
 
 // setsUpAccess says how a cluster's access comes to be, for the refusals that lack it.
-const setsUpAccess = "Kubehenge sets it up by itself once the control plane is up, and then shows the cluster's health."
+const setsUpAccess = "Kubehenge sets it up by itself once the control plane is up. The cluster's health shows when it is."
 
 // healthWorkload reaches a cluster as one of its health identities, or says why it cannot.
 func (s *Server) healthWorkload(ctx context.Context, kube client.Client, c *clusterv1.Cluster, id provisioner.Identity) (*Workload, string, error) {

@@ -703,7 +703,7 @@ func (s *Server) accessPreview(ctx context.Context, u user, rep *assist.Replay) 
 			p.change(actionTitle(name), string(g.State(name)), string(state))
 		}
 		if body.Loss != "" {
-			p.change("Deletions", string(g.Loss), string(body.Loss))
+			p.change("Data loss", string(g.Loss), string(body.Loss))
 		}
 	case rep.Values["namespace"] != "":
 		cluster := rep.Values["namespace"] + "/" + rep.Values["name"]

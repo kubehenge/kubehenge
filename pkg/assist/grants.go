@@ -343,7 +343,7 @@ func (s *Store) SetLoss(ctx context.Context, id string, loss Loss) error {
 		if loss == LossAsk {
 			for _, q := range c.Requests {
 				if q.Grant == id && q.State == Delayed {
-					q.hold("deletions now ask you first")
+					q.hold("changes that lose data now ask you first")
 				}
 			}
 		}
