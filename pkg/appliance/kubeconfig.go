@@ -167,12 +167,16 @@ func (a *Appliance) RenewInterfaceToken(ctx context.Context) {
 	}
 }
 
-// changedError logs what a retried step fails with as an error once, and again when it changes.
+// changedError logs what a retried step fails with as an error once, and again when it changes. A
+// step cut short because the service stops is no failure.
 type changedError string
 
 func (c *changedError) log(ctx context.Context, log *slog.Logger, msg string, err error) {
 	if err == nil {
 		*c = ""
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	level := slog.LevelDebug
