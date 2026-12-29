@@ -31,6 +31,7 @@ type alertView struct {
 	Severity  string `json:"severity"`
 	Namespace string `json:"namespace,omitempty"`
 	pod       string
+	message   string
 	Summary   string    `json:"summary,omitempty"`
 	Since     time.Time `json:"since"`
 	// Silenced says Alertmanager holds the alert back under a silence, anyone's.
@@ -97,7 +98,7 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		}
 		summary := cmp.Or(al.Annotations["summary"], al.Annotations["description"], al.Annotations["message"])
 		s.Items = append(s.Items, alertView{
-			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], pod: al.Labels["pod"], Summary: summary, Since: al.StartsAt,
+			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], pod: al.Labels["pod"], Summary: summary, Since: al.StartsAt, message: alertMessage(al.Annotations, summary),
 			Silenced: len(al.Status.SilencedBy) > 0,
 		})
 	}
@@ -118,7 +119,7 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 			what += " in " + v.Namespace
 		}
 		if !a.fold(v) {
-			a.add(v.Severity, sectionAlerts, what, v.Summary, v.Since)
+			a.add(v.Severity, sectionAlerts, what, v.message, v.Since)
 		}
 	}
 	return s
@@ -145,17 +146,37 @@ func (a *attention) fold(v *alertView) bool {
 	return true
 }
 
+// alertMessage is the summary followed by the description, which says more of what is wrong.
+func alertMessage(annotations map[string]string, summary string) string {
+	// kube-prometheus rules end with the cluster's name, which one cluster's own Prometheus leaves empty.
+	description := strings.Join(strings.Fields(strings.ReplaceAll(annotations["description"], " on cluster .", ".")), " ")
+	first := annotations["summary"]
+	switch {
+	case description == "":
+		return summary
+	case first == "" || first == annotations["description"]:
+		return description
+	case !strings.ContainsAny(first[len(first)-1:], ".!?"):
+		first += "."
+	}
+	return first + " " + description
+}
+
 // alertTitle writes an alert's CamelCase name as plain words, without the Kube prefix of the
 // kube-prometheus rules: KubePodCrashLooping becomes "Pod crash looping".
 func alertTitle(name string) string {
-	text := camelWords(strings.TrimPrefix(name, "Kube"))
+	rest, kube := strings.CutPrefix(name, "Kube")
+	if !kube || rest == "" || !unicode.IsUpper(rune(rest[0])) {
+		rest = name
+	}
+	text := camelWords(rest)
 	if text == "" {
 		return name
 	}
 	return strings.ToUpper(text[:1]) + text[1:]
 }
 
-// camelWords reads a camelCase or CamelCase name as lower-case words.
+// camelWords reads a camelCase or CamelCase name as lower-case words, acronyms kept in capitals.
 func camelWords(name string) string {
 	for _, unit := range []string{"GiB", "MiB"} {
 		if base, ok := strings.CutSuffix(name, unit); ok && base != "" {
@@ -165,7 +186,7 @@ func camelWords(name string) string {
 	var words []string
 	start := 0
 	for i := 1; i < len(name); i++ {
-		if unicode.IsUpper(rune(name[i])) && !unicode.IsUpper(rune(name[i-1])) {
+		if unicode.IsUpper(rune(name[i])) && (!unicode.IsUpper(rune(name[i-1])) || startsWord(name[i+1:])) {
 			words = append(words, name[start:i])
 			start = i
 		}
@@ -173,5 +194,19 @@ func camelWords(name string) string {
 	if name != "" {
 		words = append(words, name[start:])
 	}
-	return strings.ToLower(strings.Join(words, " "))
+	for i, w := range words {
+		if one := strings.TrimSuffix(w, "s"); len(one) < 2 || one != strings.ToUpper(one) {
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// startsWord tells whether rest, after a capital, makes that capital the start of a word rather than
+// part of an acronym or its plural.
+func startsWord(rest string) bool {
+	if rest == "" || !unicode.IsLower(rune(rest[0])) {
+		return false
+	}
+	return rest[0] != 's' || len(rest) > 1 && unicode.IsLower(rune(rest[1]))
 }

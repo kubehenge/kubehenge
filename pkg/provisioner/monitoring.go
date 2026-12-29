@@ -201,6 +201,7 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 		grafana["extraSecretMounts"] = []any{grafanaLokiMount()}
 	}
 	values["grafana"] = grafana
+	overcommitValues(values)
 	return values
 }
 
