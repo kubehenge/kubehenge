@@ -30,6 +30,7 @@ const unansweredWait = "waits for an answer: "
 var notThereMarks = []string{
 	"connection refused", "actively refused", "no route to host", "i/o timeout", "no endpoints available for service",
 	"connection reset by peer", "\": EOF", "etcdserver: leader changed",
+	"http2: client connection force closed", "http2: client connection lost",
 }
 
 // notThereYet reports whether err means the other side is not there yet: a workload cluster's API
