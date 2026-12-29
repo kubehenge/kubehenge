@@ -491,7 +491,7 @@ The page's Download CA button gives the same file.
 
 - The CA may sign only for the names and addresses of the certificate served when it was made. Trusting it trusts no other site.
 - It is valid for 10 years, and the certificate it signs for 824 days.
-- The interface signs the certificate again when it starts with under a third of its lifetime left.
+- The interface signs the certificate again once under a third of its lifetime is left. It checks at start and once a day.
 - New names outside the CA's make a new CA, which browsers must trust again.
 - `reset` and `install.sh --certificate` delete the CA.
 

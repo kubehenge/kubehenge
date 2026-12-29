@@ -312,7 +312,7 @@ A run needs these:
 
 #### A provider version was lowered
 
-A version lowered through `version_overrides` is refused ("Downgrade is not supported"). Setting it back does not repair the provider object by itself. To repair it:
+A version lowered by a minor release or more through `version_overrides` is refused ("Downgrade is not supported"). Setting it back does not repair the provider object by itself. To repair it:
 
 1. Set its `spec.version` back with `kubectl patch`.
 2. Delete its cache Secret in its namespace (`<type>-<name>-<version>-cache`, such as `bootstrap-k3s-v0.4.0-cache`). The operator then installs it again and renews its conditions.
