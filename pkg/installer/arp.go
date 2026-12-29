@@ -66,15 +66,15 @@ func (n *Node) CheckAddress(ctx context.Context, address string, l Link) AddrChe
 		return AddrCheck{AddrUnchecked, "this node has no interface on the network to ask"}
 	}
 	listed := AddrCheck{AddrInUse, "this node's neighbour table lists it"}
-	// An entry the node only remembers (STALE, DELAY, PROBE) outlives its holder, such as the container
-	// of a failed attempt, so the probe decides. Where the probe cannot, the entry still counts.
+	// The kernel keeps an entry REACHABLE for up to 45 seconds after its holder is gone, such as a
+	// container just deleted, so the probe decides. Where the probe cannot, the entry still counts.
 	remembered := false
 	if out, err := n.run(ctx, "ip", "neigh", "show", address, "dev", dev); err == nil {
 		state := neighbourState(out)
-		if neighbourHolds(state) {
+		if state == "PERMANENT" {
 			return listed
 		}
-		remembered = state == "STALE" || state == "DELAY" || state == "PROBE"
+		remembered = neighbourHolds(state) || state == "STALE" || state == "DELAY" || state == "PROBE"
 	}
 	unchecked := func(why string) AddrCheck {
 		if remembered {
