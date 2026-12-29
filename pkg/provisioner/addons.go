@@ -1206,10 +1206,9 @@ func helmChartProxies(cluster *clusterv1.Cluster, charts *Charts, distribution t
 		wanted = append(wanted, chartProxy{rancherAddon, rancherAddon, rancherNamespace, charts.Rancher, rancherValues(addons.Rancher, charts.Rancher.Values)})
 	}
 	if addons.Monitoring.Enabled {
-		wanted = append(wanted, chartProxy{
-			monitoringAddon, monitoringRelease, monitoringAddon, charts.Monitoring,
-			monitoringValues(distribution, charts.KubeRBACProxy, addons),
-		})
+		values := monitoringValues(distribution, charts.KubeRBACProxy, addons)
+		overcommitValues(values, charts.Monitoring.Values)
+		wanted = append(wanted, chartProxy{monitoringAddon, monitoringRelease, monitoringAddon, charts.Monitoring, values})
 	}
 	if addons.logsOn() {
 		wanted = append(wanted, logsCharts(charts, distribution, addons.Logs)...)
