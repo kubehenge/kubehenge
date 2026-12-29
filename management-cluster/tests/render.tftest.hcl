@@ -341,6 +341,11 @@ run "nodes" {
   }
 
   assert {
+    condition     = alltrue([for node, d in proxmox_download_file.talos : startswith(d.file_name, "kubehenge-kubehenge-${node}-talos-") && d.overwrite_unmanaged])
+    error_message = "each node's image has a name of its own, and replaces one a killed run left"
+  }
+
+  assert {
     condition = (
       yamldecode(helm_release.kubehenge.values[0]).clusters.storages == ["local-lvm", "ceph"] &&
       yamldecode(helm_release.kubehenge.values[0]).clusters.bridges == ["vmbr0", "vmbr1"] &&

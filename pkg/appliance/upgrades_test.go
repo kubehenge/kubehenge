@@ -113,6 +113,12 @@ func TestCheckPassphrase(t *testing.T) {
 	if err := a.CheckPassphrase(context.Background(), "the wrong passphrase entirely"); !errors.Is(err, ErrPassphrase) {
 		t.Fatalf("wrong passphrase: %v", err)
 	}
+	if err := os.Remove(a.statePath()); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CheckPassphrase(context.Background(), "correct horse battery staple"); err == nil || errors.Is(err, ErrPassphrase) {
+		t.Fatalf("no state: %v", err)
+	}
 }
 
 // tofuEnvs are the environments tofu ran with since the log was last cleared.
