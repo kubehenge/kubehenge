@@ -147,6 +147,7 @@ func TestCheckUpgradeFindsThinFailClosedWebhooks(t *testing.T) {
 		{"Kubehenge's own", []runtime.Object{
 			validating("kyverno-resource-validating-webhook-cfg", "kyverno", "kyverno-svc", fail), slice("kyverno", "kyverno-svc", onNode("a", true)),
 			mutating("cert-manager-webhook", "cert-manager", "cert-manager-webhook", fail),
+			validating("api.projectcalico.org", "calico-system", "calico-webhooks", fail), slice("calico-system", "calico-webhooks", onNode("a", true), onNode("a", true)),
 		}, nil},
 		{"a URL", []runtime.Object{&admissionregistrationv1.ValidatingWebhookConfiguration{
 			Name: "external",

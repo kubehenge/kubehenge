@@ -110,11 +110,14 @@ const (
 
 var metricLabel = regexp.MustCompile(`(\w+)="((?:[^"\\]|\\.)*)"`)
 
+// calicoNamespace is where Calico's operator runs Calico.
+const calicoNamespace = "calico-system"
+
 // ownWebhookNamespaces are the namespaces of the add-ons Kubehenge installs, whose webhooks it
 // sizes itself.
 var ownWebhookNamespaces = []string{
 	kyvernoAddon, certManagerAddon, istioNamespace, rancherNamespace, metalLBNamespace, argoCDNamespace,
-	fluxNamespace, headlampAddon, monitoringAddon, VeleroNamespace, logsNamespace,
+	fluxNamespace, headlampAddon, monitoringAddon, VeleroNamespace, logsNamespace, calicoNamespace,
 }
 
 // MetricsSource opens an API server's /metrics.
