@@ -10,3 +10,4 @@
 * | control-plane | ^etcd disk slow: | the runner's one disk carries every guest's etcd at once
 * | events | ^EtcdDiskSlow on Cluster  | the runner's one disk carries every guest's etcd at once
 * | events | ^FailedToUpdateEndpointSlices on Service [^:]+: .*Node [^ ]+ Not Found$ | Kubernetes keeps a deleted node's pods listed for up to a minute after the new control plane takes the lead, and warns until they are gone
+* | alerts | ^(Cpuovercommit|CPU overcommit|Memory overcommit): | the lane's one worker is smaller than its control plane, so the pods would not fit if that node were lost, which the alert warns of ten minutes after monitoring is on
