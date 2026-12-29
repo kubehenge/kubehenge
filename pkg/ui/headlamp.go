@@ -512,10 +512,10 @@ func (s *Server) syncHeadlamp(ctx context.Context, every time.Duration) {
 	defer t.Stop()
 	for {
 		kube := s.currentKube()
-		if err := s.writeHeadlampKubeconfig(ctx, kube); err != nil {
+		if err := s.writeHeadlampKubeconfig(ctx, kube); err != nil && ctx.Err() == nil {
 			s.Log.ErrorContext(ctx, "headlamp's kubeconfig", "error", err)
 		}
-		if err := s.readHeadlampActions(ctx, kube); err != nil {
+		if err := s.readHeadlampActions(ctx, kube); err != nil && ctx.Err() == nil {
 			s.Log.ErrorContext(ctx, "headlamp's actions", "error", err)
 		}
 		s.pruneHeadlampSeen()

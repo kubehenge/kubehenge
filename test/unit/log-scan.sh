@@ -183,7 +183,7 @@ text "an error in the appliance's journal" fail appliance appliance "${journal}"
 text "an information line in the journal" pass appliance appliance "$(printf '%s' "${journal}" | sed 's/ERROR/INFO/')"
 unreachable=$(printf '%s' "${journal}" | sed 's/apply failed/headlamp'"'"'s actions/; s/boom/dial tcp 192.0.2.1:6443: connect: connection refused/')
 text "the API away while the lane takes it away" pass appliance appliance "${unreachable}"
-text "the API away in a lane that does not" fail appliance-upgrade appliance "${unreachable}"
+text "the API away in a lane that does not" fail management-cluster-upgrade appliance "${unreachable}"
 # One finding for lines that differ in time, process and request alone, first seen at the earliest.
 work=$(mktemp -d -p "${base}")
 printf '%s\n' "${slog}" > "${work}/log"
