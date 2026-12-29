@@ -295,7 +295,7 @@ destroy_and_check_nothing_left() {
     for image in $(jq -r '.images | to_entries[] | "\(.key)=\(.value | split(":")[0])"' "${work}/objects.json"); do
         node=${image%%=*} storage=${image#*=}
         pve "nodes/${node}/storage/${storage}/content?content=import" |
-            jq -e '[.data[] | select(.volid | test(":import/talos-"))] | length == 0' > /dev/null ||
+            jq -e '[.data[] | select(.volid | test(":import/(kubehenge-.*-)?talos-"))] | length == 0' > /dev/null ||
             fail "a Talos image is still on storage ${storage} of node ${node}"
     done
 }

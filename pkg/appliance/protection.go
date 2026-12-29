@@ -178,11 +178,7 @@ const csiLiftedMarker = "proxmox-csi-plugin lifted this VM's protection to detac
 // cluster runs beside watchFirstEtcd.
 func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.Ticket, args ...string) error {
 	defer func() { _ = os.Remove(filepath.Join(a.workdir(), planFile)) }()
-	plan := append([]string{"plan", "-input=false", "-json", "-out=" + planFile}, args...)
-	if err := a.tofu(ctx, j, env, jsonMessage, plan...); err != nil {
-		return err
-	}
-	shown, err := a.read(ctx, env, "show", "-json", planFile)
+	shown, err := a.planAndShow(ctx, j, env, args...)
 	if err != nil {
 		return err
 	}
@@ -194,6 +190,9 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 		if changes {
 			return ErrNeedsAdministrator
 		}
+	}
+	if shown, err = a.accessFirst(ctx, j, env, shown, args...); err != nil {
+		return err
 	}
 	deleted, unprotectedVMs, err := plannedNodeVMs(shown)
 	if err != nil {
@@ -213,6 +212,9 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 		}
 		lifted = append(lifted, vm)
 	}
+	if err := a.clearReleases(ctx, j, env, shown); err != nil {
+		j.Add("Clearing what an unfinished run left of a Helm release failed: " + err.Error())
+	}
 	stopWatch := func() {}
 	if createsCluster(shown) {
 		stopWatch = a.watchFirstEtcd(ctx, j, env, shown)
@@ -223,6 +225,60 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 		return errors.Join(applied, a.protectAgain(ctx, j, t, lifted))
 	}
 	return nil
+}
+
+// planAndShow plans with args into planFile and returns the plan as `tofu show -json` prints it.
+func (a *Appliance) planAndShow(ctx context.Context, j *Job, env []string, args ...string) ([]byte, error) {
+	plan := append([]string{"plan", "-input=false", "-json", "-out=" + planFile}, args...)
+	if err := a.tofu(ctx, j, env, jsonMessage, plan...); err != nil {
+		return nil, err
+	}
+	return a.read(ctx, env, "show", "-json", planFile)
+}
+
+// accessTimeout bounds the access stage, which a cancel and a service stop wait for.
+const accessTimeout = 2 * time.Minute
+
+// accessFirst makes the access shown creates in a stage of its own, and returns the plan the full
+// apply then runs.
+func (a *Appliance) accessFirst(ctx context.Context, j *Job, env []string, shown []byte, args ...string) ([]byte, error) {
+	targets, err := newAccess(shown)
+	if err != nil || len(targets) == 0 {
+		return shown, err
+	}
+	if err := a.makeAccess(ctx, j, env, targets); err != nil {
+		return nil, err
+	}
+	return a.planAndShow(ctx, j, env, args...)
+}
+
+// makeAccess applies targets alone and lets a cancel wait for it. An interrupt cuts the provider's
+// requests, Proxmox VE still finishes them, and the next apply fails on a role that already exists.
+func (a *Appliance) makeAccess(ctx context.Context, j *Job, env, targets []string) error {
+	j.Add("Creating the Proxmox VE users, roles and permissions first. A cancel waits for this step")
+	stage, cancel := context.WithTimeout(context.WithoutCancel(ctx), tofuGrace+accessTimeout)
+	defer cancel()
+	args := append([]string{tofuApply, "-input=false", "-json", "-auto-approve"}, targets...)
+	err := a.tofu(stage, j, env, stageMessage, args...)
+	cause := context.Cause(ctx)
+	switch {
+	case cause == nil:
+		return err
+	case err != nil:
+		return fmt.Errorf("%w, so run it again: %w", cause, err)
+	}
+	return fmt.Errorf("%w, so run it again", cause)
+}
+
+// stageMessage is jsonMessage without the access stage's summaries, which the run's progress would
+// read as its own end, and its warnings, which are about -target or come again with the full apply.
+func stageMessage(line string) string {
+	var m tofuMessage
+	if json.Unmarshal([]byte(line), &m) == nil &&
+		(m.Type == "change_summary" || m.Type == diagnosticLine && m.Level != "error") {
+		return ""
+	}
+	return jsonMessage(line)
 }
 
 // plannedNodeVMs lists, of the node VMs a plan, as `tofu show -json` prints it, holds, those it
