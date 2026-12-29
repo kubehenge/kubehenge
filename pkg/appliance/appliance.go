@@ -472,7 +472,10 @@ func (a *Appliance) CheckPassphrase(ctx context.Context, passphrase string) erro
 	if err != nil {
 		return err
 	}
-	_, err = a.stateOutput(ctx, key, "api_endpoint")
+	if err := a.stateReadable(key); err != nil {
+		return err
+	}
+	_, err = a.openState(ctx, a.stateEnv(key))
 	return err
 }
 
@@ -550,6 +553,19 @@ func (a *Appliance) Cancel(user string) error {
 	return nil
 }
 
+// openState opens the state by listing it, which fails on a wrong passphrase and, unlike reading
+// an output, not on a state that a run cut off left without one. It tells whether it holds nothing.
+func (a *Appliance) openState(ctx context.Context, env []string) (bool, error) {
+	held, err := a.read(ctx, env, "state", "list")
+	if err == nil {
+		return len(bytes.TrimSpace(held)) == 0, nil
+	}
+	if fault := a.stateFileFault(); fault != nil {
+		return false, fault
+	}
+	return false, ErrPassphrase
+}
+
 // removingPath marks a removal that may have taken the backup volume out of the state and has not
 // ended.
 func (a *Appliance) removingPath() string { return filepath.Join(a.workdir(), "removing") }
@@ -586,14 +602,12 @@ func (a *Appliance) removalEnv(ctx context.Context, j *Job, passphrase string, t
 	}
 	// A wrong passphrase must stop the removal before anything is deleted. A state that opens and
 	// holds nothing is one whose destroy finished before a cut.
-	if _, err := a.output(ctx, env, "api_endpoint"); err != nil {
-		if held, lerr := a.read(ctx, env, "state", "list"); lerr == nil && len(bytes.TrimSpace(held)) == 0 {
-			return nil, errAlreadyDestroyed
-		}
-		if fault := a.stateFileFault(); fault != nil {
-			return nil, fault
-		}
-		return nil, ErrPassphrase
+	empty, err := a.openState(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if empty {
+		return nil, errAlreadyDestroyed
 	}
 	if err := a.checkLease(ctx, env); err != nil {
 		return nil, err
@@ -632,21 +646,24 @@ func (a *Appliance) forgetRemovedWithCopy() error {
 	return a.forgetRemoved()
 }
 
-// stateOutput reads one output of the encrypted state with the state's key, outside any run.
-func (a *Appliance) stateOutput(ctx context.Context, key, name string) (string, error) {
+func (a *Appliance) stateReadable(key string) error {
 	if err := ValidPassphrase(key); err != nil {
-		return "", err
+		return err
 	}
 	a.mu.Lock()
 	running := a.job.running()
 	a.mu.Unlock()
 	if running {
-		return "", ErrBusy
+		return ErrBusy
 	}
 	if _, err := os.Stat(a.statePath()); err != nil {
-		return "", fmt.Errorf("there is no management cluster state yet: %s is missing", a.statePath())
+		return fmt.Errorf("there is no management cluster state yet: %s is missing", a.statePath())
 	}
-	if err := a.stateFileFault(); err != nil {
+	return a.stateFileFault()
+}
+
+func (a *Appliance) stateOutput(ctx context.Context, key, name string) (string, error) {
+	if err := a.stateReadable(key); err != nil {
 		return "", err
 	}
 	out, err := a.output(ctx, a.stateEnv(key), name)
