@@ -581,7 +581,7 @@ func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func
 	case err != nil && errors.Is(context.Cause(ctx), ErrServiceStopped):
 		return fmt.Errorf("tofu %s: interrupted as %w, so run it again: %w", args[0], ErrServiceStopped, err)
 	case err != nil && run.Err() != nil && ctx.Err() == nil:
-		return fmt.Errorf("tofu %s: interrupted before the Proxmox VE sign-in it runs on expires, so run it again: %w", args[0], err)
+		return fmt.Errorf("tofu %s: interrupted before the Proxmox VE sign-in or this step's time ran out, so run it again: %w", args[0], err)
 	case err != nil && len(failures) > 0:
 		return &tofuError{fmt.Errorf("tofu %s: %w: %s", args[0], err, strings.Join(failures, "; ")), failures}
 	case err != nil:
