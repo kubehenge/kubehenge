@@ -472,7 +472,7 @@ func (a *Appliance) CheckPassphrase(ctx context.Context, passphrase string) erro
 	if err != nil {
 		return err
 	}
-	if err := a.stateReadable(key); err != nil {
+	if err = a.stateReadable(key); err != nil {
 		return err
 	}
 	_, err = a.openState(ctx, a.stateEnv(key))

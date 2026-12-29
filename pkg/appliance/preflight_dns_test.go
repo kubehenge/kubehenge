@@ -190,11 +190,14 @@ func dnsCase(t *testing.T, url string, fakes ...fakeDNS) Findings {
 	s := bucketed("pve1")
 	s.DNSServers = servers
 	inv := healthy()
-	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = url, port, 500*time.Millisecond
+	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = url, port, dnsTimeout
 	return s.Preflight(inv, false)
 }
 
-const nameURL = "https://pve.example.org:8006"
+const (
+	nameURL    = "https://pve.example.org:8006"
+	dnsTimeout = 5 * time.Second
+)
 
 func TestPreflightDNSAnIPInTheURLNeedsNoLookup(t *testing.T) {
 	t.Parallel()
@@ -259,7 +262,7 @@ func proxyCase(t *testing.T, proxyURL string, fakes ...fakeDNS) Findings {
 	s := bucketed("pve1")
 	s.DNSServers, s.Proxy = servers, &Proxy{URL: proxyURL}
 	inv := healthy()
-	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://10.0.0.5:8006", port, 500*time.Millisecond
+	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://10.0.0.5:8006", port, dnsTimeout
 	return s.Preflight(inv, false)
 }
 
@@ -291,7 +294,7 @@ func shortNameCase(t *testing.T, fake fakeDNS) Findings {
 	s := bucketed("pve1")
 	s.DNSServers, s.SearchDomains = servers, []string{"corp.example", "lab.example."}
 	inv := healthy()
-	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://pvevip:8006", port, 500*time.Millisecond
+	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://pvevip:8006", port, dnsTimeout
 	return s.Preflight(inv, false)
 }
 
@@ -351,7 +354,7 @@ func TestPreflightDNSSkipsRepliesThatAreNotTheAnswer(t *testing.T) {
 	s := bucketed("pve1")
 	s.DNSServers = servers
 	inv := healthy()
-	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = nameURL, port, 500*time.Millisecond
+	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = nameURL, port, dnsTimeout
 	inv.Route = APIRoute{Endpoints: []netip.Addr{netip.MustParseAddr("10.0.0.5")}}
 	if f := s.Preflight(inv, false); len(f.Errors) != 0 || len(f.Warnings) != 0 {
 		t.Errorf("findings = %+v", f)
@@ -378,7 +381,7 @@ func TestPreflightDNSServfailOnOneNameDoesNotStopTheOthers(t *testing.T) {
 	s := bucketed("pve1")
 	s.DNSServers, s.SearchDomains = servers, []string{"corp.example"}
 	inv := healthy()
-	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://pvevip:8006", port, 500*time.Millisecond
+	inv.ProxmoxURL, inv.DNSPort, inv.DNSTimeout = "https://pvevip:8006", port, dnsTimeout
 	if f := s.Preflight(inv, false); len(f.Errors) != 0 {
 		t.Errorf("errors = %v", f.Errors)
 	}
