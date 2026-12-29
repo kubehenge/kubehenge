@@ -3,7 +3,7 @@
   "name": "kubehenge",
   "display_name": "Kubehenge",
   "version": "0.0.0",
-  "description": "Kubernetes clusters on Proxmox VE, through your Kubehenge appliance.",
+  "description": "Open source EKS/GKE/AKS alternative: create, upgrade, back up Talos, k3s, RKE2 and kubeadm clusters.",
   "author": {
     "name": "Kubehenge",
     "url": "https://kubehenge.dev"
