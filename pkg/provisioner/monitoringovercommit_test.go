@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,13 +108,56 @@ func TestMonitoringOvercommitAlertsReplaceTheCharts(t *testing.T) {
 		t.Fatalf("the chart's overcommit alerts changed: compare them with overcommitValues, then update testdata/overcommit-upstream.yaml\n%s", got)
 	}
 
-	ours := overcommitAlerts(t, chart, overlay(lookup[map[string]any](t, pinned, "values"),
-		monitoringValues(templates.Kubeadm, testCharts.KubeRBACProxy, &Addons{Monitoring: Monitoring{Enabled: true}})))
+	values := monitoringValues(templates.Kubeadm, testCharts.KubeRBACProxy, &Addons{Monitoring: Monitoring{Enabled: true}})
+	overcommitValues(values, nil)
+	ours := overcommitAlerts(t, chart, overlay(lookup[map[string]any](t, pinned, "values"), values))
 	for name, resource := range map[string]string{overcommitCPU: "cpu", overcommitMemory: "memory"} {
 		want := theirs[name]
 		want["expr"] = overcommitExpr(resource)
 		if !reflect.DeepEqual(ours[name], want) {
 			t.Errorf("%s renders as %v, want %v", name, ours[name], want)
 		}
+	}
+}
+
+func TestMonitoringOvercommitAlertsStayOffWhereSwitchedOff(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		defaultRules map[string]any
+		want         []string
+	}{
+		"untouched":    {nil, []string{overcommitCPU, overcommitMemory}},
+		"no rules":     {map[string]any{"create": false}, nil},
+		"no resources": {map[string]any{"rules": map[string]any{"kubernetesResources": false}}, nil},
+		"not cpu":      {map[string]any{"disabled": map[string]any{overcommitCPU: true}}, []string{overcommitMemory}},
+		"not memory":   {map[string]any{"disabled": map[string]any{overcommitMemory: true}}, []string{overcommitCPU}},
+		"neither":      {map[string]any{"disabled": map[string]any{overcommitCPU: true, overcommitMemory: true}}, nil},
+	} {
+		values := map[string]any{}
+		overcommitValues(values, map[string]any{"defaultRules": c.defaultRules})
+		raw, err := yaml.Marshal(values["additionalPrometheusRulesMap"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var own map[string]overcommitSpec
+		if err = yaml.Unmarshal(raw, &own); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, group := range own[overcommitRules].Groups {
+			for _, rule := range group.Rules {
+				got = append(got, fmt.Sprint(rule["alert"]))
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestMonitoringOvercommitCountsOnlyNodesForOrdinaryPods(t *testing.T) {
+	t.Parallel()
+	if expr := overcommitExpr("cpu"); !strings.Contains(expr, `key!~"node\\.kubernetes\\.io/.+",effect=~"NoSchedule|NoExecute"`) {
+		t.Errorf("a tainted pool is counted as a node to fail over to:\n%s", expr)
 	}
 }
