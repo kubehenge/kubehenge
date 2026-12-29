@@ -154,7 +154,7 @@ func TestRemovalAfterACancelInTheAccessStage(t *testing.T) {
 	t.Parallel()
 	a := cancelledInTheAccessStage(t)
 	gone := 0
-	if err := a.Remove(testPassphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func() { gone++ }); err != nil {
+	if err := a.Remove(testPassphrase, KeepBackups, ticket(), func(context.Context, *Job) error { return nil }, func(context.Context, *Job) { gone++ }); err != nil {
 		t.Fatal(err)
 	}
 	if j := waitFor(t, a); j.State != StateSucceeded || gone != 1 || a.HasState() {
