@@ -330,6 +330,8 @@ export interface Attention {
   what: string;
   message?: string;
   since?: string;
+  /** Alertmanager's name for the alert the item is about. */
+  fingerprint?: string;
   pod?: { namespace: string; name: string };
   /** The Cluster API machine the item is about, which the machines view acts on. */
   machine?: string;

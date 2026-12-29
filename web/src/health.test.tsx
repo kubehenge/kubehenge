@@ -375,6 +375,50 @@ describe("health page", () => {
     ).toHaveAttribute("href", "#health-faults");
   });
 
+  it("keeps the rows of two like alerts apart, each closed to its summary", async () => {
+    const alert = { severity: "warning", section: "alerts", what: "etcd no leader", since: minutesAgo(10) };
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          attention: [
+            { ...alert, fingerprint: "a1", message: "etcd has no leader.\nmember a has no leader." },
+            { ...alert, fingerprint: "b2", message: "etcd has no leader.\nmember b has no leader." },
+          ],
+        },
+      },
+    });
+    const errors = vi.spyOn(console, "error");
+    render(<HealthView cluster={cluster} headlamp={undefined} />);
+
+    await expect(screen.findAllByText("etcd has no leader.")).resolves.toHaveLength(2);
+    expect(screen.queryByText(/member a has no leader/u)).not.toBeInTheDocument();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it("closes an alert's row at a line break before a lower-case description", async () => {
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          attention: [
+            {
+              severity: "warning",
+              section: "alerts",
+              what: "Node not ready",
+              message: "Node is not ready\nnode a has been unready",
+            },
+          ],
+        },
+      },
+    });
+    render(<HealthView cluster={cluster} headlamp={undefined} />);
+
+    await expect(screen.findByText("Node is not ready")).resolves.toBeInTheDocument();
+    expect(screen.queryByText(/has been unready/u)).not.toBeInTheDocument();
+  });
+
   it("links clock skew and taint drift to the machine's row in the Machines view", async () => {
     fakeServer({
       [healthPath]: {
