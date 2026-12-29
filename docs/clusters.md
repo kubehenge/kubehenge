@@ -156,7 +156,7 @@ The rules apply in this order, and the first that matches decides.
 5. **Load-balancer addresses**, while the serving ports are open. All traffic to the addresses of the [load balancer](#load-balancer).
 6. **Serving ports, from anywhere**, while they are open. The Kubernetes API (6443), ingress (80 and 443), NodePorts (30000 to 32767, TCP and UDP) and ICMP echo of both families. On Talos also Talos's API (50000), which takes only the cluster's client certificates, as the Kubernetes API does.
 7. **Further ports.** `firewall.ports`, such as `tcp/8443` or `udp/4000-4010` in the wizard.
-8. **k3s's Service ports**, while the serving ports are open. On k3s, the ports of a Service of type `LoadBalancer` open on each node whose address its status lists, as servicelb's does. They open and close with that status, within about a minute.
+8. **k3s's Service ports**, while the serving ports are open. On k3s, the ports of a Service of type `LoadBalancer` open on each node whose address its status lists, just as k3s's servicelb answers on each of them. They open and close with that status, within about a minute.
 
 SSH (22) is not among them, so it stays closed unless a group lets it in ([below](#ssh-to-the-nodes)). The NodePort rule covers Kubernetes' default range, since no class sets another. A NodePort Service on another port, or an app on the host network, needs its port in `firewall.ports`. On k3s, a `LoadBalancer` Service's port 22 stays closed. So do SCTP ports and Services that name a `loadBalancerClass`.
 
@@ -474,7 +474,7 @@ Kubehenge copies the credential into the Secret `kubehenge-log-outputs` in the n
 
 #### Backups
 
-Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([what a store must support](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own, resources only with SSE-C on ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
+Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([what a store must support](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own, the resources only while SSE-C is on ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
 
 The **Backup volume** takes only etcd snapshots, which hold no volume data. With no S3 store yet, run one on another machine, such as a NAS, or rent a bucket. A store on the same Proxmox VE host is lost with that host.
 
@@ -502,7 +502,7 @@ CIS hardening applies the CIS Kubernetes Benchmark beyond the baseline every clu
 
 - Switching it on or off replaces the control plane and the workers, one node at a time.
 - Switching it off makes the cluster weaker, so you confirm it: with a tick in the plan, or at the command line (`--yes` answers it). A change through kubectl or GitOps is accepted with a warning. An AI assistant's change waits for your approval.
-- Switched off, Secrets stay encrypted and readable. On RKE2, Kubehenge removes the network policies of the CIS profile, and the `default` ServiceAccounts it restricted mount their token again. It does this within ten minutes of the last hardened control plane node going. Your own policies stay.
+- Switched off, Secrets stay encrypted and readable. On RKE2, Kubehenge removes the network policies of the CIS profile, and the `default` ServiceAccounts it restricted mount their token again. It does this within ten minutes after the last hardened control-plane node is gone. Your own policies stay.
 - A `podSecurity` level saved on the cluster stays. A cluster created with CIS hardening in the web interface has `restricted` saved: change it under **Pod security**.
 - **Options** lists the running pods the `restricted` level would refuse, before you save, leaving out namespaces with a `pod-security.kubernetes.io/enforce` label of their own. They keep running until their node is replaced.
 - Pod Security Admission enforces `restricted` outside the exempt namespaces.
@@ -551,7 +551,7 @@ Give the repository's URL, branch or ref and directory, and how it is read:
 
 An HTTP proxy does not carry SSH, so over SSH the repository is reached directly. A site whose forge is reachable only through the proxy needs HTTPS. The interface, the CLI and `kubectl` warn of it for such a cluster.
 
-Over SSH, the server's host keys can be left empty. The controller then reads them from the server on first use and holds every later connection to them. The read trusts whatever answers for the host that first time, so compare the fingerprints shown beside the deploy key with the forge's published ones. To rule that out, give the keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. The controller reads from the management cluster, without a proxy. Where it cannot reach the server, give the keys.
+Over SSH, the server's host keys can be left empty. The controller then reads them from the server on first use and holds every later connection to them. The read trusts whatever answers for the host that first time, so compare the fingerprints shown beside the deploy key with the forge's published ones. To rule that out, give the keys as `known_hosts` lines, from the forge's published keys or `ssh-keygen -F <host>`. The controller reads them from the management cluster, without a proxy. Where it cannot reach the server, give the keys.
 
 When the server presents another key, the sync fails and the cluster names the old and new fingerprints. If the change is expected, choose **Trust new key** under **Options**, or run `kubehenge cluster gitops trust-host-key NAME`. The command shows the fingerprints and asks, or takes each changed one as `--fingerprint`. With kubectl, set `gitops.knownHosts` to the new keys. Keys given there are changed there.
 
@@ -1173,7 +1173,7 @@ New machines, from scaling up or a repair, clone the template of the release the
 
 ![The Options view: node, network, storage and add-on settings, each with its value and Edit](images/options.png)
 
-A setting you can switch on or off has a switch in its row. The switch says what switching it on brings, or why it cannot be. Proxmox VE HA, HA rule labels, volume snapshots, Istio, registering with Rancher and CIS hardening have the switch alone. Headlamp, monitoring, logs, certificates, Cluster Mesh, GitOps, backups and Firewall also have **Edit** while they are on. Every other setting has **Edit**.
+A setting you can switch on or off has a switch in its row. The switch says what switching it on brings, or why it cannot be switched on. Proxmox VE HA, HA rule labels, volume snapshots, Istio, registering with Rancher and CIS hardening have the switch alone. Headlamp, monitoring, logs, certificates, Cluster Mesh, GitOps, backups and Firewall also have **Edit** while they are on. Every other setting has **Edit**.
 
 | Group | Setting | Shown | Changing it |
 | --- | --- | --- | --- |
@@ -1632,7 +1632,7 @@ A cluster with backups on runs Velero, which backs up on the cluster's schedule 
 
 What lands in the store is encrypted with keys of the cluster's own. They are made when backups are first switched on and kept beside the Cluster, in the Secret `<name>-backup-keys`. The store encrypts the resources with the cluster's SSE-C key, unless the target is set to [No SSE-C or http](install-settings.md#backup-targets). Kopia, which Velero reads the volumes with, encrypts their data with the cluster's repository password. Keep the Secret with the backups: once the keys are made, a deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Kubehenge never makes new keys over existing backups.
 
-Neither key is in the store. With SSE-C, whoever can read the bucket sees the names of the backups and namespaces and nothing of what they hold. That holds even with the access key every cluster shares among them.
+Neither key is in the store. With SSE-C, whoever can read the bucket sees the names of the backups and namespaces and nothing of what they hold. That holds even with the target's key, which clusters can share.
 
 The Secret outlives the cluster. A cluster created again under the same name and variables, backing up to the same target, can restore what the one before backed up. Deleting the Secret leaves those backups unreadable for good.
 
@@ -1695,7 +1695,7 @@ When another cluster of the same name takes the spec's place, the earlier one's 
 
 Before it creates the cluster, the command names each Secret it cannot open and says what follows. It asks whether to go on, or goes on at once with `--yes`. One that may not be made, or that exists already, is named afterwards.
 
-A sealed value opens under the cluster's own namespace and name. Under another name it opens for an offline key (`--identity`), for an administrator, and for who holds `VM.Allocate` on the pool of the cluster it was sealed for. A spec saved by an older version opens too.
+A sealed value opens under the cluster's own namespace and name. Under another name it opens for an offline key (`--identity`), for an administrator, and for whoever holds `VM.Allocate` on the pool of the cluster it was sealed for. A spec saved by an older version opens too.
 
 #### Putting back a lost Secret
 
@@ -1710,7 +1710,7 @@ The values in a spec are sealed, so `kubectl apply` or a GitOps sync of it does 
 - Run `kubehenge cluster restore-secrets --from <file>`. Add `--identity <identity file>` if the spec is sealed to an offline key of yours.
 - Apply the Secret again from your own copy or repository, with the same name, namespace, type and values.
 
-An [AI assistant](assistants.md) can do the same from the exported file. Its request shows the card of any new cluster, with the Secrets it restores and those it leaves out. Opening Secrets under another name takes the same rights as for you. Where only your offline key opens them, you enter its `AGE-SECRET-KEY` line on the card. The assistant never sees it.
+An [AI assistant](assistants.md) can do the same from the exported file. Its request shows the same card as for any new cluster, with the Secrets it restores and those it leaves out. Opening Secrets under another name takes the same rights as for you. Where only your offline key opens them, you enter its `AGE-SECRET-KEY` line on the card. The assistant never sees it.
 
 #### Recovery keys
 
