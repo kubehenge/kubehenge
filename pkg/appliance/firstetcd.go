@@ -108,6 +108,7 @@ type pulledInstance struct {
 
 type clientConfiguration struct {
 	TalosConfig string `json:"talos_config"`
+	Kubeconfig  string `json:"kubeconfig_raw"`
 }
 
 // stateTalosconfig is the module's talosconfig in a state as `tofu state pull` prints it, or nil.
