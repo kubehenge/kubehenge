@@ -79,6 +79,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Reinstalling:** the installer no longer calls the address of an appliance deleted moments ago in use.
 - **Upgrading by hand:** Administration no longer reports `install.sh --upgrade` as cut off when an automatic upgrade falls due while it runs.
 - **Installing:** a cancelled or cut-off setup no longer stops the next one with roles or names that already exist. A cancel now waits while Proxmox VE users and roles are made.
+- **Alerts:** a firing one says in plain words what is wrong. The overcommit alerts no longer stay on for good where only one node takes ordinary pods.
 - **Interface:** **Ready for reboot** names every cluster a node would stop, a missing privilege says what to grant, backup times use the site's zone and more pages fit a phone.
 
 ### Security
