@@ -18,7 +18,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 - Beside it, **Up to date**, or the newest newer release with **All n newer** to list the rest. When the release index could not be fetched or checked, it says **Check failed** with the reason, and **Check again** tries once more.
 - The last upgrade, as **Upgraded from** a release with the time. A failed one shows its error, the step it failed in and whether it was rolled back.
 
-**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. Sign-ins carry over, in browsers and by `kubehenge login`. The first upgrade to a release that keeps them still signs everyone out, and later ones do not. A rollback to a release from before asks for a new sign-in. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
+**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. Sign-ins carry over, in browsers and by `kubehenge login`. The upgrade to the first release that keeps sign-ins still signs everyone out. Later ones do not. A rollback to a release from before asks for a new sign-in. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
 
 ### Automatically
 
@@ -229,7 +229,7 @@ The dialog warns of two things inside the cluster. A warning does not stop the u
 
 Kubehenge reads both as the cluster's health identity, which may read `/metrics`, webhook configurations and endpoint slices. What cannot be read shows as **Not checked**.
 
-The dialog and **Review plan** also show the last backup or etcd snapshot, which never stops an upgrade, and name the health problems. **Review plan** names the pods that Pod Security would refuse when a change restricts it. That list only informs: the change does not wait for it.
+The dialog and **Review plan** also show the last backup or etcd snapshot, which never stops an upgrade, and name the health problems. **Review plan** names the pods that Pod Security would refuse when a change makes it stricter. That list only informs: the change does not wait for it.
 
 #### Per distribution
 

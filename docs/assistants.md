@@ -13,7 +13,7 @@ This suits an assistant that can run commands on your computer.
 3. The assistant downloads [`kubehenge`](releasing.md#the-command-line-for-your-computer), checks it and runs `kubehenge mcp connect`. Open the link it gives you, sign in and press **Connect**.
 4. Restart the assistant if it says so.
 
-On the consent page, **Ask me first** and **Wait 15 minutes, with Cancel** are chosen already. Press **Connect** only if you started this just now, because Kubehenge cannot check which program asks. **Answer goes to** should say **This computer**.
+On the page that opens, **Ask me first** and **Wait 15 minutes, with Cancel** are chosen already. Press **Connect** only if you started this just now, because Kubehenge cannot check which program asks. **Answer goes to** should say **This computer**.
 
 Browser sign-in needs the appliance's [public address](upgrading.md#the-public-address). Without one, [use a key](#with-a-key).
 
@@ -57,7 +57,7 @@ A category's name opens it to set single switches. **Change** in an assistant's 
 
 ### When it deletes something
 
-This applies to **Allowed** changes that lose a cluster, machine, volume, backup or snapshot, or cut a backup setting. Replacing one worker does not count.
+This applies to **Allowed** changes that lose a cluster, machine, volume, backup or snapshot, or reduce a backup setting. Replacing one worker does not count.
 
 | Choice | What happens |
 | --- | --- |
@@ -65,11 +65,11 @@ This applies to **Allowed** changes that lose a cluster, machine, volume, backup
 | Wait 15 minutes, with Cancel (recommended) | It shows in **Approvals** with **Cancel**. Every notification target gets a link there. |
 | Ask me | It waits for your approval. |
 
-A backup you asked for is taken before the change runs. If it fails, the change waits for your approval. An allowed change also waits when it needs a secret, or when an upgrade check found something nobody accepted, or it switches CIS hardening off.
+A backup you asked for is taken before the change runs. If it fails, the change waits for your approval. An allowed change also waits when it needs a secret, or when an upgrade check found something nobody accepted, or when it switches CIS hardening off.
 
 ### Keep one cluster read-only
 
-On the cluster's page, under **Assistants**, tick **Read only for assistants**. An assistant's change to it is then not made, and the assistant may ask you to lift the mark. A template roll-out or other Appliance change waits for your approval instead. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting the mark needs a sign-in in the web interface.
+On the cluster's page, under **Assistants**, tick **Read only for assistants**. An assistant's change to it is then not made, and the assistant may ask you to lift read-only. A template roll-out or other Appliance change waits for your approval instead. Reading still follows its switches. This needs `VM.Allocate` on the cluster's pool. Lifting it needs a sign-in in the web interface.
 
 ### What it asks you
 
@@ -81,7 +81,7 @@ A missing decision becomes a question in the chat, for example:
 - Upgrade checks found something. Accept it?
 - This action is switched off. Allow it?
 
-A yes to the last one only makes a request to change the switch. You approve it in the web interface or with `kubehenge approve`. The same goes for lifting read-only and for making or deleting an API token, which is shown once to whoever approves. The token has all your rights, which the request says, unless the assistant asks for one without them. No assistant can approve a request, sign in, create, stop or remove an assistant, or open Headlamp or a console. A person enters passwords and keys. The management cluster's etcd backups can be set up, changed and switched off. They can take a backup target's stored key. A key of their own and the state passphrase you enter yourself. Support bundles and etcd snapshots reach it only as a link to the page that downloads them.
+A yes to the last one only makes a request to change the switch. You approve it in the web interface or with `kubehenge approve`. The same goes for lifting read-only and for making or deleting an API token, which is shown once to whoever approves. The token has all your rights, which the request says, unless the assistant asks for one without them. No assistant can approve a request, sign in, create, stop or remove an assistant, or open Headlamp or a console. A person enters passwords and keys. An assistant can set up, change and switch off the management cluster's etcd backups, using a backup target's stored key. A key of their own and the state passphrase you enter yourself. Support bundles and etcd snapshots reach it only as a link to the page that downloads them.
 
 ## Approving and refusing
 
@@ -96,7 +96,7 @@ kubehenge approve 4f2c
 kubehenge approve 4f2c --refuse --note "Not before Friday"
 ```
 
-A script with a Proxmox VE API token can approve too. The assistant's own key cannot. That includes raising a switch and lifting read-only, with the rights the web interface asks for. Proxmox VE itself refuses a token's login to make or delete API tokens, so approve those signed in with your password or realm.
+A script with a Proxmox VE API token can approve too, including raising a switch and lifting read-only, with the rights the web interface asks for. The assistant's own key cannot approve. Proxmox VE does not let an API token make or delete API tokens, so sign in with your password or realm to approve those.
 
 An approved change runs once, with your rights. Kubehenge checks it again first, and asks again if its effect changed. An approved change that still waits, for its backup or a busy cluster, can be cancelled on its card. A refused change is blocked for an hour, unless you tell the assistant to ask again. Each assistant can have 20 requests waiting. A yes in the assistant's own window is not an approval.
 
@@ -111,7 +111,7 @@ kubehenge mcp https://kubehenge.example.org --client "My assistant"
 
 Run the first once and open its link. Give your client the second as a local (stdio) server. Keep `--client` the same: the sign-in is saved under it, in `kubehenge/assistants.json` in your user configuration folder.
 
-The prompt carries the certificate's fingerprint as `--fingerprint`, and nothing is asked. Without it, an assistant on a computer that does not trust the certificate shows the fingerprint and asks whether to trust it. Nothing goes into a trust store. Behind a reverse proxy it asks whether there is one, and adds `--behind-proxy` after your yes.
+The prompt you copy from **Assistants** carries the certificate's fingerprint as `--fingerprint`, so nothing is asked. Without it, an assistant on a computer that does not trust the certificate shows the fingerprint and asks whether to trust it. Nothing goes into a trust store. If the sign-in meets another certificate, it asks whether a reverse proxy is in front, and adds `--behind-proxy` after your yes.
 
 ### With a key
 
@@ -129,7 +129,7 @@ A client can also speak to `/mcp` itself. Its computer must [trust the CA](upgra
 
 Here `<url>` is `https://kubehenge.example.org/mcp`.
 
-| Client | Browser sign-in | With a key | CA, if the store is not enough |
+| Client | Browser sign-in | With a key | CA, if the trust store is not enough |
 | --- | --- | --- | --- |
 | [Claude Code](https://code.claude.com/docs/en/mcp) | `claude mcp add --transport http --scope user kubehenge <url>`, then `claude mcp login kubehenge` | Add `--header "Authorization: Bearer $KUBEHENGE_KEY"` | `NODE_EXTRA_CA_CERTS` |
 | [Codex](https://learn.chatgpt.com/docs/extend/mcp) | `codex mcp add kubehenge --url <url>`, then `codex mcp login kubehenge` | Add `--bearer-token-env-var KUBEHENGE_KEY` | `CODEX_CA_CERTIFICATE` |
@@ -158,7 +158,7 @@ An assistant has no end date unless you pick one with **End date**. **New key** 
 | What you see | What to do |
 | --- | --- |
 | "This is not the certificate you trusted" | A reinstall, a new certificate on a proxy, a renewal the appliance cannot prove, or someone in between. Say stop if you do not know why. A yes uses the saved sign-in with the new certificate. An ordinary renewal asks nothing. |
-| `401`, or "the connection to Kubehenge has ended" | The assistant was stopped, removed or ended, or the key is wrong. Check **Assistants**, then sign in again. |
+| `401`, or "the connection to Kubehenge has ended" | The assistant was stopped, removed or past its end date, or the key is wrong. Check **Assistants**, then sign in again. |
 | `403` | Use the address the **Assistants** page shows. A proxy must pass the `Host` header on ([details](architecture.md#behind-a-reverse-proxy)). |
 | **Set a public https address** | Set the [public address](upgrading.md#the-public-address), or use a key. |
 | "too old for a sign-in in the browser" | Upgrade the appliance, or use a key. |
@@ -168,7 +168,7 @@ An assistant has no end date unless you pick one with **End date**. **New key** 
 | **Restored from a backup. Check this list.** | Remove any assistant you no longer want. |
 | **Every assistant ended** | Their record could not be read. Connect again. |
 
-A failed change may have partly happened, and a restart shows a cut-off change as **Unknown**. Check the cluster before you ask again. Keep `libpve-access-control` at 9.2.1 or newer: **Assistants** names an older node.
+A failed change may have partly happened, and a restart shows a cut-off change as **Unknown**. Check the cluster before you ask again. Keep `libpve-access-control` at 9.2.1 or newer: **Assistants** names any node with an older one.
 
 ## Report a problem
 

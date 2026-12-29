@@ -116,7 +116,7 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 4. Offer placement by an HA rule to a cluster creator without `Sys.Audit` on `/`, who sees only the rule's name and nodes. An administrator reads it in full.
 5. Create a ConfigMap with the management cluster's admin kubeconfig. With the settings' `apiAuditLog`, Activity lists the creation with its user and the kubeconfig's download with the administrator.
 6. Reach the shared Headlamp behind the interface's sign-in.
-   - With the settings' `headlampActions` it offers the Helm app catalog and the Prometheus charts it ships.
+   - With the settings' `headlampActions` it offers the Helm app catalogue and the Prometheus charts it ships.
    - It refuses a chart from a path on the appliance, a Helm repository over HTTP and a port forward.
 7. Log out of a cluster in it as its frontend does, which clears the token cookie, then open the cluster again from the interface's link. The logout is refused to those who do not see the cluster and to a request from another origin or none.
 8. Back the management cluster's etcd up into an S3 store served on the node, refused to a user without privileges and, once a passphrase is required, to a wrong one. A scheduled snapshot and one asked for are stored encrypted and listed. In the plain lane, a refused interface token is replaced with `kubehenge appliance reconnect`, which refuses a wrong passphrase. The spec of a paused cluster is written there with its Secrets sealed. It reads as the interface's download does and gives a deleted Secret back.
