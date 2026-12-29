@@ -310,7 +310,7 @@ var onOffFlags = []struct {
 }{
 	{"proxmox-ha", "keep control-plane VMs on separate nodes through Proxmox VE HA", func(s *appliance.Settings) any { return &s.ProxmoxHA }},
 	{"etcd-restore", "restore etcd through the VMs' guest agents (on unless set)", func(s *appliance.Settings) any { return &s.EtcdRestore }},
-	{"headlamp-sign-in", "sign those who may download an admin kubeconfig in to Headlamp as cluster-admin (on unless set)", func(s *appliance.Settings) any { return &s.HeadlampSignIn }},
+	{"headlamp-sign-in", "sign in to Headlamp as cluster-admin whoever may download an admin kubeconfig (on unless set)", func(s *appliance.Settings) any { return &s.HeadlampSignIn }},
 	{"headlamp-actions", "offer Headlamp's Helm app catalog and Prometheus charts (on unless set)", func(s *appliance.Settings) any { return &s.HeadlampActions }},
 	{"offer-ha-rules", "offer Proxmox VE's HA rules to those without Sys.Audit", func(s *appliance.Settings) any { return &s.OfferHARules }},
 	{"cluster-sys-audit", "give clusters the HA group labels (on unless set)", func(s *appliance.Settings) any { return &s.ClusterSysAudit }},

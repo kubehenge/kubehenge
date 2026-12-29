@@ -315,10 +315,10 @@ func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]
 		if way == lowering {
 			c.cancel(func(q *Request) bool {
 				return q.Grant == id && r.Switches[q.Action] != before[q.Action] && r.State(q.Action) == Off
-			}, "the switch was lowered", now)
+			}, "this was switched off", now)
 			for _, q := range c.Requests {
 				if q.Grant == id && q.State == Delayed && r.Switches[q.Action] != before[q.Action] {
-					q.hold("the switch was lowered to Ask me")
+					q.hold("this now asks you first")
 				}
 			}
 			return narrows, nil
@@ -343,7 +343,7 @@ func (s *Store) SetLoss(ctx context.Context, id string, loss Loss) error {
 		if loss == LossAsk {
 			for _, q := range c.Requests {
 				if q.Grant == id && q.State == Delayed {
-					q.hold("a loss now asks you first")
+					q.hold("changes that lose data now ask you first")
 				}
 			}
 		}
