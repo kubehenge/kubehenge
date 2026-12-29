@@ -48,7 +48,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Sign-in:** a browser sign-in ends after 8 hours unused or 30 days in all ([settings](install.md#sign-in)). Repeated failures wait at most a minute, not 15.
 - **API tokens:** a new one now has your own rights unless you tick **Own rights** (`--same-privileges=false`), which starts it with none. It shows its expiry date.
 - **GitOps:** an SSH repository's host keys are read on first use if you give none. A changed key is named, and taken with **Trust new key** or `cluster gitops trust-host-key`.
-- **Argo CD** without an identity provider signs in its local `admin` with a [generated password](clusters.md#argo-cd-and-flux-interfaces). k3s now opens the firewall ports of `LoadBalancer` Services.
+- **Argo CD** without an identity provider signs in its local `admin` with a [generated password](clusters.md#argo-cd-and-flux-interfaces). k3s without a load balancer add-on now opens the firewall ports of `LoadBalancer` Services.
 - **RKE2 and k3s:** a new patch release is checked and pinned on first use, and stays in use after an upgrade ([how](upgrading.md#releases-kubehenge-does-not-pin)).
 - **Cluster specs:** `cluster create --from` names each Secret it cannot open and asks first, and `--without-secrets` is deprecated.
 - **Management cluster:** new Proxmox VE roles now upgrade it at a sign-in with setup privileges. A restored appliance turns automatic upgrades back on too, unless a passphrase is needed.
