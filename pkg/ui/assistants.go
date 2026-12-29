@@ -78,7 +78,7 @@ type conflict string
 
 func (c conflict) Error() string { return string(c) }
 
-const errAllowedForbidden conflict = "An administrator forbids allowed"
+const errAllowedForbidden conflict = "An administrator has every assistant ask first"
 
 // refusedTokenError is Proxmox VE's refusal to make a grant's token.
 type refusedTokenError struct{ err error }
@@ -405,7 +405,7 @@ func (g *grantRequest) problem(now time.Time) string {
 	case !g.Ends.IsZero() && !g.Ends.After(now):
 		return assist.ErrEnds.Error()
 	case !validLoss(g.Loss):
-		return "A loss runs now, waits or asks"
+		return "A deletion runs at once, waits or asks"
 	}
 	return ""
 }
@@ -505,7 +505,7 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 		return
 	}
 	if !validLoss(req.Loss) {
-		writeError(w, http.StatusUnprocessableEntity, "A loss runs now, waits or asks")
+		writeError(w, http.StatusUnprocessableEntity, "A deletion runs at once, waits or asks")
 		return
 	}
 	g, ok := s.reachable(w, r, u)
@@ -586,7 +586,7 @@ func mayLoosen(w http.ResponseWriter, u user, g *assist.Grant) bool {
 // mayRaise checks who raises, and takes renewals of a forbidden "allowed" out of raise.
 func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *assist.Grant, raise map[string]assist.State) bool {
 	if g.Person != person(u) {
-		writeError(w, http.StatusForbidden, "Only its owner raises a switch")
+		writeError(w, http.StatusForbidden, "Only its owner can give it more rights")
 		return false
 	}
 	banned := s.noAllowed(r.Context())

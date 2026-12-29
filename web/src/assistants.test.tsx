@@ -632,7 +632,7 @@ describe("the list of assistants", () => {
     const dialog = await screen.findByRole("dialog", { name: "Change laptop" });
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Secrets" }), "on");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await expect(screen.findByText("Reconnect the client to see new switches.")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Reconnect the client to get the new rights.")).resolves.toBeInTheDocument();
     expect(calls.find((c) => c.key === "PUT /api/assistants/g1/switches")?.body).toMatchObject({
       switches: { get_kubeconfig: "on" },
     });

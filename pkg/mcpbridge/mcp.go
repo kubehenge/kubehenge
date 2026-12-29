@@ -104,7 +104,7 @@ func NewCommand() *cobra.Command {
 		Long: `Speak the Model Context Protocol on standard input and output, and pass each message to the
 appliance. Your assistant starts this command.
 
-The address is URL, else the one kubehenge login saved. The sign-in itself is never used. The key
+Without URL, it uses the address kubehenge login saved, never that sign-in. The key
 comes from --key-file or ` + assistantKeyEnv + `, else the sign-in of kubehenge mcp connect.`,
 		Example: `  kubehenge mcp https://kubehenge.example.org --client "Claude Code"
   kubehenge mcp https://kubehenge.example.org --key-file ~/assistant-key

@@ -221,7 +221,7 @@ func (s *Server) noteProxyRoll(ctx context.Context, p *preview, was, is *applian
 
 func weakerGuards(p *preview, was, is *appliance.Settings) {
 	if was.ProxmoxHA && !is.ProxmoxHA {
-		p.note(warnGuardWeaker, "Proxmox HA off")
+		p.note(warnGuardWeaker, "Proxmox VE HA off")
 	}
 	if was.LogsAPIAudit() && !is.LogsAPIAudit() {
 		p.note(warnGuardWeaker, "API audit log off")

@@ -506,8 +506,8 @@ func (o *applianceOptions) setUpBackupsCommand() *cobra.Command {
 		Short: "Back the management cluster's etcd up to a backup target on a schedule",
 		Long: `Back the management cluster's etcd up to a backup target on a schedule. A passphrase the
 appliance requires comes from --passphrase-file or KUBEHENGE_PASSPHRASE. The target's secret access key comes from
---secret-access-key-file or KUBEHENGE_SECRET_ACCESS_KEY. Without one, a key of the backups' own is kept,
-and the target's is taken where there is none or with --use-target-key.`,
+--secret-access-key-file or KUBEHENGE_SECRET_ACCESS_KEY. Without one, the backups keep their own key.
+The target's key is used if they have none, or with --use-target-key.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var err error
@@ -531,7 +531,7 @@ and the target's is taken where there is none or with --use-target-key.`,
 	f.IntVar(&req.EveryHours, "every-hours", appliance.DefaultEtcdBackupHours, "hours between snapshots")
 	f.IntVar(&req.Keep, "keep", appliance.DefaultEtcdBackupKeep, "how many snapshots to keep")
 	f.StringVar(&req.AccessKeyID, "access-key-id", "", "an access key ID of the backups' own, or empty")
-	f.BoolVar(&req.UseTargetKey, "use-target-key", false, "take the target's key and drop one of the backups' own")
+	f.BoolVar(&req.UseTargetKey, "use-target-key", false, "use the target's key and delete the backups' own key")
 	f.StringVar(&secretFile, "secret-access-key-file", "", "file holding the secret access key, else KUBEHENGE_SECRET_ACCESS_KEY holds it")
 	f.StringVar(&passphraseFile, "passphrase-file", "", passphraseFileUsage)
 	f.StringArrayVar(&req.SpecRecipients, "spec-recipient", nil, "an age public key (age1pq1...) that every cluster spec's Secrets are also sealed to, repeatable")

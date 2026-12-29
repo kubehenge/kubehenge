@@ -918,9 +918,9 @@ func newMCPConnectCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "connect [URL]",
 		Short: "Sign an AI assistant in through the browser",
-		Long: `Give the link for a person to sign in to Kubehenge and allow this assistant, and open it in the
+		Long: `Print a link where a person signs in to Kubehenge and allows this assistant, and open it in the
 browser. The sign-in is kept in a file only you can read, which kubehenge mcp uses for the same
-address and --client. Where the output is no terminal, as when an assistant runs the command, it
+address and --client. When the output is not a terminal, as when an assistant runs the command, it
 returns at once and the sign-in finishes in the background.
 
 The address is URL, else the one kubehenge login saved.`,

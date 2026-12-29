@@ -457,7 +457,7 @@ export function BackupTargets({
           </label>
           <p className="hint">
             {isHTTP(draft.endpoint)
-              ? "Set for http, so bucket readers get objects and passwords."
+              ? "On with http, so bucket readers get objects and passwords."
               : "Bucket readers get objects and passwords, so strongly advised against."}
           </p>
           <label className="check">
