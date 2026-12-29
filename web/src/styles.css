@@ -2602,7 +2602,7 @@ fieldset.group {
   overflow-wrap: anywhere;
 }
 
-.grid.assistants td:is([data-label="Last here"], [data-label="Ends"]) {
+.grid.assistants td:is([data-label="Last seen"], [data-label="Ends"]) {
   white-space: nowrap;
 }
 

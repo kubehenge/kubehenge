@@ -55,7 +55,7 @@ func newReleasePinCommand() *cobra.Command {
 It reads the release's checksum file and install script and prints their SHA-256. Nodes will
 install the release only if both still match. With --yes the pin is saved, with who added it.
 
-Signed in, the interface reads the release and saves the pin, as its Release pins page does, with
+When you are signed in, the interface reads the release and saves the pin, as its Release pins page does, with
 the user's rights. --mirror, --mirror-ca and --namespace take the direct way instead: the release
 is read from here and saved to the ConfigMap ` + provisioner.ReleasePinsName + ` in --namespace, which needs the
 management cluster's API (KUBECONFIG) and a right to change that ConfigMap.`,

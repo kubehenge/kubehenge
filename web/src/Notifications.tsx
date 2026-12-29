@@ -150,7 +150,7 @@ export function Notifications(): JSX.Element {
         </p>
       )}
       <p className="muted">
-        Targets hear of 5-minute cluster problems, failed runs, a silent management cluster and waiting requests.
+        Targets get cluster problems lasting 5 minutes, failed runs, a silent management cluster and waiting requests.
       </p>
       {listed("notify-webhook") && (
         <CredentialField

@@ -84,7 +84,7 @@ func newApproveCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "approve ID",
 		Short: "Approve or refuse a change an assistant asks for",
-		Long: `Show a change an assistant asks for and approve it, as its page at /approvals/ID does.
+		Long: `Show a change an assistant asks for and approve or refuse it, as its page at /approvals/ID does.
 A deletion asks for the name to be typed, and a change that takes secrets asks for each.`,
 		Example: `  kubehenge approve 4f2c
   kubehenge approve 4f2c --back-up
