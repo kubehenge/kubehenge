@@ -558,12 +558,30 @@ var accessTypes = []string{
 
 // resourceChange is one resource's planned change in tofu show -json.
 type resourceChange struct {
-	Type   string         `json:"type"`
-	Change plannedActions `json:"change"`
+	Address string         `json:"address"`
+	Type    string         `json:"type"`
+	Change  plannedActions `json:"change"`
 }
 
 type plannedActions struct {
 	Actions []string `json:"actions"`
+}
+
+// newAccess gives a -target for each of accessTypes the plan creates.
+func newAccess(shown []byte) ([]string, error) {
+	var plan struct {
+		ResourceChanges []resourceChange `json:"resource_changes"`
+	}
+	if err := json.Unmarshal(shown, &plan); err != nil {
+		return nil, fmt.Errorf("reading the plan: %w", err)
+	}
+	var targets []string
+	for _, rc := range plan.ResourceChanges {
+		if slices.Contains(accessTypes, rc.Type) && slices.Contains(rc.Change.Actions, "create") {
+			targets = append(targets, "-target="+rc.Address)
+		}
+	}
+	return targets, nil
 }
 
 // changesAccess tells whether a plan, as tofu show -json gives it, changes one of accessTypes.

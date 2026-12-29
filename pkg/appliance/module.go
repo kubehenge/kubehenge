@@ -502,6 +502,8 @@ const tofuGrace = 5 * time.Minute
 
 const (
 	tofuApply = "apply"
+	// diagnosticLine is the type of a -json line that carries a diagnostic.
+	diagnosticLine = "diagnostic"
 	// providersSize is what the pinned providers take in .terraform, and stateMargin what the state,
 	// its backup and a plan's files need beside them.
 	providersSize = 256 * mebibyte
@@ -603,7 +605,7 @@ func (e *tofuError) Unwrap() error { return e.err }
 // error, or "" for any other line. The job's error carries them, as the log scrolls out of view.
 func errorDiagnostic(line string) string {
 	var m tofuMessage
-	if json.Unmarshal([]byte(line), &m) != nil || m.Type != "diagnostic" || m.Level != "error" {
+	if json.Unmarshal([]byte(line), &m) != nil || m.Type != diagnosticLine || m.Level != "error" {
 		return ""
 	}
 	d := m.Diagnostic
@@ -750,7 +752,7 @@ func jsonMessage(line string) string {
 	if json.Unmarshal([]byte(line), &m) != nil {
 		return strings.TrimSpace(line)
 	}
-	if m.Type == "diagnostic" && m.Diagnostic.Detail != "" {
+	if m.Type == diagnosticLine && m.Diagnostic.Detail != "" {
 		if guestAgentAuditRefused(&m.Diagnostic) {
 			return fmt.Sprintf("%s: %s: Proxmox VE refused to list the guest agent's network addresses, since the user lacks VM.GuestAgent.Audit. The setup does not use them.", m.Level, m.Diagnostic.Address)
 		}

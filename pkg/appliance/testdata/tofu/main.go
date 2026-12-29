@@ -66,6 +66,34 @@ func waitForInterrupt(dir string) int {
 	}
 }
 
+// accessStage prints what a targeted apply does. While <dir>/../hold-access is there, it waits for
+// <dir>/../release, and an interrupt leaves <dir>/../access-cut.
+func accessStage(dir string) int {
+	if _, err := os.Stat(filepath.Join(dir, "..", "hold-access")); err == nil {
+		interrupt := make(chan os.Signal, 1)
+		signal.Notify(interrupt, os.Interrupt)
+		if err := os.WriteFile(filepath.Join(dir, "..", "holding-access"), nil, 0o600); err != nil {
+			return 3
+		}
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
+			if _, err := os.Stat(filepath.Join(dir, "..", "release")); err == nil {
+				break
+			}
+			select {
+			case <-interrupt:
+				_ = os.WriteFile(filepath.Join(dir, "..", "access-cut"), nil, 0o600)
+				return 1
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}
+	fmt.Println(`{"@level":"warn","@message":"Warning: Resource targeting is in effect","type":"diagnostic","diagnostic":{"summary":"Resource targeting is in effect","detail":"You are creating a plan with the -target option"}}`)
+	fmt.Println(`{"@level":"info","@message":"Plan: 1 to add, 0 to change, 0 to destroy.","type":"change_summary"}`)
+	fmt.Println(`{"@level":"info","@message":"proxmox_virtual_environment_role.audit: Creation complete after 0s","type":"apply_complete"}`)
+	fmt.Println(`{"@level":"info","@message":"Apply complete! Resources: 1 added, 0 changed, 0 destroyed.","type":"change_summary"}`)
+	return 0
+}
+
 var passphrase = regexp.MustCompile(`passphrase = "([^"]+)"`)
 
 const talosconfig = "context: management\ncontexts:\n  management:\n    endpoints: [10.0.0.11, 10.0.0.12]\n"
@@ -121,6 +149,10 @@ func run(dir string, args []string) int {
 		// A targeted apply, which the first run makes for the talosconfig alone, creates only the
 		// resources it names, so none of the full apply's behaviours below.
 		if slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "-target=") }) {
+			// The access stage, which a test holds with <dir>/../hold-access.
+			if slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, ".proxmox_") }) {
+				return accessStage(dir)
+			}
 			return 0
 		}
 		if err := os.WriteFile(filepath.Join(dir, "..", "mid-apply"), nil, 0o600); err != nil {
