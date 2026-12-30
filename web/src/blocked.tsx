@@ -64,13 +64,15 @@ document.addEventListener(
     if (e.key !== "Escape") {
       return;
     }
-    const open = document.querySelector<HTMLElement>(
+    const open = document.querySelectorAll<HTMLElement>(
       "[data-reason]:not([data-reason-closed]):is(:hover, :focus-visible)",
     );
-    if (open !== null) {
+    if (open.length > 0) {
       e.preventDefault();
       e.stopPropagation();
-      open.dataset["reasonClosed"] = "";
+    }
+    for (const button of open) {
+      button.dataset["reasonClosed"] = "";
     }
   },
   true,

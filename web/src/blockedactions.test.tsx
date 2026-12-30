@@ -101,4 +101,22 @@ describe("the tip on a blocked button", () => {
     act(() => button.focus());
     expect(button).not.toHaveAttribute("data-reason-closed");
   });
+
+  it("closes the hovered and the focused one on the same Escape", async () => {
+    render(
+      <>
+        <GateButton reason="Upgrade running">Upgrade</GateButton>
+        <GateButton reason="Upgrade running">Scale</GateButton>
+      </>,
+    );
+    const tips = document.querySelectorAll<HTMLElement>("[data-reason]");
+    const user = userEvent.setup({ delay: null });
+    // jsdom matches no :hover, so the two open tips are handed to the page's own query.
+    const query = vi.spyOn(document, "querySelectorAll").mockReturnValueOnce(tips);
+    await user.keyboard("{Escape}");
+    query.mockRestore();
+    for (const button of screen.getAllByRole("button")) {
+      expect(button).toHaveAttribute("data-reason-closed");
+    }
+  });
 });
