@@ -40,6 +40,7 @@ import {
   browserZone,
   type SiteZone,
   siteZone,
+  zoneInEffect,
   ReadDialog,
   errorMessage,
   filled,
@@ -1110,7 +1111,7 @@ function BackupsSummary({
   /** A later read failed. */
   unread: boolean;
 }): JSX.Element {
-  const { inEffect } = siteZone(useClasses().data ?? []);
+  const inEffect = zoneInEffect(useClasses().data);
   // Without Velero or this read, none taken is not known.
   let last = v.reachable && !unread ? "None yet" : "Unknown";
   if (v.lastBackup !== undefined) {

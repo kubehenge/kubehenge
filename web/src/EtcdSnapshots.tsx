@@ -47,6 +47,8 @@ import {
   sentence,
   stageLabel,
   siteZone,
+  scheduleTime,
+  zoneInEffect,
   useChange,
   useClasses,
   usePoll,
@@ -557,7 +559,8 @@ function SnapshotsSummary({
   can: boolean;
   onEdit: (a: "etcdSnapshots") => void;
 }): JSX.Element {
-  const { inEffect } = siteZone(useClasses().data ?? []);
+  const classes = useClasses().data;
+  const inEffect = zoneInEffect(classes);
   const editWhy = reasonOf(c.blocked, "options");
   const edit = (
     <>
@@ -576,7 +579,9 @@ function SnapshotsSummary({
     return <p>etcd snapshots are off {edit}</p>;
   }
   const s = askedState(v, unread);
-  const zone = etcdFieldsOf(etcdSnapshotsOf(c.variables["etcdSnapshots"]), undefined, inEffect).timeZone;
+  const zone =
+    etcdSnapshotsOf(c.variables["etcdSnapshots"]).timeZone ??
+    (classes === undefined ? undefined : siteZone(classes).inEffect);
   return (
     <dl className="summary">
       <dt>Kept on</dt>
@@ -602,7 +607,7 @@ function SnapshotsSummary({
         {v.last !== undefined && (
           <span className={s.state === "ok" ? undefined : "muted"}>
             {s.state === "ok" ? "" : " "}
-            {when(v.last.time, zone)} ({age(v.last.time)} ago)
+            {scheduleTime(v.last.time, zone)} ({age(v.last.time)} ago)
           </span>
         )}
         {v.condition?.status === "False" && filled(v.condition.message) && (
