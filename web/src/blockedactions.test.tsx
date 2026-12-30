@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
+import { GateButton } from "./blocked";
 import { fakeServer } from "./fake-server";
 import { Machines } from "./Machines";
 import type { Cluster, Machine } from "./types";
@@ -85,5 +86,19 @@ describe("the header's upgrade", () => {
     const upgrade = screen.getByRole("button", { name: "Upgrade" });
     expect(upgrade).toHaveAttribute("aria-disabled", "true");
     expect(upgrade).toHaveAccessibleDescription("No newer VM template");
+  });
+});
+
+describe("the tip on a blocked button", () => {
+  it("closes on Escape and opens again on the next focus", async () => {
+    render(<GateButton reason="Upgrade running">Upgrade</GateButton>);
+    const button = screen.getByRole("button", { name: "Upgrade" });
+    const user = userEvent.setup({ delay: null });
+    act(() => button.focus());
+    await user.keyboard("{Escape}");
+    expect(button).toHaveAttribute("data-reason-closed");
+    act(() => button.blur());
+    act(() => button.focus());
+    expect(button).not.toHaveAttribute("data-reason-closed");
   });
 });
