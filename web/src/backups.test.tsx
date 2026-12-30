@@ -335,6 +335,20 @@ describe("a cluster's backups", () => {
     ).resolves.toBeInTheDocument();
   });
 
+  it("name the zone of the last scheduled backup where the schedule runs in another", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    const backups = { ...backingUp.variables.backups, timeZone: "Asia/Tokyo" };
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/clusters/web": { body: { ...cluster, variables: { backups } } },
+      "GET /api/clusters/clusters/web/backups": { body: view },
+    });
+    render(<App />);
+
+    const last = await screen.findByText("Last scheduled backup");
+    expect(last.nextElementSibling).toHaveTextContent(`${dateTime(started, "Asia/Tokyo")} Asia/Tokyo (`);
+  });
+
   it("say what restoring needs of those who may not", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups");
     fakeServer({
