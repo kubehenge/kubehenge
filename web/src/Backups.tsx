@@ -390,7 +390,7 @@ export function backupsText(b: BackupsValue, inEffect = "UTC"): string {
   }
   const f = backupFieldsOf(b, undefined, inEffect);
   const reads = f.readFrom.length > 0 ? `, reading those of ${f.readFrom.join(", ")}` : "";
-  return `${scheduleText(f.schedule)} (${f.timeZone}), kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
+  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
 }
 
 /**
@@ -1111,7 +1111,7 @@ function BackupsSummary({
   /** A later read failed. */
   unread: boolean;
 }): JSX.Element {
-  const inEffect = zoneInEffect(useClasses().data);
+  const inEffect = zoneInEffect(useClasses());
   // Without Velero or this read, none taken is not known.
   let last = v.reachable && !unread ? "None yet" : "Unknown";
   if (v.lastBackup !== undefined) {

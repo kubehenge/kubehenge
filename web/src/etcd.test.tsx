@@ -12,7 +12,7 @@ import {
   restoreProblem,
   withEtcdTarget,
 } from "./EtcdSnapshots";
-import { fakeServer } from "./fake-server";
+import { fakeServer, held } from "./fake-server";
 import type { Cluster, ClusterEtcdSnapshots, EtcdRestorePlan } from "./types";
 import { browserZone, scheduleTime } from "./ui";
 
@@ -215,19 +215,24 @@ describe("a cluster's etcd snapshots", () => {
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/clusters/clusters/web/etcd-snapshots"));
   });
 
-  it("say that the zone was not read, rather than claim UTC", async () => {
+  it.each([
+    { state: "loading", classes: held().route, own: undefined, shown: "" },
+    { state: "failed", classes: { status: 500 }, own: undefined, shown: " (zone not read)" },
+    { state: "loading", classes: held().route, own: "Asia/Tokyo", shown: " (Asia/Tokyo)" },
+    { state: "failed", classes: { status: 500 }, own: "Asia/Tokyo", shown: " (Asia/Tokyo)" },
+  ])("name the zone only as far as it is known: classes $state, own zone $own", async ({ classes, own, shown }) => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups");
-    const unzoned = { enabled: true, target: "store", schedule: "0 */6 * * *", keep: 10 };
+    const etcdSnapshots = { enabled: true, target: "store", schedule: "0 */6 * * *", keep: 10, timeZone: own };
     fakeServer({
       ...base,
-      "GET /api/classes": { status: 500 },
-      "GET /api/clusters/clusters/web": { body: { ...cluster, variables: { etcdSnapshots: unzoned } } },
+      "GET /api/classes": classes,
+      "GET /api/clusters/clusters/web": { body: { ...cluster, variables: { etcdSnapshots } } },
       "GET /api/clusters/clusters/web/etcd-snapshots": { body: view },
     });
     render(<App />);
 
     await expect(
-      screen.findByText("Every 6 hours from 00:00 (zone not read), keeps 10, to store"),
+      screen.findByText(`Every 6 hours from 00:00${shown}, keeps 10, to store`),
     ).resolves.toBeInTheDocument();
   });
 

@@ -6,7 +6,7 @@ import { App } from "./App";
 import { namespaceProblem, newRestoreFields, restoreProblems, restoreRequest, restoreScope } from "./backup-runs";
 import { backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
 import { fieldProblems, newForm, pendingCredentials, request, summary, withBackupChoices } from "./create-form";
-import { applyStaged, fakeServer, type Route } from "./fake-server";
+import { applyStaged, fakeServer, held, type Route } from "./fake-server";
 import type { ClusterBackups, ClusterClass, RestoreRun } from "./types";
 import { browserZone, dateTime } from "./ui";
 
@@ -312,6 +312,27 @@ describe("a cluster's backups", () => {
       backup: "velero-scheduled-20261021013000",
       namespaces: ["shop", "web"],
     });
+  });
+
+  it.each([
+    { state: "loading", classes: held().route, own: undefined, shown: "" },
+    { state: "failed", classes: { status: 500 }, own: undefined, shown: " (zone not read)" },
+    { state: "loading", classes: held().route, own: "Asia/Tokyo", shown: " (Asia/Tokyo)" },
+    { state: "failed", classes: { status: 500 }, own: "Asia/Tokyo", shown: " (Asia/Tokyo)" },
+  ])("name the zone only as far as it is known: classes $state, own zone $own", async ({ classes, own, shown }) => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    const backups = { enabled: true, target: "store", schedule: "30 1 * * 1,4", retentionDays: 14, timeZone: own };
+    fakeServer({
+      ...signedIn,
+      "GET /api/classes": classes,
+      "GET /api/clusters/clusters/web": { body: { ...cluster, variables: { backups } } },
+      "GET /api/clusters/clusters/web/backups": { body: view },
+    });
+    render(<App />);
+
+    await expect(
+      screen.findByText(`Every Monday, Thursday at 01:30${shown}, kept 14 days, to store`),
+    ).resolves.toBeInTheDocument();
   });
 
   it("say what restoring needs of those who may not", async () => {

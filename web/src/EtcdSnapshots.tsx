@@ -181,7 +181,7 @@ export function etcdSnapshotsText(v: EtcdSnapshotsValue, distribution = "", inEf
   const f = etcdFieldsOf(v, undefined, inEffect);
   const upload = f.upload ? `, plus ${distributionName(distribution)}'s own` : "";
   const to = toTarget(f.target) ? f.target : "the backup volume";
-  return `${scheduleText(f.schedule)} (${f.timeZone}), keeps ${f.keep}, to ${to}${upload}`;
+  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, keeps ${f.keep}, to ${to}${upload}`;
 }
 
 /** etcdSnapshotsRows is the Options view's row of a cluster's etcd snapshots, where its class offers a target. */
@@ -559,8 +559,9 @@ function SnapshotsSummary({
   can: boolean;
   onEdit: (a: "etcdSnapshots") => void;
 }): JSX.Element {
-  const classes = useClasses().data;
-  const inEffect = zoneInEffect(classes);
+  const read = useClasses();
+  const classes = read.data;
+  const inEffect = zoneInEffect(read);
   const editWhy = reasonOf(c.blocked, "options");
   const edit = (
     <>
