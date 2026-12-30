@@ -1,19 +1,3 @@
-{{/*
-The site settings of a cluster's nodes, for a network that reaches few hosts: registry mirrors, extra
-trusted authorities and a proxy (the egressProxy variable, which the add-ons share), beside the
-network variable's ntp. Every distribution and node OS takes them, and changing one replaces the
-nodes, one at a time, as any node file does (the node templates change).
-
-The webhook (pkg/provisioner/nodesite.go) holds the authorities to PEM certificates that have not
-expired and a registry to one entry. A rule on a variable that is a list is refused by Cluster API, so
-the schema carries none for the lists. The schemas below keep every value to characters a shell, YAML and a systemd environment file
-read the same way, since the values reach the nodes' boot script.
-*/}}
-
-{{/*
-A PEM bundle: certificates only, base64 lines with no carriage returns. The mutating webhook writes a
-bundle with names, comments or CRLF line ends this way before Cluster API checks it.
-*/}}
 {{- define "kubehenge.pemSchema" -}}
 type: string
 minLength: 64
@@ -74,11 +58,6 @@ pattern: '^(-----BEGIN CERTIFICATE-----\n([A-Za-z0-9+/=]+\n)+-----END CERTIFICAT
         {{- include "kubehenge.pemSchema" . | nindent 8 }}
 {{- end -}}
 
-{{/*
-An RKE2 or k3s cluster's own release mirror. The controller's release hook hands it to the nodes'
-download in place of the management cluster's, and the webhook holds the authority to certificates
-valid now.
-*/}}
 {{- define "kubehenge.releaseMirrorVariable" -}}
 - name: releaseMirror
   required: false
@@ -104,13 +83,6 @@ valid now.
           message: A release mirror's caBundle is for an https:// mirror.
 {{- end -}}
 
-{{/*
-The Cluster API template that sets a node's proxy, $url and $https, and what comes with the
-management side's proxy, $managementNoProxy and $managementCAs (call with "root"). The cluster's own
-egressProxy wins: its address, or none when it says disabled. Without one, the nodes take the
-management side's proxy, as the add-ons do, with its exceptions and the authority of a proxy that
-re-signs TLS.
-*/}}
 {{- define "kubehenge.nodeProxy" -}}
 {{- $default := .root.Values.proxy.clusterDefault -}}
 {{- `{{ $url := dig "egressProxy" "url" "" . }}{{ $managementNoProxy := list }}{{ $managementCAs := list }}` -}}
@@ -124,12 +96,6 @@ re-signs TLS.
 {{- `{{ $https := dig "egressProxy" "httpsUrl" $url . }}` -}}
 {{- end -}}
 
-{{/*
-A Cluster API template that sets $noProxy, the exceptions of the proxy on a node (call with "pods" and
-"services", the distribution's own ranges, for a Cluster that sets none): the cluster's pod, service
-and node networks in each of its address families, its API address, its own names, the management
-side's exceptions where its proxy applies and the exceptions the cluster lists.
-*/}}
 {{- define "kubehenge.nodeNoProxy" -}}
 {{ printf "{{ $pods := list %q }}{{ $services := list %q }}" .pods .services }}
 {{ `{{ with (dig "builtin" "cluster" "network" "pods" (list) .) }}{{ $pods = . }}{{ end }}
@@ -140,7 +106,6 @@ side's exceptions where its proxy applies and the exceptions the cluster lists.
 {{ $noProxy := concat (list "localhost" "127.0.0.1" "::1" ".svc" ".cluster.local" (dig "controlPlaneEndpoint" "" .)) $nodes $pods $services $managementNoProxy (dig "egressProxy" "noProxy" (list) .) | uniq | join "," }}` }}
 {{- end -}}
 
-{{/* The boot script of a kubeadm, RKE2 or k3s node, as the file Cluster API writes (call with the distribution and its ranges). */}}
 {{- define "kubehenge.nodeSiteFile" -}}
 {{ include "kubehenge.nodeProxy" . }}
 {{ `{{ $mirrors := dig "registryMirrors" (list) . }}{{ $cas := concat (or (dig "trustedCAs" (list) .) (dig "siteCAs" (list) .)) $managementCAs | uniq }}` }}
@@ -152,11 +117,7 @@ content: |
 {{ $.root.Files.Get "files/node-site.sh.tpl" | replace "@DISTRIBUTION@" .distribution | indent 2 }}
 {{- end -}}
 
-{{/*
-The test, in a patch's enabledIf, that the management side's proxy serves the nodes (call with "root",
-and "ca" to ask also that the proxy has an authority). Cluster API takes an enabledIf of at most 256
-bytes, so the test names no value of the proxy, which would not fit.
-*/}}
+{{/* Cluster API takes an enabledIf of at most 256 bytes, so the test names no value of the proxy. */}}
 {{- define "kubehenge.nodeDefaultProxyTest" -}}
 {{- $default := .root.Values.proxy.clusterDefault -}}
 {{- if and $default.url (or (not .ca) $default.caBundle) -}}
@@ -166,7 +127,6 @@ false
 {{- end -}}
 {{- end -}}
 
-{{/* The enabledIf of the patches: any of the three settings is set, or the management side's proxy applies. */}}
 {{- define "kubehenge.nodeSiteEnabled" -}}
 {{ printf `{{ if or (dig "siteCAs" (list) .) (dig "trustedCAs" (list) .) (dig "registryMirrors" (list) .) (dig "egressProxy" "url" "" .) %s }}true{{ end }}` (include "kubehenge.nodeDefaultProxyTest" .) | quote }}
 {{- end -}}
@@ -175,13 +135,6 @@ false
 {{ printf `{{ if or (dig "egressProxy" "url" "" .) %s }}true{{ end }}` (include "kubehenge.nodeDefaultProxyTest" .) | quote }}
 {{- end -}}
 
-{{/*
-Gives a kubeadm, RKE2 or k3s node its site settings (call with "distribution", "root", "pods" and
-"services"). The boot script writes the trust store, the mirrors' configuration and the proxy's
-environment. The proxy's environment is read into the boot's own shell by the next command, so that the
-distribution's installer and the package manager go through the proxy, and the distribution's service
-reads it from its environment file.
-*/}}
 {{- define "kubehenge.nodeSitePatches" -}}
 {{- $targets := dict
   "kubeadm" (dict "controlPlane" "KubeadmControlPlaneTemplate" "worker" "KubeadmConfigTemplate" "spec" "/spec/template/spec/kubeadmConfigSpec" "commands" "preKubeadmCommands")
@@ -228,12 +181,6 @@ reads it from its environment file.
     {{- end }}
 {{- end -}}
 
-{{/*
-Talos's site settings as the strategic patches the Talos bootstrap provider applies (call with "pods",
-"services" and the "selectors" of the templates). The mirrors, their authorities and the trusted
-authorities are Talos's own documents. The proxy is machine.env, which Talos's services and its
-container runtime read.
-*/}}
 {{- define "kubehenge.talosNodeSitePatches" -}}
 - name: talos-node-proxy
   enabledIf: {{ include "kubehenge.nodeProxyEnabled" . }}

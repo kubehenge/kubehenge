@@ -1,11 +1,5 @@
-{{- /*
-Helm creates and patches the providers through the operator's webhooks, which fail closed. After the
-management cluster's nodes restart, as on a Talos upgrade, the operator's pod is replaced only once
-the cluster's controllers notice that the old one ended, and until then the webhooks' Service still
-points at the old pod's address. This Job holds the release until the webhooks answer: a server-side
-dry run of a provider object goes through them and stores nothing. The pod's readiness cannot
-serve, as the old pod's status may still read ready when the API server is back.
-*/ -}}
+{{- /* The operator's webhooks fail closed, and after a node restart its Service may still point at the old pod,
+so hold the release until a server-side dry run passes them. */ -}}
 {{- $hook := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
 apiVersion: v1
 kind: ServiceAccount

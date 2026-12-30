@@ -1,6 +1,5 @@
 {{- $class := "kubehenge-kubeadm" }}
 {{- $clusterSpec := include "kubehenge.proxmoxClusterSpec" . }}
-{{- /* Placeholder tags: the controller's patch selects the build of each machine's version's template. */}}
 {{- $machineSpec := include "kubehenge.proxmoxMachineSpec" (dict "tags" (list "kubehenge") "bootstrapStorage" .Values.proxmox.bootstrapStorage) }}
 {{- $controlPlaneSpec := include "kubehenge.kubeadmControlPlaneSpec" . }}
 {{- $workerSpec := include "kubehenge.kubeadmWorkerSpec" . }}
@@ -284,13 +283,8 @@ spec:
   (dict "apiVersion" "bootstrap.cluster.x-k8s.io/v1beta2" "kind" "KubeadmConfigTemplate" "name" $workerName "spec" $workerSpec)
 )) }}
 
-{{/*
-A node's registration, called with "controlPlane" or "worker". kubeadm's own control-plane taint
-is off: the kubelet registers a control plane with it (kubehenge.kubeadmControlPlaneTaintFile), and
-the controller takes it off while the cluster has no worker. Left to kubeadm, the taint is one the
-control-plane provider requires, and it holds a control plane not ready for as long as the taint is
-off, minutes past its return.
-*/}}
+{{/* kubeadm's own control-plane taint is off: the control-plane provider would require it
+and hold a control plane not ready while the controller has it off. */}}
 {{- define "kubehenge.kubeadmNodeRegistration" -}}
 nodeRegistration:
   {{- if eq . "controlPlane" }}
@@ -307,12 +301,7 @@ patches:
   directory: /etc/kubernetes/patches
 {{- end -}}
 
-{{/*
-The kubelet asks the cluster CA for its serving certificate, which Kubehenge's controller approves
-for the node's own name and addresses, instead of serving one it signs itself that nothing can
-verify: the API server checks it when it reaches the kubelet, and so does Prometheus. It refuses to
-start on kernel settings other than its own (kubehenge.sysctlFile), and offers only strong ciphers.
-*/}}
+
 {{- define "kubehenge.kubeletConfigFile" -}}
 - path: /etc/kubernetes/patches/kubeletconfiguration+merge.yaml
   owner: root:root
@@ -324,11 +313,7 @@ start on kernel settings other than its own (kubehenge.sysctlFile), and offers o
     {{- include "kubehenge.imagePullSettings" . | nindent 4 }}
 {{- end -}}
 
-{{/*
-A control plane registers with the control-plane taint, so it takes no workloads before the
-controller has looked at it. kubeadm applies its patches for a target in the order of their names,
-this one after the kubelet's own and before the CIS benchmark's.
-*/}}
+
 {{- define "kubehenge.kubeadmControlPlaneTaintFile" -}}
 - path: /etc/kubernetes/patches/kubeletconfiguration0+merge.yaml
   owner: root:root
@@ -339,13 +324,7 @@ this one after the kubelet's own and before the CIS benchmark's.
         effect: NoSchedule
 {{- end -}}
 
-{{/*
-kubeadm's controller manager and scheduler serve a certificate they sign themselves, anew on every
-start, so nothing can verify them. These come from the cluster CA and name loopback, where the
-metrics proxies reach them. They are for serving only: the API server takes a certificate of the
-cluster CA from a client only for client authentication. They last as long as kubeadm's own, and
-a machine is replaced before either ends.
-*/}}
+
 {{- define "kubehenge.kubeadmServingFile" -}}
 - path: /etc/kubehenge/serving-certs.sh
   owner: root:root
@@ -375,12 +354,7 @@ a machine is replaced before either ends.
     done
 {{- end -}}
 
-{{/*
-A control-plane component's serving certificate. It serves on loopback only, kubeadm's own
-default, and lets its metrics through there without credentials, as etcd and kube-proxy do: the
-metrics proxy on the node's address authenticates Prometheus instead. Its leader election is the
-patient one (kubehenge.patientLeaseArgs).
-*/}}
+
 {{- define "kubehenge.kubeadmServing" -}}
 extraArgs:
   - name: authorization-always-allow-paths
@@ -405,11 +379,7 @@ extraVolumes:
   {{- end }}
 {{- end -}}
 
-{{/*
-The kubelet's node IPs. RKE2 and k3s pass the address of the default route's interface where the
-cluster is IPv4 alone; kubeadm leaves it to the node, so it is found the same way before kubeadm
-runs, without it kubeadm's etcd checks fail too (files/node-ip.sh).
-*/}}
+{{/* kubeadm's etcd checks fail without the node IP set before it runs (files/node-ip.sh). */}}
 {{- define "kubehenge.kubeadmNodeIPFile" -}}
 - {{- include "kubehenge.nodeIPFile" . | nindent 2 }}
 {{- end -}}
@@ -500,11 +470,7 @@ template:
         {{- include "kubehenge.kubeletFileModes" . | nindent 8 }}
 {{- end -}}
 
-{{/*
-kubeadm writes the kubelet's configuration readable by every user, where the CIS benchmark asks for
-root alone. It holds no secret; the kubelet only reads it at start. The kubelet's service files are
-in the node's read-only /usr, where the template already has them root's alone.
-*/}}
+
 {{- define "kubehenge.kubeletFileModes" -}}
 - chmod 0600 /var/lib/kubelet/config.yaml
 {{- end -}}

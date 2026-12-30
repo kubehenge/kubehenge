@@ -2,18 +2,14 @@ locals {
   kubehenge_namespace = "kubehenge-system"
   capmox_namespace    = "proxmox-infrastructure-system"
 
-  # The Proxmox VE provider's token secret; the token ID is the part before it.
   cluster_api_token_secret = reverse(split("=", proxmox_user_token.cluster_api.value))[0]
 
   controller_secret = { name = "kubehenge-proxmox", namespace = local.kubehenge_namespace }
   builder_secret    = { name = "kubehenge-template-builder", namespace = local.kubehenge_namespace }
-  # The chart's token Jobs, which alone get these, take them as <controller secret>-ha and -restore.
-  ha_secret      = { name = "${local.controller_secret.name}-ha", namespace = local.kubehenge_namespace }
-  restore_secret = { name = "${local.controller_secret.name}-restore", namespace = local.kubehenge_namespace }
+  ha_secret         = { name = "${local.controller_secret.name}-ha", namespace = local.kubehenge_namespace }
+  restore_secret    = { name = "${local.controller_secret.name}-restore", namespace = local.kubehenge_namespace }
 
-  # The Helm provider upgrades a release only when its chart's version or its values change. Each
-  # release gets the digest of the files Helm packages from its chart, so a changed chart is
-  # upgraded whatever its version says.
+  # The Helm provider upgrades a release only when its chart's version or its values change.
   chart_digests = { for name, dir in {
     kubehenge             = "${path.module}/../charts/kubehenge"
     cluster_api_providers = "${path.module}/charts/cluster-api-providers"
@@ -25,8 +21,6 @@ locals {
 
   capi_operator_chart = "${path.module}/charts/cluster-api-operator-${trimprefix(local.capi_operator.chart, "v")}.tgz"
 
-  # The providers' release runs it too, for its hooks, before the controller's chart is installed.
-  # A release's chart names the image it was released with, by digest; a checkout's names none.
   controller_image = var.controller_image != null ? var.controller_image : yamldecode(file("${path.module}/../charts/kubehenge/values.yaml")).image
 
   cluster_api_variables = {
@@ -46,9 +40,7 @@ locals {
   }
 
   # A provider's variables change its pods without changing the provider object, so the release's
-  # wait for the providers would pass against pods still running the old ones. Each provider that
-  # takes variables carries a hash of them, which turns a change into a new generation to wait for.
-  # A hash of the token secret reveals nothing about it.
+  # wait for the providers would pass against pods still running the old ones.
   config_hash = {
     (local.cluster_api_variables.name) = sha256(jsonencode(local.cluster_api_variables.data))
     (local.capmox_variables.name)      = nonsensitive(sha256(jsonencode([local.capmox_variables.data, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure, var.proxmox_fallback_endpoints])))
@@ -57,16 +49,11 @@ locals {
     target = { kind = "Deployment" }
     patch  = yamlencode({ spec = { template = { metadata = { annotations = { "kubehenge.dev/config-hash" = hash } } } } })
   } }
-  # The controller reads the CA and its token once, so a change in either rolls it.
   controller_trust_hash = nonsensitive(sha256(jsonencode([var.proxmox_ca_certificate, proxmox_user_token.provisioner.value])))
   cluster_api_config    = { name = local.cluster_api_variables.name, namespace = local.cluster_api_variables.namespace }
   capmox_config         = { name = local.capmox_variables.name, namespace = local.capmox_variables.namespace }
 
-  # Upstream defaults to skipping certificate verification; this turns it on against the given CA,
-  # unless proxmox_insecure says otherwise.
-  #
-  # With fallback addresses, Kubehenge's relay runs beside capmox and passes its calls on, moving to
-  # another node's address when one is down. capmox takes only one address, and it names the relay.
+  # capmox takes only one address, so with fallback addresses it names Kubehenge's relay, which fails over.
   capmox_verify_tls = concat([
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-insecure=${var.proxmox_insecure}" },
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-root-cert-file=/etc/proxmox-ca/ca.crt" },
@@ -76,8 +63,6 @@ locals {
     { op = "add", path = "/spec/template/spec/initContainers", value = [local.pve_relay_container] },
   ] : [])
 
-  # The relay is a native sidecar, which starts before the pod's own containers and runs as long as
-  # they do. It reads the Proxmox VE CA from the volume the pod mounts it from, and holds no token.
   pve_relay = length(var.proxmox_fallback_endpoints) > 0
   pve_relay_container = {
     name          = "kubehenge-pve-relay"
@@ -110,17 +95,10 @@ locals {
     } }])
   }]
 
-  # A distribution's providers run only while a cluster uses it: Kubehenge's controller scales their
-  # Deployments between none and one. The operator applies the manifests again whenever it looks at
-  # a provider, so the replica count comes out of them, or each look would start them again.
   replicas_left_to_scaling = { target = { kind = "Deployment" }, patch = yamlencode({ spec = { replicas = null } }) }
 
-  # Cluster API's leases (15 s, renewed within 10 s) are shorter than the API server can stall
-  # while Proxmox VE clones a disk on the management cluster's own storage; a controller that
-  # misses its renewal exits, and its webhooks refuse requests until it is back. These are the
-  # timings of Kubehenge's own controller, also given to the operator, kube-controller-manager and
-  # kube-scheduler. The k3s and in-cluster IPAM providers take no such flags. The lease names stay
-  # empty, or the operator would pass a flag the providers lack.
+  # Proxmox VE disk clones can stall the API server past Cluster API's 15 s leases,
+  # and a controller that misses one exits.
   patient_leases = { leaderElection = {
     leaderElect       = true
     leaseDuration     = "60s"
@@ -132,17 +110,13 @@ locals {
   } }
 
   # A 1 s probe on a busy host restarts Cluster API's only replica after three misses, and its
-  # webhooks then refuse every change until it is back. These are the probe timings of Kubehenge's
-  # own controller. An operation list, as a merge patch would replace the whole containers list. The
-  # k3s providers have no probes to add to.
+  # webhooks then refuse every change until it is back.
   patient_probes = { target = { kind = "Deployment" }, patch = yamlencode([
     { op = "add", path = "/spec/template/spec/containers/0/livenessProbe/timeoutSeconds", value = 5 },
     { op = "add", path = "/spec/template/spec/containers/0/livenessProbe/failureThreshold", value = 6 },
     { op = "add", path = "/spec/template/spec/containers/0/readinessProbe/timeoutSeconds", value = 5 },
   ]) }
 
-  # The providers Kubehenge's ClusterClasses use, and no others; each gets only the variables it
-  # uses.
   provider_specs = [
     { kind = "CoreProvider", name = "cluster-api", namespace = "capi-system", spec = {
       version      = local.versions.cluster_api
@@ -211,17 +185,12 @@ locals {
       manager = local.patient_leases
     } },
   ]
-  # Each of Kubehenge's ClusterClasses and the namespaces of the providers only its clusters use.
   class_provider_namespaces = { for d in ["kubeadm", "rke2", "k3s", "talos"] : "kubehenge-${d}" => sort([
     for p in local.provider_specs : p.namespace if p.name == d
   ]) }
 
-  # Each provider's request, near what it holds, in place of its manifests' resources: some carry
-  # none, which leaves a controller BestEffort, the first a memory-short node kills, and Cluster
-  # API's core is the one every cluster depends on; Talos's ask for twice what they hold, and every
-  # provider starts at installation, whether a cluster uses it or not, so they must fit beside each
-  # other on one node. No limits, which some manifests set: a controller that grows while it syncs
-  # must not be killed for it.
+  # Some manifests carry no requests, and a BestEffort controller is killed first.
+  # All providers start at once, so they must fit on one node.
   memory_requests = {
     "CoreProvider/cluster-api"       = "128Mi"
     "BootstrapProvider/kubeadm"      = "64Mi"
@@ -237,7 +206,6 @@ locals {
     "AddonProvider/helm"             = "64Mi"
   }
 
-  # The component of the tested set each provider comes with.
   provider_components = {
     "CoreProvider/cluster-api"       = "cluster_api"
     "BootstrapProvider/kubeadm"      = "cluster_api"
@@ -261,15 +229,12 @@ locals {
     AddonProvider          = "addon-components.yaml"
   }
   manifest_digests = merge(local.tested_manifests, var.provider_manifests)
-  # Each provider's files by their address under https://github.com/, as the digests are keyed.
   manifest_paths = { for p in local.provider_specs : "${p.kind}/${p.name}" => {
     for role, file in { metadata = "metadata.yaml", components = local.components_files[p.kind] } :
     role => "${local.provider_repositories[local.provider_components["${p.kind}/${p.name}"]]}/releases/download/${p.spec.version}/${file}"
   } }
   missing_manifests = sort(distinct([for path in flatten([for files in values(local.manifest_paths) : values(files)]) : path if !contains(keys(local.manifest_digests), path)]))
 
-  # A provider's image by digest: one given, Kubehenge's build while it applies, or the tested one at
-  # the tested version; null when none of these is.
   provider_images = { for key, component in local.provider_components : key => (
     contains(keys(var.provider_images), key) ? var.provider_images[key] :
     key == "InfrastructureProvider/proxmox" && local.versions.capmox == local.capmox_build.release ? local.capmox_build.image :
@@ -278,12 +243,7 @@ locals {
   ) }
   missing_images = sort([for key, image in local.provider_images : key if image == null])
 
-  # Only the Add-on Provider for Helm downloads on its own, the charts clusters ask for. It takes the
-  # proxy from the Secret beside it. The operator's container list has no volumes, so the authority
-  # arrives through patches of the Deployment. The operator applies a map patch as a JSON merge patch,
-  # which replaces lists whole: one holding the containers or volumes would drop the image and the
-  # webhook's certificate, and the API server refuses the Deployment. So the annotation goes in a map
-  # patch and the volume and its mount in an operation list.
+  # The operator's JSON merge patch replaces lists whole, dropping the image and the webhook certificate.
   proxy_addon_ca_dir = "/etc/kubehenge/proxy"
   proxy_addon_annotation_patch = { target = { kind = "Deployment" }, patch = yamlencode({ spec = { template = { metadata = { annotations = merge(
     local.addon_has_ca ? { (local.trusted_ca_annotation) = sha256(local.addon_ca) } : {},
@@ -296,7 +256,6 @@ locals {
     ]) },
   ]
 
-  # Every Cluster API provider names its controller container "manager".
   provider_containers = { for p in local.provider_specs : "${p.kind}/${p.name}" => merge({
     name      = "manager"
     imageUrl  = local.provider_images["${p.kind}/${p.name}"]
@@ -312,8 +271,6 @@ locals {
       )
     } : {},
   ) }
-  # The operator installs each provider from the ConfigMap the providers chart's hook stores its
-  # checked files in, not from the release.
   providers = [for p in local.provider_specs : merge(p, {
     spec = merge(p.spec, {
       fetchConfig = { selector = { matchLabels = {
@@ -322,7 +279,6 @@ locals {
       } } }
       deployment = { containers = [local.provider_containers["${p.kind}/${p.name}"]] }
     })
-    # A file without a digest stops the release in its precondition before this is used.
     manifests = { for role, path in local.manifest_paths["${p.kind}/${p.name}"] :
     role => "https://github.com/${path}@sha256:${lookup(local.manifest_digests, path, "none")}" }
   })]
@@ -332,18 +288,15 @@ resource "helm_release" "cert_manager" {
   name             = "cert-manager"
   namespace        = "cert-manager"
   create_namespace = true
-  # Pulled by its digest, which Helm checks the version's tag against.
-  repository = "oci://quay.io/jetstack/charts"
-  chart      = "cert-manager@sha256:${split("@sha256:", local.cert_manager.chart)[1]}"
-  version    = split("@sha256:", local.cert_manager.chart)[0]
+  repository       = "oci://quay.io/jetstack/charts"
+  chart            = "cert-manager@sha256:${split("@sha256:", local.cert_manager.chart)[1]}"
+  version          = split("@sha256:", local.cert_manager.chart)[0]
   # An install that fails, as one etcd timeout makes it do, leaves a failed release the state does
-  # not hold. The next apply then installs over it rather than stopping on the name in use. Every
-  # release of the module does the same. Helm keeps every older version as a Secret unless capped.
+  # not hold. Helm keeps every older version as a Secret unless capped.
   replace     = true
   max_history = 10
   wait        = true
-  # Helm's 300 seconds are short for images pulled through a mirror or a slow uplink and verified.
-  timeout = 900
+  timeout     = 900
 
   # The chart sets no requests, which leaves cert-manager BestEffort; see memory_requests. Each image
   # is named by its tag and digest, which the chart puts after the repository.
@@ -360,8 +313,6 @@ resource "helm_release" "cert_manager" {
   depends_on = [data.talos_cluster_health.this]
 }
 
-# The operator alone; the providers are a release of their own so that a destroy removes them first.
-# Its chart is the archive beside the module, checked against its SHA-256 before Helm reads it.
 resource "helm_release" "cluster_api_operator" {
   name             = "cluster-api-operator"
   namespace        = "capi-operator-system"
@@ -378,11 +329,9 @@ resource "helm_release" "cluster_api_operator" {
     # drops the chart's value for a null.
     resources         = { manager = { limits = { cpu = null } } }
     watchConfigSecret = true
-    # The providers chart stores each provider's manifests in a ConfigMap only after Helm has changed
-    # the provider, so the operator's first tries find none and back off. Without this watch it looks
-    # again only when its backoff or ten-minute resync comes round, which can outlast the hook's wait.
-    watchConfigMap = true
-    # The chart starts a pprof endpoint by default; nothing here profiles the operator.
+    # The providers chart stores each provider's manifests in a ConfigMap only after Helm has
+    # changed the provider, so the operator's first tries find none and back off.
+    watchConfigMap  = true
     profilerAddress = ""
     # Kubernetes' restricted Pod Security level, which the chart leaves unset.
     securityContext = { runAsNonRoot = true, seccompProfile = { type = "RuntimeDefault" } }
@@ -410,15 +359,13 @@ resource "helm_release" "cluster_api_operator" {
 }
 
 resource "helm_release" "cluster_api_providers" {
-  name = "cluster-api-providers"
-  # Helm records the release before creating the chart's namespaces, so it lives in the operator's.
+  name        = "cluster-api-providers"
   namespace   = helm_release.cluster_api_operator.namespace
   chart       = "${path.module}/charts/cluster-api-providers"
   replace     = true
   max_history = 10
   wait        = true
-  # Past the deadline of each of the chart's hook Jobs, so that a Job fails with its own words.
-  timeout = 2700
+  timeout     = 2700
 
   values = [yamlencode(merge({
     chartDigest = local.chart_digests.cluster_api_providers
@@ -441,8 +388,6 @@ resource "helm_release" "cluster_api_providers" {
       local.template_builder.enabled ? { (local.builder_secret.name) = { namespace = local.builder_secret.namespace, data = {} } } : {},
       var.proxmox_ha ? { (local.ha_secret.name) = { namespace = local.ha_secret.namespace, data = {} } } : {},
       var.etcd_restore ? { (local.restore_secret.name) = { namespace = local.restore_secret.namespace, data = {} } } : {},
-      # The controller's and the template builds' pods, and the Add-on Provider for Helm, each in
-      # its own namespace. The operator's is the proxy release's.
       local.outbound_secret_on ? { (local.proxy_secret_name) = { namespace = local.kubehenge_namespace, data = local.proxy_secret_plain } } : {},
       local.addon_secret_on ? { (local.proxy_addon_secret_name) = { namespace = local.addon_namespace, data = local.addon_secret_plain } } : {},
     )
@@ -500,8 +445,6 @@ resource "helm_release" "cluster_api_providers" {
 }
 
 locals {
-  # Whether each repository host the charts come from serves OCI charts, whose digests name manifests,
-  # or a chart repository, whose digests name archives. A mirror serves the same kind.
   pinned_chart_repositories = distinct([
     for a in values(yamldecode(file("${path.module}/../charts/kubehenge/values.yaml")).addons) : a.repository if try(a.repository, "") != ""
   ])
@@ -539,8 +482,6 @@ resource "helm_release" "kubehenge" {
       # A workload cluster's firewall accepts the management cluster's traffic, which leaves from
       # the nodes' addresses. The appliance records its own, which change on DHCP renewal.
       managementAddresses = [for a in concat(var.node_addresses, var.node_addresses_ipv6) : split("/", a)[0]]
-      # No cluster on this network may take the nodes', the API's or the appliance's address.
-      # A VNet goes by its name, as in the clusters' network variable.
       managementNetwork = {
         bridge = local.bridges[var.bridge].name
         vlan   = coalesce(var.vlan_id, 0)
@@ -556,9 +497,8 @@ resource "helm_release" "kubehenge" {
         apiAuditLog     = var.api_audit_log
       }
       clusters = {
-        storages = var.workload_datastores
-        bridges  = [for b in var.workload_bridges : local.bridges[b].name]
-        # The access-control paths of the same bridges, which the controller's token is tested on.
+        storages    = var.workload_datastores
+        bridges     = [for b in var.workload_bridges : local.bridges[b].name]
         bridgePaths = [for b in var.workload_bridges : local.bridges[b].acl]
       }
       proxmox = {
