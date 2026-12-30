@@ -431,4 +431,24 @@ describe("the management cluster's health", () => {
     expect(list).not.toHaveTextContent("the token's user");
     expect(list.textContent.split("Or apply the management cluster again.")).toHaveLength(tc.parts);
   });
+
+  it("adds no nameless grant to a message that names the token's user", async () => {
+    const message = "Cluster token lacks a privilege. Grant it to web@pve under Datacenter, Permissions.";
+    fakeServer({
+      "GET /api/setup/health": {
+        status: 200,
+        body: {
+          answers: true,
+          verdict: "Degraded",
+          proxmox: { ok: true, tokens: [{ name: "Cluster clusters/web", problem: "Privileges", message }] },
+        },
+      },
+    });
+    render(<ManagementHealthCard />);
+    await screen.findByText("Degraded");
+    fix();
+    const list = screen.getByRole("list", { name: "Problems" });
+    expect(list).toHaveTextContent("web@pve");
+    expect(list).not.toHaveTextContent("the token's user");
+  });
 });

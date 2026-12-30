@@ -327,7 +327,7 @@ func (t *TokenProbes) clusterProbes(ctx context.Context) []TokenProbe {
 			continue
 		}
 		probes = append(probes, TokenProbe{
-			Name: "Cluster " + c.Namespace + "/" + c.Name, Cluster: c.Namespace + "/" + c.Name, Needs: ClusterNeeds(names.Pool, &t.Places, storagesOf(classes)),
+			Name: "Cluster " + c.Namespace + "/" + c.Name, Cluster: c.Namespace + "/" + c.Name, User: names.User, Needs: ClusterNeeds(names.Pool, &t.Places, storagesOf(classes)),
 			Repaired: func(ctx context.Context) (time.Time, bool) {
 				return t.remadeAt(ctx, names.User, c.CreationTimestamp.Time)
 			},
