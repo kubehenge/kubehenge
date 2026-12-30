@@ -23,7 +23,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// question is what the call is answered with in place of a request.
 func (a *asking) question(t *testing.T, action string, args *assist.Args, argument string) []string {
 	t.Helper()
 	q, err := a.server.AskChange(t.Context(), a.grant.ID, action, args, "")
@@ -146,7 +145,6 @@ func TestAFailedBackupKeepsTheClusterAndAsksAgain(t *testing.T) {
 	}
 }
 
-// approved is a deletion approved and waiting for its backup.
 func approved(t *testing.T) (*asking, assist.Request) {
 	t.Helper()
 	a := newAsking(t, assist.Approval, deleteClusterAction)
@@ -185,7 +183,6 @@ func TestAnApprovalIsAskedAgainWhenTheTokenLacksTheRights(t *testing.T) {
 	}
 }
 
-// signedOut forgets who approved, and every session, as an upgrade of the interface does.
 func (a *asking) signedOut() {
 	a.server.approvers.Clear()
 	a.server.sessions.mu.Lock()
@@ -224,7 +221,6 @@ func TestOnlySomeoneWithTheRightsApproves(t *testing.T) {
 	args := a.args()
 	args.Body = json.RawMessage(`{"backup":"shop-20261011","namespaces":["shop"],"volumeData":false}`)
 	q := a.ask(t, "restore_backup", args)
-	// VM.Allocate to see it, without the Sys.Modify a restore takes.
 	delete(a.accounts.grants["dev@pve"], "/pool/kubehenge/default.one")
 	dev := a.browser()
 	dev.signIn("dev@pve")
@@ -368,7 +364,6 @@ func TestAChangedManagementProxyNamesTheClustersItReplaces(t *testing.T) {
 		t.Fatalf("%s", q.Preview)
 	}
 
-	// The same address and user with no saved password: only a password typed on the card replaces.
 	login := &appliance.Proxy{URL: "http://192.0.2.3:3128", User: "kubehenge"}
 	p := &preview{}
 	want := "A proxy password entered on approval replaces nodes of 1 cluster"
@@ -455,7 +450,6 @@ func TestANewClusterAsksEachTie(t *testing.T) {
 	if got := a.question(t, createClusterAction, without(`"bridge":"vmbr0",`), "variables.network.bridge"); len(got) < 2 {
 		t.Fatal(got)
 	}
-	// The one distribution there is goes unasked.
 	a.ask(t, createClusterAction, without(`"class":"kubehenge-rke2",`))
 
 	class := &clusterv1.ClusterClass{}

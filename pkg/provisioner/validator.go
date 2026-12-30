@@ -17,43 +17,22 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// ClusterValidator answers the API server for Kubehenge's clusters as they are created and changed,
-// so that what BeforeClusterCreate would refuse later is refused at once, and a change made after
-// creation is held to the same: a name, version or size the interface would not offer, a node OS that cannot be built or whose CPU type no node it may
-// use offers, control planes too small for the cluster's workers, nodes without
-// the memory its add-ons use, logs without monitoring, backups to a target the class lacks or on
-// a schedule Velero cannot read or reading the backups of a cluster that has none in that target, Rancher switched on beside another, or on nodes too small for it,
-// a Rancher cluster's nodes made smaller than it needs, load-balancer addresses that clash with the
-// nodes' network or another cluster's, Datastore.Allocate on a storage that is not the cluster's
-// alone, volume snapshots where they cannot be taken, Sys.Audit on / where no cluster may hold it,
-// autoscaled pools whose bounds the autoscaler cannot work with or whose nodes would run out of
-// addresses, and a Talos release that does not run the Kubernetes version or that Talos cannot
-// upgrade to from the one before, a firewall security group Proxmox VE lacks, and an interface MTU
-// or queue count out of bounds, or an MTU above the
-// bridge's. A cluster that already fell short before a change is not held to it for unrelated
-// edits.
 type ClusterValidator struct {
 	Hooks *Hooks
 }
 
 var _ admission.Validator[*clusterv1.Cluster] = &ClusterValidator{}
 
-// validationBudget is one deadline for all of a validation, under the webhook's timeout of 5 s.
 const validationBudget = 4500 * time.Millisecond
 
-// ValidateCreate implements admission.Validator.
 func (v *ClusterValidator) ValidateCreate(ctx context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
 	return v.validate(ctx, nil, c)
 }
 
-// ValidateUpdate implements admission.Validator.
 func (v *ClusterValidator) ValidateUpdate(ctx context.Context, old, c *clusterv1.Cluster) (admission.Warnings, error) {
 	return v.validate(ctx, old, c)
 }
 
-// ValidateDelete implements admission.Validator. A cluster that is busy is not deleted, whatever
-// kubehenge.dev/allow-deletion says. The chart's webhook asks only for clusters that carry a note
-// of what keeps them busy, so a deletion needs no controller otherwise.
 func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
 	if !Owns(c, v.Hooks.ClassNamespace) || !c.DeletionTimestamp.IsZero() {
 		return nil, nil
@@ -98,10 +77,6 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	if err := validateRolloutRequest(ctx, old, c, classOf); err != nil {
 		return nil, err
 	}
-	// The spec checks read the clock, Proxmox VE and the class, so a cluster can fall short of them
-	// without a change. Annotations, labels and finalizers must still go through: deleting a cluster
-	// starts with an annotation. Pausing or unpausing is no change to check either, and it must work
-	// when Proxmox VE does not answer: the rest of the spec is compared with paused set equal.
 	if old != nil && equality.Semantic.DeepEqual(specWithPaused(&old.Spec, c.Spec.Paused), c.Spec) {
 		return nil, invalid(c, append(validateCiliumClusterID(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...))
 	}
@@ -133,8 +108,6 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	return append(warnings, more...), err
 }
 
-// introduced is what validate refuses of c and not of old, so that a value an earlier release
-// stored does not refuse every later write.
 func introduced(old, c *clusterv1.Cluster, validate func(*clusterv1.Cluster) field.ErrorList) field.ErrorList {
 	errs := validate(c)
 	if old == nil || len(errs) == 0 {
@@ -146,9 +119,6 @@ func introduced(old, c *clusterv1.Cluster, validate func(*clusterv1.Cluster) fie
 	})
 }
 
-// validateRestoreOverRestore refuses a different etcd restore request while one is unfinished, as the
-// interface does: the controller would start the new one with a fresh status and lose what the
-// first one paused. Taking the request away, as the controller does at the end, is no new request.
 func validateRestoreOverRestore(old, c *clusterv1.Cluster) field.ErrorList {
 	next := c.Annotations[EtcdRestoreAnnotation]
 	if old == nil || next == "" || next == old.Annotations[EtcdRestoreAnnotation] || !RestoreInProgress(old) {
@@ -157,7 +127,6 @@ func validateRestoreOverRestore(old, c *clusterv1.Cluster) field.ErrorList {
 	return field.ErrorList{field.Forbidden(field.NewPath("metadata", "annotations").Key(EtcdRestoreAnnotation), "an etcd restore is already running")}
 }
 
-// specWithPaused is spec with its paused field set to paused.
 func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.ClusterSpec {
 	out := *spec.DeepCopy()
 	out.Paused = paused
@@ -166,13 +135,10 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 
 const uncheckedChange = "Proxmox VE did not answer, so this change was not fully checked against it"
 
-// check holds a cluster to every rule it can be checked against at admission.
-// It returns, as warnings, what it judges without refusing.
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
 	errs := validateTopology(old, c)
 	topology := field.NewPath("spec", "topology")
 	pinned := v.validatePinned(ctx, old, c)
-	// One budget and one set of reads for every check of Proxmox VE, inside the webhook's timeout.
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
 	reads := v.Hooks.reads()
@@ -219,14 +185,12 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	if len(errs) == 0 {
 		errs = pinned()
 	}
-	// The creation hook judges a new cluster again, but nothing judges a change.
 	if old != nil && reads.skipped {
 		warnings = append(warnings, uncheckedChange)
 	}
 	return warnings, invalid(c, errs)
 }
 
-// validateAddressesAndTalos holds a cluster to its node addresses, Talos release and BGP settings.
 func (v *ClusterValidator) validateAddressesAndTalos(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
 	var errs field.ErrorList
 	topology := field.NewPath("spec", "topology")
@@ -247,8 +211,6 @@ func (v *ClusterValidator) validateAddressesAndTalos(ctx context.Context, old, c
 	return errs
 }
 
-// invalid is Invalid, not the plain denial a validator's error becomes, so that the interface shows
-// the reason as it does the API server's own validation.
 func invalid(c *clusterv1.Cluster, errs field.ErrorList) error {
 	if len(errs) == 0 {
 		return nil
@@ -256,13 +218,8 @@ func invalid(c *clusterv1.Cluster, errs field.ErrorList) error {
 	return apierrors.NewInvalid(clusterv1.GroupVersion.WithKind("Cluster").GroupKind(), c.Name, errs) //nolint:wrapcheck // made here, not passed on
 }
 
-// rangesFixed is the refusal of a change to a cluster's pod or service ranges.
 const rangesFixed = "set when the cluster is created, and cannot change"
 
-// validateRanges holds a new cluster's pod and service ranges to checkRanges, and refuses any change
-// to them later: the distributions take them as the nodes start, so new ranges would replace every
-// node and leave the running pods on the old ones. Unset, the network is the class's schema's to
-// refuse.
 func validateRanges(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	if old != nil {
 		var errs field.ErrorList
@@ -284,9 +241,6 @@ func validateRanges(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) fi
 	return nil
 }
 
-// validatePinned holds an RKE2 or k3s cluster to a release that is pinned or whose checksums read,
-// when it is created or its version changes. The checksums are kept, so that its nodes need no second
-// read, except on a dry run. The read starts at once and what it returns gives the verdict.
 func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1.Cluster) func() field.ErrorList {
 	version := c.Spec.Topology.Version
 	if v.Hooks.Releases == nil || (old != nil && old.Spec.Topology.Version == version) || distributionReleaseOf(version) == nil {
@@ -301,8 +255,6 @@ func (v *ClusterValidator) validatePinned(ctx context.Context, old, c *clusterv1
 	}
 }
 
-// validateNodeOS checks the node OS when it changes, and when the nodes the cluster may use do, which
-// may leave none whose CPU runs it.
 func (v *ClusterValidator) validateNodeOS(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster) field.ErrorList {
 	if old != nil && !variableChanged(old, c, NodeOSVariable) && !variableChanged(old, c, allowedNodesVariable) {
 		return nil
@@ -313,8 +265,6 @@ func (v *ClusterValidator) validateNodeOS(ctx context.Context, reads *pveReads, 
 	return nil
 }
 
-// validateSettings holds a cluster's placement, and the settings that say where its VMs and API
-// address are, to the rules the interface holds them to.
 func (v *ClusterValidator) validateSettings(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	errs := validateFixed(old, c, class)
 	errs = append(errs, v.validatePlacement(ctx, reads, old, c, class)...)
@@ -322,9 +272,6 @@ func (v *ClusterValidator) validateSettings(ctx context.Context, reads *pveReads
 	return append(errs, v.validateVLAN(ctx, reads, old, c)...)
 }
 
-// validatePlacement holds a cluster to a storage the management cluster gives rights on, and to
-// storage, bridge and templates that reach some node it may use, when it is created or the storage,
-// the network, the nodes or the node OS change.
 func (v *ClusterValidator) validatePlacement(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	variables := field.NewPath("spec", "topology", "variables")
 	var errs field.ErrorList
@@ -347,8 +294,6 @@ func (v *ClusterValidator) validatePlacement(ctx context.Context, reads *pveRead
 	return errs
 }
 
-// validateNUMA checks the machines' cores against the templates' NUMA when a cluster is created and
-// when what sizes its machines or picks their templates changes.
 func (v *ClusterValidator) validateNUMA(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	if old != nil && !machinesChanged(old, c) {
 		return nil
@@ -359,16 +304,12 @@ func (v *ClusterValidator) validateNUMA(ctx context.Context, reads *pveReads, ol
 	return nil
 }
 
-// machinesChanged tells whether the update changes what sizes the machines or which templates they
-// are cloned from.
 func machinesChanged(old, c *clusterv1.Cluster) bool {
 	return variableChanged(old, c, "controlPlaneMachine") || variableChanged(old, c, "workerMachine") ||
 		variableChanged(old, c, NodeOSVariable) || !reflect.DeepEqual(old.Spec.Topology.ControlPlane.Variables, c.Spec.Topology.ControlPlane.Variables) ||
 		!reflect.DeepEqual(old.Spec.Topology.Workers, c.Spec.Topology.Workers)
 }
 
-// validateGrants holds the privileges a cluster asks for beyond its pool to what the management
-// cluster allows, when the variables that ask for them change.
 func (v *ClusterValidator) validateGrants(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	var errs field.ErrorList
 	variables := field.NewPath("spec", "topology", "variables")
@@ -385,7 +326,6 @@ func (v *ClusterValidator) validateGrants(old, c *clusterv1.Cluster, class *clus
 	return errs
 }
 
-// validateRancher holds a cluster that installs Rancher to what Rancher needs.
 func (v *ClusterValidator) validateRancher(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	switchedOn := old == nil
 	if old != nil {
@@ -405,9 +345,6 @@ func (v *ClusterValidator) validateRancher(ctx context.Context, old, c *clusterv
 	return errs
 }
 
-// validateClusterMesh holds a cluster to what Cilium takes: a name of at most 32 characters for a
-// new cluster that runs it, Cluster Mesh only beside it, peers other than the cluster itself, and a
-// Cilium cluster id that stays once given.
 func validateClusterMesh(old, c *clusterv1.Cluster) field.ErrorList {
 	var errs field.ErrorList
 	cni, _, err := optionalVariable[string](c, "cni")
@@ -430,8 +367,6 @@ func validateClusterMesh(old, c *clusterv1.Cluster) field.ErrorList {
 	return append(errs, validateCiliumClusterID(old, c)...)
 }
 
-// validateCiliumClusterID keeps a Cilium cluster id once given, since Cluster Mesh peers know the
-// cluster by it.
 func validateCiliumClusterID(old, c *clusterv1.Cluster) field.ErrorList {
 	if old == nil {
 		return nil
@@ -443,8 +378,6 @@ func validateCiliumClusterID(old, c *clusterv1.Cluster) field.ErrorList {
 	return nil
 }
 
-// validateCiliumClusterIDFree refuses a Cilium cluster id, given on creation or added later, that
-// another cluster of the namespace holds, since Cluster Mesh would refuse the pair for good.
 func (v *ClusterValidator) validateCiliumClusterIDFree(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
 	id, ok := c.Annotations[CiliumClusterIDAnnotation]
 	if !ok || old != nil && old.Annotations[CiliumClusterIDAnnotation] == id {
@@ -463,7 +396,6 @@ func (v *ClusterValidator) validateCiliumClusterIDFree(ctx context.Context, old,
 	return nil
 }
 
-// validateEgress holds a cluster's egressProxy to checkEgress.
 func validateEgress(c *clusterv1.Cluster) field.ErrorList {
 	path := field.NewPath("spec", "topology", "variables").Key(egressVariable)
 	v, _, err := optionalVariable[EgressProxy](c, egressVariable)
@@ -476,11 +408,8 @@ func validateEgress(c *clusterv1.Cluster) field.ErrorList {
 	return nil
 }
 
-// SSHSkipsProxy warns that Git over SSH goes direct, as an HTTP proxy does not carry it.
 const SSHSkipsProxy = "SSH does not go through the proxy. The GitOps repository's server must be reachable directly."
 
-// sshSkipsProxy warns, without refusing, when a proxy applies to the cluster and its GitOps
-// repository is an ssh:// one.
 func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
 	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
 	if err != nil || !g.Enabled || !g.sshURL() {
@@ -496,9 +425,6 @@ func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
 	return admission.Warnings{SSHSkipsProxy}
 }
 
-// validateGitOps holds a cluster's GitOps to host keys that name its repository, where it gives
-// any, and to the identity provider its web interface signs in with:
-// Flux's, and Argo CD's administrators, need the cluster's first OIDC provider.
 func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	path := field.NewPath("spec", "topology", "variables").Key(gitopsVariable)
 	g, _, err := optionalVariable[GitOps](c, gitopsVariable)

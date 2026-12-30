@@ -24,30 +24,18 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/redact"
 )
 
-// view is one call of the interface and the fields of its answer an assistant is shown.
 type view struct {
 	name, method, path string
-	// need, query and body are arguments. need are those required beside the path's.
-	need, query, body []string
-	// bodyArg is the argument that is the whole body.
-	bodyArg string
-	// wrap is the name a list is answered under.
-	wrap string
-	// spec names the fields: a{b} an object, a[b] a list, ~a text a workload can write, a! as it is,
-	// a* all of it, its secrets named and not shown.
-	spec string
-	// pick is the argument that names the one element of the list to answer with.
-	pick string
-	// prepare reshapes the whole answer before its fields are picked.
-	prepare func(map[string]any)
-	// oldestFirst lists lose their start when they do not fit.
-	oldestFirst bool
-	// paged is the name of a text too long for one answer, which is read in parts.
-	paged string
-	// plainText is an answer that is not JSON.
-	plainText bool
-	// link answers with the address of path, where a person gets a file, and reads nothing.
-	link bool
+	need, query, body  []string
+	bodyArg            string
+	wrap               string
+	spec               string
+	pick               string
+	prepare            func(map[string]any)
+	oldestFirst        bool
+	paged              string
+	plainText          bool
+	link               bool
 }
 
 const (
@@ -57,7 +45,6 @@ const (
 		"assistantsReadOnly=readOnly " +
 		"~stalled ~controllerError controlPlane{desired ready available upToDate} workers{desired ready available upToDate}"
 
-	// Each variable a class has, and * for all of one.
 	variablesSpec = "variables{controlPlaneEndpoint* network* storage storageClasses* vmIDRange* nodeNamePrefix allowedNodes " +
 		"hostOutageGraceMinutes proxmoxHA* csi* ccm* controlPlaneMachine* workerMachine* headlamp{enabled access hostname tlsSecret} " +
 		"monitoring{enabled hostname tlsSecret alertReceivers[type smarthost from to username requireTLS channel] " +
@@ -303,7 +290,6 @@ var reads = map[string][]view{
 	},
 }
 
-// The JSON types of the schemas.
 const (
 	typeObject  = "object"
 	typeArray   = "array"
@@ -313,7 +299,6 @@ const (
 	typeNull    = "null"
 )
 
-// argumentTypes are the arguments that are not a string.
 var argumentTypes = map[string]string{
 	argControlPlanes: typeInteger,
 	argWorkers:       typeInteger,
@@ -332,7 +317,6 @@ var argumentTypes = map[string]string{
 
 var (
 	pathParam = regexp.MustCompile(`\{(\w+)\}`)
-	// pathValue keeps an argument from reaching another route.
 	pathValue = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
@@ -385,7 +369,6 @@ func readInput(views []view) map[string]any {
 		names = append(names, views[i].arguments()...)
 		viewNames = append(viewNames, views[i].name)
 	}
-	// What every view requires, the tool requires.
 	required := views[0].required()
 	for i := range views {
 		need := views[i].required()
@@ -421,7 +404,6 @@ func decode(raw []byte, into any) error {
 	return nil
 }
 
-// readArguments takes only what the input schema names, each as its schema says.
 func readArguments(raw []byte, schema map[string]any) (arguments, error) {
 	args := arguments{}
 	if len(raw) > 0 {
@@ -512,13 +494,11 @@ func typeOf(value any) string {
 	return ""
 }
 
-// choose is the named view, or the first whose required arguments are all given.
 func choose(views []view, args arguments) (*view, error) {
 	named := args.text("view")
 	var missing []string
 	for i := range views {
 		v := &views[i]
-		// A link is given only when asked for by its view.
 		if named != "" && v.name != named || named == "" && v.link {
 			continue
 		}
@@ -539,7 +519,6 @@ func choose(views []view, args arguments) (*view, error) {
 	return nil, errors.New("needs " + strings.Join(missing, ", "))
 }
 
-// target is the view's path and query with the arguments put in.
 func (v *view) target(args arguments) (string, error) {
 	path := v.path
 	for _, name := range v.pathArguments() {
@@ -591,7 +570,6 @@ func (v *view) httpMethod() string {
 	return v.method
 }
 
-// chosen is the view a call asks for and the address it reads.
 func chosen(views []view, args arguments) (*view, string, error) {
 	v, err := choose(views, args)
 	if err != nil {
@@ -601,7 +579,6 @@ func chosen(views []view, args arguments) (*view, string, error) {
 	return v, path, err
 }
 
-// viewManagement is the view, and the job step, of the management cluster.
 const viewManagement = "management"
 
 func (s *server) read(a *assist.Action, views []view) call {
@@ -652,8 +629,6 @@ func (s *server) answerOf(ctx context.Context, g *assist.Grant, method, path str
 	return raw, nil
 }
 
-// defaultEvents sets the start of the events asked for without one, and reads those of no cluster
-// from the activity, the only place the interface lists them.
 func (s *server) defaultEvents(tool string, args arguments) {
 	if tool != toolHistory || args.text("view") != "events" {
 		return
@@ -672,8 +647,6 @@ func (s *server) defaultEvents(tool string, args arguments) {
 	args[argSince] = s.now().AddDate(0, 0, -days).UTC().Format(time.RFC3339)
 }
 
-// everyBackup is one view of the backups for every cluster the person may see, for a call that
-// names no namespace.
 func (s *server) everyBackup(ctx context.Context, g *assist.Grant, a *assist.Action, views []view, args arguments) *sdk.CallToolResult {
 	name := args.text("view")
 	if name == "" {
@@ -726,8 +699,6 @@ func (s *server) everyBackup(ctx context.Context, g *assist.Grant, a *assist.Act
 	return s.show(g, a, &v, args, raw)
 }
 
-// listEntries are one answer's entries in the list over every cluster: a namespace's list as it is,
-// a cluster's answer under its name.
 func (v *view) listEntries(raw []byte, namespace, name string) ([]any, error) {
 	if v.wrap == keyClusters {
 		var entries []any
@@ -748,7 +719,6 @@ func upgradeNext(answer map[string]any) {
 	}
 }
 
-// podsInAttention puts each cluster's failing pods where its other faults are, and counts them.
 func podsInAttention(answer map[string]any) {
 	for _, c := range asType[[]any](answer[keyClusters]) {
 		cluster := asType[map[string]any](c)
@@ -784,16 +754,13 @@ func interfaceError(g *assist.Grant, status int, raw []byte) *sdk.CallToolResult
 		code, next = codeUnavailable, nextRetry
 	}
 	body := map[string]any{keyCode: code, "next": next, "message": short(redact.Line(plain(answer.Error)))}
-	// The appliance's own words for what Proxmox VE did are no workload's text.
 	if status >= http.StatusInternalServerError && !strings.HasPrefix(answer.Error, "Proxmox VE") {
-		// A server fault's text can quote what a workload wrote.
 		body["message"] = "The appliance cannot answer"
 		addOutput(body, g, []string{answer.Error})
 	}
 	return failedWith(body)
 }
 
-// addOutput puts text a workload can write where its name marks it, unless Logs is off.
 func addOutput(body map[string]any, g *assist.Grant, lines []string) {
 	if len(lines) == 0 {
 		return
@@ -858,13 +825,10 @@ func (s *server) show(g *assist.Grant, a *assist.Action, v *view, args arguments
 	return fitted(out, v)
 }
 
-// argPart asks for one part of a long text, counted from 1.
 const argPart = "part"
 
-// partSize leaves an answer room beside its part.
 const partSize = maxAnswer - 1000
 
-// onePart keeps the asked part of a text that does not fit, and says how many there are.
 func onePart(out map[string]any, name, asked string) *sdk.CallToolResult {
 	parts := partsOf(asType[string](out[name]), partSize)
 	n := 1
@@ -880,10 +844,7 @@ func onePart(out map[string]any, name, asked string) *sdk.CallToolResult {
 	return nil
 }
 
-// partsOf splits a text between lines, so that each part is at most limit bytes as JSON and the
-// parts joined are the text. A line longer than that is split too.
 func partsOf(s string, limit int) []string {
-	// A byte takes at most 6 as JSON.
 	const worst = 6
 	var parts []string
 	var part strings.Builder
@@ -925,7 +886,6 @@ func offActions(g *assist.Grant) []string {
 	return off
 }
 
-// specDocuments are a spec's YAML documents, without the comments that open it.
 func specDocuments(spec string) (string, []string) {
 	var head strings.Builder
 	for strings.HasPrefix(spec, "#") {
@@ -937,8 +897,6 @@ func specDocuments(spec string) (string, []string) {
 	return head.String(), strings.Split(spec, "\n---\n")
 }
 
-// shownSpec hides the secrets in a spec. A document without one stays as it was written, so that it
-// can be sent back.
 func shownSpec(answer map[string]any) {
 	head, documents := specDocuments(asType[string](answer[argSpec]))
 	for i, document := range documents {
@@ -960,7 +918,6 @@ func shownSpec(answer map[string]any) {
 	answer[argSpec] = head + strings.Join(documents, "\n---\n")
 }
 
-// field is one allow-listed field of a view's spec, answered under as.
 type field struct {
 	name, as                  string
 	fields                    []field
@@ -974,7 +931,6 @@ func parseSpec(spec string) []field {
 	return fields
 }
 
-// parseFields reads up to the closing bracket and returns what follows it.
 func parseFields(tokens []string) ([]field, []string) {
 	var fields []field
 	for len(tokens) > 0 {
@@ -1002,7 +958,6 @@ func parseFields(tokens []string) ([]field, []string) {
 	return fields, tokens
 }
 
-// collected is the text a workload can write, taken out of an answer.
 type collected []string
 
 func (c *collected) object(fields []field, in map[string]any, at string) map[string]any {
@@ -1023,7 +978,6 @@ func (c *collected) object(fields []field, in map[string]any, at string) map[str
 	return out
 }
 
-// value is what of a value the field allows. A field without its own fields takes no object.
 func (c *collected) value(f *field, value any, at string) (any, bool) {
 	if f.asItIs {
 		return value, true
@@ -1046,22 +1000,18 @@ func (c *collected) value(f *field, value any, at string) (any, bool) {
 	return value, f.fields == nil
 }
 
-// notShown stands where a secret is saved.
 const notShown = "set, not shown"
 
 func maskedObject(parent string, v map[string]any, told func(string) string) map[string]any {
 	out := map[string]any{}
 	for k, val := range v {
 		switch name, named := v["name"].(string); {
-		// The appliance hides a saved password and says only that there is one.
 		case k == "passwordSet":
 			if set, ok := val.(bool); ok && set {
 				out["password"] = notShown
 			}
-		// A node's argument carries its name beside its value.
 		case named && k == "value":
 			out[k] = masked(name, val, told)
-		// The audit webhook's secret is its Secret's name.
 		case parent == "auditWebhook" && k == "secret":
 			out[k] = val
 		default:
@@ -1071,10 +1021,8 @@ func maskedObject(parent string, v map[string]any, told func(string) string) map
 	return out
 }
 
-// shown is all of a setting, each secret in it named and not shown, each certificate by its holder.
 func shown(key string, value any) any { return masked(key, value, certificates) }
 
-// masked is a value with each secret in it named and not shown, its other texts as told has them.
 func masked(key string, value any, told func(string) string) any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -1087,7 +1035,6 @@ func masked(key string, value any, told func(string) string) any {
 		return list
 	case string:
 		text := told(plain(v))
-		// These hold Secrets' names.
 		if key == "tlsSecret" || key == "existingSecret" || key == "kubehenge.dev/removed-credentials" {
 			return redact.Text(text)
 		}
@@ -1127,10 +1074,8 @@ func (c *collected) list(f *field, in []any, at string) []any {
 	return list
 }
 
-// ownText holds an entry's workload text until it is put into the entry.
 const ownText = "own text"
 
-// placeOwnText gives each entry its own cluster_output, or with Logs off says once that it is left out.
 func placeOwnText(out map[string]any, value any, g *assist.Grant) {
 	switch v := value.(type) {
 	case []any:
@@ -1159,7 +1104,6 @@ func elementName(object map[string]any, i int) string {
 	return strconv.Itoa(i)
 }
 
-// tell writes a value's texts as lines.
 func (c *collected) tell(at string, value any) {
 	switch v := value.(type) {
 	case string:
@@ -1175,7 +1119,6 @@ func (c *collected) tell(at string, value any) {
 	}
 }
 
-// tellList puts a list of lines under its name as it is, so that a private key in it is still found.
 func (c *collected) tellList(at string, list []any) {
 	if len(list) == 0 {
 		return
@@ -1195,12 +1138,10 @@ func (c *collected) tellList(at string, list []any) {
 }
 
 const (
-	// maxAnswer keeps an answer under 10,000 tokens.
 	maxAnswer = 30_000
 	half      = 2
 )
 
-// fitted halves the largest list, then the workload's text, until the answer fits.
 func fitted(out map[string]any, v *view) *sdk.CallToolResult {
 	leftOut := map[string]int{}
 	for {
@@ -1228,13 +1169,10 @@ func fitted(out map[string]any, v *view) *sdk.CallToolResult {
 	}
 }
 
-// cutNote ends a text that does not fit.
 const cutNote = " [cut: "
 
-// cutRoom is what a cut leaves for its note, and the shortest text worth keeping.
 const cutRoom = 200
 
-// cutLongest cuts the end off the longest text, by at least excess.
 func cutLongest(out map[string]any, excess int) bool {
 	var longest string
 	var set func(string)
@@ -1270,7 +1208,6 @@ func halveOutput(out map[string]any) bool {
 		return false
 	}
 	lines := strings.Split(text, "\n")
-	// At least one line goes, so that this ends.
 	cut := len(lines) - len(lines)/half
 	before := asType[int](out["lines_left_out"])
 	out["lines_left_out"] = before + cut
@@ -1289,7 +1226,6 @@ type listAt struct {
 	set  func([]any)
 }
 
-// largestList is the list of more than one element that takes the most room.
 func largestList(object map[string]any) listAt {
 	var found listAt
 	found.search(object, "", nil)
@@ -1334,7 +1270,6 @@ func objectSchema(fields []field) map[string]any {
 	return map[string]any{"type": typeObject, keyProperties: properties}
 }
 
-// merged is a schema both values fit. Where their shapes differ, it says nothing.
 func merged(a, b map[string]any) map[string]any {
 	if a["type"] != b["type"] {
 		return map[string]any{}
@@ -1360,7 +1295,6 @@ func merged(a, b map[string]any) map[string]any {
 	return a
 }
 
-// outputExtras adds the fields every answer may carry.
 func outputExtras(schema map[string]any) map[string]any {
 	properties, ok := schema[keyProperties].(map[string]any)
 	if ok {
@@ -1382,14 +1316,12 @@ func readOutput(a *assist.Action, views []view) map[string]any {
 	if ok && slices.ContainsFunc(views, func(v view) bool { return v.paged != "" }) {
 		properties[argPart], properties["parts"] = map[string]any{"type": typeInteger}, map[string]any{"type": typeInteger}
 	}
-	// The names inside a value are left out, which keeps the tool list within its size.
 	for name, value := range properties {
 		if kind := asType[map[string]any](value)["type"]; kind != nil {
 			properties[name] = map[string]any{"type": kind}
 		}
 	}
 	if ok && a.Name == toolAppliance {
-		// Its views' fields are too many to list, and a bare name says nothing.
 		maps.DeleteFunc(properties, func(_ string, v any) bool { return len(asType[map[string]any](v)) == 0 })
 		properties["switched_off"] = map[string]any{"type": typeArray, keyItems: map[string]any{"type": typeString}}
 		properties["switch_on_page"] = map[string]any{"type": typeString}
@@ -1397,14 +1329,12 @@ func readOutput(a *assist.Action, views []view) map[string]any {
 	return outputExtras(out)
 }
 
-// getWait is how long get_request waits for a change of state.
 const getWait = 45 * time.Second
 
 func requestSchema() map[string]any {
 	return outputExtras(objectSchema(parseSpec("id action state outcome note link")))
 }
 
-// whenDone says what a done request leaves to watch: its change may be only asked for.
 func whenDone(action string) string {
 	var watch string
 	switch action {
@@ -1428,7 +1358,6 @@ func whenDone(action string) string {
 		watch = toolGetCluster
 	case "change_certificate":
 		watch = "get_appliance view certificate"
-	// Not get_history, which needs the management cluster these change.
 	case toolManagement, "remove_management_cluster", "recover_management_cluster":
 		watch = "get_appliance view setup, or view backups for its etcd backups"
 	default:
@@ -1437,7 +1366,6 @@ func whenDone(action string) string {
 	return "Requested, not finished. Nothing is left to wait for on this request. Watch the run with " + watch
 }
 
-// requestsSchema is one request, or without an id the open ones.
 func requestsSchema() map[string]any {
 	out := requestSchema()
 	if properties, ok := out[keyProperties].(map[string]any); ok {

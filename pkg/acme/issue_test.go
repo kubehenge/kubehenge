@@ -34,8 +34,6 @@ func checkIssued(t *testing.T, r *rig, in *Issued) {
 	}
 }
 
-// A new setting starts the first order with no further request, and tls-alpn-01 is proved by the
-// certificate GetCertificate gives on the handshake.
 func TestTLSALPNProofIssuesTheFirstOrderOnSave(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
@@ -45,7 +43,6 @@ func TestTLSALPNProofIssuesTheFirstOrderOnSave(t *testing.T) {
 	checkIssued(t, r, r.next(t))
 }
 
-// http-01 is answered by the listener on port 80.
 func TestHTTPProofIssuesThroughThePort80Listener(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
@@ -55,7 +52,6 @@ func TestHTTPProofIssuesThroughThePort80Listener(t *testing.T) {
 	checkIssued(t, r, r.next(t))
 }
 
-// dns-01 through RFC 2136 sets the record on a DNS server at 127.0.0.1 and removes it afterwards.
 func TestDNSProofIssuesThroughRFC2136(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, rigOptions{})
@@ -86,8 +82,6 @@ func (r *rig) rfc2136(t *testing.T) *Request {
 	}
 }
 
-// A server that demands an external account binding registers the account with the key given, and
-// refuses an account with none.
 func TestExternalAccountBindingRegistersTheAccount(t *testing.T) {
 	t.Parallel()
 	key := base64.RawURLEncoding.EncodeToString([]byte("secret-external-account-key-123456"))
@@ -102,7 +96,6 @@ func TestExternalAccountBindingRegistersTheAccount(t *testing.T) {
 	checkIssued(t, r, r.next(t))
 }
 
-// A new binding for the same directory drops the account, so the next order registers with it.
 func TestChangedBindingRegistersTheAccountAgain(t *testing.T) {
 	t.Parallel()
 	key := base64.RawURLEncoding.EncodeToString([]byte("secret-external-account-key-123456"))

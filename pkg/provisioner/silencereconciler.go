@@ -21,40 +21,24 @@ import (
 )
 
 const (
-	// silenceCreator is the createdBy of every silence the controller makes, which is how it knows
-	// its own from a person's.
-	silenceCreator = "kubehenge"
-	// silenceCommentPrefix starts the comment of every silence the controller makes. The rest names
-	// the annotation and the cluster or machine silenced.
+	silenceCreator       = "kubehenge"
 	silenceCommentPrefix = "Set by "
-	// changeSilenceFor is how long a silence for a change run lasts past each reconcile, so that one
-	// the controller forgets ends by itself.
-	changeSilenceFor = 30 * time.Minute
-	// silenceRenewal is how often a silence for a change run is renewed.
-	silenceRenewal = time.Minute
-	// silenceBackoffFirst and silenceBackoffMost bound the wait before Alertmanager is tried again.
-	silenceBackoffFirst = 15 * time.Second
-	silenceBackoffMost  = 5 * time.Minute
+	changeSilenceFor     = 30 * time.Minute
+	silenceRenewal       = time.Minute
+	silenceBackoffFirst  = 15 * time.Second
+	silenceBackoffMost   = 5 * time.Minute
 )
 
-// SilenceReconciler keeps one Alertmanager silence in a workload cluster that runs the monitoring
-// add-on for each cluster or node silenced by annotation or by a change run, and expires it when
-// that ends. Nothing is kept in memory but the failures that set the wait: the silence's ID is an
-// annotation on the object it silences, and a silence whose subject is gone is found by its comment.
 type SilenceReconciler struct {
 	Client         client.Client
 	ClassNamespace string
-	// Alertmanagers reaches a cluster's Alertmanager. It is Remotes.Alertmanager in the controller.
-	Alertmanagers func(ctx context.Context, c *clusterv1.Cluster) (AlertmanagerAPI, bool, error)
-	// Now is the clock. It may be nil.
-	Now func() time.Time
+	Alertmanagers  func(ctx context.Context, c *clusterv1.Cluster) (AlertmanagerAPI, bool, error)
+	Now            func() time.Time
 
 	mu       sync.Mutex
 	failures map[types.NamespacedName]int
 }
 
-// SetupWithManager registers the reconciler for Clusters and their Machines. A Machine wakes it
-// only where what silences it changed.
 func (r *SilenceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	toCluster := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []ctrl.Request {
 		name := o.GetLabels()[clusterv1.ClusterNameLabel]
@@ -81,8 +65,6 @@ func (r *SilenceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler. An Alertmanager that does not answer is tried again
-// with a growing wait, logged at debug level only: health silencing needs none of it.
 func (r *SilenceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	result, err := r.reconcileOnce(ctx, req)
 	if err == nil {
@@ -109,13 +91,10 @@ func (r *SilenceReconciler) now() time.Time {
 	return time.Now()
 }
 
-// silenceSubject is one thing silenced: the cluster, or a machine's node.
 type silenceSubject struct {
-	// name is how the silence's comment names it.
-	name    string
-	object  client.Object
-	silence Silence
-	// matchers select its alerts.
+	name     string
+	object   client.Object
+	silence  Silence
 	matchers []silenceMatcher
 }
 
@@ -127,7 +106,6 @@ func (s *silenceSubject) comment() string {
 	return silenceCommentPrefix + by + " on " + s.name
 }
 
-// subjectOfComment is the subject a silence of ours names, and false for a comment that is not ours.
 func subjectOfComment(comment string) (string, bool) {
 	rest, ok := strings.CutPrefix(comment, silenceCommentPrefix)
 	if !ok {
@@ -183,8 +161,6 @@ func (r *SilenceReconciler) reconcileOnce(ctx context.Context, req ctrl.Request)
 	return ctrl.Result{RequeueAfter: nextSilenceLook(subjects, now)}, nil
 }
 
-// silenceSubjects are the cluster and the machines' nodes that are silenced now. A machine whose
-// node has not joined has no alerts to silence.
 func silenceSubjects(c *clusterv1.Cluster, machines []clusterv1.Machine, now time.Time) []silenceSubject {
 	var out []silenceSubject
 	if s, ok := ClusterSilence(c, machines, now); ok {
@@ -206,8 +182,6 @@ func silenceSubjects(c *clusterv1.Cluster, machines []clusterv1.Machine, now tim
 	return out
 }
 
-// nextSilenceLook is when the silences need a look again: a change run's renews, an end time's
-// passes. Zero where no silence is on.
 func nextSilenceLook(subjects []silenceSubject, now time.Time) time.Duration {
 	var next time.Duration
 	for i := range subjects {
@@ -222,8 +196,6 @@ func nextSilenceLook(subjects []silenceSubject, now time.Time) time.Duration {
 	return min(next, silenceBackoffMost)
 }
 
-// keepSilences makes the silence of each subject and expires every silence of ours that no subject
-// asks for any more, and returns the ID of each subject's by its name.
 func (r *SilenceReconciler) keepSilences(ctx context.Context, am AlertmanagerAPI, subjects []silenceSubject, now time.Time) (map[string]string, error) {
 	existing, err := am.silences(ctx)
 	if err != nil {
@@ -246,7 +218,6 @@ func (r *SilenceReconciler) keepSilences(ctx context.Context, am AlertmanagerAPI
 		}
 		ids[sub.name] = id
 		if have != nil && id != have.ID {
-			// Alertmanager ended the old one itself, as it does for a change it cannot make in place.
 			delete(ours, have.ID)
 		}
 	}
@@ -260,8 +231,6 @@ func (r *SilenceReconciler) keepSilences(ctx context.Context, am AlertmanagerAPI
 	return ids, nil
 }
 
-// findSilence is the silence of ours a subject has: by the ID kept on it, or else by its comment,
-// for one made just before the controller stopped.
 func findSilence(ours map[string]alertmanagerSilence, sub *silenceSubject) *alertmanagerSilence {
 	if have, ok := ours[sub.object.GetAnnotations()[SilenceIDAnnotation]]; ok {
 		return &have
@@ -275,8 +244,6 @@ func findSilence(ours map[string]alertmanagerSilence, sub *silenceSubject) *aler
 	return nil
 }
 
-// setSilence makes a subject's silence, or changes the one it has to what it asks for now, and
-// returns its ID. One that already is what it should be is left alone. have is nil where it has none.
 func (*SilenceReconciler) setSilence(ctx context.Context, am AlertmanagerAPI, sub *silenceSubject, have *alertmanagerSilence, now time.Time) (string, error) {
 	ends := sub.silence.Until
 	if sub.silence.Change {
@@ -292,7 +259,6 @@ func (*SilenceReconciler) setSilence(ctx context.Context, am AlertmanagerAPI, su
 	return am.set(ctx, &want)
 }
 
-// silenceAnnotationChanges is the merge patch of the annotations of o that the silences call for.
 func silenceAnnotationChanges(o client.Object, subjects []silenceSubject, ids map[string]string, changing bool) map[string]any { //nolint:revive // changing is a fact about the cluster
 	recorded, has := o.GetAnnotations()[SilenceIDAnnotation]
 	i := slices.IndexFunc(subjects, func(s silenceSubject) bool { return s.object == o })
@@ -311,9 +277,6 @@ func silenceAnnotationChanges(o client.Object, subjects []silenceSubject, ids ma
 	return set
 }
 
-// recordSilences keeps SilenceIDAnnotation of the cluster and each machine as the silences are:
-// set where one is made, gone where none is on. A change silence that has ended takes its own
-// annotation with it, or the next change run would be silenced too.
 func (r *SilenceReconciler) recordSilences(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, subjects []silenceSubject, ids map[string]string, changing bool) error {
 	objects := make([]client.Object, 0, 1+len(machines))
 	objects = append(objects, c)

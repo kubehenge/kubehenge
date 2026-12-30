@@ -142,7 +142,6 @@ func TestReclaimLiftsProtectionAroundTheDeletionAndRestoresIt(t *testing.T) {
 	}
 }
 
-// replacedTokenCloud replaces the token of a cluster whose Secret is gone.
 type replacedTokenCloud struct{ fakeCloud }
 
 func (*replacedTokenCloud) Ensure(ctx context.Context, _ Names, _ Access, _ Credentials, _ func(Credentials) error) (Credentials, error) {
@@ -171,7 +170,6 @@ func TestReplacedTokenRaisesAnEvent(t *testing.T) {
 	}
 }
 
-// lostOwnerCloud creates a new volume owner VM in place of one that is gone.
 type lostOwnerCloud struct{ fakeCloud }
 
 func (*lostOwnerCloud) Ensure(_ context.Context, _ Names, _ Access, held Credentials, _ func(Credentials) error) (Credentials, error) {
@@ -215,7 +213,6 @@ func TestMissingVolumeOwnerRaisesAnEventNamingTheOldVMID(t *testing.T) {
 	}
 }
 
-// storages for the removal tests: the cluster's own storage is "local" on nodes a and b.
 func removalFixture(storages []map[string]any, volumes map[string][]string) *fakePVE {
 	f := newFakePVE("a", volumes)
 	f.storageList = storages
@@ -362,7 +359,6 @@ func TestExtraStorageClassesKeepTheDefaultsParametersOnTheirOwnStorage(t *testin
 			}
 		}
 	}
-	// Removed from the spec, the class leaves the chart's list, which deletes it.
 	without := cluster(clusterVariable(t, "storage", "local-lvm"))
 	addons, _ = addonsOf(without)
 	_, csi = proxmoxValues("local-lvm", &addons)

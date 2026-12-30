@@ -10,7 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/notify"
 )
 
-// fakeTarget is a target that takes notices, or refuses them while down.
 type fakeTarget struct {
 	kind  string
 	down  bool
@@ -33,8 +32,6 @@ func problemToTell(key string) notify.Notice {
 	return notify.Notice{Key: key, Severity: notify.Error, Title: "Problem " + key}
 }
 
-// A target that failed is left alone for a delay that doubles, and gets only what it missed, while
-// the others got their notice once. The queue and delays survive a restart.
 func TestATargetThatFailedGetsOnlyWhatItMissedAfterAGrowingDelay(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -54,7 +51,6 @@ func TestATargetThatFailedGetsOnlyWhatItMissedAfterAGrowingDelay(t *testing.T) {
 	if err = json.Unmarshal(raw, &restarted); err != nil || len(restarted.Queue) != 1 || restarted.Backoff[bad.kind].Fails != 1 {
 		t.Fatalf("a restart kept %+v (%v)", restarted, err)
 	}
-	// Until its delay ends the target is not tried.
 	h.server.send(t.Context(), n, nil)
 	if bad.calls != 1 {
 		t.Fatal("the target was tried again inside its delay")
@@ -64,7 +60,6 @@ func TestATargetThatFailedGetsOnlyWhatItMissedAfterAGrowingDelay(t *testing.T) {
 	if bad.calls != 2 || !n.state.Backoff[bad.kind].Next.Equal(h.clock.Add(2*notifyEvery)) {
 		t.Fatalf("bad was called %d times, backoff %+v, want the delay doubled", bad.calls, n.state.Backoff)
 	}
-	// The delay stops growing at an hour.
 	for range 10 {
 		h.clock = n.state.Backoff[bad.kind].Next
 		h.server.send(t.Context(), n, nil)
@@ -83,7 +78,6 @@ func TestATargetThatFailedGetsOnlyWhatItMissedAfterAGrowingDelay(t *testing.T) {
 	}
 }
 
-// A problem's resolution that no target took is not lost.
 func TestAResolvedNoticeNoTargetTookIsToldAgain(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -105,7 +99,6 @@ func TestAResolvedNoticeNoTargetTookIsToldAgain(t *testing.T) {
 	}
 }
 
-// A failed run is told again until a target takes it, without being found a second time.
 func TestAFailedRunNoTargetTookIsToldAgain(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -124,7 +117,6 @@ func TestAFailedRunNoTargetTookIsToldAgain(t *testing.T) {
 	}
 }
 
-// A notice no target took for a day is not sent once more, and its problem is raised again.
 func TestAnExpiredNoticeRaisesItsProblemAgain(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -155,7 +147,6 @@ func (b *blockedTarget) Send(context.Context, *notify.Notice) error {
 	return nil
 }
 
-// The Administration page reads the notifier's state while a slow target is being sent to.
 func TestTheNotifierIsNotLockedWhileATargetIsSentTo(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -17,8 +17,6 @@ const (
 	oldAPI     = "policy/v1beta1 podsecuritypolicies"
 )
 
-// countingChecker reads the metrics it is given as the health identity does, with the cluster's
-// stored history.
 type countingChecker struct {
 	metrics string
 	now     func() time.Time
@@ -30,8 +28,6 @@ func (k *countingChecker) Check(ctx context.Context, c *clusterv1.Cluster, targe
 	return f
 }
 
-// An upgrade meets only what the releases after the running one remove: a patch upgrade none, and
-// an upgrade of a minor version what that minor removes.
 func TestRemovedAPIsAreOnlyThoseAfterTheRunningMinor(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -51,8 +47,6 @@ func TestRemovedAPIsAreOnlyThoseAfterTheRunningMinor(t *testing.T) {
 	}
 }
 
-// An API counts as in use while its request count moved in the last 7 days. A request counted
-// since the last look, a first look and a lack of request counts all count as use.
 func TestRemovedAPIsCountOnlyWhileRequested(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 13, 3, 0, 0, 0, time.UTC)
@@ -97,8 +91,6 @@ func historyAnnotation(requests int64, ago time.Duration) map[string]string {
 	return map[string]string{DeprecatedUseAnnotation: APIHistory{oldAPI: {Requests: requests, Seen: seen}}.Encode()}
 }
 
-// The automatic upgrade skips for an API requested in the last week and goes ahead for one not
-// requested since, which is how a stale gauge no longer holds an upgrade that would clear it.
 func TestAutomaticUpgradeSkipsOnlyForRecentRequests(t *testing.T) {
 	t.Parallel()
 	got, note := upgradeAfter(t, pspGauge+pspCounter, historyAnnotation(5, 8*24*time.Hour))
@@ -115,8 +107,6 @@ func TestAutomaticUpgradeSkipsOnlyForRecentRequests(t *testing.T) {
 	}
 }
 
-// Without request counts the gauge decides, and the note says it holds every use since the API
-// server started.
 func TestAutomaticUpgradeFallsBackToTheGauge(t *testing.T) {
 	t.Parallel()
 	got, note := upgradeAfter(t, pspGauge, historyAnnotation(5, 8*24*time.Hour))
@@ -125,8 +115,6 @@ func TestAutomaticUpgradeFallsBackToTheGauge(t *testing.T) {
 	}
 }
 
-// What a person accepted for a minor version lets the automatic upgrade to it go ahead, and an API
-// in use that was not on the list holds it again.
 func TestAcknowledgedFindingsEndTheSkip(t *testing.T) {
 	t.Parallel()
 	c := settledCluster("web", "v1.35.4+rke2r1", nil)
@@ -154,7 +142,6 @@ func TestAcknowledgedFindingsEndTheSkip(t *testing.T) {
 	}
 }
 
-// The controller keeps the readings on the cluster, so that the next look can tell what moved.
 func TestControllerKeepsTheRequestCounts(t *testing.T) {
 	t.Parallel()
 	got, _ := upgradeAfter(t, pspGauge+pspCounter, nil)

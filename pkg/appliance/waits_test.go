@@ -89,15 +89,12 @@ func TestWaitingPodsAddsTheEndOfAFailedContainersLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, reason := waitingPods(t.Context(), kube)
-	// The fake clientset serves the text "fake logs" for every log.
 	want := []string{"Pod kubehenge-system/wait-for-providers-rs9vv failed: ", "  wait: fake logs"}
 	if !slices.Equal(got, want) || reason != "fake logs" {
 		t.Errorf("waitingPods = %q, %q, want %q", got, reason, want)
 	}
 }
 
-// TestAFailedApplyNamesWhatThePodsWaitFor fails an apply as a Helm release's wait does, against a
-// management cluster whose controller has no room.
 func TestAFailedApplyNamesWhatThePodsWaitFor(t *testing.T) {
 	t.Parallel()
 	pods := corev1.PodList{Items: []corev1.Pod{*pod("kubehenge-controller-1", &corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
@@ -129,7 +126,6 @@ func TestAFailedApplyNamesWhatThePodsWaitFor(t *testing.T) {
 	}
 }
 
-// TestAFailedApplyOnAnUnansweringAPISaysSoInOneLine has no server behind the kubeconfig.
 func TestAFailedApplyOnAnUnansweringAPISaysSoInOneLine(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.NotFoundHandler())
@@ -156,8 +152,6 @@ func writeAdmin(t *testing.T, a *Appliance, server string) {
 	}
 }
 
-// TestExplainFailureReadsHookJobsProvidersAndWarnings fails the wait hook against a cluster whose
-// core provider is not ready. It also holds that the look only reads.
 func TestExplainFailureReadsHookJobsProvidersAndWarnings(t *testing.T) {
 	t.Parallel()
 	const ns = "capi-system"
@@ -198,7 +192,6 @@ func TestExplainFailureReadsHookJobsProvidersAndWarnings(t *testing.T) {
 	}, core, ready)
 	lines, reason := whyFailed(t.Context(), kube, dynamicProviders(dyn))
 	got := strings.Join(lines, "\n")
-	// The fake clientset serves the text "fake logs" for every log.
 	for _, want := range []string{
 		"Job capi-system/wait-for-providers failed\n  wait: fake logs",
 		"CoreProvider capi-system/cluster-api v1.12.0: Ready is False (waiting for the deployment)",

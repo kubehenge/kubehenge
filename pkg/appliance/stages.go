@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// Stage states of a run, as the interface shows them.
 const (
 	stageDone    = "done"
 	stageRunning = "running"
@@ -14,8 +13,6 @@ const (
 	stageFailed  = "failed"
 )
 
-// JobStage is one named part of a run: where it stands and, for the part that changes resources,
-// how many of them it has changed.
 type JobStage struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
@@ -24,13 +21,10 @@ type JobStage struct {
 }
 
 var (
-	// plannedChanges is OpenTofu's summary of a plan.
-	plannedChanges = regexp.MustCompile(`^Plan: (\d+) to add, (\d+) to change, (\d+) to destroy`)
-	// changedResource ends the line of each resource a run has changed.
+	plannedChanges  = regexp.MustCompile(`^Plan: (\d+) to add, (\d+) to change, (\d+) to destroy`)
 	changedResource = regexp.MustCompile(`: (?:Creation|Modifications|Destruction) complete`)
 )
 
-// templateParts are the parts of a template build, each begun by the first log line with its prefix.
 var templateParts = []struct{ name, begins string }{
 	{"Fetch image", "downloading "},
 	{"Create VM", "creating VM "},
@@ -38,8 +32,6 @@ var templateParts = []struct{ name, begins string }{
 	{"Finish", ""},
 }
 
-// templateStages places a template build among its parts by what it has logged. The install begins
-// when the guest agent is awaited.
 func templateStages(state string, log []string) []JobStage {
 	reached := make([]bool, len(templateParts))
 	for _, line := range log {
@@ -51,7 +43,6 @@ func templateStages(state string, log []string) []JobStage {
 	}
 	reached[3] = state == StateSucceeded
 	stages := make([]JobStage, len(templateParts))
-	// A part is done once a later one has begun. The last one reached is under way.
 	last := -1
 	for i, r := range reached {
 		if r {
@@ -73,13 +64,11 @@ func templateStages(state string, log []string) []JobStage {
 	return stages
 }
 
-// runProgress is what an apply or a removal has logged so far.
 type runProgress struct {
 	prepared, planned, applied bool
 	total, done                int
 }
 
-// scanRun reads the progress off the whole log. begins is the line that opens the run.
 func scanRun(begins string, log []string) runProgress {
 	var p runProgress
 	for _, line := range log {
@@ -97,7 +86,6 @@ func scanRun(begins string, log []string) runProgress {
 	return p
 }
 
-// notePlan takes the number of changes off OpenTofu's plan summary, if line is one.
 func (p *runProgress) notePlan(line string) {
 	m := plannedChanges.FindStringSubmatch(line)
 	if m == nil {
@@ -110,8 +98,6 @@ func (p *runProgress) notePlan(line string) {
 	}
 }
 
-// markStages gives each stage its state. The stage under way is the first one not yet reached. A
-// run that ended in failure leaves it failed, and one that succeeded has reached them all.
 func markStages(stages []JobStage, reached []bool, state string) {
 	for i := range stages {
 		switch {
@@ -126,8 +112,6 @@ func markStages(stages []JobStage, reached []bool, state string) {
 	}
 }
 
-// stagesOf reads the stages of an apply or a removal off the whole log, so that the interface shows
-// named steps and a count rather than the last line of OpenTofu's. Other runs have none.
 func stagesOf(kind, state string, log []string) []JobStage {
 	if kind == "template" {
 		return templateStages(state, log)

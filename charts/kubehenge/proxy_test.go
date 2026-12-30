@@ -39,8 +39,6 @@ type volume struct {
 	Secret secretVolume `json:"secret"`
 }
 
-// podSpec is the part of a controller Deployment or a template refresh CronJob the proxy setting
-// reaches.
 type podSpec struct {
 	Containers []container `json:"containers"`
 	Volumes    []volume    `json:"volumes"`
@@ -68,8 +66,6 @@ type workload struct {
 	Spec workloadSpec `json:"spec"`
 }
 
-// proxyPods renders the chart and returns the pod specs of the controller and the template refresh
-// Job, by kind.
 func proxyPods(t *testing.T, set ...string) map[string]podSpec {
 	t.Helper()
 	args := make([]string, 0, 11+2*len(set))

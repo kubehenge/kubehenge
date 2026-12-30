@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// The checksums the controller itself makes read a release this build does not pin, from GitHub and
-// from a mirror whose certificate the site CA signs.
 func TestTheControllersChecksumsReadANewRelease(t *testing.T) { //nolint:paralleltest // points the package's GitHub addresses at its server
 	const newer = "v1.99.9+k3s1"
 	sum := strings.Repeat("c", 64)

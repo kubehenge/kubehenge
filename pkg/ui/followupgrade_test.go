@@ -15,7 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// followed waits for the run a request started on its own, after the one that was last.
 func followed(t *testing.T, a *appliance.Appliance, last time.Time) *appliance.JobView {
 	t.Helper()
 	for ; ; time.Sleep(10 * time.Millisecond) {
@@ -35,7 +34,6 @@ func TestManagementUpgradeFollowsTheApplianceUpgrade(t *testing.T) {
 	b := h.browser()
 	b.signIn("admin@pve")
 
-	// Not behind: nothing starts.
 	expect(t, b.do("GET", "/api/setup", ""), 200)
 	if a.Followed() != "" || !a.Current().Started.Equal(before) {
 		t.Fatalf("started while up to date: %q, %+v", a.Followed(), a.Current())
@@ -52,8 +50,6 @@ func TestManagementUpgradeFollowsTheApplianceUpgrade(t *testing.T) {
 	}
 }
 
-// A start is recorded before it is made, so that a failed one, a refused one, or one cut off by a
-// restart is never made again on its own.
 func TestManagementUpgradeIsNotFollowedTwice(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -74,8 +70,6 @@ func TestManagementUpgradeIsNotFollowedTwice(t *testing.T) {
 	}
 }
 
-// While the appliance's upgrade finishes its checks the button says so and no start is made or
-// recorded. The next request after the lock is free starts it.
 func TestManagementUpgradeWaitsForTheApplianceUpgradeToFinish(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -106,7 +100,6 @@ func TestManagementUpgradeWaitsForTheApplianceUpgradeToFinish(t *testing.T) {
 	}
 }
 
-// Someone who may not apply, or a state that needs its passphrase, starts nothing and records no try.
 func TestManagementUpgradeIsOnlyFollowedWhereItCan(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -127,14 +120,11 @@ func TestManagementUpgradeIsOnlyFollowedWhereItCan(t *testing.T) {
 	}
 }
 
-// With automatic upgrades on, the upgrader starts the first run at once, outside its hour, and
-// the hour rule holds for any later one.
 func TestAutomaticManagementUpgradeStartsAtOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
 	a := withManagementCluster(t, h)
-	// The clock is at nine and the upgrade hour is three.
 	released(t, a)
 	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
 		t.Fatal(err)
@@ -151,7 +141,6 @@ func TestAutomaticManagementUpgradeStartsAtOnce(t *testing.T) {
 	}
 }
 
-// A script's API token request starts nothing: only a person signing in does.
 func TestManagementUpgradeIsNotFollowedForAToken(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -167,8 +156,6 @@ func TestManagementUpgradeIsNotFollowedForAToken(t *testing.T) {
 	}
 }
 
-// A user who lacks a right the saved settings need is left alone, with nothing recorded, and the
-// next user who holds every right starts it.
 func TestManagementUpgradeWaitsForAUserWithEveryRight(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -213,8 +200,6 @@ func TestManagementUpgradeWaitsForAUserWithEveryRight(t *testing.T) {
 	}
 }
 
-// An automatic run that stops for want of an administrator is started once with the session of the
-// next user who holds the rights, with the kept passphrase.
 func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -263,7 +248,6 @@ func TestManagementUpgradeThatNeedsAnAdministratorStartsWithTheirSession(t *test
 	}
 }
 
-// A session's run cut off by a restart starts again with the next one, twice at most.
 func TestASessionsRunCutOffByARestartStartsAgain(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -296,7 +280,6 @@ func TestASessionsRunCutOffByARestartStartsAgain(t *testing.T) {
 	jobEnded(t, a)
 }
 
-// stoppedForAnAdministrator is an automatic run that stopped for want of an administrator.
 func stoppedForAnAdministrator(t *testing.T, h *harness) *appliance.Appliance {
 	t.Helper()
 	withUpgrades(t, h)
@@ -318,8 +301,6 @@ func stoppedForAnAdministrator(t *testing.T, h *harness) *appliance.Appliance {
 	return a
 }
 
-// A session's run cut off, with a later automatic run in its place before anyone signs in, starts
-// with the next session all the same.
 func TestAnAutomaticRunDoesNotUseUpASessionsCutOffStart(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -336,7 +317,6 @@ func TestAnAutomaticRunDoesNotUseUpASessionsCutOffStart(t *testing.T) {
 	}
 }
 
-// onLog calls seen with each line logged that holds msg.
 type onLog struct {
 	slog.Handler
 
@@ -354,8 +334,6 @@ func (o onLog) Handle(_ context.Context, r slog.Record) error {
 
 func (onLog) Enabled(context.Context, slog.Level) bool { return true }
 
-// The start is recorded only after the check of the nodes, so a restart during it loses nothing, and
-// a wait is looked at once a minute and logged once.
 func TestASessionsStartWaitsBeforeItIsRecorded(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -380,7 +358,6 @@ func TestASessionsStartWaitsBeforeItIsRecorded(t *testing.T) {
 	}
 }
 
-// Someone who could upgrade before restores were on by default still does, with them left off.
 func TestManagementUpgradeLeavesEtcdRestoreOffWithoutTheRight(t *testing.T) {
 	t.Parallel()
 	for name, running := range map[string]bool{"a cluster without restores": false, "a cluster with restores": true} {

@@ -8,8 +8,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The end screen of an install that ended with warnings still fits 80 by 24, with the address and
-// how to sign in on it.
 func TestEndScreenFitsEightyByTwentyFour(t *testing.T) {
 	t.Parallel()
 	s := prepared(t, newHarness(t, opts{}), Config{})

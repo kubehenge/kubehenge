@@ -24,14 +24,11 @@ import (
 
 const week = 7 * 24 * time.Hour
 
-// onAppliance is an appliance with a key volume, whose interface keeps the CLI's sessions.
 func onAppliance(t *testing.T) *appliance.Appliance {
 	t.Helper()
 	return &appliance.Appliance{Dir: t.TempDir(), KeyDir: t.TempDir(), Log: slog.New(slog.DiscardHandler)}
 }
 
-// restart starts h's interface anew on a, as an upgrade or a certificate renewal does, and returns
-// what it logs.
 func (h *harness) restart(a *appliance.Appliance) *bytes.Buffer {
 	h.t.Helper()
 	var logged bytes.Buffer
@@ -48,7 +45,6 @@ func (h *harness) restart(a *appliance.Appliance) *bytes.Buffer {
 	return &logged
 }
 
-// keptOn is what a keeps of the interface's sessions.
 func keptOn(t *testing.T, a *appliance.Appliance) []keptSession {
 	t.Helper()
 	raw, err := a.KeptSessions()
@@ -64,7 +60,6 @@ func keptOn(t *testing.T, a *appliance.Appliance) []keptSession {
 	return kept
 }
 
-// A password sign-in by the CLI lasts a week however active, while a browser's keeps its own time.
 func TestACLIPasswordSignInLastsAWeek(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -87,7 +82,6 @@ func TestACLIPasswordSignInLastsAWeek(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A token sign-in keeps a browser's time, whoever makes it.
 func TestATokenSignInFromTheCLIKeepsTheBrowsersRules(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -108,7 +102,6 @@ func TestATokenSignInFromTheCLIKeepsTheBrowsersRules(t *testing.T) {
 	expect(t, b.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// Sessions outlive a restart, sealed in a file of the appliance's user alone.
 func TestSessionsOutliveARestart(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -141,7 +134,6 @@ func TestSessionsOutliveARestart(t *testing.T) {
 		t.Errorf("the log holds a secret: %s", logged)
 	}
 
-	// The CSRF token comes back with the session and is still asked for.
 	csrf := cli.csrf
 	cli.csrf = "guess"
 	expect(t, cli.do("DELETE", "/api/session", ""), http.StatusForbidden)
@@ -162,7 +154,6 @@ func (d *fullDisk) KeepSessions(plain []byte) error {
 	return d.sessionStore.KeepSessions(plain)
 }
 
-// A sign-out that cannot be saved ends the session, says so and is saved once there is space.
 func TestASignOutOnAFullDiskIsSavedLater(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -189,8 +180,6 @@ func TestASignOutOnAFullDiskIsSavedLater(t *testing.T) {
 	expect(t, web.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// An older release reads sessions.sealed and takes every session in it for the CLI's, so this one
-// writes another file, and takes over what the older one kept.
 func TestTheSessionsFileIsNotOneAnOlderReleaseReads(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -216,7 +205,6 @@ func TestTheSessionsFileIsNotOneAnOlderReleaseReads(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusOK)
 }
 
-// A wrong session time in the environment shows to the appliance's administrators.
 func TestAdministratorsSeeAWrongSessionTime(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -231,7 +219,6 @@ func TestAdministratorsSeeAWrongSessionTime(t *testing.T) {
 	}
 }
 
-// What no longer opens or parses is discarded with one line, and the interface starts without it.
 func TestUnreadableKeptSessionsAreDiscarded(t *testing.T) {
 	t.Parallel()
 	for name, spoil := range map[string]func(a *appliance.Appliance) error{
@@ -268,8 +255,6 @@ func TestUnreadableKeptSessionsAreDiscarded(t *testing.T) {
 	}
 }
 
-// After a restart a kept session works only while its ticket is valid or renews. The renewed ticket
-// is what the next restart reads.
 func TestAKeptSessionNeedsALiveTicket(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -283,14 +268,11 @@ func TestAKeptSessionNeedsALiveTicket(t *testing.T) {
 	h.clock = start.Add(renewAfter + time.Minute)
 	h.restart(a)
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusOK)
-	// Past the first ticket's life, the renewed one holds.
 	h.clock = start.Add(pve.TicketLifetime + time.Minute)
 	h.restart(a)
 	rec := cli.do("GET", "/api/session", "")
 	expect(t, rec, http.StatusOK)
 
-	// A ticket that ran out while the interface was down ends the session at its first use. The
-	// answer carries no version, which tells the CLI to log in again.
 	h.clock = h.clock.Add(pve.TicketLifetime)
 	h.restart(a)
 	rec = cli.do("GET", "/api/session", "")
@@ -302,7 +284,6 @@ func TestAKeptSessionNeedsALiveTicket(t *testing.T) {
 		t.Errorf("%d ended sessions still kept", len(kept))
 	}
 
-	// One whose renewal Proxmox VE refuses ends too.
 	cli.signIn("admin@pve")
 	h.clock = h.clock.Add(renewAfter + time.Minute)
 	h.restart(a)
@@ -315,7 +296,6 @@ func TestAKeptSessionNeedsALiveTicket(t *testing.T) {
 	}
 }
 
-// Signing out takes a kept session off the disk at once, and so does pruning an ended one.
 func TestEndedSessionsLeaveTheDisk(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -340,13 +320,11 @@ func TestEndedSessionsLeaveTheDisk(t *testing.T) {
 	}
 }
 
-// tend runs one round of what the interface does every minute.
 func (h *harness) tend() {
 	h.t.Helper()
 	h.server.sessions.tend(h.t.Context())
 }
 
-// held counts the sessions in memory.
 func (h *harness) held() int {
 	s := h.server.sessions
 	s.mu.Lock()
@@ -354,7 +332,6 @@ func (h *harness) held() int {
 	return len(s.byID)
 }
 
-// cliOnAppliance signs the CLI in to an interface that keeps its sessions on a.
 func cliOnAppliance(t *testing.T) (*harness, *appliance.Appliance, *browser) {
 	t.Helper()
 	h := newHarness(t)
@@ -366,7 +343,6 @@ func cliOnAppliance(t *testing.T) (*harness, *appliance.Appliance, *browser) {
 	return h, a, cli
 }
 
-// keptIssued is when the ticket of the one session a keeps was issued.
 func keptIssued(t *testing.T, a *appliance.Appliance) time.Time {
 	t.Helper()
 	kept := keptOn(t, a)
@@ -376,8 +352,6 @@ func keptIssued(t *testing.T, a *appliance.Appliance) time.Time {
 	return kept[0].Issued
 }
 
-// unansweredRenewals counts the renewals and fails them with err while it is set, as a Proxmox VE
-// that cannot be reached.
 type unansweredRenewals struct {
 	Accounts
 
@@ -404,8 +378,6 @@ func (f *unansweredRenewals) answer(err error) int {
 	return f.calls
 }
 
-// A CLI session nobody uses has its ticket renewed before it runs out, and the renewed ticket is
-// what is kept.
 func TestAnUnusedCLISessionIsRenewed(t *testing.T) {
 	t.Parallel()
 	h, a, cli := cliOnAppliance(t)
@@ -419,8 +391,6 @@ func TestAnUnusedCLISessionIsRenewed(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusOK)
 }
 
-// After a restart a kept session is renewed when its ticket is as old as before the restart. One
-// whose ticket ran out while the interface was down ends without a renewal.
 func TestKeptSessionsAreRenewedAfterARestart(t *testing.T) {
 	t.Parallel()
 	h, a, cli := cliOnAppliance(t)
@@ -453,7 +423,6 @@ func TestKeptSessionsAreRenewedAfterARestart(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A renewal Proxmox VE refuses ends the session at once, in memory and on the disk.
 func TestARefusedRenewalEndsAnUnusedCLISession(t *testing.T) {
 	t.Parallel()
 	h, a, cli := cliOnAppliance(t)
@@ -468,8 +437,6 @@ func TestARefusedRenewalEndsAnUnusedCLISession(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A renewal Proxmox VE does not answer keeps the session and is tried again every round, until the
-// ticket runs out.
 func TestAnUnansweredRenewalIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	h, a, cli := cliOnAppliance(t)
@@ -501,8 +468,6 @@ func TestAnUnansweredRenewalIsTriedAgain(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A browser sign-in holds through a sleep and a restart, renews while used and ends when left
-// unused or at its hard limit.
 func TestABrowserSignInRenewsWhileUsedUpToItsLimit(t *testing.T) {
 	t.Parallel()
 	const idle, limit = 8 * time.Hour, 30 * 24 * time.Hour
@@ -533,7 +498,6 @@ func TestABrowserSignInRenewsWhileUsedUpToItsLimit(t *testing.T) {
 	expect(t, web.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// Renewals never carry a CLI session past its week.
 func TestAnUnusedCLISessionEndsAfterAWeek(t *testing.T) {
 	t.Parallel()
 	h, a, cli := cliOnAppliance(t)
@@ -551,7 +515,6 @@ func TestAnUnusedCLISessionEndsAfterAWeek(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A sign-out while the ticket is renewed unused leaves the session ended, in memory and on the disk.
 func TestSignOutDuringAnUnusedRenewal(t *testing.T) {
 	t.Parallel()
 	h, a, cli := cliOnAppliance(t)
@@ -573,7 +536,6 @@ func TestSignOutDuringAnUnusedRenewal(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// The interface's loop renews unused CLI sessions and returns once its context ends.
 func TestTheSessionLoopRenewsAndStops(t *testing.T) {
 	t.Parallel()
 	h, a, _ := cliOnAppliance(t)
@@ -595,8 +557,6 @@ func TestTheSessionLoopRenewsAndStops(t *testing.T) {
 	}
 }
 
-// A CLI session outlasts a break of an hour and a half, whenever in its ticket's life the break
-// starts.
 func TestAnUnusedCLISessionOutlastsALongBreak(t *testing.T) {
 	t.Parallel()
 	h, a, cli := cliOnAppliance(t)
@@ -610,7 +570,6 @@ func TestAnUnusedCLISessionOutlastsALongBreak(t *testing.T) {
 	expect(t, cli.do("GET", "/api/session", ""), http.StatusOK)
 }
 
-// unused adds n signed-in CLI sessions of username that nobody uses.
 func (h *harness) unused(n int, username string) {
 	s := h.server.sessions
 	s.mu.Lock()
@@ -622,7 +581,6 @@ func (h *harness) unused(n int, username string) {
 	}
 }
 
-// countedStore counts how often the sessions are kept.
 type countedStore struct {
 	sessionStore
 
@@ -634,7 +592,6 @@ func (c *countedStore) KeepSessions(plain []byte) error {
 	return c.sessionStore.KeepSessions(plain)
 }
 
-// A round writes the kept sessions once, however many it renewed and ended.
 func TestARoundKeepsTheSessionsOnce(t *testing.T) {
 	t.Parallel()
 	h, a, _ := cliOnAppliance(t)
@@ -648,7 +605,6 @@ func TestARoundKeepsTheSessionsOnce(t *testing.T) {
 		t.Fatalf("%d writes for the sessions that ran out, %d kept", saves, len(kept))
 	}
 
-	// gone@pve is a user Proxmox VE refuses.
 	h.unused(20, "admin@pve")
 	h.unused(5, "gone@pve")
 	h.clock = h.clock.Add(renewUnusedAfter)
@@ -662,15 +618,12 @@ func TestARoundKeepsTheSessionsOnce(t *testing.T) {
 	}
 }
 
-// hangingRenewals leaves the renewals of hang@pve unanswered until released or given up, and
-// answers the others.
 type hangingRenewals struct {
 	*fakeAccounts
 
-	hanging  chan struct{}
-	answered chan struct{}
-	release  chan struct{}
-	// unbounded counts the renewals that came without a time limit.
+	hanging   chan struct{}
+	answered  chan struct{}
+	release   chan struct{}
 	unbounded atomic.Int32
 }
 
@@ -691,8 +644,6 @@ func (f *hangingRenewals) Renew(ctx context.Context, t *pve.Ticket) (*pve.Ticket
 	return nil, context.DeadlineExceeded
 }
 
-// Renewals that Proxmox VE leaves unanswered hold up no other session's, and each has a time limit.
-// The sessions left unanswered stay.
 func TestHangingRenewalsHoldUpNoOthers(t *testing.T) {
 	t.Parallel()
 	h, a, _ := cliOnAppliance(t)
@@ -730,7 +681,6 @@ func TestHangingRenewalsHoldUpNoOthers(t *testing.T) {
 	}
 }
 
-// stuckRenewals answers no renewal until released, and counts the ones that reached it.
 type stuckRenewals struct {
 	Accounts
 
@@ -747,7 +697,6 @@ func (f *stuckRenewals) Renew(ctx context.Context, _ *pve.Ticket) (*pve.Ticket, 
 	return nil, context.DeadlineExceeded
 }
 
-// No more renewals wait on Proxmox VE at once than a round allows. The others wait for their turn.
 func TestARoundBoundsItsRenewals(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -761,8 +710,6 @@ func TestARoundBoundsItsRenewals(t *testing.T) {
 			s.byID[sess.id] = sess
 		}
 		go s.tend(t.Context())
-		// Wait returns once the round can do no more: every renewal it started waits on Proxmox
-		// VE, and the round waits to start the next.
 		synctest.Wait()
 		if n := stuck.reached.Load(); n != renewalsAtOnce {
 			t.Errorf("%d renewals wait on Proxmox VE at once, want %d", n, renewalsAtOnce)
@@ -775,7 +722,6 @@ func TestARoundBoundsItsRenewals(t *testing.T) {
 	})
 }
 
-// A sign-in waiting for its second factor is never kept. The session the code starts is the CLI's.
 func TestAPendingSecondFactorIsNeverKept(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -25,7 +25,6 @@ func customised(value string) *clusterv1.Cluster {
 	return c
 }
 
-// The plan says that a referenced Secret or ConfigMap also replaces the nodes, and only then.
 func TestPlanSaysWhyNodesRollOnReferencedContent(t *testing.T) {
 	t.Parallel()
 	changes := []plannedChange{{Setting: provisioner.NodeCustomisationVariable, Effect: effectAll}}
@@ -51,7 +50,6 @@ func TestPlanSaysWhyNodesRollOnReferencedContent(t *testing.T) {
 	}
 }
 
-// Health shows a reference that is missing.
 func TestHealthShowsAMissingNodeCustomisationReference(t *testing.T) {
 	t.Parallel()
 	c := customised(`{}`)
@@ -63,8 +61,6 @@ func TestHealthShowsAMissingNodeCustomisationReference(t *testing.T) {
 	}
 }
 
-// The chart's classes reach every node with nodeCustomisation, so a change to it replaces them
-// all, which the plan says.
 func TestNodeCustomisationReplacesEveryNode(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", "../../charts/kubehenge", "--namespace", "kubehenge-system",
@@ -95,8 +91,6 @@ func TestNodeCustomisationReplacesEveryNode(t *testing.T) {
 	}
 }
 
-// Talos's upgrade runs in place, so no patch of the Talos class reads talosVersion: a new release
-// replaces no machine, and nor does the firewall, which the controller writes to the VMs.
 func TestTalosVersionReplacesNoNode(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", "../../charts/kubehenge", "--namespace", "kubehenge-system",
@@ -127,8 +121,6 @@ func TestTalosVersionReplacesNoNode(t *testing.T) {
 	}
 }
 
-// The server compares its client with the one it watches, which panics for a type that cannot be
-// compared.
 func TestDemoClientCanBeCompared(t *testing.T) {
 	t.Parallel()
 	s, _ := newDemo(t)
@@ -138,7 +130,6 @@ func TestDemoClientCanBeCompared(t *testing.T) {
 	}
 }
 
-// The demo keeps what its cluster's node customisation names, or saving any change to it is refused.
 func TestDemoHasWhatItsNodeCustomisationNames(t *testing.T) {
 	t.Parallel()
 	s, _ := newDemo(t)
@@ -152,7 +143,6 @@ func TestDemoHasWhatItsNodeCustomisationNames(t *testing.T) {
 	}
 }
 
-// The demo's API server refuses a protected path as the webhook does.
 func TestDemoRefusesWhatTheWebhookRefuses(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)

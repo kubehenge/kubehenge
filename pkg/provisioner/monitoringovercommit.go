@@ -13,8 +13,6 @@ const (
 	overcommitMemory = "KubeMemoryOvercommit"
 )
 
-// overcommitExpr fires where requests exceed the whole cluster, or what stays without its largest
-// node where at least two nodes take ordinary pods.
 func overcommitExpr(resource string) string {
 	requests := fmt.Sprintf("sum by (cluster) (namespace_%s:kube_pod_container_resource_requests:sum{})", resource)
 	allocatable := fmt.Sprintf(`kube_node_status_allocatable{job="kube-state-metrics",resource=%q}`, resource)
@@ -47,9 +45,6 @@ func overcommitRule(alert, resource, amount, summary string) map[string]any {
 	}
 }
 
-// overcommitValues replace the chart's two overcommit alerts, which also warn where one node takes
-// the ordinary pods and there is nothing to fail over to. What the chart's own values switch off
-// stays off.
 func overcommitValues(values, chart map[string]any) {
 	values["defaultRules"] = map[string]any{"disabled": map[string]any{overcommitCPU: true, overcommitMemory: true}}
 	if !defaultRule(chart, true, "create") || !defaultRule(chart, true, "rules", "kubernetesResources") {
@@ -69,7 +64,6 @@ func overcommitValues(values, chart map[string]any) {
 	}
 }
 
-// defaultRule is a switch under the chart values' defaultRules, or unset where they leave it.
 func defaultRule(chart map[string]any, unset bool, path ...string) bool {
 	on, found, err := unstructured.NestedBool(chart, append([]string{"defaultRules"}, path...)...)
 	if err != nil || !found {

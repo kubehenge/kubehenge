@@ -10,8 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// patchRefresh is a refresh with a kubeadm cluster on v1.36.5, whose Kubernetes markers name the
-// given releases.
 func patchRefresh(t *testing.T, markers map[int]string, failing ...int) (*TemplateRefresh, *fakePool, *[]string) {
 	t.Helper()
 	pool := &fakePool{}
@@ -52,7 +50,6 @@ func TestTemplateRefreshBuildsTheNewestKubeadmPatchAndTheNextMinor(t *testing.T)
 
 func TestTemplateRefreshBuildsNoPatchTheMarkersDoNotName(t *testing.T) {
 	t.Parallel()
-	// The next minor version is not released yet, and the running one's newest is the running one.
 	r, _, planned := patchRefresh(t, map[int]string{36: "v1.36.5"})
 	if err := r.Run(context.Background()); err != nil {
 		t.Fatal(err)

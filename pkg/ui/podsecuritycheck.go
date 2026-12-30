@@ -15,11 +15,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// podSecurityExemptKey is where the chart lists, in the interface's ConfigMap, the namespaces Pod
-// Security Admission leaves alone in every cluster, as a JSON list.
 const podSecurityExemptKey = "podSecurityExempt"
 
-// exemptNamespaces reads the namespaces the chart exempts from Pod Security Admission.
 func (s *Server) exemptNamespaces(ctx context.Context, kube client.Client) ([]string, error) {
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: interfaceConfigMap}, cm)
@@ -40,9 +37,6 @@ func (s *Server) exemptNamespaces(ctx context.Context, kube client.Client) ([]st
 	return exempt, nil
 }
 
-// checkPodSecurity answers which running pods a stricter Pod Security level would refuse, restricted
-// unless the query asks for baseline. The pods are read as the cluster's health identity, and
-// judged by Kubernetes' own checks.
 func (s *Server) checkPodSecurity(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {

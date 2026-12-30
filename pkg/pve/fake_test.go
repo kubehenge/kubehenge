@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// newAccountsFor is Accounts for a fake Proxmox VE, which is made to refuse the booleans the real
-// one refuses.
 func newAccountsFor(t *testing.T, srv *httptest.Server) *Accounts {
 	t.Helper()
 	srv.Config.Handler = strictBooleans(srv.Config.Handler)
@@ -33,7 +31,6 @@ func strictBooleans(next http.Handler) http.Handler {
 			return
 		}
 		names := []string{"privsep", "propagate", "enabled", "skipsmart", "include-partitions", "running"}
-		// Elsewhere delete is a list of settings.
 		if r.URL.Path == "/api2/json/access/acl" {
 			names = append(names, "delete")
 		}

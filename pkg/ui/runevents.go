@@ -8,13 +8,8 @@ import (
 	"time"
 )
 
-// runEventsKept is how far back a run's events go: as long as a failed run is listed, which is as
-// long as the management cluster's API server keeps events.
 const runEventsKept = runsFailedShown
 
-// runEvents answers with the management cluster's events about the cluster's objects since the
-// time the query's since names, in the order each was first seen, repeats counted once. They are the log of the runs
-// that keep none of their own: etcd snapshots and restores, and changes.
 func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {
@@ -41,8 +36,6 @@ func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	list := make([]eventView, 0, len(merged))
 	for _, e := range merged {
-		// A repeat keeps its line: events stand in the order they were first seen, whatever
-		// their count and last time do afterwards.
 		e.First = later(e.First, since)
 		list = append(list, *e)
 	}
@@ -55,7 +48,6 @@ func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// later is the later of two times.
 func later(a, b time.Time) time.Time {
 	if a.After(b) {
 		return a

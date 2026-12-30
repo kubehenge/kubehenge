@@ -21,7 +21,6 @@ const (
 	arpMaxRead = 1500
 )
 
-// The fields of an Ethernet frame that carries an ARP message.
 const (
 	arpFrameLen   = 42
 	arpEtherType  = 0x0806
@@ -41,8 +40,7 @@ const (
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }
 
-// arpProbe builds the ARP probe of RFC 5227: a request for target from the unspecified address,
-// which a host holding the target answers and which makes no host learn this one.
+// ARP probe of RFC 5227: a request from the unspecified address, so no host learns this one.
 func arpProbe(mac net.HardwareAddr, target netip.Addr) []byte {
 	f := make([]byte, arpFrameLen)
 	copy(f[0:macLen], []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff})
@@ -58,7 +56,6 @@ func arpProbe(mac net.HardwareAddr, target netip.Addr) []byte {
 	return f
 }
 
-// answersProbe reports whether a frame is an ARP reply from target, or another host's probe for it.
 func answersProbe(frame []byte, mac net.HardwareAddr, target netip.Addr) bool {
 	if len(frame) < ethHeaderLen+arpPayloadLen || binary.BigEndian.Uint16(frame[12:14]) != arpEtherType {
 		return false
@@ -71,13 +68,11 @@ func answersProbe(frame []byte, mac net.HardwareAddr, target netip.Addr) bool {
 	case arpOpReply:
 		return bytes.Equal(sender, t[:])
 	case arpOpRequest:
-		// Another host probing for the same address from the unspecified one, not this host's own frame.
 		return bytes.Equal(wants, t[:]) && !bytes.Equal(frame[arpSenderMAC:arpSenderMAC+macLen], mac) && bytes.Equal(sender, []byte{0, 0, 0, 0})
 	}
 	return false
 }
 
-// arpSocket opens a packet socket on the device that reads in short slices.
 func arpSocket(ifi *net.Interface) (int, error) {
 	proto := htons(arpEtherType)
 	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW|unix.SOCK_CLOEXEC, int(proto))
@@ -96,8 +91,6 @@ func arpSocket(ifi *net.Interface) (int, error) {
 	return fd, nil
 }
 
-// ProbeARP sends ARP probes for target on the device and reports whether anything answered. It needs
-// no arping and no address on the device.
 func ProbeARP(ctx context.Context, dev string, target netip.Addr) (bool, error) {
 	ifi, err := net.InterfaceByName(dev)
 	if err != nil {

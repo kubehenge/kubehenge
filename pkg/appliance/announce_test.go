@@ -26,13 +26,13 @@ var (
 func TestGratuitousARPFrame(t *testing.T) {
 	t.Parallel()
 	want := []byte{
-		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // broadcast
-		0xbc, 0x24, 0x11, 0x01, 0x02, 0x03, // source
-		0x08, 0x06, // ARP
-		0x00, 0x01, 0x08, 0x00, 6, 4, // Ethernet, IPv4, address lengths
-		0x00, 0x01, // request
-		0xbc, 0x24, 0x11, 0x01, 0x02, 0x03, 10, 16, 248, 5, // sender
-		0, 0, 0, 0, 0, 0, 10, 16, 248, 5, // target: no hardware address, the same IP
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+		0xbc, 0x24, 0x11, 0x01, 0x02, 0x03,
+		0x08, 0x06,
+		0x00, 0x01, 0x08, 0x00, 6, 4,
+		0x00, 0x01,
+		0xbc, 0x24, 0x11, 0x01, 0x02, 0x03, 10, 16, 248, 5,
+		0, 0, 0, 0, 0, 0, 10, 16, 248, 5,
 	}
 	if got := gratuitousARP(announceMAC, announceV4); !bytes.Equal(got, want) {
 		t.Errorf("frame = % x, want % x", got, want)
@@ -42,10 +42,10 @@ func TestGratuitousARPFrame(t *testing.T) {
 func TestUnsolicitedNAPayload(t *testing.T) {
 	t.Parallel()
 	want := []byte{
-		136, 0, 0, 0, // neighbour advertisement, no code, checksum for the kernel
-		0x20, 0, 0, 0, // override only: not a router, not solicited
-		0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, // target
-		2, 1, 0xbc, 0x24, 0x11, 0x01, 0x02, 0x03, // target link-layer address
+		136, 0, 0, 0,
+		0x20, 0, 0, 0,
+		0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5,
+		2, 1, 0xbc, 0x24, 0x11, 0x01, 0x02, 0x03,
 	}
 	if got := unsolicitedNA(announceMAC, announceV6); !bytes.Equal(got, want) {
 		t.Errorf("payload = % x, want % x", got, want)
@@ -58,9 +58,8 @@ type announceRun struct {
 	sent   []string
 	waits  []time.Duration
 	failOn error
-	// fail, when set, decides each send's error instead of failOn.
-	fail  func(Announcement) error
-	calls int
+	fail   func(Announcement) error
+	calls  int
 }
 
 func (r *announceRun) announcer(log *slog.Logger) *Announcer {
@@ -154,7 +153,6 @@ func waitUntil(t *testing.T, ok func() bool) {
 	t.Fatal("timed out")
 }
 
-// warnings is a log's warning lines, written under a lock since the announcer logs from its own goroutine.
 type warnings struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -189,7 +187,6 @@ func TestAnnounceWithoutPermissionWarnsOnceAndKeepsRunning(t *testing.T) {
 	r.mu.Lock()
 	calls := r.calls
 	r.mu.Unlock()
-	// Two addresses tried at start and after each of the two changes: the failure stopped nothing.
 	if calls < 6 {
 		t.Errorf("sends tried = %d, want the start and both changes to try both addresses", calls)
 	}
@@ -255,7 +252,6 @@ func TestAnnounceStoppedWithItsWatchWarnsNothing(t *testing.T) {
 	cancel()
 	closed := make(chan struct{})
 	close(closed)
-	// Both the stop and the closed watch are ready, and select picks either, so many runs see both.
 	for range 200 {
 		n := r.announcer(slog.New(slog.NewTextHandler(h, nil)))
 		n.Changes = closed

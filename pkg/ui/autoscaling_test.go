@@ -40,8 +40,6 @@ func TestCreateAutoscaled(t *testing.T) {
 	}
 }
 
-// TestChangeAutoscaling switches a pool's autoscaling on and off again: switched on, its replicas
-// are the autoscaler's and refused to anyone else. Switched off, the pool keeps the workers it runs.
 func TestChangeAutoscaling(t *testing.T) {
 	t.Parallel()
 	running := &clusterv1.MachineDeployment{
@@ -83,7 +81,6 @@ func TestChangeAutoscaling(t *testing.T) {
 		t.Fatalf("switched off, pool = %+v", pool)
 	}
 
-	// Switching off and fixing the workers in one change.
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"autoscaling":{"md-0":{"min":0,"max":2}}}`), http.StatusOK)
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"autoscaling":{"md-0":null},"workerPools":{"md-0":1}}`), http.StatusOK)
 	if pool := storedPool(t, h, "one"); pool.Replicas == nil || *pool.Replicas != 1 {
@@ -96,7 +93,6 @@ func TestSwitchingOffKeepsToTheBounds(t *testing.T) {
 	h := newHarness(t, cluster("default", "one"))
 	b := h.browser()
 	b.signIn("dev@pve")
-	// No MachineDeployment yet, the pool goes back to its least.
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"autoscaling":{"md-0":{"min":2,"max":4}}}`), http.StatusOK)
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"autoscaling":{"md-0":null}}`), http.StatusOK)
 	if pool := storedPool(t, h, "one"); pool.Replicas == nil || *pool.Replicas != 2 {
@@ -104,8 +100,6 @@ func TestSwitchingOffKeepsToTheBounds(t *testing.T) {
 	}
 }
 
-// TestAutoscalerPlacementNeedsAudit holds running the autoscaler inside a cluster, where its token
-// reads the machines of every cluster, to users who may see all of their VMs.
 func TestAutoscalerPlacementNeedsAudit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -119,6 +113,5 @@ func TestAutoscalerPlacementNeedsAudit(t *testing.T) {
 	dev := h.browser()
 	dev.signIn("dev@pve")
 	expect(t, dev.do("PATCH", "/api/clusters/default/one", `{"variables":{"autoscaler":{"placement":"workload"}}}`), http.StatusOK)
-	// Once inside, other settings may change without the right to put it there.
 	expect(t, ops.do("PATCH", "/api/clusters/default/one", `{"variables":{"autoscaler":{"placement":"workload","expander":"random"}}}`), http.StatusOK)
 }

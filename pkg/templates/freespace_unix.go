@@ -4,7 +4,6 @@ package templates
 
 import "syscall"
 
-// freeSpace is the space an unprivileged writer has on the disk dir is on.
 func freeSpace(dir string) (uint64, bool) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {

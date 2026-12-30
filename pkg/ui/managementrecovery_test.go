@@ -28,7 +28,6 @@ import (
 
 const exportSecret = "an export passphrase of its own"
 
-// countingStore counts what is written to the bucket.
 type countingStore struct {
 	*uiStore
 
@@ -40,7 +39,6 @@ func (s *countingStore) Put(ctx context.Context, key string, r io.Reader, metada
 	return s.uiStore.Put(ctx, key, r, metadata)
 }
 
-// managementWithTarget is a management cluster whose settings name a backup target, and the bucket.
 func managementWithTarget(t *testing.T, h *harness) (*appliance.Appliance, *managementTalos, *countingStore) {
 	t.Helper()
 	a := withManagementCluster(t, h)
@@ -197,7 +195,6 @@ func TestExportAndImportOverTheInterface(t *testing.T) {
 		t.Fatal("a refused import left a state")
 	}
 	expect(t, admin2.do("POST", "/api/appliance/import", send(bundle, exportSecret)), http.StatusOK)
-	// The fake tofu opens a state with the key its first apply was given, which it noted there.
 	key, err := os.ReadFile(filepath.Join(a.Dir, "state-key"))
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +213,6 @@ func TestExportAndImportOverTheInterface(t *testing.T) {
 func TestRecreateOverTheInterfaceChecksBeforeItStarts(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	// The run lasts as long as the renewed ticket, which the clock dates.
 	h.clock = time.Now()
 	a, talos, _ := managementWithTarget(t, h)
 	admin := h.browser()
@@ -289,7 +285,6 @@ func TestRecreateNamesTheNodeThatLeftTheCluster(t *testing.T) {
 	}
 }
 
-// A snapshot asked for while etcd is being restored would store the half-made cluster as the newest.
 func TestSnapshotIsRefusedDuringARecovery(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -323,8 +318,6 @@ func TestSnapshotIsRefusedDuringARecovery(t *testing.T) {
 	}
 }
 
-// A snapshot asked for while the management cluster is being removed is refused as a conflict, the
-// same as during a recovery, so the interface and the shell say why and nothing reads as broken.
 func TestSnapshotIsRefusedDuringARemoval(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -474,7 +467,6 @@ func TestClusterSpecIsStoredOnChangeAndRecreatesTheCluster(t *testing.T) {
 		t.Fatalf("a changed cluster was not stored: %d puts", store.puts.Load()-puts)
 	}
 
-	// The spec is offered for download to those who may see the cluster, and recreates it.
 	expect(t, h.browser().do("GET", "/api/clusters/default/web/spec", ""), http.StatusUnauthorized)
 	rec := dev.do("GET", "/api/clusters/default/web/spec", "")
 	expect(t, rec, http.StatusOK)

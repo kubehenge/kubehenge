@@ -5,7 +5,6 @@ import (
 	"strings"
 )
 
-// What the container is created with, as the summary says and stepCreate asks for.
 const (
 	ctCores      = "2"
 	ctMemoryMiB  = "1024"
@@ -15,11 +14,8 @@ const (
 	resourceText = ctCores + " cores, 1 GiB memory, " + ctSwapMiB + " MiB swap, " + ctDiskGiB + " GiB disk, " + ctKeysGiB + " GiB keys"
 )
 
-// Row is one line of the summary: what is settled, and its value.
 type Row struct{ Label, Value string }
 
-// Rows is the plan as the summary shows it, for the full-screen installer, the plain output and
-// the dry run alike. Interactive says whether a failure asks what to do with the container.
 func (s *Session) Rows(interactive bool) []Row {
 	c, f := &s.Cfg, s.Facts
 	var rows []Row
@@ -118,7 +114,6 @@ func (s *Session) ipv6Text() string {
 	return c.IP6
 }
 
-// PlanText is the rows as lines for the plain output.
 func (s *Session) PlanText(interactive bool) string {
 	var b strings.Builder
 	for _, r := range s.Rows(interactive) {

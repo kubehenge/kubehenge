@@ -16,13 +16,11 @@ func asObjects(cs []*clusterv1.Cluster) []client.Object {
 	return out
 }
 
-// withWorker gives the cluster one worker, so that its control planes run no workloads.
 func withWorker(c *clusterv1.Cluster) *clusterv1.Cluster {
 	c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{Class: "worker", Name: "md-0", Replicas: new(int32(1))}}
 	return c
 }
 
-// placementHooks know three nodes, two of them online.
 func placementHooks(t *testing.T, objs ...*clusterv1.Cluster) *Hooks {
 	t.Helper()
 	h, _ := hooksFor(t, asObjects(objs)...)

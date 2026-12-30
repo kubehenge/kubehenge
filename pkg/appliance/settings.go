@@ -17,123 +17,60 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// MinPassphrase is OpenTofu's minimum for a pbkdf2 passphrase.
 const MinPassphrase = 16
 
-// Settings are the management cluster's inputs the setup wizard collects. The module's other
-// variables keep their defaults.
 type Settings struct {
-	// held are the version_overrides of the one apply that makes a lost node again.
-	held map[string]string
-	// Nodes are the Proxmox VE nodes the management cluster's VMs run on, taken in turn.
-	Nodes          []string `json:"nodes"`
-	ImageDatastore string   `json:"imageDatastore"`
-	VMDatastore    string   `json:"vmDatastore"`
-	Bridge         string   `json:"bridge"`
-	VLAN           *int     `json:"vlan,omitempty"`
-	// MTU is the management VMs' network interface MTU, for a network that carries less than 1500
-	// or more. 0 or empty keeps the bridge's.
-	MTU int `json:"mtu,omitempty"`
-	// IPFamilies are the cluster's address families, "IPv4" and "IPv6", the first being the primary
-	// one. Empty means IPv4 alone.
-	IPFamilies []string `json:"ipFamilies,omitempty"`
-	// NodeAddresses and Gateway are the IPv4 ones, set when the cluster has IPv4. NodeAddressesIPv6
-	// and GatewayIPv6 are the IPv6 ones, set when it has IPv6.
-	NodeAddresses     []string `json:"nodeAddresses"`
-	NodeAddressesIPv6 []string `json:"nodeAddressesIPv6,omitempty"`
-	APIAddress        string   `json:"apiAddress"`
-	Gateway           string   `json:"gateway"`
-	GatewayIPv6       string   `json:"gatewayIPv6,omitempty"`
-	DNSServers        []string `json:"dnsServers"`
-	// SearchDomains are appended to a name without dots, on the management cluster's nodes and in
-	// the clusters' network variable.
-	SearchDomains []string `json:"searchDomains,omitempty"`
-	// TimeServers are the NTP servers the nodes keep their clocks with. Empty keeps Talos's default
-	// public ones.
-	TimeServers        []string `json:"timeServers,omitempty"`
-	WorkloadDatastores []string `json:"workloadDatastores"`
-	WorkloadBridges    []string `json:"workloadBridges"`
-	BootstrapDatastore string   `json:"bootstrapDatastore"`
-	// RegistryMirrors are endpoints tried before each registry, by registry name, for a site with
-	// a pull-through cache or none of the internet.
-	RegistryMirrors map[string][]string `json:"registryMirrors,omitempty"`
-	// ChartRepositories are mirrors of the Helm chart repositories, which registry mirrors do not
-	// reach.
-	ChartRepositories *ChartRepositories `json:"chartRepositories,omitempty"`
-	// ReleaseMirror serves the RKE2 and k3s releases in place of GitHub.
-	ReleaseMirror *ReleaseMirror `json:"releaseMirror,omitempty"`
-	// SiteCA is the PEM authority of the site's private CA. Every connection that names no authority
-	// of its own trusts it: the management cluster's nodes and downloads, the other clusters' nodes,
-	// the release mirror, the backup targets, the identity providers and the appliance's own outgoing
-	// connections. Empty, none.
-	SiteCA string `json:"siteCA,omitempty"`
-	// SiteBundle is derived from SiteCA on every save and apply: SiteCA with the copies of its roots,
-	// renamed as the hosts' chains name them, that Go's verifier needs. Empty when SiteCA alone
-	// does. It is kept while SiteCA stays the same. The nodes and downloads trust it in place of
-	// SiteCA.
-	SiteBundle string `json:"siteBundle,omitempty"`
-	// TimeZone is the IANA time zone of schedules that name none. Empty, UTC.
-	TimeZone string `json:"timeZone,omitempty"`
-	// WorkloadVMIDRange is the VM IDs a new cluster's VMs and the templates take, both ends included.
-	// Unset, Proxmox VE's next free ID.
-	WorkloadVMIDRange *provisioner.VMIDRange `json:"workloadVMIDRange,omitempty"`
-	// ControllerImage replaces the controller image the chart was released with.
-	ControllerImage string `json:"controllerImage,omitempty"`
-	// PodSubnets and ServiceSubnets are the management cluster's own ranges. When unset, the first
-	// candidates clear of the nodes' network are taken.
-	PodSubnets     []string `json:"podSubnets,omitempty"`
-	ServiceSubnets []string `json:"serviceSubnets,omitempty"`
-	// ClusterOIDC are the identity providers every new workload cluster trusts unless it names its
-	// own.
-	ClusterOIDC []OIDCProvider `json:"clusterOIDC,omitempty"`
-	// BackupTargets are the S3 stores clusters that switch backups on choose from.
-	BackupTargets []BackupTarget `json:"backupTargets,omitempty"`
-	// ProxmoxHA has Proxmox VE HA keep the clusters' control-plane VMs on separate nodes, with a
-	// second controller token that holds Sys.Console on /.
-	ProxmoxHA bool `json:"proxmoxHA,omitempty"`
-	// EtcdRestore has the controller restore clusters' etcd through the VMs' guest agents, with a
-	// controller token of its own that holds VM.GuestAgent.Unrestricted on the workload pool. Unset,
-	// it is on.
-	EtcdRestore    *bool `json:"etcdRestore,omitempty"`
-	restoreLeftOff bool
-	// HeadlampSignIn has the shared Headlamp sign those who may download a cluster's admin
-	// kubeconfig in as cluster-admin. Unset, it is on.
-	HeadlampSignIn *bool `json:"headlampSignIn,omitempty"`
-	// HeadlampActions has the shared Headlamp offer the Helm app catalog and the Prometheus charts
-	// it ships with. It acts with each user's own credentials in the cluster. Unset, it is on.
-	HeadlampActions *bool `json:"headlampActions,omitempty"`
-	// OfferHARules offers Proxmox VE's HA node-affinity rules, their names and nodes only, to those
-	// who may create or change a cluster without Sys.Audit on / of their own.
-	OfferHARules bool `json:"offerHARules,omitempty"`
-	// TemplateRefresh is the weekly build of the node OS VM templates. Unset, it runs with the
-	// module's defaults.
-	TemplateRefresh *TemplateRefresh `json:"templateRefresh,omitempty"`
-	// ClusterSysAudit gives each cluster the cloud controller manager's HA group labels unless the
-	// cluster switches them off, its token then holding Sys.Audit on /. Unset, it is on.
-	ClusterSysAudit *bool `json:"clusterSysAudit,omitempty"`
-	// NodeBootLogs has the controller read nodes' boot logs through their guest agents, its token
-	// then holding VM.GuestAgent.FileRead on the workload pool. Unset, it is on.
-	NodeBootLogs *bool `json:"nodeBootLogs,omitempty"`
-	// ExtraClusterNamespaces are more namespaces the interface creates and manages clusters in,
-	// beside its own, such as one per team.
-	ExtraClusterNamespaces []string `json:"extraClusterNamespaces,omitempty"`
-	// APIAuditLog has the management cluster's API server log the changes people make to its
-	// output, where the interface reads them for its activity page. Unset, it is on.
-	APIAuditLog *bool `json:"apiAuditLog,omitempty"`
-	// Proxy is the HTTP(S) proxy that every download from the management side goes through. Unset,
-	// they go direct.
-	Proxy *Proxy `json:"proxy,omitempty"`
+	held                   map[string]string
+	Nodes                  []string               `json:"nodes"`
+	ImageDatastore         string                 `json:"imageDatastore"`
+	VMDatastore            string                 `json:"vmDatastore"`
+	Bridge                 string                 `json:"bridge"`
+	VLAN                   *int                   `json:"vlan,omitempty"`
+	MTU                    int                    `json:"mtu,omitempty"`
+	IPFamilies             []string               `json:"ipFamilies,omitempty"`
+	NodeAddresses          []string               `json:"nodeAddresses"`
+	NodeAddressesIPv6      []string               `json:"nodeAddressesIPv6,omitempty"`
+	APIAddress             string                 `json:"apiAddress"`
+	Gateway                string                 `json:"gateway"`
+	GatewayIPv6            string                 `json:"gatewayIPv6,omitempty"`
+	DNSServers             []string               `json:"dnsServers"`
+	SearchDomains          []string               `json:"searchDomains,omitempty"`
+	TimeServers            []string               `json:"timeServers,omitempty"`
+	WorkloadDatastores     []string               `json:"workloadDatastores"`
+	WorkloadBridges        []string               `json:"workloadBridges"`
+	BootstrapDatastore     string                 `json:"bootstrapDatastore"`
+	RegistryMirrors        map[string][]string    `json:"registryMirrors,omitempty"`
+	ChartRepositories      *ChartRepositories     `json:"chartRepositories,omitempty"`
+	ReleaseMirror          *ReleaseMirror         `json:"releaseMirror,omitempty"`
+	SiteCA                 string                 `json:"siteCA,omitempty"`
+	SiteBundle             string                 `json:"siteBundle,omitempty"`
+	TimeZone               string                 `json:"timeZone,omitempty"`
+	WorkloadVMIDRange      *provisioner.VMIDRange `json:"workloadVMIDRange,omitempty"`
+	ControllerImage        string                 `json:"controllerImage,omitempty"`
+	PodSubnets             []string               `json:"podSubnets,omitempty"`
+	ServiceSubnets         []string               `json:"serviceSubnets,omitempty"`
+	ClusterOIDC            []OIDCProvider         `json:"clusterOIDC,omitempty"`
+	BackupTargets          []BackupTarget         `json:"backupTargets,omitempty"`
+	ProxmoxHA              bool                   `json:"proxmoxHA,omitempty"`
+	EtcdRestore            *bool                  `json:"etcdRestore,omitempty"`
+	restoreLeftOff         bool
+	HeadlampSignIn         *bool            `json:"headlampSignIn,omitempty"`
+	HeadlampActions        *bool            `json:"headlampActions,omitempty"`
+	OfferHARules           bool             `json:"offerHARules,omitempty"`
+	TemplateRefresh        *TemplateRefresh `json:"templateRefresh,omitempty"`
+	ClusterSysAudit        *bool            `json:"clusterSysAudit,omitempty"`
+	NodeBootLogs           *bool            `json:"nodeBootLogs,omitempty"`
+	ExtraClusterNamespaces []string         `json:"extraClusterNamespaces,omitempty"`
+	APIAuditLog            *bool            `json:"apiAuditLog,omitempty"`
+	Proxy                  *Proxy           `json:"proxy,omitempty"`
 }
 
-// KeepsProxySecret restores the saved proxy's password where these settings came back with the
-// address the interface showed, password hidden.
 func (s *Settings) KeepsProxySecret(saved *Settings) {
 	if saved != nil {
 		s.Proxy.KeepsSecret(saved.Proxy)
 	}
 }
 
-// KeepsSwitches keeps the saved value of each switch on by default that these settings leave out.
 func (s *Settings) KeepsSwitches(saved *Settings) {
 	if saved != nil {
 		s.EtcdRestore = cmp.Or(s.EtcdRestore, saved.EtcdRestore)
@@ -142,8 +79,6 @@ func (s *Settings) KeepsSwitches(saved *Settings) {
 	}
 }
 
-// Redacted is a copy of the settings that is safe to send to the interface: the proxy's password
-// is hidden.
 func (s *Settings) Redacted() *Settings {
 	if s == nil {
 		return nil
@@ -153,75 +88,51 @@ func (s *Settings) Redacted() *Settings {
 	return &out
 }
 
-// TemplateRefresh is when and where the node OS VM templates are built again. Empty fields take the
-// module's defaults: Sunday at 01:00 UTC, the first cluster storage, DHCP for the VM that builds a
-// node image.
 type TemplateRefresh struct {
-	Enabled  bool   `json:"enabled"`
-	Weekday  string `json:"weekday,omitempty"`
-	Time     string `json:"time,omitempty"`
-	TimeZone string `json:"timeZone,omitempty"`
-	// Storage holds the templates' disks, one of the cluster storages.
-	Storage string `json:"storage,omitempty"`
-	// Node is the Proxmox VE node the build VM runs on. Empty takes the first management node.
-	Node string `json:"node,omitempty"`
-	// CreatorBuilds lets those who may create clusters have a missing template built.
-	CreatorBuilds bool `json:"creatorBuilds,omitempty"`
-	// KubeadmPatches has the weekly build also make the kubeadm template of the newest patch
-	// release of each Kubernetes minor version a kubeadm cluster runs, and of the next minor
-	// version. Unset, it is on.
-	KubeadmPatches *bool `json:"kubeadmPatches,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	Weekday        string `json:"weekday,omitempty"`
+	Time           string `json:"time,omitempty"`
+	TimeZone       string `json:"timeZone,omitempty"`
+	Storage        string `json:"storage,omitempty"`
+	Node           string `json:"node,omitempty"`
+	CreatorBuilds  bool   `json:"creatorBuilds,omitempty"`
+	KubeadmPatches *bool  `json:"kubeadmPatches,omitempty"`
 }
 
-// RefreshWeekdays are the days the template refresh may run on, as the module names them.
 var RefreshWeekdays = []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 
-// GivesClusterSysAudit tells whether the settings let clusters hold Sys.Audit on / for their HA group
-// labels.
 func (s *Settings) GivesClusterSysAudit() bool {
 	return s.ClusterSysAudit == nil || *s.ClusterSysAudit
 }
 
-// RestoresEtcd tells whether the settings have the controller restore clusters' etcd itself.
 func (s *Settings) RestoresEtcd() bool {
 	return !s.restoreLeftOff && (s.EtcdRestore == nil || *s.EtcdRestore)
 }
 
-// LeaveEtcdRestoreOff keeps restores off for one run of settings that do not choose them. They stay
-// unchosen.
 func (s *Settings) LeaveEtcdRestoreOff() { s.restoreLeftOff = s.EtcdRestore == nil }
 
-// EtcdRestoreLeftOff tells whether LeaveEtcdRestoreOff holds them off.
 func (s *Settings) EtcdRestoreLeftOff() bool { return s.restoreLeftOff }
 
-// SignsInToHeadlamp tells whether the settings have the shared Headlamp sign administrators in.
 func (s *Settings) SignsInToHeadlamp() bool {
 	return s.HeadlampSignIn == nil || *s.HeadlampSignIn
 }
 
-// OffersHeadlampActions tells whether the settings have the shared Headlamp offer its plugins.
 func (s *Settings) OffersHeadlampActions() bool {
 	return s.HeadlampActions == nil || *s.HeadlampActions
 }
 
-// ReadsNodeBootLogs tells whether the settings let the controller read nodes' boot logs through
-// their guest agents.
 func (s *Settings) ReadsNodeBootLogs() bool {
 	return s.NodeBootLogs == nil || *s.NodeBootLogs
 }
 
-// LogsAPIAudit tells whether the settings have the management cluster's API server log the changes
-// people make to it.
 func (s *Settings) LogsAPIAudit() bool {
 	return s.APIAuditLog == nil || *s.APIAuditLog
 }
 
-// RefreshesTemplates tells whether the settings have the templates built again every week.
 func (s *Settings) RefreshesTemplates() bool {
 	return s.TemplateRefresh == nil || s.TemplateRefresh.Enabled
 }
 
-// check adds what is wrong with the refresh, in the words of the setup page's fields.
 func (r *TemplateRefresh) check(p *problems, workloadDatastores []string) {
 	if !r.Enabled {
 		return
@@ -247,9 +158,6 @@ func (r *TemplateRefresh) check(p *problems, workloadDatastores []string) {
 	}
 }
 
-// moduleTemplateRefresh is the module's template_refresh for the settings: an empty object takes
-// every default, the refresh switched on among them. A refresh without a time zone runs in the
-// site time zone.
 func moduleTemplateRefresh(r *TemplateRefresh, siteZone string) map[string]any {
 	out := map[string]any{}
 	if r == nil {
@@ -274,25 +182,20 @@ func moduleTemplateRefresh(r *TemplateRefresh, siteZone string) map[string]any {
 	return out
 }
 
-// OIDCProvider is an OpenID Connect provider of a cluster, checked by the admission webhook too.
 type OIDCProvider = provisioner.OIDCProvider
 
-// The VLAN tags Proxmox VE accepts on a bridge port.
 const (
 	minVLAN = 1
 	maxVLAN = 4094
 )
 
-// The MTUs of a node's interface. Proxmox VE takes one from 576, but IPv6 does not work below 1280.
 const (
 	minMTU = 1280
 	maxMTU = 65520
 )
 
-// bridgeRef is a node's bridge by name, or a VNet as zone/vnet.
 var bridgeRef = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// ValidPassphrase checks a state passphrase: long enough for pbkdf2, printable, on one line.
 func ValidPassphrase(p string) error {
 	if len([]rune(p)) < MinPassphrase {
 		return fmt.Errorf("the passphrase needs at least %d characters", MinPassphrase)
@@ -305,7 +208,6 @@ func ValidPassphrase(p string) error {
 	return nil
 }
 
-// problems collects what is wrong with settings, in the words of the setup page's fields.
 type problems []string
 
 func (p *problems) addf(format string, a ...any) { *p = append(*p, fmt.Sprintf(format, a...)) }
@@ -317,20 +219,15 @@ func (p *problems) err() error {
 	return errors.New(strings.Join(*p, "; "))
 }
 
-// subnets are the management cluster's own pod and service ranges.
 type subnets struct {
 	pods, services []string
 }
 
-// The address families a cluster has. The first of IPFamilies is the primary one.
 const (
 	familyIPv4 = "IPv4"
 	familyIPv6 = "IPv6"
 )
 
-// Candidate ranges by family, Kubernetes' and Flannel's usual ones first for IPv4. The first IPv6
-// ones are the module's defaults. An IPv6 pod range is /48 to /63, since each node takes a /64 of
-// it and kube-controller-manager allows 16 bits between the two. A service range is /108 to /120.
 var (
 	podCandidates = map[string][]string{
 		familyIPv4: {"10.244.0.0/16", "172.21.0.0/16", "10.201.0.0/16"},
@@ -342,7 +239,6 @@ var (
 	}
 )
 
-// maxFamilies is IPv4 and IPv6 together.
 const maxFamilies = 2
 
 const (
@@ -350,8 +246,6 @@ const (
 	minIPv6ServiceBits, maxIPv6ServiceBits = 108, 120
 )
 
-// Families are the cluster's address families, the primary one first. Settings that name none are
-// IPv4 alone.
 func (s *Settings) Families() []string {
 	if len(s.IPFamilies) == 0 {
 		return []string{familyIPv4}
@@ -359,16 +253,12 @@ func (s *Settings) Families() []string {
 	return s.IPFamilies
 }
 
-// HasIPv6 tells that the cluster has an IPv6 family, alone or beside IPv4.
 func (s *Settings) HasIPv6() bool { return slices.Contains(s.Families(), familyIPv6) }
 
-// nodeCounts are the node counts a management cluster may have.
 var nodeCounts = []int{1, 3, 5}
 
-// NodeCount is the number of management nodes, which the primary family's addresses give.
 func (s *Settings) NodeCount() int { return len(s.addressesOf(s.Families()[0])) }
 
-// inFamily tells whether an address belongs to the family. An IPv4-mapped IPv6 address is neither.
 func inFamily(a netip.Addr, family string) bool {
 	if a.Zone() != "" {
 		return false
@@ -379,13 +269,10 @@ func inFamily(a netip.Addr, family string) bool {
 	return a.Is4()
 }
 
-// gatewayReaches tells whether a gateway is on the network of an address with prefix. An IPv6
-// gateway is often a link-local address, which no prefix holds.
 func gatewayReaches(address netip.Prefix, gateway netip.Addr) bool {
 	return address.Contains(gateway) || (address.Addr().Is6() && gateway.Is6() && gateway.IsLinkLocalUnicast())
 }
 
-// familyNet is what the checks learned of one family's addresses.
 type familyNet struct {
 	family  string
 	gateway netip.Addr
@@ -393,15 +280,10 @@ type familyNet struct {
 	nodes   map[netip.Addr]bool
 }
 
-// Validate checks what the module would otherwise only refuse after starting, or what would leave
-// the management cluster unreachable. The messages name the setup page's fields.
 func (s *Settings) Validate() error {
 	return validateSettings(s, time.Now())
 }
 
-// ValidateAgainst is Validate for settings that may keep the saved ones' site CA. A site CA that
-// has run out since it was saved stops nothing then, since the controller reports it on every
-// cluster and rolls it to none. One that is new or changed has to be valid now.
 func (s *Settings) ValidateAgainst(saved *Settings) error {
 	if saved != nil && saved.SiteCA != "" && strings.TrimSpace(saved.SiteCA) == strings.TrimSpace(s.SiteCA) {
 		return validateSettings(s, time.Time{})
@@ -409,7 +291,6 @@ func (s *Settings) ValidateAgainst(saved *Settings) error {
 	return s.Validate()
 }
 
-// validateSettings is Validate with the site CA checked for validity at siteCANow, not at all when zero.
 func validateSettings(s *Settings, siteCANow time.Time) error {
 	var p problems
 	families := s.checkFamilies(&p)
@@ -450,13 +331,6 @@ func validateSettings(s *Settings, siteCANow time.Time) error {
 	return err
 }
 
-// KeepsFixed checks new settings against those the running management cluster was made with. Its
-// nodes keep their addresses, and nodes are only added after them: a node given another address
-// is cut off from Talos and etcd, and a node taken away leaves its etcd member behind, which costs
-// the quorum. The API address, gateway, pod and service ranges and the VMs' disk storage stay as
-// they are, since running nodes and pods depend on them. A member stays on the node its VM is on,
-// with the exceptions of nodeMoves. placed[i] is the live node of member i's VM, empty where it has
-// none or its node is gone.
 func (s *Settings) KeepsFixed(was *Settings, placed []string) error {
 	var p problems
 	if !slices.Equal(s.Families(), was.Families()) {
@@ -496,7 +370,6 @@ func (s *Settings) KeepsFixed(was *Settings, placed []string) error {
 	return p.err()
 }
 
-// addressesOf are the node addresses of one family, and gatewayOf its gateway.
 func (s *Settings) addressesOf(family string) []string {
 	if family == familyIPv6 {
 		return s.NodeAddressesIPv6
@@ -520,7 +393,6 @@ func (s *Settings) checkNodes(p *problems) {
 	}
 }
 
-// checkPlacement checks where the management cluster's VMs and images go.
 func (s *Settings) checkPlacement(p *problems) {
 	for _, f := range [...]struct{ label, value string }{
 		{"VM disks", s.VMDatastore}, {"Talos image", s.ImageDatastore}, {"Cloud-init images", s.BootstrapDatastore},
@@ -540,7 +412,6 @@ func (s *Settings) checkPlacement(p *problems) {
 	}
 }
 
-// checkFamilies checks the address families and returns them, or nil when they are wrong.
 func (s *Settings) checkFamilies(p *problems) []string {
 	families := s.Families()
 	valid := len(families) <= maxFamilies && len(slices.Compact(slices.Sorted(slices.Values(families)))) == len(families) &&
@@ -553,7 +424,6 @@ func (s *Settings) checkFamilies(p *problems) []string {
 		if slices.Contains(families, f) {
 			continue
 		}
-		// A family the cluster lacks has no field on the page, so its own name says which is meant.
 		label, gateway := familyLabels(f, maxFamilies)
 		if len(s.addressesOf(f)) > 0 {
 			p.addf("%s: leave empty, the cluster has no %s", label, f)
@@ -565,8 +435,6 @@ func (s *Settings) checkFamilies(p *problems) []string {
 	return families
 }
 
-// familyLabels are the names of a family's node addresses and gateway on the setup page, which
-// shows that many families. With both shown, each names its family.
 func familyLabels(family string, shown int) (string, string) {
 	if shown > 1 {
 		return family + " node addresses", family + " gateway"
@@ -574,8 +442,6 @@ func familyLabels(family string, shown int) (string, string) {
 	return "Node addresses", "Gateway"
 }
 
-// checkFamilyAddresses checks the nodes' addresses of one family against its gateway and each other,
-// and returns what the API address is checked against.
 func (s *Settings) checkFamilyAddresses(p *problems, family string) familyNet {
 	label, gatewayLabel := familyLabels(family, len(s.Families()))
 	example := "192.0.2.11/24"
@@ -618,13 +484,10 @@ func (s *Settings) checkFamilyAddresses(p *problems, family string) familyNet {
 	return out
 }
 
-// changesAddresses tells whether a node's address was changed, or a node taken away. Nodes added
-// after the existing ones are fine.
 func changesAddresses(now, was []string) bool {
 	return len(now) < len(was) || !slices.Equal(now[:len(was)], was)
 }
 
-// checkAPIAddress checks the API address against the primary family's network.
 func (s *Settings) checkAPIAddress(p *problems, primary *familyNet) {
 	switch api, err := netip.ParseAddr(s.APIAddress); {
 	case err != nil || !inFamily(api, primary.family):
@@ -636,7 +499,6 @@ func (s *Settings) checkAPIAddress(p *problems, primary *familyNet) {
 	}
 }
 
-// checkServers checks the name servers and what clusters may use.
 func (s *Settings) checkServers(p *problems, families []string) {
 	if len(s.DNSServers) == 0 {
 		p.addf("DNS servers: at least one")
@@ -669,11 +531,8 @@ func (s *Settings) checkServers(p *problems, families []string) {
 	s.checkTimeServers(p)
 }
 
-// maxSearchDomains is what glibc's resolver reads, and what the clusters' network variable allows.
 const maxSearchDomains = 6
 
-// checkSearchDomains holds the domains to what the clusters' network variable accepts, so the
-// management cluster and the clusters made on it resolve short names alike.
 func (s *Settings) checkSearchDomains(p *problems) {
 	if len(s.SearchDomains) > maxSearchDomains {
 		p.addf("Search domains: at most %d", maxSearchDomains)
@@ -690,7 +549,6 @@ func (s *Settings) checkSearchDomains(p *problems) {
 	}
 }
 
-// timeServers are the servers the nodes use: those the settings name, else the host's.
 func (s *Settings) timeServers(host []string) []string {
 	if len(s.TimeServers) > 0 {
 		return s.TimeServers
@@ -698,8 +556,6 @@ func (s *Settings) timeServers(host []string) []string {
 	return host
 }
 
-// checkTimeServers checks that each time server is a host name or an address Talos can resolve and
-// reach, not a URL and not an address that leads back to the node itself.
 func (s *Settings) checkTimeServers(p *problems) {
 	seen := map[string]bool{}
 	for _, t := range s.TimeServers {
@@ -713,9 +569,6 @@ func (s *Settings) checkTimeServers(p *problems) {
 	}
 }
 
-// checkSubnets checks the ranges the administrator set: one per family in the families' order, each
-// a network without host bits, an IPv6 one of a length Kubernetes accepts, and none overlapping the
-// nodes' networks, the API address, the gateways or each other.
 func (s *Settings) checkSubnets(p *problems, families []string) {
 	sets := [...]rangeSet{
 		{"Pod ranges", s.PodSubnets, minIPv6PodBits, maxIPv6PodBits},
@@ -752,15 +605,12 @@ func (s *Settings) checkSubnets(p *problems, families []string) {
 	}
 }
 
-// rangeSet is the pod or the service ranges the administrator set, with the lengths an IPv6 range
-// of its kind may have.
 type rangeSet struct {
 	label            string
 	ranges           []string
 	minBits, maxBits int
 }
 
-// check adds what is wrong with the set's ranges and tells whether there was nothing.
 func (r *rangeSet) check(p *problems, families []string) bool {
 	if len(r.ranges) == 0 {
 		return true
@@ -817,9 +667,6 @@ func (s *Settings) checkNamespaces(p *problems) {
 	}
 }
 
-// ranges returns the pod and service ranges: those set, or the first candidates that overlap
-// neither the nodes' networks, the API address, the gateway nor each other. Talos drops a node
-// address inside them, which leaves the node unreachable.
 func (s *Settings) ranges() (subnets, error) {
 	reserved, err := s.reserved()
 	if err != nil {
@@ -859,8 +706,6 @@ func (s *Settings) ranges() (subnets, error) {
 	return subnets{pods: pods, services: services}, nil
 }
 
-// reserved are the networks and addresses a pod or service range must stay clear of: the nodes'
-// networks, the API address and the gateways. Talos drops a node address inside such a range.
 func (s *Settings) reserved() ([]place, error) {
 	var out []place
 	for _, family := range s.Families() {
@@ -886,7 +731,6 @@ func (s *Settings) reserved() ([]place, error) {
 	return out, nil
 }
 
-// lastAddr is an IPv4 prefix's last address, its broadcast address.
 func lastAddr(p netip.Prefix) netip.Addr {
 	b := p.Masked().Addr().As4()
 	hostBits := p.Addr().BitLen() - p.Bits()

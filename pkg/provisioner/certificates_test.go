@@ -135,9 +135,6 @@ func TestTraefikServesTheDefaultCertificate(t *testing.T) {
 	}
 }
 
-// RKE2's and k3s's Traefik take what follows the certificates from a Secret the cluster's
-// ClusterResourceSet keeps in the running cluster, the same values the Traefik Kubehenge installs
-// into kubeadm clusters gets, and empty while there is no default certificate.
 func TestRKE2AndK3sTraefikTakeTheDefaultCertificateFromTheRunningCluster(t *testing.T) {
 	t.Parallel()
 	traefikSecretValues := func(class string, certs Certificates) (map[string]any, bool) {
@@ -286,7 +283,6 @@ func TestIngressCASignsOnlyItsDomain(t *testing.T) {
 	}
 }
 
-// certWorkload stands in for a workload cluster. It holds what is applied to it and deleted from it.
 type certWorkload struct {
 	client.WithWatch
 
@@ -331,8 +327,7 @@ func newCertWorkload(t *testing.T, objs ...client.Object) *certWorkload {
 			if !w.installed {
 				return &meta.NoKindMatchError{GroupKind: o.GroupVersionKind().GroupKind()}
 			}
-			// As the API server and the client do: an apply carrying managedFields is refused, and
-			// the answer, which carries them, is written back into the object applied.
+			// The API server refuses an apply carrying managedFields.
 			if o.GetManagedFields() != nil {
 				return apierrors.NewBadRequest("metadata.managedFields must be nil")
 			}
@@ -402,7 +397,6 @@ func TestCertificatesFromTheClustersCA(t *testing.T) {
 		t.Error("no issuer")
 	}
 
-	// The same CA while the domain stays, a new one for a new domain.
 	before := string(ca.Data[corev1.TLSCertKey])
 	if _, err = r.ingressCA(ctx, c, "lab.example.org"); err != nil {
 		t.Fatal(err)
@@ -417,7 +411,6 @@ func TestCertificatesFromTheClustersCA(t *testing.T) {
 		t.Error("a new domain kept the old CA")
 	}
 
-	// Switched off: everything goes from the workload cluster, the CA stays beside the cluster.
 	if waiting, err = r.reconcileCertificates(ctx, c, &Certificates{}); err != nil || waiting {
 		t.Fatalf("switching off: waiting %v, %v", waiting, err)
 	}
@@ -481,7 +474,6 @@ func TestCertificatesCopyTheDNS01Credential(t *testing.T) {
 		}
 	}
 
-	// An issuer that gives no default certificate takes it out.
 	if _, err := r.reconcileCertificates(ctx, c, &Certificates{Enabled: true, Issuer: IssuerACMEHTTP01}); err != nil {
 		t.Fatal(err)
 	}
@@ -623,7 +615,6 @@ func TestCertificatesCopyTheBindingKeyAndLeaveTheIssuerOutWithoutIt(t *testing.T
 		ACME: ACME{ExternalAccountBinding: ExternalAccountBinding{KeyID: "kid-1"}},
 	}
 
-	// Without the credential the issuer is not made, and the cluster's waiting line names the Secret.
 	r, _ := newReconciler(t, &fakeCloud{}, c)
 	workload := newCertWorkload(t)
 	workload.installed = true
@@ -640,7 +631,6 @@ func TestCertificatesCopyTheBindingKeyAndLeaveTheIssuerOutWithoutIt(t *testing.T
 		t.Errorf("waits %+v, %v", waits, err)
 	}
 
-	// A credential of the wrong purpose is no credential.
 	wrong := stored.DeepCopy()
 	wrong.Labels[CredentialLabel] = dns01Purpose
 	r, _ = newReconciler(t, &fakeCloud{}, c, wrong)
@@ -649,7 +639,6 @@ func TestCertificatesCopyTheBindingKeyAndLeaveTheIssuerOutWithoutIt(t *testing.T
 		t.Errorf("a credential of another purpose: %v, %v", workload.applied, err)
 	}
 
-	// With it, the key is copied and the issuer points at the copy, never at the value.
 	r, _ = newReconciler(t, &fakeCloud{}, c, stored)
 	r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}}
 	if _, err = r.reconcileCertificates(ctx, c, &certs); err != nil {
@@ -671,7 +660,6 @@ func TestCertificatesCopyTheBindingKeyAndLeaveTheIssuerOutWithoutIt(t *testing.T
 		t.Errorf("issuer %v", issuer)
 	}
 
-	// Switching the binding off takes the copy out.
 	certs.ACME.ExternalAccountBinding = ExternalAccountBinding{}
 	if _, err := r.reconcileCertificates(ctx, c, &certs); err != nil || !slices.Contains(workload.deleted, "Secret/cert-manager/"+eabSecret) {
 		t.Errorf("the copy stays: deleted %v, %v", workload.deleted, err)
@@ -686,7 +674,6 @@ func TestExternalIssuerMakesNoIssuerAndEveryCertificateAsksIt(t *testing.T) {
 	workload := newCertWorkload(t)
 	workload.installed = true
 	r.Remotes = &Remotes{byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}}
-	// The cluster ran its own issuer before.
 	if _, err := r.reconcileCertificates(ctx, c, &Certificates{Enabled: true, Issuer: IssuerCA, Domain: "lab.example.org"}); err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +689,6 @@ func TestExternalIssuerMakesNoIssuerAndEveryCertificateAsksIt(t *testing.T) {
 		t.Errorf("default certificate asks %v", ref)
 	}
 
-	// The ingress certificates of the add-ons and the shim's default ask it too.
 	_, annotations := addonIngress(&external, "grafana", "grafana.example.org", "")
 	if annotations[issuerAnnotation] != "vault" {
 		t.Errorf("annotations %v", annotations)
@@ -780,8 +766,6 @@ func TestValidatorHoldsTheExternalIssuerToItsRules(t *testing.T) {
 	}
 }
 
-// The CA made once is marked on the Cluster, and a Secret that went or no longer parses after that
-// is neither made again nor forgotten: the cluster is held until it is restored.
 func TestIngressCAKeptOnceMade(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -796,7 +780,6 @@ func TestIngressCAKeptOnceMade(t *testing.T) {
 		if err := kube.Get(ctx, client.ObjectKeyFromObject(c), got); err != nil {
 			t.Fatal(err)
 		}
-		// A reconcile starts from the stored Cluster.
 		c = got
 		return got, meta.IsStatusConditionTrue(got.Status.Conditions, IngressCAGoneCondition)
 	}

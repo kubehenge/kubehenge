@@ -27,14 +27,11 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// bootFiles holds each VM's files, of those that run. A file it lacks is read as the guest agent
-// fails to open one, and every read fails with refused.
 type bootFiles struct {
 	files   map[int64]map[string]string
 	off     map[int64]bool
 	refused error
-	// long are files longer than any read.
-	long map[string]bool
+	long    map[string]bool
 }
 
 func (g *bootFiles) Running(_ context.Context, vmid int64) (bool, error) { return !g.off[vmid], nil }
@@ -53,7 +50,6 @@ func (g *bootFiles) ReadFile(_ context.Context, vmid int64, file string, limit i
 	return content, g.long[file], nil
 }
 
-// bootTalos is a Talos node whose services each log one line, and whose kernel messages cannot be read.
 type bootTalos struct{ address string }
 
 func (*bootTalos) Dmesg(context.Context) ([]string, error) {
@@ -156,7 +152,6 @@ func TestBootLogsAreReadThroughTheGuestAgent(t *testing.T) {
 	}
 }
 
-// Another cluster's machine is not read, though its name is asked for.
 func TestBootLogsOfAnotherClustersMachineAreNotRead(t *testing.T) {
 	t.Parallel()
 	c := cluster()
@@ -173,7 +168,6 @@ func TestBootLogsOfAnotherClustersMachineAreNotRead(t *testing.T) {
 	}
 }
 
-// readBootLog reads web-cp-a's boot log through files, or with none when files is nil.
 func readBootLog(t *testing.T, files GuestFiles) BootLog {
 	t.Helper()
 	c := cluster()
@@ -194,7 +188,6 @@ func TestBootLogsSwitchedOff(t *testing.T) {
 	}
 }
 
-// A token without VM.GuestAgent.FileRead is told apart from a node that lacks the files.
 func TestBootLogsWithoutTheFileReadPrivilege(t *testing.T) {
 	t.Parallel()
 	got := readBootLog(t, &bootFiles{refused: fmt.Errorf("VM 101: reading %s through the guest agent: %w", templates.CloudInitOutput, proxmox.ErrNotAuthorized)})
@@ -203,8 +196,6 @@ func TestBootLogsWithoutTheFileReadPrivilege(t *testing.T) {
 	}
 }
 
-// Each file that cannot be read says why beside the other, and an output longer than the read
-// says its lines are not the end.
 func TestBootLogsReadWhatTheNodeHas(t *testing.T) {
 	t.Parallel()
 	got := readBootLog(t, &bootFiles{
@@ -222,8 +213,6 @@ func TestBootLogsReadWhatTheNodeHas(t *testing.T) {
 	}
 }
 
-// The guest agent's file reads go to the node the VM is on, and the number Proxmox VE sends for a
-// file longer than the read counts as truncated.
 func TestProxmoxGuestFilesReadsThroughTheVMsNode(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +280,6 @@ func TestBootLogsOfTalosNodes(t *testing.T) {
 	if e := logs["web-w-1"].Error; e != "the machine has no address yet" {
 		t.Errorf("web-w-1: %q", e)
 	}
-	// A worker runs neither trustd nor etcd, whose logs it would only answer with an error.
 	if names := sectionNames(logs["web-w-2"]); names != "kernel messages,machined,apid,kubelet" {
 		t.Errorf("web-w-2's sections = %v", names)
 	}
@@ -363,7 +351,6 @@ func TestParseBootLogsKeepsTheEnd(t *testing.T) {
 
 func TestBootLogsHoldNoKeySplitOverLinesAndReads(t *testing.T) {
 	t.Parallel()
-	// Put together here so that no scanner takes a test value for a real one.
 	begin, end := "-----BEGIN "+"PRIVATE KEY-----", "-----END "+"PRIVATE KEY-----"
 	text := strings.Join([]string{"before:", begin, "MIIEplanted", "abc=", end, "after"}, "\n")
 	want := []string{"before:", "[private key left out]", "after"}

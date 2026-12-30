@@ -12,7 +12,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// silenceMatcher is one label match of an Alertmanager silence.
 type silenceMatcher struct {
 	Name    string `json:"name"`
 	Value   string `json:"value"`
@@ -20,7 +19,6 @@ type silenceMatcher struct {
 	IsEqual bool   `json:"isEqual"`
 }
 
-// alertmanagerSilence is a silence as Alertmanager's API v2 has it.
 type alertmanagerSilence struct {
 	ID        string           `json:"id,omitempty"`
 	Matchers  []silenceMatcher `json:"matchers"`
@@ -37,22 +35,16 @@ type silenceStatus struct {
 	State string `json:"state,omitempty"`
 }
 
-// silenceNodeLabel is the label of an alert that names its node.
 const silenceNodeLabel = "node"
 
-// silenceExpired is the state of a silence that has ended.
 const silenceExpired = "expired"
 
-// AlertmanagerAPI is the part of a workload cluster's Alertmanager that silences use.
 type AlertmanagerAPI interface {
 	silences(ctx context.Context) ([]alertmanagerSilence, error)
-	// set makes the silence, or changes the one s.ID names, and returns its ID.
 	set(ctx context.Context, s *alertmanagerSilence) (string, error)
 	expire(ctx context.Context, id string) error
 }
 
-// proxyAlertmanager reaches Alertmanager through the workload cluster's API server, as the
-// interface reads its alerts.
 type proxyAlertmanager struct {
 	kube kubernetes.Interface
 }
@@ -99,8 +91,6 @@ func (p *proxyAlertmanager) expire(ctx context.Context, id string) error {
 	return nil
 }
 
-// Alertmanager reaches the cluster's Alertmanager, and found is false until the cluster's API server
-// can be reached.
 func (rs *Remotes) Alertmanager(ctx context.Context, cluster *clusterv1.Cluster) (AlertmanagerAPI, bool, error) { //nolint:ireturn // tests stand in for it
 	r, found, err := rs.get(ctx, cluster)
 	if err != nil || !found {

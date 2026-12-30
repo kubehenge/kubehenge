@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// applied makes a management cluster that a removal may start on.
 func appliedForRemoval(t *testing.T) *Appliance {
 	t.Helper()
 	a, ready := newAppliance(t)
@@ -23,8 +22,6 @@ func appliedForRemoval(t *testing.T) *Appliance {
 	return a
 }
 
-// A removal cut off after its destroy ended finds a state with no outputs, and clears what is left
-// rather than blaming the passphrase.
 func TestRemovalCutAfterTheDestroyClearsWhatIsLeft(t *testing.T) {
 	t.Parallel()
 	a := appliedForRemoval(t)
@@ -48,11 +45,9 @@ func TestRemovalCutAfterTheDestroyClearsWhatIsLeft(t *testing.T) {
 	}
 }
 
-// The state is the last thing a removal clears, so that a removal cut off while clearing runs again.
 func TestRemovalClearsTheStateLast(t *testing.T) {
 	t.Parallel()
 	a := appliedForRemoval(t)
-	// A file that cannot be removed stands for a cut at that step.
 	stuck := a.etcdStartsPath()
 	if err := os.MkdirAll(filepath.Join(stuck, "held"), 0o700); err != nil {
 		t.Fatal(err)
@@ -71,8 +66,6 @@ func TestRemovalClearsTheStateLast(t *testing.T) {
 	}
 }
 
-// A removal that failed after it began keeps an apply from making a second backup volume, until the
-// removal is run again and ends.
 func TestApplyWaitsForAnUnfinishedRemoval(t *testing.T) {
 	t.Parallel()
 	a := appliedForRemoval(t)

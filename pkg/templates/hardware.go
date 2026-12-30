@@ -6,40 +6,25 @@ import (
 	"strings"
 )
 
-// Hardware is what a template's VM options say about its clones' machine: they keep the CPU type and
-// the template disk's options.
 type Hardware struct {
-	// CPUType is the QEMU CPU type.
-	CPUType string
-	// SSD presents the disk as an SSD, so that the guest does not treat it as a spinning one.
-	SSD bool
-	// Discard passes the guest's trims on to the storage, which gives back thin-provisioned space.
-	Discard bool
-	// IOThread serves the disk from a thread of its own, on a controller that has one per disk.
+	CPUType  string
+	SSD      bool
+	Discard  bool
 	IOThread bool
-	// NUMA gives the guest a NUMA topology that follows its sockets.
-	NUMA bool
+	NUMA     bool
 }
 
-// HardwareChoice is what a build is asked for. A zero field means the newest build's of the line,
-// and the default for a line without one.
 type HardwareChoice struct {
 	CPUType                      string
 	SSD, Discard, IOThread, NUMA *bool
 }
 
-// DefaultHardware is the hardware of a line's first build unless it is asked for another. The CPU
-// type is the node OS's own (see Builder.CPUType).
 func DefaultHardware(cpuType string) Hardware {
 	return Hardware{CPUType: cpuType, SSD: true, Discard: true}
 }
 
-// NUMAMinCores is the fewest cores a machine of a NUMA template has: with one there is nothing to
-// spread across nodes.
 const NUMAMinCores = 2
 
-// The words of the options in a template's notes, where its hardware is recorded. It describes a
-// template and is no part of its line, which is the same whatever hardware a build was made with.
 const (
 	ssdWord      = "ssd"
 	discardWord  = "discard"
@@ -52,8 +37,6 @@ type hardwareOption struct {
 	on   bool
 }
 
-// String is the hardware as one word for a listing and the notes: the CPU type, then the options
-// that are on, separated by commas.
 func (h Hardware) String() string {
 	parts := []string{}
 	if h.CPUType != "" {
@@ -67,8 +50,6 @@ func (h Hardware) String() string {
 	return strings.Join(parts, ",")
 }
 
-// parseHardware reads the hardware back from String's word. A part that names no option is the
-// CPU type, whose case the notes keep.
 func parseHardware(s string) Hardware {
 	var h Hardware
 	for part := range strings.SplitSeq(s, ",") {
@@ -88,7 +69,6 @@ func parseHardware(s string) Hardware {
 	return h
 }
 
-// Describe lists the hardware as a person reads it: the CPU type, then the options that are on.
 func (h Hardware) Describe() string {
 	parts := []string{}
 	if h.CPUType != "" {
@@ -109,7 +89,6 @@ func (h Hardware) options() []hardwareOption {
 	return []hardwareOption{{ssdWord, h.SSD}, {discardWord, h.Discard}, {ioThreadWord, h.IOThread}, {numaWord, h.NUMA}}
 }
 
-// diskOptions are the options of the template's disks, each led by a comma.
 func (h Hardware) diskOptions() string {
 	var s string
 	if h.Discard {
@@ -124,7 +103,6 @@ func (h Hardware) diskOptions() string {
 	return s
 }
 
-// controller is the disk controller. An IO thread per disk needs the single-disk controller.
 func (h Hardware) controller() string {
 	if h.IOThread {
 		return "virtio-scsi-single"
@@ -132,7 +110,6 @@ func (h Hardware) controller() string {
 	return "virtio-scsi-pci"
 }
 
-// The x86-64 microarchitecture levels a CPU model needs of the host.
 const (
 	level1 = iota + 1
 	level2
@@ -140,8 +117,6 @@ const (
 	level4
 )
 
-// cpuModels are the x86 CPU types Proxmox VE offers, each with the x86-64 microarchitecture level
-// its CPU model needs of the host.
 var cpuModels = map[string]int{
 	"x86-64-v2": level2, "x86-64-v2-AES": level2, "x86-64-v3": level3, "x86-64-v4": level4,
 	"host": level1, "max": level1, "kvm32": level1, "kvm64": level1, "qemu32": level1, "qemu64": level1,
@@ -155,15 +130,10 @@ var cpuModels = map[string]int{
 	"EPYC": level3, "EPYC-Rome": level3, "EPYC-Milan": level3, "EPYC-Genoa": level4, "EPYC-Turin": level4,
 }
 
-// cpuModelSuffix is what Proxmox VE appends to a model for a mitigation or a revision.
 var cpuModelSuffix = regexp.MustCompile(`(?i)(-ibrs|-ibpb|-notsx|-v\d+)+$`)
 
-// customCPUType is a CPU model an administrator defined in Proxmox VE, which Kubehenge takes in lower
-// case.
 var customCPUType = regexp.MustCompile(`^custom-[a-z0-9][a-z0-9_.-]*$`)
 
-// baseCPUModel is the model of a CPU type without a mitigation or revision suffix, and whether
-// Proxmox VE offers it. The comparison ignores case, since tags are lower case.
 func baseCPUModel(cpuType string) (string, bool) {
 	for model := range cpuModels {
 		if strings.EqualFold(model, cpuType) {
@@ -179,7 +149,6 @@ func baseCPUModel(cpuType string) (string, bool) {
 	return "", false
 }
 
-// canonicalCPUType is a CPU type as Proxmox VE spells it, from its lower case spelling.
 func canonicalCPUType(lower string) string {
 	for model := range cpuModels {
 		if strings.EqualFold(model, lower) {
@@ -194,27 +163,21 @@ func canonicalCPUType(lower string) string {
 	return base + canonicalSuffix(suffix)
 }
 
-// canonicalSuffix restores the case of a mitigation suffix.
 func canonicalSuffix(lower string) string {
 	r := strings.NewReplacer("-ibrs", "-IBRS", "-ibpb", "-IBPB", "-notsx", "-noTSX")
 	return r.Replace(lower)
 }
 
-// ValidateCPUType refuses a CPU type Proxmox VE does not know. An empty one is the builder's to
-// choose.
 func ValidateCPUType(cpuType string) error {
 	if cpuType == "" || customCPUType.MatchString(cpuType) {
 		return nil
 	}
-	// Proxmox VE compares model names case-sensitively.
 	if _, ok := baseCPUModel(cpuType); ok && canonicalCPUType(strings.ToLower(cpuType)) == cpuType {
 		return nil
 	}
 	return fmt.Errorf("the CPU type %q is not one Proxmox VE offers. Use host, an x86-64-v2-AES style level, a model such as Haswell, or custom- and a lower case name", cpuType)
 }
 
-// CPUTypeLevel is the x86-64 microarchitecture level a CPU type needs of the Proxmox VE node its VMs
-// run on. A custom model and host ask for none, since they name no level.
 func CPUTypeLevel(cpuType string) int {
 	if base, ok := baseCPUModel(cpuType); ok {
 		return cpuModels[base]

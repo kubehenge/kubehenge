@@ -27,14 +27,11 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// templatePool is a Proxmox VE whose template pool holds templates, on node pve1: what listing
-// them and deleting one reads and does.
 type templatePool struct {
-	t    *testing.T
-	mu   sync.Mutex
-	vms  map[int]map[string]any
-	gone []int
-	// refuse names a VM whose deletion Proxmox VE refuses.
+	t      *testing.T
+	mu     sync.Mutex
+	vms    map[int]map[string]any
+	gone   []int
 	refuse int
 }
 
@@ -92,7 +89,6 @@ func (p *templatePool) deleted() []int {
 	return slices.Clone(p.gone)
 }
 
-// start serves the pool over HTTPS and returns the connection to it, its CA trusted.
 func (p *templatePool) start(t *testing.T) *pve.Config {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(p.serve))
@@ -104,7 +100,6 @@ func (p *templatePool) start(t *testing.T) *pve.Config {
 	return &pve.Config{URL: srv.URL, CAFile: caFile, Token: testToken}
 }
 
-// lineBuilds puts builds of a line made at times into the pool, from VM ID first on, and returns them.
 func (p *templatePool) lineBuilds(t *testing.T, line *templates.Template, first int, times ...time.Time) []templates.Template {
 	t.Helper()
 	out := make([]templates.Template, 0, len(times))
@@ -199,7 +194,6 @@ func TestDeleteTemplateStopsAtTheFirstBuildProxmoxVERefuses(t *testing.T) {
 	b := connected(t, conn)
 	cmd, _ := command(t.Context())
 	nobody := deleteChecks{users: func([]*proxmox.ClusterResource) (map[string][]string, error) { return map[string][]string{}, nil }}
-	// Builds go newest first.
 	n, err := deleteTemplate(cmd, b, &line, "", nobody)
 	if err == nil || !strings.Contains(err.Error(), "deleting "+line.LineName) || n != 1 || !slices.Equal(p.deleted(), []int{102}) {
 		t.Errorf("deleted %d %v, %v; want 102 deleted and 101's refusal", n, p.deleted(), err)
@@ -246,7 +240,6 @@ func TestReportDeletedSaysWhenItCannotWrite(t *testing.T) {
 func TestTheTemplateCommandsListAndDeleteInThePool(t *testing.T) {
 	t.Parallel()
 	talos := plan(t, templates.Talos)
-	// The hardware the build recorded in the notes is listed after the tags.
 	notes := templates.Notes("Kubehenge template", templates.Hardware{CPUType: "host", SSD: true}, nil)
 	p := &templatePool{t: t, vms: map[int]map[string]any{301: {"name": talos.Name, "tags": strings.Join(talos.Tags, ";"), "description": notes}}}
 	conn := p.start(t)
@@ -300,7 +293,6 @@ func TestConnectNeedsATokenAndAnAPI(t *testing.T) {
 	}
 }
 
-// clearProxyEnvironment leaves a test only the proxy and authorities it sets itself.
 func clearProxyEnvironment(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", templates.CAFileEnv} {
@@ -308,8 +300,6 @@ func clearProxyEnvironment(t *testing.T) {
 	}
 }
 
-// TestBuilderFlagsConnectKeepsTheProxy: template create builds behind the proxy its environment
-// names, so the bake's guest downloads through it too, not only the keys the command fetches.
 func TestBuilderFlagsConnectKeepsTheProxy(t *testing.T) {
 	clearProxyEnvironment(t)
 	t.Setenv("HTTPS_PROXY", "http://proxy.example.test:3128")
@@ -324,8 +314,6 @@ func TestBuilderFlagsConnectKeepsTheProxy(t *testing.T) {
 	}
 }
 
-// TestConnectTrustsTheProxyAuthorities: behind a proxy that inspects TLS, the repository keys and
-// image checksums come signed by its authority, which the file KUBEHENGE_PROXY_CA_FILE names holds.
 func TestConnectTrustsTheProxyAuthorities(t *testing.T) {
 	clearProxyEnvironment(t)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("key")) }))
@@ -466,7 +454,6 @@ func TestTemplateCommandsTakeTheTokenFromAFile(t *testing.T) {
 	}
 }
 
-// A build that does not exist is an error naming it, so that a script does not read it as a delete.
 func TestTemplateDeleteOfAnUnknownBuildFails(t *testing.T) {
 	t.Parallel()
 	tmpl := &templates.Template{LineName: "kubehenge-rke2-almalinux-10", Tags: []string{"kubehenge", "rke2-almalinux-10"}}

@@ -99,7 +99,6 @@ func TestRetryingTriesOnlyTransientFailures(t *testing.T) {
 		go func() {
 			done <- Retrying(ctx, 4, time.Hour, func() error { runs++; return Transient(cause) })
 		}()
-		// The first try has failed and the hour's wait has begun once its context is cancelled here.
 		time.Sleep(50 * time.Millisecond)
 		cancel()
 		select {
@@ -129,7 +128,6 @@ func TestRetryingTriesOnlyTransientFailures(t *testing.T) {
 		if len(stamps) != 3 {
 			t.Fatalf("%d tries, want 3", len(stamps))
 		}
-		// Each gap from both sides, with room for a busy machine: 100 ms, then 200 ms, never 400 ms.
 		first, second := stamps[1].Sub(stamps[0]), stamps[2].Sub(stamps[1])
 		if first < 100*time.Millisecond || first > 250*time.Millisecond || second < 200*time.Millisecond || second > 350*time.Millisecond {
 			t.Errorf("waits %v and %v, want about 100ms and 200ms", first, second)
@@ -137,7 +135,6 @@ func TestRetryingTriesOnlyTransientFailures(t *testing.T) {
 	})
 }
 
-// A run cut off while waiting stops at once.
 func TestRetryStopsWithItsContext(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())

@@ -20,13 +20,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/diagnose"
 )
 
-// diagnoseTimeout bounds the reading of a bundle, the providers' logs being the most of it.
 const diagnoseTimeout = 5 * time.Minute
 
-// defaultUpdateSpool is where the appliance updater keeps its requests and status.json.
 const defaultUpdateSpool = "/var/lib/kubehenge-update"
 
-// bundleMode keeps a bundle to its writer: its logs may hold what the redaction misses.
 const bundleMode = 0o600
 
 func newClientset(cfg *rest.Config) (kubernetes.Interface, error) { //nolint:ireturn // the bundle takes client-go's interface, which its tests fill with client-go's fake
@@ -89,7 +86,6 @@ report of the problem. Kubehenge sends nothing itself.`,
 	return cmd
 }
 
-// writeBundle saves the interface's bundle to a new file, which goes again when the copy fails.
 func writeBundle(cmd *cobra.Command, o *clusterOptions, path, output string) error {
 	res, err := o.open(cmd.Context(), http.MethodGet, path, nil)
 	if err != nil {
@@ -118,7 +114,6 @@ func writeBundle(cmd *cobra.Command, o *clusterOptions, path, output string) err
 	return nil
 }
 
-// diagnoseManagement writes the management cluster's bundle, from the interface or directly.
 func diagnoseManagement(cmd *cobra.Command, o *clusterOptions, kubeconfig, classNamespace, output string) error {
 	if kubeconfig == "" {
 		return writeBundle(cmd, o, "/api/setup/management-bundle", output)
@@ -145,7 +140,6 @@ func diagnoseManagement(cmd *cobra.Command, o *clusterOptions, kubeconfig, class
 	return nil
 }
 
-// diagnoseDirect writes the bundle from the management cluster itself, as the interface does.
 func diagnoseDirect(cmd *cobra.Command, kubeconfig, classNamespace, namespace, name, output string) error {
 	if namespace == "" {
 		return errors.New("--kubeconfig needs the cluster's namespace: add -n NAMESPACE")
@@ -171,7 +165,6 @@ func diagnoseDirect(cmd *cobra.Command, kubeconfig, classNamespace, namespace, n
 	return nil
 }
 
-// writeDirect writes a bundle to a new file, which goes again when the bundle fails.
 func writeDirect(ctx context.Context, cfg *rest.Config, classNamespace, output string, write func(context.Context, io.Writer, *diagnose.Source) error) error {
 	kube, err := managementKube(cfg)
 	if err != nil {

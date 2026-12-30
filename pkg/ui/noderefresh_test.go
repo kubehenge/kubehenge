@@ -130,7 +130,6 @@ func TestClusterCreatorsHaveMissingTemplatesBuiltWhenAllowed(t *testing.T) {
 		if got := requested(t, h); len(got) != 3 || got["k3s-rocky-10"].By != "dev@pve" || got["talos-v1.14.3"].By != "dev@pve" {
 			t.Errorf("requests %v", got)
 		}
-		// Seeing a cluster is not creating one.
 		v2 := h.browser()
 		v2.signIn("viewer@pve")
 		expect(t, v2.do("POST", "/api/template-builds", `{"distribution":"k3s"}`), http.StatusForbidden)
@@ -215,13 +214,10 @@ func TestClusterShowsItsNodeImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := got.NodeImage
-	// The harness's clock is Tuesday the 13th. The build of the 12th is offered on the 13th, and
-	// the window next opens on Saturday the 17th.
 	if n == nil || !n.Refreshes || len(n.Builds) != 1 || n.Builds[0].Build != "build-202610080000" || n.Builds[0].Template != "kubehenge-rke2-almalinux-10" ||
 		n.Next == nil || n.Next.Build != "build-202610120000" || !n.Next.Due.Equal(time.Date(2026, 10, 17, 2, 0, 0, 0, time.UTC)) || n.Last == "" {
 		t.Fatalf("node image = %s", rec.Body)
 	}
-	// Once the upgrader holds the cluster, its decision is what the page shows.
 	held := &clusterv1.Cluster{}
 	if err = h.kube.Get(context.Background(), client.ObjectKeyFromObject(c), held); err != nil {
 		t.Fatal(err)

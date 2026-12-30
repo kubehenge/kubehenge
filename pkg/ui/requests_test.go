@@ -52,7 +52,6 @@ type asking struct {
 	admin   *browser
 }
 
-// newAsking is a cluster, an assistant of the administrator's and the administrator signed in.
 func newAsking(t *testing.T, state assist.State, actions ...string) *asking {
 	t.Helper()
 	h, key := previewHarness(t, nil)
@@ -93,7 +92,6 @@ func (a *asking) restart(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.SetClock(a.server.now)
-	// A sign-in's sweep may still read the grants.
 	a.server.finishing.Wait()
 	a.server.grants = store
 }
@@ -102,7 +100,6 @@ func (a *asking) args() *assist.Args {
 	return &assist.Args{Namespace: a.key.Namespace, Cluster: a.key.Name}
 }
 
-// silence asks for the cluster's alerts to be silenced for an hour.
 func (a *asking) silence(t *testing.T) assist.Request {
 	t.Helper()
 	args := a.args()
@@ -210,7 +207,6 @@ func TestFiftyApprovalsRunAChangeOnce(t *testing.T) {
 	}
 }
 
-// revise writes the cluster, which has a generation as on a real API server.
 func (a *asking) revise(t *testing.T, change func(*clusterv1.Cluster)) {
 	t.Helper()
 	c := a.cluster(t)

@@ -4,14 +4,12 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// Machine is the value of a machine variable.
 type Machine struct {
 	Cores     int `json:"cores"`
 	MemoryMiB int `json:"memoryMiB"`
 	DiskGiB   int `json:"diskGiB"`
 }
 
-// A class that names no default machine starts from these.
 const (
 	plainCores     = 2
 	plainMemoryMiB = 4096
@@ -20,8 +18,6 @@ const (
 
 const mebibytesPerGiB = 1024
 
-// ProposedMachines are the class's default control-plane and worker machines, raised to what the
-// cluster needs without workers and for its add-ons.
 func ProposedMachines(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) (Machine, Machine, error) {
 	controlPlane, err := defaultMachine(class, "controlPlaneMachine")
 	if err != nil {
@@ -47,7 +43,6 @@ func ProposedMachines(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass)
 	return controlPlane, worker, nil
 }
 
-// MachineOf is the size of the machines a variable sets, with the class's where the cluster sets none.
 func MachineOf(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, variable string, overrides ...clusterv1.ClusterVariable) (Machine, error) {
 	set, err := nodeShape(cluster, class, variable, overrides)
 	if err != nil {
@@ -74,7 +69,6 @@ func defaultMachine(class *clusterv1.ClusterClass, name string) (Machine, error)
 	return m, nil
 }
 
-// raiseForAddons raises the machines that carry the add-on pods to the room they need of r.
 func raiseForAddons(r *addonResource, cluster *clusterv1.Cluster, class *clusterv1.ClusterClass, workers int, controlPlane, worker *Machine) error {
 	room, err := addonRoomOf(r, cluster, class)
 	if err != nil || room.Need == 0 {
@@ -131,13 +125,10 @@ type defaultEtcdSnapshots struct {
 	Keep     int    `json:"keep"`
 }
 
-// DefaultBackups is the backups variable a new cluster starts with.
 func DefaultBackups(target, zone string, shared bool) any {
 	return defaultBackups{true, target, defaultBackupSchedule, zone, defaultBackupRetention, backupVolumesAll, shared}
 }
 
-// DefaultEtcdSnapshots is the etcdSnapshots variable a new cluster starts with. No target is the
-// backup volume.
 func DefaultEtcdSnapshots(target, zone string) any {
 	return defaultEtcdSnapshots{true, target, defaultEtcdSnapshotSchedule, zone, defaultEtcdSnapshotKeep}
 }

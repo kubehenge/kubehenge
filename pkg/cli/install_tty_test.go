@@ -11,8 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/installer"
 )
 
-// runInstall runs `kubehenge install` with the machine's terminals and files stood in for, and
-// returns what the installer read its answers from and whether it could ask.
 func runInstall(t *testing.T, stdinTerminal, stdoutTerminal bool, open func(name string) (io.ReadCloser, error)) (string, bool) {
 	t.Helper()
 	savedTerminal, savedOpen, savedExecute := isTerminal, openFile, executeInstall
@@ -41,7 +39,6 @@ func runInstall(t *testing.T, stdinTerminal, stdoutTerminal bool, open func(name
 	return answers, asked
 }
 
-// With install.sh piped into sh, standard input is the pipe and the questions go to /dev/tty.
 func TestInstallCommandAsksOnTheControllingTerminal(t *testing.T) { //nolint:paralleltest // stands in for the machine's terminals
 	var opened []string
 	open := func(name string) (io.ReadCloser, error) {

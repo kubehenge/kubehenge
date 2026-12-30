@@ -14,16 +14,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// MemberName is the name the module gives the VM of management member i.
 func MemberName(i int) string { return moduleName + "-cp-" + strconv.Itoa(i) }
 
-// memberIndex is the number a management VM's or node's name ends in.
 var memberIndex = regexp.MustCompile(`^` + moduleName + `-cp-(\d+)$`)
 
-// nodeOf is the node the settings give member i: the nodes are taken in turn.
 func (s *Settings) nodeOf(i int) string { return s.Nodes[i%len(s.Nodes)] }
 
-// nodeMove is a member whose VM runs on from and which the settings put on to.
 type nodeMove struct {
 	member   int
 	from, to string
@@ -42,8 +38,6 @@ func (s *Settings) nodeMoves(placed []string) []nodeMove {
 	return moves
 }
 
-// keepsPlaced lets one member move per apply, never the first, whose host holds the backup volume,
-// and only from a shared node to an empty one.
 func (s *Settings) keepsPlaced(placed []string, p *problems) {
 	moves := s.nodeMoves(placed)
 	if len(moves) == 0 {
@@ -75,11 +69,8 @@ func countNode(nodes []string, node string) int {
 	return n
 }
 
-// Moves tells whether the settings move a member that has a live node, for the rights a move needs.
 func (s *Settings) Moves(placed []string) bool { return len(s.nodeMoves(placed)) > 0 }
 
-// VMNodes is each member's VM's node, empty without a VM. Of two VMs with a member's name, such as
-// a stale one on a removed node, the one on a node of clusterNodes wins.
 func VMNodes(vms []pve.Member, clusterNodes []string, count int) []string {
 	live := func(node string) bool { return len(clusterNodes) == 0 || slices.Contains(clusterNodes, node) }
 	nodes := make([]string, count)
@@ -95,8 +86,6 @@ func VMNodes(vms []pve.Member, clusterNodes []string, count int) []string {
 	return nodes
 }
 
-// Placement is VMNodes without the removed nodes. A host outside a cluster lists no nodes, which
-// proves none removed.
 func Placement(vms []pve.Member, clusterNodes []string, count int) []string {
 	placed := VMNodes(vms, clusterNodes, count)
 	if len(clusterNodes) > 0 {
@@ -109,7 +98,6 @@ func Placement(vms []pve.Member, clusterNodes []string, count int) []string {
 	return placed
 }
 
-// NodeChangeNotes warns of the members the settings make again or move.
 func (s *Settings) NodeChangeNotes(was *Settings, placed []string) []string {
 	if was == nil || len(s.Nodes) == 0 || slices.Equal(s.Nodes, was.Nodes) {
 		return nil
@@ -140,7 +128,6 @@ func (s *Settings) NodeChangeNotes(was *Settings, placed []string) []string {
 	return notes
 }
 
-// NodeChangeEtcd are the reasons etcd rules out the change of nodes now. set is read fresh.
 func (s *Settings) NodeChangeEtcd(was *Settings, placed []string, set provisioner.EtcdSet) []string {
 	if was == nil || len(s.Nodes) == 0 || slices.Equal(s.Nodes, was.Nodes) {
 		return nil
@@ -174,7 +161,6 @@ func (s *Settings) NodeChangeEtcd(was *Settings, placed []string, set provisione
 	return errs
 }
 
-// healthyMembers is the health of each member of the set, by its number.
 func healthyMembers(set provisioner.EtcdSet) map[int]bool {
 	healthy := map[int]bool{}
 	for _, m := range set.Members {
@@ -186,7 +172,6 @@ func healthyMembers(set provisioner.EtcdSet) map[int]bool {
 	return healthy
 }
 
-// unhealthyLive is the first member that has a node and is not healthy, or -1.
 func unhealthyLive(placed []string, healthy map[int]bool) int {
 	for i, node := range placed {
 		if node != "" && !healthy[i] {
@@ -196,7 +181,6 @@ func unhealthyLive(placed []string, healthy map[int]bool) int {
 	return -1
 }
 
-// gainedVMs counts the VMs each node takes on in a change of nodes: those made again and those moved.
 func (s *Settings) gainedVMs(placed []string) map[string]int {
 	gained := map[string]int{}
 	if len(s.Nodes) == 0 {
@@ -210,7 +194,6 @@ func (s *Settings) gainedVMs(placed []string) map[string]int {
 	return gained
 }
 
-// NodeReads is what a change of the management nodes reads of Proxmox VE as the ticket's user.
 type NodeReads interface {
 	ClusterMembers(ctx context.Context, t *pve.Ticket) ([]string, error)
 	PoolMembers(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
@@ -220,18 +203,14 @@ type NodeReads interface {
 	Privileges(ctx context.Context, t *pve.Ticket, path string) (pve.Privileges, error)
 }
 
-// MigratePrivilege is what Proxmox VE asks of whoever migrates a VM, on the management pool.
 const MigratePrivilege = "VM.Migrate"
 
-// NodeRefusalError is a refusal of the settings' nodes, as opposed to a failed read.
 type NodeRefusalError struct{ error }
 
-// NodeLister is what OfflineHost reads of Proxmox VE.
 type NodeLister interface {
 	Nodes(ctx context.Context, t *pve.Ticket) ([]pve.Node, error)
 }
 
-// OfflineHost refuses to replace a member whose node may return or cannot be proven gone.
 func OfflineHost(ctx context.Context, r NodeLister, t *pve.Ticket, s *Settings, vms []pve.Member, members []string, unreadable bool) error {
 	if len(s.Nodes) == 0 {
 		return nil
@@ -259,14 +238,10 @@ func OfflineHost(ctx context.Context, r NodeLister, t *pve.Ticket, s *Settings, 
 	return nil
 }
 
-// EtcdUnread is what a change of nodes that needs etcd's health says while the interface has no
-// client of the management cluster.
 const EtcdUnread = "etcd cannot be read yet. Try again once the interface is connected to the management cluster"
 
-// vmResource is the type of the resources that make a VM.
 const vmResource = "proxmox_virtual_environment_vm"
 
-// stateResource is a resource of OpenTofu's state, as `tofu state pull` prints it.
 type stateResource struct {
 	Module    string          `json:"module"`
 	Mode      string          `json:"mode"`
@@ -276,10 +251,9 @@ type stateResource struct {
 }
 
 type stateAttributes struct {
-	NodeName string `json:"node_name"`
-	VMID     int    `json:"vm_id"`
-	Name     string `json:"name"`
-	// Image and KubernetesVersion are a talos_machine's and the talos_cluster's.
+	NodeName          string `json:"node_name"`
+	VMID              int    `json:"vm_id"`
+	Name              string `json:"name"`
 	Image             string `json:"image"`
 	KubernetesVersion string `json:"kubernetes_version"`
 }
@@ -289,15 +263,12 @@ type stateInstance struct {
 	Attributes stateAttributes `json:"attributes"`
 }
 
-// goneEntry is what the state holds on a node that left the Proxmox VE cluster.
 type goneEntry struct {
 	address, node string
 	vmID          int
-	// name is a VM's own name.
-	name string
+	name          string
 }
 
-// address is how OpenTofu names the instance.
 func (r *stateResource) address(index any) string {
 	a := r.Type + "." + r.Name
 	if r.Module != "" {
@@ -312,14 +283,11 @@ func (r *stateResource) address(index any) string {
 	return a
 }
 
-// foundNodes is what a run found of the management nodes before it saved anything.
 type foundNodes struct {
 	members, placed []string
 	vms             []pve.Member
 }
 
-// checkNodes refuses a change of nodes before the settings are saved, since the next run would skip
-// these checks. Recreation and recovery pass no was: they need no quorum.
 func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, was *Settings) (*foundNodes, error) {
 	if a.Reads == nil {
 		return &foundNodes{}, nil
@@ -333,7 +301,6 @@ func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, wa
 	if err != nil {
 		return nil, fmt.Errorf("reading the management VMs: %w", err)
 	}
-	// The members the running cluster has are the saved count, which the request counted too.
 	known := s.NodeCount()
 	if was != nil {
 		known = was.NodeCount()
@@ -356,7 +323,6 @@ func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, wa
 	return &foundNodes{members: members, placed: placed, vms: vms}, nil
 }
 
-// recheckEtcd reads etcd again before anything is removed, as it may have changed since the request.
 func (a *Appliance) recheckEtcd(ctx context.Context, j *Job, s, was *Settings, placed []string) error {
 	if a.ManagementEtcd == nil || was == nil || slices.Equal(s.Nodes, was.Nodes) {
 		return nil
@@ -436,8 +402,6 @@ func (a *Appliance) forgetGone(ctx context.Context, j *Job, env []string, c *fou
 	return a.tofu(ctx, j, env, plainLine, args...)
 }
 
-// recheckGone repeats etcd's check before a member is forgotten. A run cut off after it saved its
-// nodes left no change of them for checkNodes to find.
 func (a *Appliance) recheckGone(ctx context.Context, placed []string, gone []goneEntry) error {
 	lost := map[int]goneEntry{}
 	for _, g := range gone {
@@ -473,7 +437,6 @@ func (a *Appliance) recheckGone(ctx context.Context, placed []string, gone []gon
 	return nil
 }
 
-// goneEntries lists what the pulled state holds on nodes that are not members.
 func goneEntries(pulled []byte, members []string, vms []pve.Member) ([]goneEntry, error) {
 	var state struct {
 		Resources []stateResource `json:"resources"`
@@ -502,13 +465,10 @@ func goneEntries(pulled []byte, members []string, vms []pve.Member) ([]goneEntry
 	return gone, nil
 }
 
-// foreignDisk tells whether a disk of VM id is a volume's, as the CSI plugin names its disks, and
-// not the VM's own.
 func foreignDisk(volume string, id int) bool {
 	return !strings.Contains(volume, fmt.Sprintf("vm-%d-disk-", id)) && !strings.Contains(volume, fmt.Sprintf("vm-%d-cloudinit", id))
 }
 
-// checkMover keeps a local volume disk where it is: a migration would take it out of its zone.
 func (a *Appliance) checkMover(ctx context.Context, j *Job, t *pve.Ticket, s *Settings, vms []pve.Member, placed []string) error {
 	moves := s.nodeMoves(placed)
 	if len(moves) != 1 {

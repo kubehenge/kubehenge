@@ -11,12 +11,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// MaxTimeServers is how many time servers a cluster's nodes are given. chrony and Talos use a few,
-// and more only lengthen the wait on a blocked network.
 const MaxTimeServers = 8
 
-// TimeServerProblem says what is wrong with a time server, or "" when the nodes can use it: a DNS
-// name or an IP address, never a URL and never an address that leads back to the node itself.
 func TimeServerProblem(server string) string {
 	ip, err := netip.ParseAddr(server)
 	switch {
@@ -28,8 +24,6 @@ func TimeServerProblem(server string) string {
 	return ""
 }
 
-// ValidHostName tells whether s is a DNS name: dot-separated labels of letters, digits and hyphens,
-// none starting or ending with a hyphen, at most 253 characters.
 func ValidHostName(s string) bool {
 	const longestName, longestLabel = 253, 63
 	s = strings.TrimSuffix(s, ".")
@@ -49,8 +43,6 @@ func ValidHostName(s string) bool {
 	return true
 }
 
-// validateTimeServers holds the time servers of the network variable to TimeServerProblem, to
-// MaxTimeServers and to being listed once each. Unset, the nodes keep their image's own servers.
 func validateTimeServers(c *clusterv1.Cluster) field.ErrorList {
 	network, set, err := optionalVariable[nodeNetwork](c, networkVariable)
 	if err != nil || !set {

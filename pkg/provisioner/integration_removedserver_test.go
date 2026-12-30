@@ -11,8 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// Every RKE2 and k3s server is kept from starting again once its etcd member is removed: the
-// drop-in names the distribution's own server unit and the tombstone in its own data directory.
 func TestIntegrationClassesKeepRemovedServersDown(t *testing.T) {
 	t.Parallel()
 	servers := map[string]struct {

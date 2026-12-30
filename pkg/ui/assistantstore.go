@@ -24,7 +24,6 @@ import (
 )
 
 const (
-	// assistantsConfigMap, made by the chart, keeps the grants' counter and the ban on "allowed".
 	assistantsConfigMap = "kubehenge-assistants"
 	counterKey          = "counter"
 	forbidAllowedKey    = "forbidAllowed"
@@ -44,7 +43,6 @@ func (s *Server) assistantsState(ctx context.Context) (client.Client, *corev1.Co
 	return kube, cm, nil
 }
 
-// unreadState says why the ConfigMap of the grants could not be read.
 func unreadState(err error) conflict {
 	if apierrors.IsNotFound(err) {
 		return "Upgrade the management cluster"
@@ -52,8 +50,6 @@ func unreadState(err error) conflict {
 	return "The management cluster does not answer. Try again"
 }
 
-// noAllowed is nil where "allowed" may be used, and otherwise why not: an administrator's ban, or
-// what keeps the ban from being read, which counts as banned.
 func (s *Server) noAllowed(ctx context.Context) error {
 	_, cm, err := s.assistantsState(ctx)
 	if err != nil {
@@ -81,7 +77,6 @@ func (s *Server) forbidAllowed(ctx context.Context, forbid bool) error {
 	return nil
 }
 
-// grantCounter keeps the grants' counter in the management cluster.
 type grantCounter struct{ s *Server }
 
 func keptCounter(cm *corev1.ConfigMap) (uint64, error) {
@@ -96,7 +91,6 @@ func keptCounter(cm *corev1.ConfigMap) (uint64, error) {
 	return n, nil
 }
 
-// Kept is the counter last kept, zero when none was.
 func (g grantCounter) Kept(ctx context.Context) (uint64, error) {
 	_, cm, err := g.s.assistantsState(ctx)
 	if err != nil {
@@ -105,7 +99,6 @@ func (g grantCounter) Kept(ctx context.Context) (uint64, error) {
 	return keptCounter(cm)
 }
 
-// Keep writes n unless the kept counter is higher. The update carries the read's resourceVersion.
 func (g grantCounter) Keep(ctx context.Context, n uint64) error {
 	kube, cm, err := g.s.assistantsState(ctx)
 	if err != nil {
@@ -128,7 +121,6 @@ func (g grantCounter) Keep(ctx context.Context, n uint64) error {
 	return nil
 }
 
-// openAssistants sets up the grants and the OAuth server, whose keys a backup of the appliance holds.
 func (s *Server) openAssistants() {
 	if s.Appliance == nil || s.Appliance.Dir == "" {
 		return
@@ -152,14 +144,11 @@ func (s *Server) openAssistants() {
 	}
 }
 
-// covers reports whether the served certificate names host.
 func (s *Server) covers(host string) bool {
 	served := s.servedCertificate()
 	return served != nil && served.pair.Leaf.VerifyHostname(host) == nil
 }
 
-// fingerprint is the SHA-256 of the certificate being served. A trusted proxy shows its own, and so
-// does whatever ends TLS in front of an interface that serves plain HTTP.
 func (s *Server) fingerprint(r *http.Request) ([]byte, bool) {
 	_, proxied := r.Context().Value(clientAddressKey{}).(string)
 	var sum []byte
@@ -170,8 +159,6 @@ func (s *Server) fingerprint(r *http.Request) ([]byte, bool) {
 	return sum, proxied || r.TLS == nil
 }
 
-// pinned is the served certificate's fingerprint for a client to hold, and nothing behind a proxy,
-// which shows its own certificate.
 func (s *Server) pinned(r *http.Request) string {
 	served := s.servedCertificate()
 	if _, proxied := s.fingerprint(r); proxied || served == nil {
@@ -180,7 +167,6 @@ func (s *Server) pinned(r *http.Request) string {
 	return appliance.Fingerprint(served.pair.Leaf)
 }
 
-// oauthKey reads the key in path, made anew when there is none.
 func oauthKey(path string) ([]byte, error) {
 	key, err := os.ReadFile(filepath.Clean(path))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -190,14 +176,13 @@ func oauthKey(path string) ([]byte, error) {
 		return key, nil
 	}
 	key = make([]byte, seal.KeySize)
-	_, _ = rand.Read(key) // crypto/rand.Read never fails
+	_, _ = rand.Read(key)
 	if err := appliance.WriteFileAtomic(path, key); err != nil {
 		return nil, fmt.Errorf("keeping the OAuth key: %w", err)
 	}
 	return key, nil
 }
 
-// tidyAssistants ends the grants whose codes ran out unused, at start and every minute.
 func (s *Server) tidyAssistants(ctx context.Context) {
 	if s.oauth == nil {
 		return

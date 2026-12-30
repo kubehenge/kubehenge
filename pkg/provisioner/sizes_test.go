@@ -11,10 +11,8 @@ import (
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
 )
 
-// rke2Sizes is RKE2's server sizing guide as the chart gives it.
 const rke2Sizes = `[{"workers":0,"cores":2,"memoryMiB":4096},{"workers":226,"cores":4,"memoryMiB":8192},{"workers":451,"cores":8,"memoryMiB":16384},{"workers":1301,"cores":16,"memoryMiB":32768}]`
 
-// pools are as many pools of at most MaxWorkers each as hold workers.
 func pools(workers int32) []*int32 {
 	var out []*int32
 	for ; workers > 0; workers -= min(workers, MaxWorkers) {
@@ -23,8 +21,6 @@ func pools(workers int32) []*int32 {
 	return out
 }
 
-// sized is a cluster with machine deployments of these replicas, nil for one that leaves them
-// unset, and control planes of controlPlane, or the class's default when it is empty.
 func sized(controlPlane string, replicas ...*int32) *clusterv1.Cluster {
 	c := networkCluster("192.168.1.1", 16)
 	if controlPlane != "" {
@@ -87,8 +83,6 @@ func TestClusterValidatorHoldsControlPlanesToTheirWorkers(t *testing.T) {
 	if _, err := v.ValidateUpdate(ctx, enough, many); err == nil {
 		t.Error("control planes cut below what the workers need")
 	}
-	// Already short, as once a newer class asks more: an unrelated edit goes through, and so does a
-	// fix, but more workers or smaller control planes do not.
 	edited := many.DeepCopy()
 	edited.Labels = map[string]string{"team": "a"}
 	if _, err := v.ValidateUpdate(ctx, many, edited); err != nil {

@@ -27,7 +27,6 @@ import (
 
 var demoAt = time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
 
-// refusingTransport fails the test on any request made with Go's default HTTP client.
 type refusingTransport struct{ t *testing.T }
 
 func (r refusingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -84,7 +83,6 @@ func (b *demoBrowser) send(ctx context.Context, method, path, body string) *http
 	return rec
 }
 
-// signIn opens the demo as a browser does, which signs in the demo's administrator.
 func (b *demoBrowser) signIn() {
 	b.t.Helper()
 	rec := b.do("GET", "/api/session", "")
@@ -130,7 +128,6 @@ func TestDemoUsesNoRealClient(t *testing.T) {
 	}
 }
 
-// demoPaths fills in a route's wildcards with what the demo holds.
 var demoPaths = strings.NewReplacer(
 	"{namespace}", demoNamespace, "{name}", "web", "{node}", "pve1", "{distribution}", "rke2", "{purpose}", "dns",
 	"{machine}", "web-control-plane-"+demoSuffix("web", "control-plane", 0), "{backup}", "before-ingress-change",
@@ -138,8 +135,6 @@ var demoPaths = strings.NewReplacer(
 	"{pod}", "metrics-server-"+demoSuffix("web", "web-control-plane-"+demoSuffix("web", "control-plane", 0), 0),
 )
 
-// demoAnswers are the reads that answer other than 200 in the demo, by design: the appliance's
-// own, what the sample clusters hold none of, and the sign-in redirects.
 var demoAnswers = map[string]int{
 	"/api/health":                                       http.StatusNoContent,
 	"/api/openid/start":                                 http.StatusSeeOther,
@@ -149,11 +144,9 @@ var demoAnswers = map[string]int{
 	"/api/clusters/clusters/web/talosconfig":            http.StatusNotFound,
 	"/api/clusters/clusters/web/certificates/ca":        http.StatusNotFound,
 	"/api/clusters/clusters/web/control-plane-recovery": http.StatusUnprocessableEntity,
-	// The interface asks for the key only where GitOps reads its repository with one, which no demo cluster does.
-	"/api/clusters/clusters/web/gitops/key": http.StatusConflict,
+	"/api/clusters/clusters/web/gitops/key":             http.StatusConflict,
 }
 
-// Every read the interface makes answers in the demo, as server.go lists them.
 func TestDemoAnswersEveryRead(t *testing.T) { //nolint:paralleltest // swaps Go's default HTTP transport, which the whole process shares
 	was := http.DefaultTransport
 	http.DefaultTransport = refusingTransport{t}
@@ -203,8 +196,6 @@ func TestDemoAnswersEveryRead(t *testing.T) { //nolint:paralleltest // swaps Go'
 	}
 }
 
-// The demo's Talos cluster, with its drain held, has an upgrade a disruption budget holds, with the
-// event in its activity, and no other cluster has either.
 func TestDemoHoldsTheTalosUpgradeOfPlatform(t *testing.T) {
 	t.Parallel()
 	b := newDemoWith(t, map[string]func(*demoCluster){"platform": platformDrainHeld})
@@ -231,7 +222,6 @@ func TestDemoHoldsTheTalosUpgradeOfPlatform(t *testing.T) {
 	}
 }
 
-// A cluster whose backups run has its access key stored, so Options never reads "Not set" for it.
 func TestDemoStoresTheAccessKeyOfAClusterThatBacksUp(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -264,7 +254,6 @@ func TestDemoHasANodeThatIsOnlineAndNotReachable(t *testing.T) {
 	if !skipped {
 		t.Error("the demo's staging cluster does not show NodesSkipped for the node")
 	}
-	// The node is staging's alone, so the rest of the fleet shows healthy beside it.
 	for i := range clusters {
 		var detail struct {
 			Machines []machineView `json:"machines"`
@@ -274,7 +263,6 @@ func TestDemoHasANodeThatIsOnlineAndNotReachable(t *testing.T) {
 		if on != (clusters[i].Name == "staging") {
 			t.Errorf("cluster %s has machines on %s: %v, want only staging's there", clusters[i].Name, nodes[faulty].Node, on)
 		}
-		// The fleet list names the hosts, so an operator can search a failed node's clusters.
 		if listed := slices.Contains(clusters[i].Hosts, nodes[faulty].Node); listed != on {
 			t.Errorf("cluster %s lists hosts %v, want %s there: %v", clusters[i].Name, clusters[i].Hosts, nodes[faulty].Node, on)
 		}
@@ -321,7 +309,6 @@ func TestDemoShowsItsFleet(t *testing.T) {
 		}
 	}
 	verdicts := demoVerdicts(t, b)
-	// Most of the fleet is healthy, beside a few clusters with something to show.
 	want := map[string]string{
 		"web": verdictHealthy, "ci": verdictHealthy, "data": verdictHealthy, "platform": verdictHealthy,
 		"edge": verdictChanging, "payments": verdictDegraded, "staging": verdictDegraded, "legacy": verdictDegraded,
@@ -334,7 +321,6 @@ func TestDemoShowsItsFleet(t *testing.T) {
 			t.Errorf("%s is %s, want %s", name, verdicts[name], verdict)
 		}
 	}
-	// Staging is the cluster that shows what the node the appliance cannot reach means.
 	var staging healthView
 	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/staging/health", ""), &staging)
 	if !slices.ContainsFunc(staging.Attention, func(a attentionView) bool { return strings.HasSuffix(a.What, " certificate not trusted") }) {
@@ -358,7 +344,6 @@ func TestDemoShowsItsFleet(t *testing.T) {
 	}
 }
 
-// lockedBuffer is a log that handlers write from several goroutines.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf strings.Builder
@@ -376,7 +361,6 @@ func (l *lockedBuffer) String() string {
 	return l.buf.String()
 }
 
-// Every cluster's health reads without an error, in the demo and with each problem the demo can show.
 func TestDemoReadsEveryClustersHealth(t *testing.T) {
 	t.Parallel()
 	for name, edits := range demoProblems {
@@ -427,8 +411,6 @@ func readsEveryClustersHealth(t *testing.T, edits map[string]func(*demoCluster))
 	}
 }
 
-// The demo's clock runs on, and its nodes renew their leases and keep their time with it. However long
-// the demo runs, only the Proxmox VE node it sets ahead warns of its clock.
 func TestDemoNodeClocksFollowTheDemosClock(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -466,8 +448,6 @@ func TestDemoNodeClocksFollowTheDemosClock(t *testing.T) {
 	}
 }
 
-// The demo's staging cluster sets labels and a taint on its pool, one node has a taint besides, and the
-// restricted level would refuse its pods.
 func TestDemoShowsPoolLabelsTaintsAndPodChecks(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -551,7 +531,6 @@ func TestDemoShowsTemplatesAndPins(t *testing.T) {
 	}
 }
 
-// Setup's checks of a time zone and of what a site CA replaces only read, so the demo answers them.
 func TestDemoAnswersTheSiteChecksOfSetup(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -561,7 +540,6 @@ func TestDemoAnswersTheSiteChecksOfSetup(t *testing.T) {
 	expect(t, b.do("POST", "/api/setup/site-ca-roll", `{"siteCA":""}`), http.StatusOK)
 }
 
-// A Talos cluster's machines report the Talos release their nodes run, so that column is never empty.
 func TestDemoShowsTheTalosReleaseOfTalosMachines(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -606,7 +584,6 @@ func TestDemoHoldsOneMachinesReplacement(t *testing.T) {
 	}
 }
 
-// One demo cluster has a silenced node, which its health still lists, flagged and below the rest.
 func TestDemoSilencesOneNode(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -631,7 +608,6 @@ func TestDemoSilencesOneNode(t *testing.T) {
 	}
 }
 
-// A page's first reads go out together, before any has brought a cookie. They share one session.
 func TestDemoSignsInTheFirstReads(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
@@ -677,7 +653,6 @@ func TestDemoRefusesChanges(t *testing.T) {
 	}
 }
 
-// wantOneNewestPerLine fails for a line with no build, or more than one, marked as its newest.
 func wantOneNewestPerLine(t *testing.T, marked map[string]int) {
 	t.Helper()
 	for line, n := range marked {
@@ -700,8 +675,6 @@ func decodeDemo(t *testing.T, rec *httptest.ResponseRecorder, v any) {
 	}
 }
 
-// The demo's times agree with each other and with its site's zone: the weekly build and the
-// backup schedule run in the zone they are shown in, and add-on changes wait for a Saturday.
 func TestDemoTimesFollowTheSitesZone(t *testing.T) {
 	t.Parallel()
 	zone, err := time.LoadLocation("Europe/Zurich")

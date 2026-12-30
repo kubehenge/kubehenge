@@ -11,20 +11,14 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// The files of the appliance's directory that hold ACME's setting, its progress and its account.
-// All start with appliance.ACMEFilePrefix, so that whoever puts the installer's certificate back
-// can remove them with one pattern.
 const (
 	settingFile = appliance.ACMEFilePrefix + "setting.json"
-	// StateFile holds the State, which has no secret, so the installer reads it to follow an order.
 	StateFile   = appliance.ACMEFilePrefix + "state.json"
 	accountFile = appliance.ACMEFilePrefix + "account.json"
 )
 
 var files = []string{settingFile, StateFile, accountFile}
 
-// store keeps the files. The setting and the account hold secrets, so each is written with mode
-// 0600 and replaced whole.
 type store interface {
 	read(name string) ([]byte, error)
 	write(name string, data []byte) error
@@ -41,8 +35,6 @@ func (s dirStore) read(name string) ([]byte, error) {
 	return data, nil
 }
 
-// write puts data in a temporary file beside the target, syncs it and renames it over the target,
-// so that a crash leaves the old file or the new one.
 func (s dirStore) write(name string, data []byte) (err error) {
 	f, err := os.CreateTemp(s.dir, name+".*")
 	if err != nil {
@@ -77,7 +69,6 @@ func (s dirStore) remove(name string) error {
 	return nil
 }
 
-// memoryStore keeps the files in memory, for the demo.
 type memoryStore struct {
 	mu    sync.Mutex
 	files map[string][]byte
@@ -110,7 +101,6 @@ func (s *memoryStore) remove(name string) error {
 	return nil
 }
 
-// leftovers removes the temporary files a write cut off by a crash left, which may hold secrets.
 func (s dirStore) leftovers() {
 	for _, name := range files {
 		left, _ := filepath.Glob(filepath.Join(s.dir, name+".*"))

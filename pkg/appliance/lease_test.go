@@ -23,7 +23,6 @@ import (
 
 const testPassphrase = "correct horse battery staple"
 
-// leased is an appliance whose management cluster's lease is at generation cluster, 0 for none.
 func leased(t *testing.T, cluster int) (*Appliance, *fake.Clientset) {
 	t.Helper()
 	a, _ := newAppliance(t)
@@ -74,7 +73,6 @@ func applied(t *testing.T, a *Appliance) *JobView {
 	return waitFor(t, a)
 }
 
-// Each apply counts the generation up, on the appliance and in the management cluster.
 func TestApplyClaimsTheLease(t *testing.T) {
 	t.Parallel()
 	a, management := leased(t, 0)
@@ -88,9 +86,6 @@ func TestApplyClaimsTheLease(t *testing.T) {
 	}
 }
 
-// A snapshot rollback, an older backup or a second appliance leaves this state behind the
-// cluster's. The apply is refused before OpenTofu changes anything, until an administrator takes
-// the management cluster over.
 func TestApplyRefusesAnOlderStateUntilTakenOver(t *testing.T) {
 	t.Parallel()
 	a, management := leased(t, 3)
@@ -139,8 +134,6 @@ func setClusterRelease(t *testing.T, kube *fake.Clientset, rel string) {
 	}
 }
 
-// A lease written by a newer release refuses an apply and a take over from an older appliance. The
-// same or an older release, no release in the lease and a development build do not refuse.
 func TestApplyRefusesANewerRelease(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -186,7 +179,6 @@ func TestApplyRefusesANewerRelease(t *testing.T) {
 	}
 }
 
-// The apply records the release beside the generation.
 func TestApplyRecordsTheRelease(t *testing.T) {
 	t.Parallel()
 	a, management := leased(t, 0)
@@ -200,8 +192,6 @@ func TestApplyRecordsTheRelease(t *testing.T) {
 	}
 }
 
-// Two appliances that read the same generation cannot both claim the next: the second update
-// conflicts, and the appliance's own count goes back.
 func TestApplyRefusesAClaimAtTheSameTime(t *testing.T) {
 	t.Parallel()
 	a, management := leased(t, 1)
@@ -219,8 +209,6 @@ func TestApplyRefusesAClaimAtTheSameTime(t *testing.T) {
 	}
 }
 
-// A management cluster that does not answer may need the very apply that repairs it. An
-// administrator's goes ahead and says so. An automatic one is refused.
 func TestLeaseOfAClusterOutOfReach(t *testing.T) {
 	t.Parallel()
 	a, _ := leased(t, 0)
@@ -243,7 +231,6 @@ func TestLeaseOfAClusterOutOfReach(t *testing.T) {
 	}
 }
 
-// A removal by an older state would leave what the newer apply made.
 func TestRemoveRefusesAnOlderState(t *testing.T) {
 	t.Parallel()
 	a, _ := leased(t, 2)

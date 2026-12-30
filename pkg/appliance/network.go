@@ -14,16 +14,10 @@ import (
 	"strings"
 )
 
-// NetworkFile is the file in the appliance's directory that holds its container's network cards as
-// Proxmox VE configures them, one "netN: <value>" line each. The installer writes it on every
-// install and upgrade, and the interface whenever it reads the container's configuration, so it
-// follows a card that was added or moved. Upgrades and their rollbacks leave it alone.
 const NetworkFile = "network"
 
 var cardKey = regexp.MustCompile(`^net(\d+)$`)
 
-// NetworkCards are the network cards among a container's configuration, given by its keys and
-// values, as the lines of NetworkFile in the order of their number. Nil where it has none.
 func NetworkCards(config map[string]string) []byte {
 	type card struct {
 		n    int
@@ -50,8 +44,6 @@ func NetworkCards(config map[string]string) []byte {
 	return out
 }
 
-// RecordNetwork writes the network cards of the container's configuration into NetworkFile where
-// they differ from what it holds. A configuration without cards leaves the file as it is.
 func (a *Appliance) RecordNetwork(config map[string]string) error {
 	cards := NetworkCards(config)
 	if len(cards) == 0 {
@@ -64,9 +56,6 @@ func (a *Appliance) RecordNetwork(config map[string]string) error {
 	return WriteFileAtomic(path, cards)
 }
 
-// segments are the bridge, or VNet by its name, and the VLAN tag of each card NetworkFile holds,
-// as "<bridge>/<vlan>" by the name of its interface in the container. None while the file is
-// missing.
 func (a *Appliance) segments() (map[string]string, error) {
 	data, err := os.ReadFile(filepath.Join(a.Dir, NetworkFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -84,9 +73,6 @@ func (a *Appliance) segments() (map[string]string, error) {
 	return segments, nil
 }
 
-// cardSegment is the interface name and the "<bridge>/<vlan>" of a line of NetworkFile, such as
-// "net1: name=eth1,bridge=vmbr1,hwaddr=BC:24:11:2E:5D:6A,ip=dhcp,tag=30,type=veth". The name is
-// empty where the line names no interface or bridge, or a tag that is no number.
 func cardSegment(line string) (string, string) {
 	_, value, ok := strings.Cut(strings.TrimSpace(line), ": ")
 	if !ok {

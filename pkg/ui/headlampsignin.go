@@ -20,32 +20,23 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// headlampSignIn is one session's sign-in to one cluster in the shared Headlamp: a token of the
-// cluster's Headlamp account, kept in the interface's memory and set on that session's requests to
-// the cluster, so it never reaches the browser.
 type headlampSignIn struct {
 	mu      sync.Mutex
 	token   string
 	expires time.Time
-	// retry is when a cluster that gave no token is asked again: Headlamp sends many requests a
-	// page, and the sign-in may be off.
-	retry time.Time
-	// done is closed when the sign-in is dropped, which ends the requests made with its token.
+	retry   time.Time
 	done    <-chan struct{}
 	cancel  context.CancelFunc
 	user    string
 	cluster string
 }
 
-// end closes the requests made with the sign-in's token.
 func (in *headlampSignIn) end() {
 	if in.cancel != nil {
 		in.cancel()
 	}
 }
 
-// forgetSignIns forgets the sign-ins match picks, leaving the requests made with them to end by
-// themselves. The caller holds h.mu.
 func (h *Headlamp) forgetSignIns(match func(key string, in *headlampSignIn) bool) []*headlampSignIn {
 	var forgotten []*headlampSignIn
 	for k, in := range h.signIns {
@@ -57,8 +48,6 @@ func (h *Headlamp) forgetSignIns(match func(key string, in *headlampSignIn) bool
 	return forgotten
 }
 
-// dropSignIns forgets the sign-ins match picks, and ends the requests made with them. The caller
-// holds h.mu.
 func (h *Headlamp) dropSignIns(match func(key string, in *headlampSignIn) bool) {
 	for _, in := range h.forgetSignIns(match) {
 		in.end()
@@ -66,32 +55,17 @@ func (h *Headlamp) dropSignIns(match func(key string, in *headlampSignIn) bool) 
 }
 
 const (
-	// headlampTokenLifetime is the longest a sign-in's token lasts. A session that ends sooner
-	// gets one that ends with it.
 	headlampTokenLifetime = time.Hour
-	// minTokenLifetime is the shortest token the TokenRequest API makes.
-	minTokenLifetime = 10 * time.Minute
-	// headlampTokenMargin is what is left of a token when the next request gets a new one, so that
-	// none runs out under a request just sent.
-	headlampTokenMargin = 5 * time.Minute
+	minTokenLifetime      = 10 * time.Minute
+	headlampTokenMargin   = 5 * time.Minute
 )
 
-// headlampCookieName drops from a cluster's name what Headlamp's cookie names leave out.
 var headlampCookieName = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
-// maxHeadlampCookieCluster is as much of a cluster's name as Headlamp puts into its cookies' names.
 const maxHeadlampCookieCluster = 50
 
-// headlampOpenPath is where the interface's links open a cluster in Headlamp, the choice that
-// signs a session in again after it signed out of the cluster in Headlamp. Headlamp has no route
-// of its own under it.
 const headlampOpenPath = "/kubehenge/open/"
 
-// signInToHeadlamp sets the session's token for the cluster on a request Headlamp passes on to it,
-// where the user may download the cluster's admin kubeconfig and has not signed in to the cluster
-// in Headlamp with credentials of their own, which stay theirs to choose, nor signed out of it.
-// The returned channel closes when the sign-in is dropped, which the request must follow. It is nil
-// where the request carries no sign-in.
 func (s *Server) signInToHeadlamp(r *http.Request, u user) <-chan struct{} {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/clusters/")
 	if !ok {
@@ -112,8 +86,6 @@ func (s *Server) signInToHeadlamp(r *http.Request, u user) <-chan struct{} {
 	return in.done
 }
 
-// ownHeadlampToken tells whether the browser holds a token of its own for the cluster in Headlamp,
-// in the first of the cookies Headlamp keeps it in.
 func ownHeadlampToken(r *http.Request, cluster string) bool {
 	name := headlampCookieName.ReplaceAllString(cluster, "")
 	if len(name) > maxHeadlampCookieCluster {
@@ -123,13 +95,8 @@ func ownHeadlampToken(r *http.Request, cluster string) bool {
 	return err == nil && c.Value != ""
 }
 
-// signedOutKey names a session's choice to be signed out of a cluster in Headlamp.
 func signedOutKey(u user, cluster string) string { return u.session.id + "\x00" + cluster }
 
-// headlampToken is the session's token for the cluster Headlamp names, made when there is none or
-// it runs out soon. Empty where the user may not have one, signed out of the cluster, or the
-// cluster gives none. A token that could not be made again comes with the error while the one
-// before still holds.
 func (s *Server) headlampToken(ctx context.Context, u user, cluster string) (string, *headlampSignIn, error) {
 	access, err := s.headlampAccess(ctx, u, cluster)
 	if err != nil || !access.admin {
@@ -140,7 +107,6 @@ func (s *Server) headlampToken(ctx context.Context, u user, cluster string) (str
 	uid, known := h.uids[cluster]
 	_, signedOut := h.signedOut[signedOutKey(u, cluster)]
 	if !known {
-		// The cluster is no longer in Headlamp's list: its kept sign-ins are of no use.
 		prefix := signedOutKey(u, cluster) + "\x00"
 		h.dropSignIns(func(k string, _ *headlampSignIn) bool { return strings.HasPrefix(k, prefix) })
 	}
@@ -161,7 +127,6 @@ func (s *Server) headlampToken(ctx context.Context, u user, cluster string) (str
 	}
 	h.mu.Unlock()
 
-	// One token per session and cluster, whatever the number of Headlamp's requests waiting on it.
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	now := s.now()
@@ -187,9 +152,6 @@ func (s *Server) headlampToken(ctx context.Context, u user, cluster string) (str
 	return token, in, nil
 }
 
-// mintHeadlampToken has the cluster make a token of its Headlamp account for the session, with the
-// issuer's token Kubehenge's controller keeps beside the cluster. None where that is not there,
-// as when the sign-in is off.
 func (s *Server) mintHeadlampToken(ctx context.Context, u user, c *clusterv1.Cluster, now time.Time) (string, time.Time, error) {
 	kube := s.currentKube()
 	if kube == nil {
@@ -210,15 +172,11 @@ func (s *Server) mintHeadlampToken(ctx context.Context, u user, c *clusterv1.Clu
 		return "", time.Time{}, errors.New("the cluster made no token")
 	}
 	expires := made.Status.ExpirationTimestamp.Time
-	// The workload cluster's audit log records the account, with the token's ID beside it. This is
-	// where the ID is tied to the Proxmox VE user.
 	s.Log.InfoContext(ctx, "headlamp sign-in", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name,
 		"credentialID", credentialID(made.Status.Token), "expires", expires.UTC().Format(time.RFC3339))
 	return made.Status.Token, expires, nil
 }
 
-// credentialID is a ServiceAccount token's ID as the API server's audit log records it
-// (authentication.kubernetes.io/credential-id), or empty for a token that carries none.
 func credentialID(token string) string {
 	_, rest, ok := strings.Cut(token, ".")
 	payload, signature, ok2 := strings.Cut(rest, ".")
@@ -238,11 +196,6 @@ func credentialID(token string) string {
 	return "JTI=" + claims.JTI
 }
 
-// headlampEncoded tells whether the shared Headlamp server may answer a request on its
-// /encoded-clusters/ routes, those its log out takes, and answers it when not. Headlamp's log out
-// of a cluster clears the cluster's token cookie there, and, for a cluster signed in to through an
-// identity provider, ends that sign-in at the provider. Its clearing the cookie also signs the
-// session out of the cluster, which would otherwise be signed straight in again.
 func (s *Server) headlampEncoded(w http.ResponseWriter, r *http.Request, u user, tail string) bool {
 	encoded, route, _ := strings.Cut(tail, "/")
 	raw, err := base64.RawURLEncoding.DecodeString(encoded)
@@ -267,8 +220,6 @@ func (s *Server) headlampEncoded(w http.ResponseWriter, r *http.Request, u user,
 	return true
 }
 
-// signOutOfHeadlamp forgets the session's token for the cluster, which reached nobody else, and
-// signs the session in to the cluster no more until it opens the cluster from the interface again.
 func (s *Server) signOutOfHeadlamp(ctx context.Context, u user, cluster string) {
 	h := s.Headlamp
 	key := signedOutKey(u, cluster)
@@ -282,10 +233,6 @@ func (s *Server) signOutOfHeadlamp(ctx context.Context, u user, cluster string) 
 	s.Log.InfoContext(ctx, "headlamp sign-out", "user", u.ticket.Username, "cluster", cluster)
 }
 
-// openInHeadlamp answers the interface's link to a cluster in Headlamp: it lets the gate sign the
-// session in to the cluster again, should it have signed out, and sends the browser on to the
-// cluster's page there. The session's cookie is SameSite=Strict, so only a link of the same site
-// gets here signed in.
 func (s *Server) openInHeadlamp(w http.ResponseWriter, r *http.Request, u user) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -306,8 +253,6 @@ func (s *Server) openInHeadlamp(w http.ResponseWriter, r *http.Request, u user) 
 	http.Redirect(w, r, (&url.URL{Path: to}).String(), http.StatusSeeOther)
 }
 
-// pruneHeadlampSignIns forgets the sign-ins whose token ran out and that are not being made, and
-// the sign-outs of sessions that ended.
 func (h *Headlamp) pruneHeadlampSignIns(now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

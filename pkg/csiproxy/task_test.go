@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// A task's UPID names the token that started it, with an exclamation mark, such as
-// user@pve!cluster. The proxy must send it as Proxmox VE wrote it: escaped twice, Proxmox VE
-// answers "no such task" for the copy's own task.
 func TestTaskStatusSendsTheUPIDOnce(t *testing.T) {
 	t.Parallel()
 	const upid = "UPID:pve:00003D54:0002E631:6B0E13EE:qmconfig:104:kubehenge.e2e-team.web@pve!cluster:"

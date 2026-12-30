@@ -9,7 +9,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/oauth"
 )
 
-// serveOAuth serves the OAuth server's paths, which no session or cookie reaches.
 func (s *Server) serveOAuth(w http.ResponseWriter, r *http.Request) {
 	if s.oauth == nil {
 		http.NotFound(w, r)
@@ -21,11 +20,10 @@ func (s *Server) serveOAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 type consentView struct {
-	Client   string `json:"client"`
-	User     string `json:"user"`
-	Redirect string `json:"redirect"`
-	Onward   string `json:"onward"`
-	// Again names the assistant this sign-in goes back to.
+	Client        string `json:"client"`
+	User          string `json:"user"`
+	Redirect      string `json:"redirect"`
+	Onward        string `json:"onward"`
 	Again         string `json:"again,omitempty"`
 	ForbidAllowed bool   `json:"forbidAllowed"`
 	ViewOnly      bool   `json:"viewOnly,omitempty"`
@@ -53,7 +51,6 @@ func (s *Server) pendingConsent(w http.ResponseWriter, r *http.Request, u user) 
 	writeJSON(w, http.StatusOK, v)
 }
 
-// decideConsent allows or denies a waiting request.
 func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		grantRequest
@@ -85,7 +82,6 @@ func (s *Server) decideConsent(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, map[string]string{"location": location})
 }
 
-// consentAnswer checks what an allowing user chose and writes it for the grant.
 func (s *Server) consentAnswer(w http.ResponseWriter, r *http.Request, u user, id string, req *grantRequest) (json.RawMessage, bool) {
 	if why := s.oauthStopped(); why != "" {
 		s.assistantError(w, r, conflict(why))

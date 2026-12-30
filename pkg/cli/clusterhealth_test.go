@@ -16,7 +16,6 @@ func healthServer(t *testing.T, health, runs string) string {
 	return clusterHealthServer(t, wellCluster, health, runs)
 }
 
-// clusterHealthServer answers with runs as a failed read when it is empty.
 func clusterHealthServer(t *testing.T, cluster, health, runs string) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

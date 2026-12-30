@@ -20,8 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// targetKeyTarget is the key of the request's backup target, which only an administrator sees and
-// changes. Nil when it has answered the request.
 func (s *Server) targetKeyTarget(w http.ResponseWriter, r *http.Request, u user) *credentialTarget {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return nil
@@ -57,14 +55,11 @@ func (s *Server) removeTargetKey(w http.ResponseWriter, r *http.Request, u user)
 }
 
 type targetKeyState struct {
-	Set bool `json:"set"`
-	// Old are the clusters that still hold an earlier key, Failing those whose snapshots fail.
+	Set     bool     `json:"set"`
 	Old     []string `json:"old,omitempty"`
 	Failing []string `json:"failing,omitempty"`
 }
 
-// targetKeyStates tells, for each saved backup target, whether it has a key and where that has not
-// arrived.
 func (s *Server) targetKeyStates(ctx context.Context) map[string]targetKeyState {
 	kube, saved := s.currentKube(), s.Appliance.SavedSettings()
 	if kube == nil || saved == nil {
@@ -121,10 +116,8 @@ func (s *Server) clustersUsing(ctx context.Context, target string) ([]*clusterv1
 	return using, nil
 }
 
-// setupKeys are the keys a save of the settings stores, by target, nil removing one.
 type setupKeys map[string]map[string]string
 
-// check says what keeps the keys from being stored with the targets saved, or is "".
 func (k setupKeys) check(targets []appliance.BackupTarget) string {
 	purpose, _ := provisioner.CredentialPurposeNamed(backupPurpose)
 	for name, values := range k {
@@ -141,8 +134,6 @@ func (k setupKeys) check(targets []appliance.BackupTarget) string {
 	return ""
 }
 
-// storeSetupKeys stores what a save of the settings came with. A key that cannot be stored shows as
-// missing on its target.
 func (s *Server) storeSetupKeys(r *http.Request, u user, keys setupKeys) {
 	if u.kube = s.currentKube(); u.kube == nil {
 		return
@@ -172,7 +163,6 @@ func (s *Server) storeSetupKeys(r *http.Request, u user, keys setupKeys) {
 	}
 }
 
-// targetKeyChanged has every user of a target's key take the change.
 func (s *Server) targetKeyChanged(r *http.Request, u user, target string) {
 	clusters, err := s.clustersUsing(r.Context(), target)
 	if err != nil {
@@ -188,7 +178,6 @@ func (s *Server) refreshTargetKey(ctx context.Context) {
 	}
 }
 
-// TargetKey reads a backup target's key, and when it was stored, for the appliance.
 func (s *Server) TargetKey(ctx context.Context, target string) (appliance.StoredTargetKey, error) {
 	var none appliance.StoredTargetKey
 	kube := s.currentKube()
@@ -203,7 +192,6 @@ func (s *Server) TargetKey(ctx context.Context, target string) (appliance.Stored
 	if err != nil {
 		return none, fmt.Errorf("reading the key of backup target %s: %w", target, err)
 	}
-	// An etcd restore brings back the Secret as it was, so its time tells it is the older one.
 	at := stored.CreationTimestamp.Time
 	for _, f := range stored.ManagedFields {
 		if f.Time != nil && f.Time.After(at) {
@@ -216,7 +204,6 @@ func (s *Server) TargetKey(ctx context.Context, target string) (appliance.Stored
 	return appliance.StoredTargetKey{ID: string(stored.Data["accessKeyID"]), Secret: string(stored.Data["secretAccessKey"]), At: at}, nil
 }
 
-// deleteDroppedKeys removes the keys of the targets a saved change of the settings took away.
 func (s *Server) deleteDroppedKeys(ctx context.Context, dropped []string) {
 	kube := s.currentKube()
 	if kube == nil {
@@ -230,7 +217,6 @@ func (s *Server) deleteDroppedKeys(ctx context.Context, dropped []string) {
 	}
 }
 
-// useOwnKey switches a cluster off its target's key, once it has one of its own.
 func useOwnKey(ctx context.Context, kube client.Client, c *clusterv1.Cluster) error {
 	b := backupsOf(c)
 	if !b.SharedCredential {

@@ -17,20 +17,12 @@ import (
 )
 
 type versionsView struct {
-	// Versions are the newest release of each minor version a new cluster may start on, newest
-	// first.
 	Versions []string `json:"versions"`
-	// Older are those of the minor versions before, offered only as the next step of a cluster
-	// already on one.
-	Older []string `json:"older,omitempty"`
-	// Stable is the one its publisher calls stable, when it names one.
-	Stable string `json:"stable,omitempty"`
-	// Error says why there are none to offer. The version is then typed in.
-	Error string `json:"error,omitempty"`
+	Older    []string `json:"older,omitempty"`
+	Stable   string   `json:"stable,omitempty"`
+	Error    string   `json:"error,omitempty"`
 }
 
-// releaseCache keeps each distribution's channels a while: every wizard asks, and they change a
-// few times a month.
 type releaseCache struct {
 	mu   sync.Mutex
 	seen map[string]cachedRelease
@@ -63,26 +55,14 @@ func (s *Server) versions(w http.ResponseWriter, r *http.Request, _ user) {
 	}
 }
 
-// talosReleasesView is what a Talos cluster may run.
 type talosReleasesView struct {
-	// Templates are the releases the template pool has a template of, newest first: a cluster
-	// starts on one of these.
-	Templates []string `json:"templates"`
-	// Releases are the newest pinned release of each minor version that Talos's compatibility
-	// tables in this Kubehenge know, newest first, which a template can be built of and a cluster
-	// upgraded to.
-	Releases []string `json:"releases"`
-	// Default is the release Kubehenge makes templates of unless another is asked for.
-	Default string `json:"default"`
-	// Kubernetes are the Kubernetes minor versions, such as "1.36", each of the releases above and
-	// the templates' runs, oldest first.
+	Templates  []string            `json:"templates"`
+	Releases   []string            `json:"releases"`
+	Default    string              `json:"default"`
 	Kubernetes map[string][]string `json:"kubernetes"`
-	// Error says why Releases is empty.
-	Error string `json:"error,omitempty"`
+	Error      string              `json:"error,omitempty"`
 }
 
-// talosReleasesCacheKey keeps the pinned Talos releases in the release cache beside the
-// distributions' channels.
 const talosReleasesCacheKey = "talos-releases"
 
 func (s *Server) talosReleases(w http.ResponseWriter, r *http.Request, _ user) {
@@ -129,8 +109,6 @@ func (s *Server) cachedTalosReleases(ctx context.Context) ([]string, error) {
 		s.Log.WarnContext(ctx, "reading the Talos releases", "error", err)
 		return []string{}, fmt.Errorf("the Talos releases could not be read: %w", err)
 	}
-	// A release newer than the compatibility tables Kubehenge was built with is refused by the
-	// cluster checks, so it is not offered.
 	known := slices.DeleteFunc(slices.Clone(all), func(v string) bool {
 		_, err := templates.TalosKubernetesMinors(v)
 		return err != nil
@@ -145,8 +123,6 @@ func (s *Server) cachedTalosReleases(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// publishedVersions are RKE2's or k3s's releases, the same whatever the node OS, or the Kubernetes
-// releases Talos runs, on Talos's own OS.
 func (s *Server) publishedVersions(ctx context.Context, distribution string) versionsView {
 	if s.Releases == nil {
 		return versionsView{Versions: []string{}, Error: "this interface does not read release channels"}
@@ -174,10 +150,6 @@ func (s *Server) publishedVersions(ctx context.Context, distribution string) ver
 	return view
 }
 
-// kubeadmVersions are the versions a kubeadm cluster on the node OS can run: those a template of it
-// has been built for in the template pool, as the controller records them on the kubeadm class.
-// Cluster API clones with its own token, so they are offered whatever the user may see in
-// Proxmox VE.
 func (s *Server) kubeadmVersions(ctx context.Context, nodeOS templates.NodeOS) versionsView {
 	kube := s.currentKube()
 	if kube == nil {

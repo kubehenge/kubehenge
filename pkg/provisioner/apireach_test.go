@@ -16,7 +16,6 @@ import (
 type fakeAPIReach struct {
 	reach *pve.APIReach
 	ok    bool
-	// err is the failure of a read that is not ok, a refusal where nil.
 	err   error
 	asked int
 }
@@ -32,9 +31,6 @@ func (f *fakeAPIReach) APIReach(context.Context) (*pve.APIReach, error) {
 	return f.reach, nil
 }
 
-// A VM's firewall leaves the nodes' own alone, so the firewall without groups is never held to the
-// lockout check, with the datacenter firewall on or off. Groups are, also while it is off, and they
-// are refused with the firewall off. An unset firewall is the class's default, on.
 func TestValidatorHoldsOnlySecurityGroupsToTheLockoutCheck(t *testing.T) {
 	t.Parallel()
 	cut := fakeManagement{addresses: []string{"10.0.0.20", "10.3.0.4"}}
@@ -74,7 +70,6 @@ func TestValidatorHoldsOnlySecurityGroupsToTheLockoutCheck(t *testing.T) {
 	}
 }
 
-// A proxy or another port hides who the nodes see, so the check warns and never refuses.
 func TestValidatorWarnsInsteadOfRefusingWhereTheEndpointIsNotANodeOnThePort(t *testing.T) {
 	t.Parallel()
 	for name, endpoint := range map[string]string{
@@ -101,10 +96,6 @@ func TestValidatorWarnsInsteadOfRefusingWhereTheEndpointIsNotANodeOnThePort(t *t
 	}
 }
 
-// Cluster API's defaulting adds the class's firewall to the first change of a cluster made before
-// the variable existed. A worker scale-up then passes, with groups or without, while the datacenter
-// firewall is on and the management side would be cut: the lockout check is not asked. Groups that
-// exist are listed, as for any firewall change.
 func TestValidatorPassesAnOlderClusterGainingTheDefaultFirewall(t *testing.T) {
 	t.Parallel()
 	for groups, lists := range map[string]int{"": 0, `["k8s"]`: 1} {
@@ -141,7 +132,6 @@ type fakeManagement struct {
 
 func (f fakeManagement) Addresses(context.Context) ([]string, error) { return f.addresses, f.err }
 
-// localReach is a datacenter whose one node, 10.0.0.5, has 10.0.0.0/24 as its local network.
 func localReach() *pve.APIReach {
 	own := netip.MustParsePrefix("10.0.0.5/24")
 	return &pve.APIReach{Nodes: []pve.NodeReach{{Node: "pve1", Address: own.Addr(), Interfaces: []netip.Prefix{own.Masked()}}}}
@@ -149,7 +139,6 @@ func localReach() *pve.APIReach {
 
 const cutRefusal = "cut off 10.3.0.4. Add 10.3.0.4 to the datacenter firewall's IPSet management."
 
-// endpointV4 is the Proxmox VE address of a datacenter whose node is localReach's.
 const endpointV4 = "https://10.0.0.5:8006"
 
 func TestValidatorRefusesSecurityGroupsThatCutTheManagementSideOffTheAPI(t *testing.T) {

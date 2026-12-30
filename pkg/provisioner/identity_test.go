@@ -19,7 +19,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// fakeWorkloads hands out one fake workload cluster.
 type fakeWorkloads struct {
 	c      client.Client
 	err    error
@@ -37,14 +36,11 @@ func (f *fakeWorkloads) Client(context.Context, *clusterv1.Cluster) (client.Clie
 
 func (f *fakeWorkloads) forget(*clusterv1.Cluster) { f.forgot++ }
 
-// workloadFixture is the workload cluster of newVMFixture's: a node and a CSI node pod for each of the
-// three joined machines, the nodes labelled with the Proxmox VE node of their VMs.
 func workloadFixture(t *testing.T) *fakeWorkloads {
 	t.Helper()
 	return workloadWith(t, &interceptor.Funcs{})
 }
 
-// workloadWith is workloadFixture with funcs standing in for calls to the workload cluster's API.
 func workloadWith(t *testing.T, funcs *interceptor.Funcs) *fakeWorkloads {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -73,7 +69,6 @@ func workloadWith(t *testing.T, funcs *interceptor.Funcs) *fakeWorkloads {
 	return &fakeWorkloads{c: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithInterceptorFuncs(*funcs).Build()}
 }
 
-// tick has the watch look once, and returns what the look returned.
 func (f *vmFixture) tick(after time.Duration) error {
 	f.t.Helper()
 	f.now = f.now.Add(after)
@@ -142,8 +137,6 @@ func TestVMWatchRenamesARenamedVMBack(t *testing.T) {
 	}
 }
 
-// Proxmox VE hands a freed VM ID to the next VM, so a VM with the machine's ID but another SMBIOS
-// UUID is somebody else's and is never renamed.
 func TestVMWatchNeverRenamesAnotherVMThatTookTheID(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)
@@ -166,8 +159,6 @@ func TestVMWatchRenamesNothingWhenTheConfigurationCannotBeRead(t *testing.T) {
 	}
 }
 
-// A VM named after its node, whose ProxmoxMachine has another name as RKE2's and k3s's control
-// planes give it, keeps its name: the cloud controller manager wants it to start with the node's.
 func TestVMWatchKeepsAVMNamedAfterItsNode(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)
@@ -273,7 +264,6 @@ func TestVMWatchRenamesOneVMWhenAnotherFails(t *testing.T) {
 	}
 }
 
-// failingFirst refuses the first rename it is asked for.
 type failingFirst struct {
 	*editingProxmox
 
@@ -336,8 +326,6 @@ func TestVMWatchFollowsAMovedVMWithItsNodesZone(t *testing.T) {
 	}
 }
 
-// A restart of the controller between the label and the pod's deletion leaves the restart due on
-// the Node, where the next watch finds it.
 func TestVMWatchFinishesTheCSIRestartAfterACrash(t *testing.T) {
 	t.Parallel()
 	refuse := true
@@ -367,7 +355,7 @@ func TestVMWatchFinishesTheCSIRestartAfterACrash(t *testing.T) {
 		t.Fatalf("restart due %q, zone %q", got, w.zone(t, "web-cp-1"))
 	}
 	refuse = false
-	f.watch.zoned = nil // a controller that has just started
+	f.watch.zoned = nil
 	if err := f.tick(0); err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +461,6 @@ func TestVMWatchRetriesAnUnreachableWorkloadClusterWithoutBlockingTheRest(t *tes
 	if cond := meta.FindStatusCondition(c.Status.Conditions, VMsCondition); cond == nil || cond.Reason != VMsStopped {
 		t.Errorf("the look at the VMs' states stopped with the workload cluster: %+v", cond)
 	}
-	// An unreachable cluster costs one attempt a look and makes the next one build a fresh client.
 	asked := w.asked
 	if err := f.tick(15 * time.Second); err == nil || w.asked != asked+1 {
 		t.Errorf("error %v, asked %d", err, w.asked)

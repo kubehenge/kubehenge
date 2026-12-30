@@ -46,7 +46,6 @@ func newFixture(t *testing.T) *fixture {
 	return &fixture{dir: t.TempDir(), clock: time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)}
 }
 
-// open is the store as after a restart.
 func (f *fixture) open(t *testing.T) *Store {
 	t.Helper()
 	s, err := NewStore(f.dir, &f.counter)

@@ -23,13 +23,11 @@ import (
 )
 
 const (
-	// assistantTokenPrefix starts the name of every Proxmox VE token made for a grant.
 	assistantTokenPrefix = "kubehenge-mcp-" //nolint:gosec // the start of token names, no secret
 	tokenSuffixBytes     = 8
 	assistantNameMax     = 64
 )
 
-// assistantRoutes are the routes of AI assistants.
 func (s *Server) assistantRoutes(mux router) {
 	mux.HandleFunc("GET /api/assistants/actions", s.signedIn(assistantActions))
 	s.requestRoutes(mux)
@@ -52,7 +50,6 @@ func (s *Server) assistantRoutes(mux router) {
 
 type signedInHandler = func(http.ResponseWriter, *http.Request, user)
 
-// bounded gives a request's calls a deadline: a counter that is not kept is retried inside one.
 func bounded(next signedInHandler) signedInHandler {
 	return func(w http.ResponseWriter, r *http.Request, u user) {
 		ctx, cancel := context.WithTimeout(r.Context(), assistantTimeout)
@@ -73,14 +70,12 @@ func (s *Server) withGrants(next signedInHandler) http.HandlerFunc {
 
 const noAssistants = "Assistants need the appliance"
 
-// conflict is why a change to assistants cannot be made now.
 type conflict string
 
 func (c conflict) Error() string { return string(c) }
 
 const errAllowedForbidden conflict = "An administrator has every assistant ask first"
 
-// refusedTokenError is Proxmox VE's refusal to make a grant's token.
 type refusedTokenError struct{ err error }
 
 func (r refusedTokenError) Error() string { return r.err.Error() }
@@ -108,7 +103,6 @@ func (s *Server) assistantError(w http.ResponseWriter, r *http.Request, err erro
 	}
 }
 
-// stands reports whether a change was made: one whose counter was not kept was.
 func (s *Server) stands(ctx context.Context, err error) bool {
 	if errors.Is(err, assist.ErrCounter) {
 		s.Log.WarnContext(ctx, "assistants", "error", err)
@@ -117,14 +111,11 @@ func (s *Server) stands(ctx context.Context, err error) bool {
 	return err == nil
 }
 
-// person is the user a request acts for, also when signed in with one of their API tokens.
 func person(u user) string {
 	name, _, _ := strings.Cut(u.ticket.Username, "!")
 	return name
 }
 
-// inBrowser reports whether the user signed in here rather than for the command line, or approved
-// this change, and answers when not.
 func inBrowser(w http.ResponseWriter, u user) bool {
 	if !u.approved && (u.session == nil || u.session.cli) {
 		writeError(w, http.StatusForbidden, "A command-line session may only approve, refuse, lower, end and stop")
@@ -141,14 +132,11 @@ func (s *Server) administrator(ctx context.Context, u user) (bool, error) {
 	return held.Has(setupPrivileges...), nil
 }
 
-// viewOnly tells whether the user holds nothing to change a cluster with. A failed read offers all, as
-// Proxmox VE still refuses what the user may not do.
 func (s *Server) viewOnly(ctx context.Context, u user) bool {
 	may, err := s.holdsInPool(ctx, u, privChange, privKubeconfig, privPower)
 	return err == nil && !may
 }
 
-// assistantsStopped says why no assistant can connect, or nothing when one can.
 func (s *Server) assistantsStopped(ctx context.Context) string {
 	switch {
 	case s.grants == nil:
@@ -158,7 +146,6 @@ func (s *Server) assistantsStopped(ctx context.Context) string {
 	case s.currentKube() == nil:
 		return "The management cluster is not set up yet"
 	}
-	// Any other failed read passes: it refuses only what needs the ban.
 	if _, _, err := s.assistantsState(ctx); apierrors.IsNotFound(err) {
 		return string(unreadState(err))
 	}
@@ -190,14 +177,11 @@ func (s *Server) privateCA() bool {
 type grantView struct {
 	assist.Grant
 
-	Mine bool `json:"mine"`
-	// ClientID is a sign-in's OAuth client id, by which its computer knows it.
-	ClientID string `json:"clientId,omitempty"`
-	// SignedOut is a sign-in whose tokens ended, which the same client signs in to again.
-	SignedOut bool `json:"signedOut,omitempty"`
+	Mine      bool   `json:"mine"`
+	ClientID  string `json:"clientId,omitempty"`
+	SignedOut bool   `json:"signedOut,omitempty"`
 }
 
-// shown is a grant without its tokens, its client by the name it registered.
 func (s *Server) shown(g *assist.Grant, u user) grantView {
 	v := grantView{Grant: *g, Mine: g.Person == person(u)}
 	v.SignedOut = signedOut(g)
@@ -261,13 +245,11 @@ func (s *Server) listAssistants(w http.ResponseWriter, r *http.Request, u user) 
 	writeJSON(w, http.StatusOK, v)
 }
 
-// readAssistants adds what the grants hold, and tells false, adding nothing, while they cannot be read.
 func (s *Server) readAssistants(ctx context.Context, u user, v *assistantsView) bool {
 	grants, err := s.grants.Grants(ctx)
 	if err != nil {
 		return false
 	}
-	// The grants were just read, so these cannot fail to.
 	v.Lost, _ = s.grants.Lost(ctx)
 	for i := range grants {
 		if g := s.shown(&grants[i], u); g.Mine || v.Administrator {
@@ -277,7 +259,6 @@ func (s *Server) readAssistants(ctx context.Context, u user, v *assistantsView) 
 	return true
 }
 
-// sweepTokens deletes the user's Proxmox VE tokens of ours that no grant holds.
 func (s *Server) sweepTokens(ctx context.Context, u user) {
 	owner := tokenOwner(u)
 	if owner == "" || s.grants == nil {
@@ -335,8 +316,6 @@ func (s *Server) deleteUnheld(ctx context.Context, u user, owner string) error {
 	return nil
 }
 
-// dropAssistants ends every assistant and deletes its Proxmox VE token, as far as the ticket's
-// user may. A token that stays is named in the job.
 func (s *Server) dropAssistants(ctx context.Context, ticket *pve.Ticket, j *appliance.Job) {
 	if s.grants == nil {
 		return
@@ -354,7 +333,6 @@ func (s *Server) dropAssistants(ctx context.Context, ticket *pve.Ticket, j *appl
 	for i := range grants {
 		token, unread := s.grants.PVEToken(ctx, grants[i].ID)
 		id, _, _ := strings.Cut(token, "=")
-		// A sign-in with an API token acts with that token, which is its owner's to keep.
 		if unread == nil && strings.Contains(id, "!"+assistantTokenPrefix) {
 			tokens = append(tokens, id)
 		}
@@ -374,7 +352,6 @@ func (s *Server) dropAssistants(ctx context.Context, ticket *pve.Ticket, j *appl
 	s.sweepTokens(ctx, user{ticket: ticket})
 }
 
-// sweepSoon sweeps after a sign-in without making it wait.
 func (s *Server) sweepSoon(ctx context.Context, ticket *pve.Ticket) {
 	s.finishing.Go(func() {
 		bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), assistantTimeout)
@@ -388,8 +365,7 @@ type grantRequest struct {
 	Switches map[string]assist.State `json:"switches"`
 	Ends     time.Time               `json:"ends"`
 	Loss     assist.Loss             `json:"loss"`
-	// New asks for another assistant rather than the one this client is signed out of.
-	New bool `json:"new,omitempty"`
+	New      bool                    `json:"new,omitempty"`
 }
 
 func validLoss(l assist.Loss) bool {
@@ -410,8 +386,6 @@ func (g *grantRequest) problem(now time.Time) string {
 	return ""
 }
 
-// connectAssistant makes a grant and the Proxmox VE token it acts with. With assist.ErrCounter it
-// stands. A sign-in with an API token cannot make one, so the grant acts with that token.
 func (s *Server) connectAssistant(ctx context.Context, u user, req *grantRequest, made assist.Made, client string) (assist.Grant, string, error) {
 	var none assist.Grant
 	if why := s.assistantsStopped(ctx); why != "" {
@@ -441,7 +415,7 @@ func (s *Server) addGrant(ctx context.Context, u user, req *grantRequest, made a
 			return none, "", err //nolint:wrapcheck // the store's error says it
 		}
 		suffix := make([]byte, tokenSuffixBytes)
-		_, _ = rand.Read(suffix) // crypto/rand.Read never fails
+		_, _ = rand.Read(suffix)
 		name := assistantTokenPrefix + mark + "-" + hex.EncodeToString(suffix)
 		id, secret, err := s.Accounts.CreateToken(ctx, u.ticket, owner, name, "Kubehenge assistant: "+req.Name, 0, false)
 		if err != nil {
@@ -474,7 +448,6 @@ func (s *Server) addAssistant(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusCreated, map[string]any{"grant": s.shown(&g, u), "key": key})
 }
 
-// reachable is the grant of the request's id, for its owner or an administrator.
 func (s *Server) reachable(w http.ResponseWriter, r *http.Request, u user) (*assist.Grant, bool) {
 	g, err := s.grants.Grant(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -542,7 +515,6 @@ func (s *Server) setAssistantSwitches(w http.ResponseWriter, r *http.Request, u 
 	writeJSON(w, http.StatusOK, map[string]any{"grant": s.shown(g, u)})
 }
 
-// rightsOf names the choice the switches match.
 func rightsOf(switches map[string]assist.State) string {
 	for _, c := range assist.Choices {
 		if !slices.ContainsFunc(assist.Actions, func(a assist.Action) bool {
@@ -554,7 +526,6 @@ func rightsOf(switches map[string]assist.State) string {
 	return "Custom"
 }
 
-// keepSwitches stores what setAssistantSwitches checked. An empty part stays as it is.
 func (s *Server) keepSwitches(ctx context.Context, id string, loss assist.Loss, lower, raise map[string]assist.State) error {
 	if loss != "" {
 		if err := s.grants.SetLoss(ctx, id, loss); !s.stands(ctx, err) {
@@ -574,7 +545,6 @@ func (s *Server) keepSwitches(ctx context.Context, id string, loss assist.Loss, 
 	return nil
 }
 
-// mayLoosen checks who lets a loss run sooner.
 func mayLoosen(w http.ResponseWriter, u user, g *assist.Grant) bool {
 	if g.Person != person(u) {
 		writeError(w, http.StatusForbidden, "Only its owner changes this")
@@ -583,7 +553,6 @@ func mayLoosen(w http.ResponseWriter, u user, g *assist.Grant) bool {
 	return inBrowser(w, u)
 }
 
-// mayRaise checks who raises, and takes renewals of a forbidden "allowed" out of raise.
 func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *assist.Grant, raise map[string]assist.State) bool {
 	if g.Person != person(u) {
 		writeError(w, http.StatusForbidden, "Only its owner can give it more rights")
@@ -603,7 +572,6 @@ func (s *Server) mayRaise(w http.ResponseWriter, r *http.Request, u user, g *ass
 	return len(raise) == 0 || inBrowser(w, u)
 }
 
-// ended is the error of an ending of ids: one that cannot be written still holds in memory.
 func (s *Server) ended(ctx context.Context, ids []string, err error) error {
 	switch {
 	case s.stands(ctx, err):
@@ -630,7 +598,6 @@ func (s *Server) endAssistant(w http.ResponseWriter, r *http.Request, u user) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// owners reports whether the grant is the user's own, signed in here, and answers when not.
 func owners(w http.ResponseWriter, u user, g *assist.Grant) bool {
 	if g.Person != person(u) {
 		writeError(w, http.StatusForbidden, "Only its owner can do that")
@@ -735,7 +702,6 @@ func (s *Server) setAssistantPolicy(w http.ResponseWriter, r *http.Request, u us
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// setAssistantsReadOnly marks a cluster that assistants only read.
 func (s *Server) setAssistantsReadOnly(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		ReadOnly *bool `json:"readOnly"`
@@ -764,12 +730,11 @@ func (s *Server) setAssistantsReadOnly(w http.ResponseWriter, r *http.Request, u
 }
 
 type assistantAction struct {
-	Name   string `json:"name"`
-	Title  string `json:"title"`
-	Switch bool   `json:"switch"`
-	Loses  bool   `json:"loses,omitempty"`
-	// CanLose marks an action whose preview may report a loss.
-	CanLose bool `json:"canLose,omitempty"`
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Switch  bool   `json:"switch"`
+	Loses   bool   `json:"loses,omitempty"`
+	CanLose bool   `json:"canLose,omitempty"`
 }
 
 func canLose(a *assist.Action) bool {
@@ -781,7 +746,6 @@ type assistantCategory struct {
 	Actions []assistantAction `json:"actions"`
 }
 
-// assistantActions answers with what assistants can do and the choices of what one may do.
 func assistantActions(w http.ResponseWriter, _ *http.Request, _ user) {
 	categories := make([]assistantCategory, len(assist.Categories))
 	for i, c := range assist.Categories {

@@ -6,10 +6,8 @@ import (
 	"time"
 )
 
-// Verdict is what becomes of a call.
 type Verdict string
 
-// The verdicts.
 const (
 	Run    Verdict = "run"
 	Wait   Verdict = "approval"
@@ -17,10 +15,8 @@ const (
 	Refuse Verdict = "refuse"
 )
 
-// Code says why. It is stable from the first release on.
 type Code string
 
-// The codes.
 const (
 	CodeAllowed        Code = "allowed"
 	CodeNeedsApproval  Code = "needs_approval"
@@ -36,50 +32,36 @@ const (
 	CodeUnreadableCall Code = "unreadable"
 )
 
-// ReadOnlyAnnotation marks a Cluster that assistants only read.
 const ReadOnlyAnnotation = "kubehenge.dev/assistants-read-only"
 
-// ReadOnly is on with any value of the annotation but "false", so that a typo errs on the safe side.
 func ReadOnly(annotations map[string]string) bool {
 	value, marked := annotations[ReadOnlyAnnotation]
 	return marked && value != "false"
 }
 
-// LossDelay is how long an allowed change that loses something waits.
 const LossDelay = 15 * time.Minute
 
-// Facts are what an action's preview found.
 type Facts struct {
-	// Loses is a cluster, machine, volume, backup or snapshot going, or a backup setting cut.
-	// Replacing one worker does not count.
-	Loses bool
-	// Warning is an upgrade finding a person has to accept, or empty.
-	Warning string
-	// NeedsSecret is a change that takes a secret, which only a person enters.
+	Loses       bool
+	Warning     string
 	NeedsSecret bool
-	// Clusters are the clusters touched, as namespace/name.
-	Clusters []string
+	Clusters    []string
 }
 
-// Call is everything a decision rests on. A nil field that the decision needs refuses the call.
 type Call struct {
-	Grant  *Grant
-	Action string
-	Facts  *Facts
-	// ReadOnly holds the clusters marked read only, empty when there are none.
-	ReadOnly map[string]bool
-	// NoAllowed is an administrator's ban on "allowed".
+	Grant     *Grant
+	Action    string
+	Facts     *Facts
+	ReadOnly  map[string]bool
 	NoAllowed *bool
 	Now       time.Time
 }
 
-// Decision is the answer of Decide.
 type Decision struct {
 	Verdict Verdict
 	Code    Code
 	Reason  string
-	// Action is the further action of a call that stops it, empty when the call's own does.
-	Action string
+	Action  string
 }
 
 func actionNamed(name string) (*Action, bool) {
@@ -97,10 +79,8 @@ func validState(a *Action, state State) bool {
 	return state == Off || state == Approval || state == Allowed
 }
 
-// loses says whether a tool's own effect is a loss. One healthy worker's replacement is not.
 func loses(a *Action) bool { return a.Effect == Loses && a.Name != ActionReplace }
 
-// State is a switch as it is set.
 func (g *Grant) State(name string) State { return cmp.Or(g.Switches[name], Off) }
 
 func refuse(code Code, reason string) Decision {
@@ -111,7 +91,6 @@ func wait(code Code, reason string) Decision {
 	return Decision{Verdict: Wait, Code: code, Reason: reason}
 }
 
-// Decide is the one policy for every call.
 func Decide(c *Call) Decision {
 	g := c.Grant
 	switch {

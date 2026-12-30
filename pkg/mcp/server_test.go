@@ -30,7 +30,6 @@ const (
 
 var errDown = errors.New("cannot answer")
 
-// fake is the tokens, the interface and the queue the handler is given.
 type fake struct {
 	grant   *assist.Grant
 	down    bool
@@ -42,7 +41,6 @@ type fake struct {
 	request Request
 	asked   []asked
 	askErr  error
-	// replays refuses what the queue could not run.
 	replays bool
 	open    []Request
 }
@@ -108,7 +106,6 @@ func (f *fake) Withdraw(ctx context.Context, g *assist.Grant, id string) (Reques
 	return f.Get(ctx, g, id, 0)
 }
 
-// fullGrant has every switch on, or allowed where a change can be.
 func fullGrant() *assist.Grant {
 	switches := map[string]assist.State{}
 	for i := range assist.Actions {
@@ -151,7 +148,6 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	return w
 }
 
-// rpc sends one request of an older revision and returns its result.
 func rpc(t *testing.T, h http.Handler, method string, params, result any) {
 	t.Helper()
 	message, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -215,7 +211,6 @@ func (f *fake) list(t *testing.T) []string {
 	return names
 }
 
-// viewArguments is what a view requires, with names every check accepts.
 func viewArguments(v *view) map[string]any {
 	args := map[string]any{"view": v.name}
 	for _, name := range v.required() {
@@ -505,7 +500,6 @@ func TestRequests(t *testing.T) {
 	}
 }
 
-// offersAccess reports a question that offers change_access, with nothing changed.
 func offersAccess(a toolAnswer) bool {
 	q := asType[map[string]any](a.fields["ask"])
 	return !a.IsError && a.fields["changed"] != nil && !asType[bool](a.fields["changed"]) && q["argument"] == "change_access" &&
@@ -679,7 +673,6 @@ func TestCurrentRevisionNeedsNoHandshake(t *testing.T) {
 	}
 }
 
-// maxToolList keeps the whole list within what a model reads without loss.
 const maxToolList = 64 << 10
 
 func TestToolListIsHeldToItsFileAndSize(t *testing.T) {

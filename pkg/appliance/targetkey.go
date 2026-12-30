@@ -9,16 +9,13 @@ import (
 	"github.com/minio/minio-go/v7"
 )
 
-// ErrNoTargetKey says that a backup target has no key stored.
 var ErrNoTargetKey = errors.New("the backup target has no key")
 
-// StoredTargetKey is a backup target's key and when it was stored.
 type StoredTargetKey struct {
 	ID, Secret string
 	At         time.Time
 }
 
-// targetKeys are the snapshots' keys as the target has them now.
 func (a *Appliance) targetKeys(ctx context.Context, target string) (*etcdBackupKeys, error) {
 	if a.TargetKey == nil {
 		return nil, ErrNoTargetKey
@@ -33,9 +30,6 @@ func (a *Appliance) targetKeys(ctx context.Context, target string) (*etcdBackupK
 	return &etcdBackupKeys{AccessKeyID: key.ID, SecretAccessKey: key.Secret, FollowsTarget: true, SetAt: key.At}, nil
 }
 
-// RefreshTargetKey takes a newer key of the backups' target into the appliance's copy, with which
-// the management cluster is backed up and restored while it is down. An older one, which an etcd
-// restore brings back, changes nothing.
 func (a *Appliance) RefreshTargetKey(ctx context.Context) error {
 	a.keysMu.Lock()
 	defer a.keysMu.Unlock()
@@ -61,8 +55,6 @@ func (a *Appliance) RefreshTargetKey(ctx context.Context) error {
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
 }
 
-// EtcdBackupKey tells whether the backups take the target's key, and whether that is the last
-// copy of it, the target's own not being readable.
 func (a *Appliance) EtcdBackupKey(ctx context.Context) (bool, bool) {
 	keys, err := readJSONFile[etcdBackupKeys](a.etcdBackupFile("keys.json"))
 	if err != nil || !keys.FollowsTarget {
@@ -76,7 +68,6 @@ func (a *Appliance) EtcdBackupKey(ctx context.Context) (bool, bool) {
 	return true, err != nil
 }
 
-// TargetRefusesKey tells whether the store of a target refuses a key.
 func (a *Appliance) TargetRefusesKey(ctx context.Context, target, id, secret string) bool {
 	saved := a.SavedSettings()
 	if saved == nil {
@@ -94,5 +85,4 @@ func (a *Appliance) TargetRefusesKey(ctx context.Context, target, id, secret str
 	return errors.As(err, &answer) && answer.StatusCode == http.StatusForbidden
 }
 
-// targetKeyCheck bounds the look at a store a saved key is checked with.
 const targetKeyCheck = 10 * time.Second

@@ -37,8 +37,6 @@ func (v *uiVolume) Open(context.Context, string) (provisioner.VolumeStore, error
 
 func (*uiVolume) Done(context.Context, string) error { return nil }
 
-// onTheVolume moves cluster one's snapshots from the bucket onto the backup volume, with no target
-// set.
 func onTheVolume(t *testing.T) (*etcdHarness, *uiVolume) {
 	t.Helper()
 	h := etcdSnapshotting(t)
@@ -68,7 +66,6 @@ func onTheVolume(t *testing.T) (*etcdHarness, *uiVolume) {
 	return h, vol
 }
 
-// heldVolume counts the requests for the volume and reads slowly from it.
 type heldVolume struct {
 	store boundStore
 	opens atomic.Int32
@@ -85,12 +82,9 @@ func (v *heldVolume) Open(context.Context, string) (provisioner.VolumeStore, err
 
 func (*heldVolume) Done(context.Context, string) error { return nil }
 
-// A volume on a node's own storage sleeps once the request for it runs out, so a download asks
-// again while it lasts.
 func TestDownloadFromTheVolumeKeepsItAwake(t *testing.T) {
 	t.Parallel()
 	h, _ := onTheVolume(t)
-	// Larger than what opening it reads, so that the pause falls inside the download.
 	plain := make([]byte, 1<<20)
 	name := h.put(h.identity, "20261014T060000Z-v1.36.5-rke2r1.db.age", "v1.36.5+rke2r1", plain)
 	old := uiSnapshotFolder + "/" + name
@@ -117,7 +111,6 @@ func TestDownloadFromTheVolumeKeepsItAwake(t *testing.T) {
 	}
 }
 
-// A cluster never backed up has no keys, which the Backups view says as no snapshots yet.
 func TestEtcdSnapshotsOnTheVolumeOfAClusterWithoutKeys(t *testing.T) {
 	t.Parallel()
 	h, _ := onTheVolume(t)
@@ -136,8 +129,6 @@ func TestEtcdSnapshotsOnTheVolumeOfAClusterWithoutKeys(t *testing.T) {
 	}
 }
 
-// The Backups view lists the snapshots on the backup volume, downloads one for a restore by hand,
-// and asks the controller to restore from the volume.
 func TestEtcdSnapshotsOnTheVolume(t *testing.T) {
 	t.Parallel()
 	h, _ := onTheVolume(t)
@@ -162,7 +153,6 @@ func TestEtcdSnapshotsOnTheVolume(t *testing.T) {
 	}
 }
 
-// While the volume sleeps the view says it is waking, and a restore waits for it.
 func TestEtcdSnapshotsOnASleepingVolume(t *testing.T) {
 	t.Parallel()
 	h, vol := onTheVolume(t)

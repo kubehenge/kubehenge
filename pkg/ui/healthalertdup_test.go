@@ -2,7 +2,6 @@ package ui
 
 import "testing"
 
-// The alert carries the labels and annotations of the monitoring chart's KubePodCrashLooping rule.
 func crashAlert(namespace, pod string) alertmanagerAlert {
 	return alertmanagerAlert{
 		Labels: map[string]string{"alertname": "KubePodCrashLooping", "severity": "warning", "namespace": namespace, "pod": pod, "container": "app"},

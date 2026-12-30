@@ -17,10 +17,8 @@ import (
 
 const (
 	defaultWaitTimeout = 10 * time.Minute
-	// waitPoll is how often the operator and its providers are looked at again.
-	waitPoll = 2 * time.Second
-	// providersWaits is how many timeouts the wait for the providers lasts at most, however they progress.
-	providersWaits = 3
+	waitPoll           = 2 * time.Second
+	providersWaits     = 3
 )
 
 func newWaitCommand() *cobra.Command {
@@ -74,7 +72,6 @@ three times --timeout at the latest.`,
 	return cmd
 }
 
-// inCluster runs a hook's work, for at most timeout, with a client of the cluster the command runs in.
 func inCluster(ctx context.Context, timeout time.Duration, work func(context.Context, client.Client) error) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

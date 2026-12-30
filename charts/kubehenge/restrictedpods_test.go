@@ -59,7 +59,6 @@ type restrictedObjectSpec struct {
 	JobTemplate restrictedJobTemplate `json:"jobTemplate"`
 }
 
-// restrictedObject holds the places a pod template sits in the kinds that run pods.
 type restrictedObject struct {
 	Kind     string               `json:"kind"`
 	Metadata restrictedMetadata   `json:"metadata"`
@@ -68,8 +67,6 @@ type restrictedObject struct {
 
 func isTrue(b *bool) bool { return b != nil && *b }
 
-// restrictedFaults names the fields a container of a pod spec lacks of Pod Security's restricted
-// level, a pod-level setting counting for every container.
 func restrictedFaults(pod *restrictedPodSpec) map[string][]string {
 	faults := map[string][]string{}
 	for _, c := range slices.Concat(pod.InitContainers, pod.Containers) {
@@ -98,9 +95,6 @@ func restrictedFaults(pod *restrictedPodSpec) map[string][]string {
 	return faults
 }
 
-// TestEveryPodOfKubehengesChartsIsRestricted keeps each pod the management cluster's charts
-// create, hooks and the optional Jobs included, at Pod Security's restricted level, so that the
-// cluster, which warns at that level by default, never warns about one.
 func TestEveryPodOfKubehengesChartsIsRestricted(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

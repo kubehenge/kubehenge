@@ -14,7 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// machineAt is a machine of cluster one: a control-plane machine or a worker of md-0, ready or not.
 func machineAt(name, role string, ready metav1.ConditionStatus, created time.Time) clusterv1.Machine {
 	labels := map[string]string{clusterv1.ClusterNameLabel: "one", clusterv1.ClusterTopologyMachineDeploymentNameLabel: "md-0"}
 	if role == controlPlaneRole {
@@ -58,21 +57,18 @@ func TestAChangeRunsUntilTheMachinesItReplacesAreNewAndTheClusterSettles(t *test
 		t.Fatalf("before the rollout: %s %q %q", v.State, v.Phase, got)
 	}
 
-	// A new machine counts once it is ready.
 	booting := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(4*time.Minute))
 	v = changeRun(c, append([]clusterv1.Machine{old, booting}, workers...), &rec, nil)
 	if got := stepStates(&v); got[2] != "Replace control planes running 0 of 1 replaced. Creating VM for one-cp-new" {
 		t.Fatalf("with the new machine booting: %q", got)
 	}
 
-	// The new machine is ready, the old one still there: still running.
 	fresh := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionTrue, at.Add(4*time.Minute))
 	v = changeRun(c, append([]clusterv1.Machine{old, fresh}, workers...), &rec, nil)
 	if got := stepStates(&v); v.State != runRunning || got[2] != "Replace control planes running 1 of 1 replaced" {
 		t.Fatalf("with the old machine left: %s %q", v.State, got)
 	}
 
-	// The old one gone, the topology not reconciled yet: it settles.
 	v = changeRun(c, append([]clusterv1.Machine{fresh}, workers...), &rec, nil)
 	if got := stepStates(&v); v.State != runRunning || got[3] != "Cluster ready running " {
 		t.Fatalf("before the topology is reconciled: %s %q", v.State, got)
@@ -96,7 +92,6 @@ func TestAChangeWaitsForTheTopologyBeforeItsMachines(t *testing.T) {
 	rec := changeRecord{By: "dev@pve", At: at, Settings: []plannedChange{{Setting: "cis", Effect: effectAll}}}
 	old := []clusterv1.Machine{machineAt("one-cp-old", controlPlaneRole, metav1.ConditionTrue, at.Add(-time.Hour))}
 
-	// The topology is not reconciled: its own message says why.
 	c.Status.ObservedGeneration = 2
 	c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionFalse, Message: "hook BeforeClusterUpgrade holds it"}}
 	v := changeRun(c, old, &rec, nil)
@@ -104,7 +99,6 @@ func TestAChangeWaitsForTheTopologyBeforeItsMachines(t *testing.T) {
 		t.Fatalf("topology not reconciled: %q %q", got, v.Phase)
 	}
 
-	// Reconciled at the current generation: the machines' steps run.
 	taken := at.Add(8 * time.Minute)
 	c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterTopologyReconciledCondition, Status: metav1.ConditionTrue, LastTransitionTime: metav1.NewTime(taken)}}
 	v = changeRun(c, old, &rec, nil)
@@ -112,7 +106,6 @@ func TestAChangeWaitsForTheTopologyBeforeItsMachines(t *testing.T) {
 		t.Fatalf("topology reconciled: %q", got)
 	}
 
-	// A machine made since the change shows the rollout began, whatever the conditions say.
 	c.Status.Conditions = nil
 	fresh := machineAt("one-cp-new", controlPlaneRole, metav1.ConditionFalse, at.Add(time.Minute))
 	v = changeRun(c, []clusterv1.Machine{old[0], fresh}, &rec, nil)
@@ -210,7 +203,6 @@ func TestAChangeIsRecordedAndListedAsARun(t *testing.T) {
 		t.Errorf("the change's events since %v, want when it was made", r.EventsSince)
 	}
 
-	// A day on it is no run any more.
 	h.clock = h.clock.Add(25 * time.Hour)
 	b = h.browser()
 	b.signIn("dev@pve")

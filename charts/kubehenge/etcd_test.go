@@ -14,7 +14,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// classDocument is a rendered ClusterClass, with its variables as the API server stores them.
 type classDocument struct {
 	Kind     string        `json:"kind"`
 	Metadata classMetadata `json:"metadata"`
@@ -42,8 +41,6 @@ type talosEtcdConfig struct {
 	ExtraArgs map[string]string `json:"extraArgs"`
 }
 
-// renderedClasses is every ClusterClass the chart renders, by name. Rendering the whole chart keeps
-// the helm arguments constant.
 var renderedClasses = sync.OnceValues(func() (map[string]classDocument, error) {
 	cmd := exec.CommandContext(context.Background(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",
 		"--values", "../../pkg/provisioner/testdata/integration-values.yaml")
@@ -93,13 +90,10 @@ func (d *classDocument) patch(t *testing.T, name string) classPatch {
 
 type kubeadmArg struct{ Name, Value string }
 
-// kubeadmLocalEtcd is the local member of kubeadm's etcd configuration.
 type kubeadmLocalEtcd struct {
 	ExtraArgs []kubeadmArg `json:"extraArgs"`
 }
 
-// etcdArguments are the etcd arguments a distribution's patch renders for a cluster's variables, as
-// name=value, in order.
 func etcdArguments(t *testing.T, file, patch, variables string) []string {
 	t.Helper()
 	var vars map[string]any

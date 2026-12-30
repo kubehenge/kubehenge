@@ -21,7 +21,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// stopsPuts fails every Put after the first n, as a crash halfway through a re-seal does.
 type stopsPuts struct {
 	provisioner.ObjectStore
 
@@ -65,7 +64,6 @@ func specKeyOf(t *testing.T, a *Appliance) *provisioner.AgeKey {
 	return id
 }
 
-// requireOpensOnlyWith fails unless every stored spec opens with want and with none of the others.
 func requireOpensOnlyWith(t *testing.T, store *memoryStore, want age.Identity, others ...age.Identity) {
 	t.Helper()
 	n := 0
@@ -232,8 +230,6 @@ func TestSpecBuiltBeforeARotationFinishedIsStoredSealedToTheNewKey(t *testing.T)
 	configure(t, a, *at)
 	storeSpecs(t, a, "one")
 	old := specKeyOf(t, a)
-	// The caller has read its objects and starts to store. A whole rotation runs before the store
-	// takes its lock, so the key the caller saw is gone.
 	build := specBuilder(t, "late")
 	if _, err := a.RotateSpecKey(context.Background()); err != nil {
 		t.Fatal(err)
@@ -406,7 +402,6 @@ func TestImportOfAnExportOlderThanAKeyReplacementSaysHowManySpecsAreClosed(t *te
 	}
 }
 
-// failsSpecPuts fails every Put of a stored spec while fail is set.
 type failsSpecPuts struct {
 	provisioner.ObjectStore
 

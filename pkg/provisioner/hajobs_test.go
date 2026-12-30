@@ -10,8 +10,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// The HA token is a shell on every node: its Job writes Kubehenge's own HA resources and rules and
-// nothing else, whatever the controller asks.
 func TestServeHARequestWritesOnlyKubehengesHA(t *testing.T) {
 	t.Parallel()
 	ours, theirs := HAComment(webPool), "someone else's"

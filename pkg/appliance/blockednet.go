@@ -15,29 +15,21 @@ import (
 )
 
 const (
-	// talosPort is the port the management nodes' Talos API listens on.
-	talosPort = "50000"
-	// probeTimeout bounds the one connection to each node after a failed run.
-	probeTimeout = 3 * time.Second
-	// managementVMPrefix starts the names of the management VMs, which the module numbers from 0.
+	talosPort          = "50000"
+	probeTimeout       = 3 * time.Second
 	managementVMPrefix = "kubehenge-cp-"
 )
 
-// connectionErrors are the words of a failed connection to a node in OpenTofu's output.
 var connectionErrors = []string{"no route to host", "i/o timeout", "connection refused"}
 
-// neighbour is what the kernel's neighbour table holds for an address on the appliance's own network.
 type neighbour int
 
 const (
-	// neighbourUnknown is no entry, an address off the appliance's network, or a system that cannot say.
 	neighbourUnknown neighbour = iota
 	neighbourAnswered
-	// neighbourSilent is an INCOMPLETE or FAILED entry: the ARP requests got no answer.
 	neighbourSilent
 )
 
-// reached is how one connection to a node ended.
 type reached int
 
 const (
@@ -48,7 +40,6 @@ const (
 	reachedOther
 )
 
-// classifyDial sorts the error of a connection to a node's Talos API.
 func classifyDial(err error) reached {
 	var netErr net.Error
 	switch {
@@ -64,9 +55,6 @@ func classifyDial(err error) reached {
 	return reachedOther
 }
 
-// blockedLine says what the probe of one node saw, or "" for a node that is up. It names a block
-// between guests only where nothing answers ARP while Proxmox VE reports the VM running, which
-// vmStatus says.
 func blockedLine(address string, how reached, err error, arp neighbour, vmStatus string) string {
 	var seen string
 	switch how {
@@ -92,8 +80,6 @@ func blockedLine(address string, how reached, err error, arp neighbour, vmStatus
 	return line
 }
 
-// failedToReachNode says whether a failed run's error or log shows a connection to a node's Talos
-// API that failed.
 func failedToReachNode(err error, log []string) bool {
 	text := strings.ToLower(err.Error() + "\n" + strings.Join(log, "\n"))
 	if !strings.Contains(text, ":"+talosPort) {
@@ -107,9 +93,6 @@ func failedToReachNode(err error, log []string) bool {
 	return false
 }
 
-// explainBlockedNetwork adds, after a failed run that could not reach a node, one line for each
-// management node that does not answer on the Talos port, with what the one connection to it saw.
-// It adds nothing for a cancelled run, and the probes run at once, so that it costs a few seconds.
 func (a *Appliance) explainBlockedNetwork(ctx context.Context, j *Job, s *Settings, t *pve.Ticket, err error) {
 	if ctx.Err() != nil || !failedToReachNode(err, j.Log()) {
 		return
@@ -168,7 +151,6 @@ func (a *Appliance) neighbourOf(address netip.Addr) neighbour {
 	return systemNeighbour(address)
 }
 
-// vmStatuses is the status Proxmox VE reports for each qemu VM by name, or none where it cannot be asked.
 func (a *Appliance) vmStatuses(ctx context.Context, t *pve.Ticket) map[string]string {
 	if a.vmStatus != nil {
 		return a.vmStatus(ctx, t)

@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// backupRows are the quoted messages of each row of the troubleshooting table for backups onto the
-// backup volume, one list per row.
 func backupRows(t *testing.T) [][]string {
 	t.Helper()
 	raw, err := os.ReadFile("../../docs/troubleshooting.md")
@@ -38,8 +36,6 @@ func backupRows(t *testing.T) [][]string {
 	return rows
 }
 
-// rowMatches tells whether message reads as pattern, where … stands for any text. A pattern that
-// does not open with … gives the message's start.
 func rowMatches(pattern, message string) bool {
 	parts := strings.Split(pattern, "…")
 	if !strings.HasPrefix(message, parts[0]) {
@@ -56,7 +52,6 @@ func rowMatches(pattern, message string) bool {
 	return true
 }
 
-// troubleshootingRowsFor lists the rows of the backup table a message reads as.
 func troubleshootingRowsFor(t *testing.T, message string) []string {
 	t.Helper()
 	var matched []string
@@ -71,7 +66,6 @@ func troubleshootingRowsFor(t *testing.T, message string) []string {
 	return matched
 }
 
-// Each row of the table reads as one problem: no two rows' messages could be the same message.
 func TestTheBackupTroubleshootingRowsAreDistinct(t *testing.T) {
 	t.Parallel()
 	rows := backupRows(t)
@@ -80,7 +74,6 @@ func TestTheBackupTroubleshootingRowsAreDistinct(t *testing.T) {
 	}
 	for i, row := range rows {
 		for _, pattern := range row {
-			// The pattern with each … filled in is a message of its own row.
 			example := strings.ReplaceAll(pattern, "…", "x")
 			for j, other := range rows {
 				for _, o := range other {

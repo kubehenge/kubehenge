@@ -28,7 +28,6 @@ import (
 
 var errNoManagementCluster = errors.New("the management cluster does not answer")
 
-// capturedResponse holds a handler's answer, so that work can follow a success before it is sent.
 type capturedResponse struct {
 	header http.Header
 	status int
@@ -52,12 +51,6 @@ func (c *capturedResponse) relay(w http.ResponseWriter) {
 	_, _ = w.Write(c.body.Bytes())
 }
 
-// createFromSpec creates a cluster from an exported spec, sent as {"spec": "<YAML>"}. It makes the
-// wizard's request out of it, so that every check of a created cluster applies. The spec's Secrets
-// are opened with the appliance's recovery key and made before the cluster, so that the controller
-// finds the keys the cluster was made with instead of making new ones. One that cannot be opened or
-// may not be made is left out, and the answer names it. A dry run answers with those that cannot
-// be opened and what follows, and writes nothing.
 func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) {
 	if s.refuseCreate(w, r, u) {
 		return
@@ -74,15 +67,11 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	for i := range plan.lost {
 		skipped = append(skipped, plan.leftOut(i))
 	}
-	// request is the create the spec stands for, with the access key of its backup target where one
-	// was typed.
 	request := func() createRequest {
 		req := createRequestOf(spec)
 		req.BackupKey = in.BackupKey
 		return req
 	}
-	// A dry run applies every check and the user's rights, so that nothing is written for a request
-	// the real one refuses.
 	check := request()
 	for _, sec := range restore {
 		check.brought = append(check.brought, sec.Name)
@@ -99,13 +88,11 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 		dry.relay(w)
 		return
 	}
-	// A new namespace comes first, as its Secrets may be written only with the role made in it.
 	req := request()
 	fresh, ok := s.createNamespace(w, r, &req, u)
 	if !ok || fresh && !s.makeNamespace(r.Context(), w, &u, req.Namespace) {
 		return
 	}
-	// The mark has the controller give each credential its Cluster as owner, or delete it if none comes.
 	mark := rand.Text()
 	for _, sec := range restore {
 		provisioner.MarkRestored(sec, spec.Name)
@@ -129,7 +116,6 @@ func (s *Server) createFromSpec(w http.ResponseWriter, r *http.Request, u user) 
 	got.relay(w)
 }
 
-// add sets one more field in an answer that is a JSON object.
 func (c *capturedResponse) add(field string, values []string) {
 	body := map[string]json.RawMessage{}
 	if err := json.Unmarshal(c.body.Bytes(), &body); err != nil {
@@ -148,9 +134,6 @@ func (c *capturedResponse) add(field string, values []string) {
 	c.body.Write(raw)
 }
 
-// restoreClusterSecrets puts back the Secrets of an existing cluster's spec that are missing, and
-// the keys that are empty or damaged, with the right to manage the cluster. It leaves every other
-// Secret and the Cluster as they are. A spec of an earlier cluster of the name needs earlier.
 func (s *Server) restoreClusterSecrets(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {
@@ -222,7 +205,6 @@ func specSecretNames(secrets []provisioner.SpecSecret) []string {
 	return names
 }
 
-// earlierCluster is what a restore from the spec of an earlier cluster of the name asks to confirm.
 func earlierCluster(c, spec *clusterv1.Cluster, wanted []provisioner.SpecSecret) string {
 	made := func(at time.Time, err error) string {
 		if err != nil || at.IsZero() {
@@ -235,7 +217,6 @@ func earlierCluster(c, spec *clusterv1.Cluster, wanted []provisioner.SpecSecret)
 		strings.TrimSuffix(made(c.CreationTimestamp.Time, nil), ","), strings.Join(specSecretNames(wanted), ", "))
 }
 
-// missingSecrets are the spec's Secrets the cluster lacks, with those it holds empty or damaged.
 func missingSecrets(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, secrets []provisioner.SpecSecret) ([]provisioner.SpecSecret, map[string]*corev1.Secret, error) {
 	var wanted []provisioner.SpecSecret
 	damaged := map[string]*corev1.Secret{}
@@ -256,7 +237,6 @@ func missingSecrets(ctx context.Context, kube client.Reader, c *clusterv1.Cluste
 	return wanted, damaged, nil
 }
 
-// restorable readies the opened Secrets to be written, a damaged one with its value put back.
 func restorable(c *clusterv1.Cluster, opened []*corev1.Secret, damaged map[string]*corev1.Secret) ([]*corev1.Secret, []string) {
 	var restore []*corev1.Secret
 	var skipped []string
@@ -279,8 +259,6 @@ func restorable(c *clusterv1.Cluster, opened []*corev1.Secret, damaged map[strin
 	return restore, skipped
 }
 
-// belonging splits a spec's Secrets into those that may be restored for the cluster and the names of
-// the rest.
 func (s *Server) belonging(ctx context.Context, c *clusterv1.Cluster, secrets []provisioner.SpecSecret) ([]provisioner.SpecSecret, []string, error) {
 	kube := s.currentKube()
 	if kube == nil {
@@ -302,27 +280,19 @@ func (s *Server) belonging(ctx context.Context, c *clusterv1.Cluster, secrets []
 	return keep, skipped, nil
 }
 
-// specUpload is a spec as a client sends it.
 type specUpload struct {
-	Spec string `json:"spec"`
-	// WithoutSecrets is what released command lines send, and changes nothing. An assistant's card
-	// asks for no offline key with it.
-	WithoutSecrets bool `json:"withoutSecrets"`
-	// Opened holds Secrets the client opened with an identity it keeps offline, so that the
-	// private key never reaches the appliance.
-	Opened []openedSecret `json:"opened"`
-	// Identity is an offline age identity for this one request, never kept or logged.
-	Identity  string            `json:"identity"`
-	BackupKey map[string]string `json:"backupKey"`
+	Spec           string            `json:"spec"`
+	WithoutSecrets bool              `json:"withoutSecrets"`
+	Opened         []openedSecret    `json:"opened"`
+	Identity       string            `json:"identity"`
+	BackupKey      map[string]string `json:"backupKey"`
 }
 
-// specPlan is a spec that was read, with its Secrets opened.
 type specPlan struct {
 	spec    *clusterv1.Cluster
 	secrets []provisioner.SpecSecret
 	restore []*corev1.Secret
 	lost    []unopenedSecret
-	// skipped names the Secrets that do not belong to the cluster.
 	skipped []string
 }
 
@@ -357,7 +327,6 @@ func offlineIdentities(w http.ResponseWriter, identity string) ([]age.Identity, 
 	}
 	ids, err := appliance.ParseSpecIdentities(strings.NewReader(identity))
 	if err != nil {
-		// The parser's error may quote the key.
 		writeError(w, http.StatusUnprocessableEntity, notAnIdentity)
 		return nil, false
 	}
@@ -366,7 +335,6 @@ func offlineIdentities(w http.ResponseWriter, identity string) ([]age.Identity, 
 
 var errOpeningTakes = errors.New("opening it takes the recovery key (--identity),")
 
-// readSpec reads the Cluster and the Secrets of a spec.
 func readSpec(w http.ResponseWriter, raw string) (*clusterv1.Cluster, []provisioner.SpecSecret, bool) {
 	spec, err := provisioner.ParseClusterSpec([]byte(raw))
 	if err != nil {
@@ -381,7 +349,6 @@ func readSpec(w http.ResponseWriter, raw string) (*clusterv1.Cluster, []provisio
 	return spec, secrets, true
 }
 
-// createWith runs the create on a request of its own.
 func (s *Server) createWith(r *http.Request, u user, create *createRequest, query url.Values) *capturedResponse {
 	req := r.Clone(r.Context())
 	if len(query) > 0 {
@@ -394,14 +361,12 @@ func (s *Server) createWith(r *http.Request, u user, create *createRequest, quer
 	return got
 }
 
-// openedSecret is a spec's Secret that the client opened itself.
 type openedSecret struct {
 	Namespace string            `json:"namespace"`
 	Name      string            `json:"name"`
 	Data      map[string][]byte `json:"data"`
 }
 
-// unopenedSecret is a spec's Secret that could not be opened, with the reason.
 type unopenedSecret struct {
 	namespace, name string
 	why             error
@@ -411,14 +376,10 @@ func (n unopenedSecret) String() string {
 	return fmt.Sprintf("Secret %s/%s (%v)", n.namespace, n.name, n.why)
 }
 
-// wantsKey says that the Secret failed only for want of its recovery key.
 func (n unopenedSecret) wantsKey() bool {
 	return errors.Is(n.why, appliance.ErrWrongSpecKey) || errors.Is(n.why, appliance.ErrNoSpecKey)
 }
 
-// openSpecSecrets opens the Secrets of the spec of the cluster named, and names each one it cannot.
-// A Secret the client opened is taken as it is, and ids and then the appliance's key are tried for
-// the rest.
 func (s *Server) openSpecSecrets(ctx context.Context, u user, cluster string, in []provisioner.SpecSecret, opened []openedSecret, ids ...age.Identity) ([]*corev1.Secret, []unopenedSecret) {
 	var restore []*corev1.Secret
 	var lost []unopenedSecret
@@ -468,8 +429,6 @@ func (s *Server) openSpecSecret(ctx context.Context, u user, cluster string, sp 
 	return data, nil
 }
 
-// mayOpenFor lets the appliance open, under another name, what was sealed for cluster: for an
-// administrator and for who may manage that cluster.
 func (s *Server) mayOpenFor(ctx context.Context, u user, cluster string) error {
 	held, err := s.Accounts.Privileges(ctx, u.ticket, "/")
 	if err != nil {
@@ -492,10 +451,6 @@ func (s *Server) mayOpenFor(ctx context.Context, u user, cluster string) error {
 	return fmt.Errorf("sealed for cluster %s: %w %s on %s, or an administrator", cluster, errOpeningTakes, privChange, pool)
 }
 
-// restoreSecrets writes the opened Secrets and returns those it wrote: a Secret read from the
-// cluster is updated, any other is made. A Secret that exists is left as it is: it is another
-// cluster's, or a leftover that the controller already uses. It and one the API server refuses are
-// named in skipped, and any other failure is the error, which does not stop the rest.
 func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) ([]*corev1.Secret, []string, error) {
 	if len(secrets) == 0 {
 		return nil, nil, nil
@@ -528,7 +483,6 @@ func (s *Server) restoreSecrets(ctx context.Context, secrets []*corev1.Secret) (
 	return made, skipped, errors.Join(failed...)
 }
 
-// removeSecrets deletes Secrets restoreSecrets made for a cluster that was not created.
 func (s *Server) removeSecrets(ctx context.Context, made []*corev1.Secret) {
 	kube := s.currentKube()
 	if kube == nil {

@@ -21,7 +21,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Through a real client, a warning reaches the request whose write drew it and no other.
 func TestWarningsReachTheirOwnRequest(t *testing.T) {
 	t.Parallel()
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +66,6 @@ func TestWarningsReachTheirOwnRequest(t *testing.T) {
 	}
 }
 
-// warnEvery has the harness's API server warn of each write of a cluster, as its webhook would.
 func warnEvery(t *testing.T, h *harness, warnings ...string) {
 	t.Helper()
 	warn := func(ctx context.Context) {
@@ -120,7 +118,6 @@ func TestCreateAndItsCheckCarryTheWarnings(t *testing.T) {
 	}
 }
 
-// The plan's own warnings and the webhook's are one list, each said once.
 func TestPlanCarriesTheWarningsOnce(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))

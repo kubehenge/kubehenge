@@ -45,7 +45,6 @@ func TestAnUnreadClusterIsNamedAndTheApplianceStillReads(t *testing.T) {
 	if err != nil || status != http.StatusBadGateway || !strings.Contains(string(raw), "Proxmox VE refused") {
 		t.Errorf("Proxmox VE's refusal: %d %s, %v", status, raw, err)
 	}
-	// A cluster that never answers holds a read of the appliance's own only so long.
 	a.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
 		List: func(ctx context.Context, _ client.WithWatch, _ client.ObjectList, _ ...client.ListOption) error {
 			<-ctx.Done()

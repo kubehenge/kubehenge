@@ -14,7 +14,6 @@ func TestSeal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What the appliance keeps on disk: the nonce, then the sealed text.
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		t.Fatal(err)

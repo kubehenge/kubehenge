@@ -17,7 +17,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// proxySpecs are the specs of the cluster's proxies, by name, with their values.
 func proxySpecs(t *testing.T, distribution templates.Distribution, cni CNI, addons *Addons) (map[string]map[string]any, map[string]map[string]any) {
 	t.Helper()
 	proxies, err := helmChartProxies(cluster(), &testCharts, distribution, "local-lvm", cni, addons)
@@ -77,8 +76,6 @@ func TestIstioInstallsInAmbientMode(t *testing.T) {
 			t.Errorf("%v short of Pod Security's restricted level: %v", path, istiod)
 		}
 	}
-	// Istio's memory figures count on what these two ask for, and on the CNI agent's chart default
-	// of 100 MiB, which no value here overrides.
 	if lookup[string](t, istiod, "pilot", "resources", "requests", "memory") != "256Mi" ||
 		lookup[string](t, values["web-ztunnel"], "resources", "requests", "memory") != "128Mi" {
 		t.Errorf("istiod or ztunnel asks for other than the figure counts: %v %v", istiod, values["web-ztunnel"])
@@ -158,7 +155,6 @@ func TestUnenrolTakesEverythingOutOfTheMesh(t *testing.T) {
 		t.Errorf("a namespace outside the mesh changed: %v %v", plain.Labels, err)
 	}
 
-	// Once istio-cni has taken the redirection away, nothing waits.
 	cart := &corev1.Pod{}
 	if err := workload.Get(ctx, client.ObjectKey{Namespace: "shop", Name: "cart"}, cart); err != nil {
 		t.Fatal(err)
@@ -172,8 +168,6 @@ func TestUnenrolTakesEverythingOutOfTheMesh(t *testing.T) {
 	}
 }
 
-// Istio stays while its workloads cannot be taken out of the mesh, as long as the cluster cannot be
-// reached. The cluster's other add-ons do not wait with it.
 func TestReconcileKeepsIstioUntilItsWorkloadsLeaveTheMesh(t *testing.T) {
 	t.Parallel()
 	c := initialised(storageCluster())
@@ -216,7 +210,6 @@ func TestReconcileKeepsIstioUntilItsWorkloadsLeaveTheMesh(t *testing.T) {
 		t.Error("Headlamp waits on Istio's removal")
 	}
 
-	// A cluster whose API does not answer fails the removal, after the rest is applied.
 	unreachable := &corev1.Secret{
 		Namespace: "team-a", Name: "web-kubeconfig",
 		Data: map[string][]byte{"value": []byte(`apiVersion: v1

@@ -45,7 +45,6 @@ type condition struct {
 	message    string
 }
 
-// appliedHash is the hash the providers of these tests record as applied.
 const appliedHash = "2eb6f85a"
 
 func provider(kind, ns, name string, generation int64, conditions ...condition) *unstructured.Unstructured {
@@ -66,7 +65,6 @@ func provider(kind, ns, name string, generation int64, conditions ...condition) 
 	return p
 }
 
-// providerCache is the Secret the operator caches p's manifests in. It records hash as applied.
 func providerCache(p *unstructured.Unstructured, hash string) *corev1.Secret {
 	version, _, _ := unstructured.NestedString(p.Object, "spec", "version")
 	return &corev1.Secret{
@@ -75,8 +73,6 @@ func providerCache(p *unstructured.Unstructured, hash string) *corev1.Secret {
 	}
 }
 
-// installedCore is the core provider as the operator leaves it once installed, with its cache and
-// its Deployment, which change may alter first.
 func installedCore(change func(*appsv1.Deployment)) []client.Object {
 	p := provider("CoreProvider", "capi-system", "cluster-api", 1, condition{"ProviderInstalled", metav1.ConditionTrue, 1, ""})
 	dep := providerDeployment("capi-system", "capi-controller-manager")
@@ -89,7 +85,6 @@ func installedCore(change func(*appsv1.Deployment)) []client.Object {
 
 func TestProviderCacheNameIsTheOperators(t *testing.T) {
 	t.Parallel()
-	// The operator's ProviderCacheName joins its GetType, the provider's name and its version.
 	operatorTypes := map[string]string{
 		"CoreProvider": "core", "BootstrapProvider": "bootstrap", "ControlPlaneProvider": "control-plane",
 		"InfrastructureProvider": "infrastructure", "IPAMProvider": "ipam", "AddonProvider": "addon",
@@ -115,13 +110,11 @@ func TestProvidersPending(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		provider *unstructured.Unstructured
-		// cached is the hash on the provider's cache Secret, with none when empty.
-		cached string
-		dep    *appsv1.Deployment
-		want   []string
+		cached   string
+		dep      *appsv1.Deployment
+		want     []string
 	}{
 		{"installed", provider("CoreProvider", "capi-system", "cluster-api", 1, installed(1)), appliedHash, nil, nil},
-		// The operator leaves ProviderInstalled at the generation it installed when the version changes.
 		{"upgraded", provider("CoreProvider", "capi-system", "cluster-api", 2, installed(1), upgraded(2)), appliedHash, nil, nil},
 		{
 			"changed, not yet applied", provider("CoreProvider", "capi-system", "cluster-api", 3, installed(1), upgraded(2)), appliedHash, nil,
@@ -132,7 +125,6 @@ func TestProvidersPending(t *testing.T) {
 				condition{"ProviderUpgraded", metav1.ConditionFalse, 2, "no route to host"}), appliedHash, nil,
 			[]string{"CoreProvider capi-system/cluster-api: ProviderUpgraded: no route to host"},
 		},
-		// The operator has patched its cache Secret and not yet the provider.
 		{
 			"hash differs from the cache", provider("CoreProvider", "capi-system", "cluster-api", 1, installed(1)), "9c1d07aa", nil,
 			[]string{"CoreProvider capi-system/cluster-api: still being applied"},
@@ -159,7 +151,6 @@ func TestProvidersPending(t *testing.T) {
 			}
 			objs := []client.Object{
 				tc.provider, dep,
-				// Another namespace's Deployment does not stand in for the provider's.
 				providerDeployment("kubeadm-bootstrap-system", "capi-kubeadm-bootstrap-controller-manager"),
 			}
 			if tc.cached != "" {
@@ -189,8 +180,6 @@ func TestProvidersPendingWithoutADeployment(t *testing.T) {
 	}
 }
 
-// deploymentsAfter has the provider Deployments listed as change makes them once the bubble's clock
-// has passed after, so that a test can replace or roll one out partway through a wait.
 func deploymentsAfter(after time.Duration, change func(*appsv1.DeploymentList)) *interceptor.Funcs {
 	start := time.Now()
 	return &interceptor.Funcs{
@@ -206,7 +195,6 @@ func deploymentsAfter(after time.Duration, change func(*appsv1.DeploymentList)) 
 	}
 }
 
-// waitTook runs WaitForProviders on synctest's clock and gives how long it took and what it wrote.
 func waitTook(t *testing.T, c client.Client) (time.Duration, string) {
 	t.Helper()
 	var progress strings.Builder
@@ -230,7 +218,6 @@ func TestWaitForProvidersWaitsOutTheSettle(t *testing.T) {
 	})
 }
 
-// The operator's second install of a provider deletes its Deployments and creates them again.
 func TestWaitForProvidersStartsOverOnAReplacedDeployment(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -332,7 +319,6 @@ func TestWaitForProvidersRidesOutTheAPIServer(t *testing.T) {
 	})
 }
 
-// Twelve providers, the next one ready every 70 seconds, take longer than the stall allows one step.
 func TestWaitForProvidersGoesOnWhileProvidersBecomeReady(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -347,7 +333,6 @@ func TestWaitForProvidersGoesOnWhileProvidersBecomeReady(t *testing.T) {
 	})
 }
 
-// A provider that flips between ready and not ready counts once.
 func TestWaitForProvidersGivesUpWithoutProgress(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -376,7 +361,6 @@ func twelveProviders() []client.Object {
 	return objs
 }
 
-// providersReadyAt lets the operator have applied only the providers ready says, by their number.
 func providersReadyAt(ready func(i int) bool) *interceptor.Funcs {
 	return &interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {

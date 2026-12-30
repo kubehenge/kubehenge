@@ -10,47 +10,32 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// fleetHealthItems is how many of a cluster's items needing attention the fleet's summary carries:
-// the worst, for the rail to say why, and a few after it.
 const fleetHealthItems = 3
 
-// fleetHealthPods is how many failing pods of a cluster the fleet's summary names.
 const fleetHealthPods = 5
 
-// fleetHealthShared is how long one round of the fleet's summaries serves the same user's requests.
 const fleetHealthShared = 10 * time.Second
 
-// fleetHealthView is how one cluster stands, as its health page sums it up.
 type fleetHealthView struct {
-	Namespace string          `json:"namespace"`
-	Name      string          `json:"name"`
-	Read      time.Time       `json:"read"`
-	Verdict   string          `json:"verdict"`
-	Workload  string          `json:"workload,omitempty"`
-	Attention []attentionView `json:"attention"`
-	// More counts the items needing attention past those carried.
-	More int `json:"more,omitempty"`
-	// Silenced is set while the whole cluster is silenced.
-	Silenced *silenceView `json:"silenced,omitempty"`
-	// Problems counts all the warnings and errors, which the tab's badge shows. Progress is no problem.
-	Problems int `json:"problems,omitempty"`
-	// FailingPods counts workload pods, which are no part of the fields above.
-	FailingPods int `json:"failingPods,omitempty"`
-	// Failing names the first of those pods, and MorePods counts the rest.
-	Failing  []attentionView `json:"failing,omitempty"`
-	MorePods int             `json:"morePods,omitempty"`
-	// Backups is absent for a cluster without backups, or whose backups could not be read.
-	Backups *fleetBackups `json:"backups,omitempty"`
+	Namespace   string          `json:"namespace"`
+	Name        string          `json:"name"`
+	Read        time.Time       `json:"read"`
+	Verdict     string          `json:"verdict"`
+	Workload    string          `json:"workload,omitempty"`
+	Attention   []attentionView `json:"attention"`
+	More        int             `json:"more,omitempty"`
+	Silenced    *silenceView    `json:"silenced,omitempty"`
+	Problems    int             `json:"problems,omitempty"`
+	FailingPods int             `json:"failingPods,omitempty"`
+	Failing     []attentionView `json:"failing,omitempty"`
+	MorePods    int             `json:"morePods,omitempty"`
+	Backups     *fleetBackups   `json:"backups,omitempty"`
 }
 
-// fleetBackups is when the backup schedule last ran, absent before its first run.
 type fleetBackups struct {
 	Last *time.Time `json:"last,omitempty"`
 }
 
-// fleetHealth answers with the verdict and the worst items needing attention of every cluster the
-// user may see, from the reads the health pages share. The user's tabs and polls within
-// fleetHealthShared share one round of reads, which a write of the user's own ends.
 func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 	shown, ok := s.shownClusters(w, r, u)
 	if !ok {
@@ -64,7 +49,6 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 	read := func(ctx context.Context) fleetRead { return fleetRead{set: set, views: s.readFleet(ctx, u, shown)} }
 	got, err := s.fleet.get(r.Context(), who, fleetHealthShared, s.now, read)
 	if err == nil && got.set != set {
-		// A cluster came or went since the shared round.
 		s.fleet.drop(who)
 		got, err = s.fleet.get(r.Context(), who, fleetHealthShared, s.now, read)
 	}
@@ -74,13 +58,11 @@ func (s *Server) fleetHealth(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, got.views)
 }
 
-// fleetRead is one round of the fleet's summaries, for the clusters in set.
 type fleetRead struct {
 	set   string
 	views []*fleetHealthView
 }
 
-// readFleet sums up each of the clusters, a few at once.
 func (s *Server) readFleet(ctx context.Context, u user, shown []*clusterv1.Cluster) []*fleetHealthView {
 	out := make([]*fleetHealthView, len(shown))
 	inParallel(len(shown), func(i int) {
@@ -92,8 +74,6 @@ func (s *Server) readFleet(ctx context.Context, u user, shown []*clusterv1.Clust
 		if err != nil {
 			return
 		}
-		// The page adds the clocks of the nodes beside the shared read, so the summary does too, or
-		// its count and the page's list differ.
 		v := shared
 		v.Attention = slices.Clone(shared.Attention)
 		if pool, poolErr := s.poolPath(c.Namespace, c.Name); poolErr == nil {
@@ -107,7 +87,6 @@ func (s *Server) readFleet(ctx context.Context, u user, shown []*clusterv1.Clust
 		out[i].Silenced = sil.cluster
 	})
 
-	// A cluster whose read the user did not wait for is left out, and shows again once read.
 	result := []*fleetHealthView{}
 	for _, v := range out {
 		if v != nil {
@@ -123,7 +102,6 @@ func (s *Server) readFleet(ctx context.Context, u user, shown []*clusterv1.Clust
 	return result
 }
 
-// summed is a cluster's health page cut down to what the fleet shows of it.
 func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 	items := slices.DeleteFunc(slices.Clone(v.Attention), func(a attentionView) bool { return a.Silenced != nil })
 	pods := 0
@@ -168,8 +146,6 @@ func summed(c *clusterv1.Cluster, v *healthView) *fleetHealthView {
 	}
 }
 
-// shownClusters are the clusters the user may see, or nil with the request answered when they
-// could not be read.
 func (s *Server) shownClusters(w http.ResponseWriter, r *http.Request, u user) ([]*clusterv1.Cluster, bool) {
 	var list clusterv1.ClusterList
 	if err := u.kube.List(r.Context(), &list); err != nil {

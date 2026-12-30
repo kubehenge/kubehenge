@@ -13,9 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// LostNodes are the management nodes to make again before a version changes: unhealthy, with their
-// VM gone or set out for by an earlier run, fewer than half of the members, and every other healthy.
-// hosts are the Proxmox VE cluster's nodes, or none when they cannot be read.
 func LostNodes(set provisioner.EtcdSet, vms []pve.Member, hosts, remaking []string) []string {
 	if len(hosts) > 0 {
 		vms = slices.DeleteFunc(slices.Clone(vms), func(v pve.Member) bool { return !slices.Contains(hosts, v.Node) })
@@ -33,9 +30,6 @@ func LostNodes(set provisioner.EtcdSet, vms []pve.Member, hosts, remaking []stri
 	return lost
 }
 
-// goneNodes are the unhealthy management nodes whose VM Proxmox VE's listing lacks while it shows
-// every healthy one's. An offline host's VM is soon listed without its name, so a listing with such
-// a VM says nothing.
 func goneNodes(set provisioner.EtcdSet, vms []pve.Member) []string {
 	if slices.ContainsFunc(vms, func(v pve.Member) bool { return v.Name == "" }) {
 		return nil
@@ -55,7 +49,6 @@ func goneNodes(set provisioner.EtcdSet, vms []pve.Member) []string {
 
 func (a *Appliance) remakingPath() string { return filepath.Join(a.workdir(), "remaking") }
 
-// Remaking are the nodes a run set out to make again and did not see come back.
 func (a *Appliance) Remaking() []string {
 	names, err := os.ReadFile(a.remakingPath())
 	if err != nil {
@@ -64,7 +57,6 @@ func (a *Appliance) Remaking() []string {
 	return strings.Fields(string(names))
 }
 
-// ForgetRemaking drops those names, once every node is healthy.
 func (a *Appliance) ForgetRemaking() error { return removeFile(a.remakingPath()) }
 
 func (a *Appliance) lostNodes(ctx context.Context, change *foundNodes) ([]string, error) {
@@ -81,7 +73,6 @@ func (a *Appliance) lostNodes(ctx context.Context, change *foundNodes) ([]string
 	return LostNodes(set, change.vms, change.members, a.Remaking()), nil
 }
 
-// applyCluster applies the module, after making lost nodes again.
 func (a *Appliance) applyCluster(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, change *foundNodes) error {
 	lost, err := a.lostNodes(ctx, change)
 	if err != nil {
@@ -96,8 +87,6 @@ func (a *Appliance) applyCluster(ctx context.Context, j *Job, env []string, s *S
 	return a.applyWatched(ctx, j, env, s, ticket)
 }
 
-// remake makes the lost nodes' VMs again on the versions applied today, so that no other node reboots
-// for a version while one is missing. The apply ends once Talos reads every node as healthy.
 func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, lost []string) error {
 	pulled, err := a.read(ctx, env, "state", "pull")
 	if err != nil {
@@ -125,8 +114,6 @@ func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Setting
 	return a.writeConfig(s, ids)
 }
 
-// heldVersions are the versions the state's nodes run, by the keys of the module's
-// version_overrides. Nodes on different Talos versions hold none, as holding one would lower a node.
 func heldVersions(pulled []byte) (map[string]string, error) {
 	var state struct {
 		Resources []stateResource `json:"resources"`

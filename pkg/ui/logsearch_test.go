@@ -28,7 +28,6 @@ time="2026-01-03T00:00:01Z" level=error msg=second
 
 func TestASearchFindsNoSecret(t *testing.T) {
 	t.Parallel()
-	// Put together here so that no scanner takes a test value for a real one.
 	log := "-----BEGIN " + "PRIVATE KEY-----\n" + strings.Repeat("MIIEplantedplanted\n", 3) + "password=hunter2x"
 	for _, text := range []string{"planted", "hunter2x"} {
 		found, err := logSearch{text: text}.lines(strings.NewReader(log), 10)

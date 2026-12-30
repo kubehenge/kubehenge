@@ -20,14 +20,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The file node-site.sh reads the credentials from, and its key in the Secret.
 const (
 	proxyAuthFile = "/etc/kubehenge/proxy-auth"
 	proxyAuthKey  = "auth"
 )
 
-// node-site.sh's proxy.env ends at proxyEnvEnd. useProxyAuth follows it only where there are
-// credentials, so that no other node's script changes and no machine is replaced for it.
 const (
 	proxyEnvEnd  = "\nKUBEHENGE_PROXY\n"
 	useProxyAuth = `sed -i "s#://#://$(cat ` + proxyAuthFile + `)@#" "${site}/proxy.env"
@@ -35,8 +32,6 @@ chmod 600 "${site}/proxy.env"
 `
 )
 
-// prepareNamespaces readies the namespaces the add-ons install into: their labels, then the Secrets
-// their settings refer to. It reports whether each waits for the cluster's API.
 func (r *Reconciler) prepareNamespaces(ctx context.Context, cluster *clusterv1.Cluster, proxies []*unstructured.Unstructured, addons *Addons) (bool, bool, error) {
 	labelsWait, err := r.applyNamespaceLabels(ctx, cluster, proxyNamespaces(proxies), addons.NamespaceLabels)
 	if err != nil || labelsWait {
@@ -46,14 +41,11 @@ func (r *Reconciler) prepareNamespaces(ctx context.Context, cluster *clusterv1.C
 	return false, secretsWait, err
 }
 
-// putProxySecrets puts the proxy's addresses with their credentials beside the add-ons whose
-// settings refer to them. It reports whether it waits for the cluster's API.
 func (r *Reconciler) putProxySecrets(ctx context.Context, cluster *clusterv1.Cluster, proxies []*unstructured.Unstructured, env egressEnv) (bool, error) {
 	if env.auth == nil {
 		return false, nil
 	}
 	namespaces := proxyNamespaces(slices.DeleteFunc(slices.Clone(proxies), func(p *unstructured.Unstructured) bool {
-		// Flux's controllers take the Secret through its FluxInstance, not through a chart's values.
 		return specText(p.Object["spec"], "namespace") != fluxNamespace &&
 			!strings.Contains(specText(p.Object["spec"], "valuesTemplate"), env.auth.name)
 	}))
@@ -76,7 +68,6 @@ func (r *Reconciler) putProxySecrets(ctx context.Context, cluster *clusterv1.Clu
 	return false, nil
 }
 
-// nodeTemplateSpecs are where each template that takes the node-site script keeps its files.
 var nodeTemplateSpecs = map[string]string{
 	"KubeadmControlPlaneTemplate": templateSpec + "/kubeadmConfigSpec",
 	"KubeadmConfigTemplate":       templateSpec,
@@ -91,8 +82,6 @@ var talosPatchPaths = map[string]string{
 	talosConfigTemplate:       templateSpec + "/strategicPatches",
 }
 
-// proxyCredentials are the operations that give a node template, which takes the management side's
-// proxy from the class without credentials, the credentials too.
 func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster, item *runtimehooksv1.GeneratePatchesRequestItem) ([]map[string]any, error) {
 	set, _, err := optionalVariable[EgressProxy](cluster, egressVariable)
 	if err != nil || set.URL != "" {
@@ -146,9 +135,6 @@ func (h *Hooks) proxyCredentials(ctx context.Context, cluster *clusterv1.Cluster
 	})), nil
 }
 
-// apiServerNeedsProxy reports whether the API server calls an outside address through the proxy: an
-// OIDC issuer or an audit webhook that no exception covers. Its variables show the password in plain
-// text, so it gets none otherwise.
 func (h *Hooks) apiServerNeedsProxy(ctx context.Context, cluster *clusterv1.Cluster, env egressEnv) (bool, error) {
 	providers, _, err := optionalVariable[[]OIDCProvider](cluster, "oidc")
 	if err != nil {
@@ -173,8 +159,6 @@ func (h *Hooks) apiServerNeedsProxy(ctx context.Context, cluster *clusterv1.Clus
 	}), nil
 }
 
-// auditWebhookServers are the addresses in the kubeconfig of the cluster's audit webhook, none
-// while its Secret is not there.
 func (h *Hooks) auditWebhookServers(ctx context.Context, cluster *clusterv1.Cluster) ([]string, error) {
 	custom, _, err := optionalVariable[NodeCustomisation](cluster, NodeCustomisationVariable)
 	if err != nil || custom.AuditWebhook == nil {
@@ -223,8 +207,6 @@ func replaceOp(path string, value any) map[string]any {
 	return map[string]any{"op": "replace", "path": path, valueKey: value}
 }
 
-// talosProxyOps put machine's credentials into the proxy variables of machine.env and apiServer's,
-// if any, into those of the API server's document.
 func talosProxyOps(object map[string]any, path, machine, apiServer string) []map[string]any {
 	var ops []map[string]any
 	for i, p := range listAt(object, path) {
@@ -262,7 +244,6 @@ func talosProxyOps(object map[string]any, path, machine, apiServer string) []map
 	return ops
 }
 
-// withOps appends operations to a JSON patch, which may be nil.
 func withOps(patch []byte, ops []map[string]any) ([]byte, error) {
 	if len(ops) == 0 {
 		return patch, nil

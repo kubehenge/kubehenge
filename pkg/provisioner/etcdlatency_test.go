@@ -16,11 +16,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// etcdBounds are the buckets etcd's histogram of write-ahead log syncs has: 1 ms, doubling.
 var etcdBounds = []string{"0.001", "0.002", "0.004", "0.008", "0.016", "0.032", "0.064", "0.128", "+Inf"}
 
-// fsyncMetrics is an etcd member's /metrics with these counts in the buckets (not cumulative), and
-// other metrics around them.
 func fsyncMetrics(counts ...uint64) string {
 	var b strings.Builder
 	b.WriteString("# HELP etcd_disk_wal_fsync_duration_seconds The latency distributions of fsync called by WAL.\n")
@@ -144,7 +141,6 @@ func TestEtcdLatencyWatch(t *testing.T) {
 	if e := <-recorder.Events; !strings.Contains(e, "Warning "+EtcdLatencyCondition) {
 		t.Errorf("event %q", e)
 	}
-	// A look that fails leaves what is said.
 	etcd.members, etcd.err = nil, errors.New("no etcd member of the cluster is running and ready")
 	if err := w.watch(t.Context(), f.cluster()); err == nil {
 		t.Error("a failed reading was not reported")
@@ -152,7 +148,6 @@ func TestEtcdLatencyWatch(t *testing.T) {
 	if meta.FindStatusCondition(f.cluster().Status.Conditions, EtcdLatencyCondition) == nil {
 		t.Error("a failed reading cleared the condition")
 	}
-	// Once the disk is fast, it goes.
 	etcd.members, etcd.err = []MemberFsync{{Member: "etcd-a", P99: 4 * time.Millisecond, Syncs: 9500}}, nil
 	if cond := look(); cond != nil {
 		t.Errorf("condition %+v kept for a fast disk", cond)

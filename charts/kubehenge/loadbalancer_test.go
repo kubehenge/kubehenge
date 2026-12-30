@@ -30,16 +30,11 @@ type staticPod struct {
 	Spec podSpec `json:"spec"`
 }
 
-// kubeVipEnv renders a distribution's ClusterClass with Helm, finds the patch that writes the
-// control planes' kube-vip static pod, renders it as Cluster API does for these variables and
-// returns the pod's environment by name.
 func kubeVipEnv(t *testing.T, file string, variables map[string]any) map[string]podEnvVar {
 	t.Helper()
 	return podEnv(t, kubeVipFile(t, file, variables))
 }
 
-// kubeVipFile is the bootstrap file the class writes kube-vip's static pod with, as Cluster API
-// renders it for these variables.
 func kubeVipFile(t *testing.T, file string, variables map[string]any) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system", //nolint:gosec // helm with the chart's own file names
@@ -89,8 +84,6 @@ func podEnv(t *testing.T, rendered string) map[string]podEnvVar {
 	return env
 }
 
-// The pinned MetalLB chart asks for nothing for frr-k8s, so Kubehenge sets the requests and the
-// class's pooled figures for the load balancer grow by their sum in BGP mode.
 func TestClassFiguresCountFRRK8sRequests(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",
@@ -132,8 +125,6 @@ type kubeVipBootstrapFile struct {
 	ContentFrom contentSource `json:"contentFrom"`
 }
 
-// A password cannot go into a ClusterClass, so with sessions that carry one the class writes the
-// file from the Secret Kubehenge's controller makes, and with none it writes the pod inline.
 func TestSignedBGPSessionsTakeTheirKubeVipFromASecret(t *testing.T) {
 	t.Parallel()
 	peers := []any{map[string]any{"address": "10.0.0.1", "asn": float64(65000)}}
@@ -174,8 +165,6 @@ func TestSignedBGPSessionsTakeTheirKubeVipFromASecret(t *testing.T) {
 	}
 }
 
-// kube-vip's router id is a dotted 32-bit id: the cluster's own, else the node's address where it
-// is IPv4, else the node's IPv4 address, which node-ip.sh writes over the placeholder.
 func TestKubeVipRouterIDFollowsTheFamilies(t *testing.T) {
 	t.Parallel()
 	variables := func(families []any, routerID string) map[string]any {

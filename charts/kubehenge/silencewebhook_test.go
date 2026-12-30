@@ -19,8 +19,6 @@ func webhookMachine(annotations map[string]string) map[string]any {
 	return map[string]any{"metadata": meta, "spec": map[string]any{"clusterName": "web"}}
 }
 
-// A silence set or changed on a cluster calls the webhook that holds its end time to the limit, and
-// so does the opt-out of the automatic one.
 func TestClusterWebhookIsCalledForSilences(t *testing.T) {
 	t.Parallel()
 	w := clusterWebhook(t)
@@ -41,8 +39,6 @@ func TestClusterWebhookIsCalledForSilences(t *testing.T) {
 	}
 }
 
-// The Machine webhook is called only where a silence annotation is new or changed, so that Cluster
-// API's own updates of machines never wait on the controller.
 func TestMachineWebhookIsCalledOnlyForSilences(t *testing.T) {
 	t.Parallel()
 	w := webhookNamed(t, "machines.kubehenge.dev")

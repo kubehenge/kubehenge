@@ -17,22 +17,15 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// exportFolder holds the exports of Kubehenge's objects beside the etcd snapshots.
 const exportFolder = "management/exports"
 
-// ManagementExport is what each backup keeps of Kubehenge besides etcd: the appliance's settings and
-// Kubehenge's own objects in the management cluster, readable without etcd.
 type ManagementExport struct {
-	Taken time.Time `json:"taken"`
-	// Snapshot is the etcd snapshot taken with it.
+	Taken    time.Time `json:"taken"`
 	Snapshot string    `json:"snapshot"`
 	Settings *Settings `json:"settings,omitempty"`
-	// Objects is a YAML stream: each cluster's spec, its Secrets' values sealed with the recovery
-	// key, and the ClusterClasses the clusters use.
-	Objects string `json:"objects"`
+	Objects  string    `json:"objects"`
 }
 
-// ExportRecord is the last export taken.
 type ExportRecord struct {
 	Name  string    `json:"name"`
 	Time  time.Time `json:"time"`
@@ -43,9 +36,6 @@ func exportKey(snapshot string) string {
 	return path.Join(exportFolder, strings.TrimSuffix(snapshot, provisioner.EtcdSnapshotSuffix)+".json.age")
 }
 
-// exportToVolume exports Kubehenge's objects, encrypted like the snapshots, onto the volume, where
-// the newest volumeBackupKeep stay. It returns the encrypted export for the appliance's copy, also
-// when the volume could not take it, and apart why the older exports could not be deleted.
 func (a *Appliance) exportToVolume(ctx context.Context, keys *volumeBackupKeys, snapshot string) (volumeExport, error) {
 	if a.ExportObjects == nil {
 		return volumeExport{}, errors.New("this appliance cannot read Kubehenge's objects to export them")
@@ -89,15 +79,12 @@ func (a *Appliance) exportToVolume(ctx context.Context, keys *volumeBackupKeys, 
 	return volumeExport{&ExportRecord{Name: path.Base(key), Time: now, Bytes: int64(sealed.Len())}, sealed.Bytes(), pruneErr}, nil
 }
 
-// volumeExport is an export stored on the volume, its encrypted form, and why the older exports
-// could not be deleted.
 type volumeExport struct {
 	record   *ExportRecord
 	sealed   []byte
 	pruneErr error
 }
 
-// newestFirst lists the objects under folder, newest first. Their names start with the time.
 func newestFirst(ctx context.Context, store provisioner.ObjectStore, folder string) ([]string, error) {
 	list, err := store.List(ctx, folder+"/")
 	if err != nil {
@@ -125,7 +112,6 @@ func pruneFolder(ctx context.Context, store provisioner.ObjectStore, folder stri
 	return nil
 }
 
-// openExport decrypts an export with identity.
 func openExport(r io.Reader, identity age.Identity) (*ManagementExport, error) {
 	plain, err := age.Decrypt(r, identity)
 	if err != nil {

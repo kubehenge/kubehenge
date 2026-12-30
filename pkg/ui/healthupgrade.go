@@ -11,19 +11,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// proxmoxAccessDocs is the troubleshooting entry for a Proxmox VE token that is refused or lacks a privilege.
 const proxmoxAccessDocs = "https://kubehenge.dev/troubleshooting#a-proxmox-ve-token-is-refused-or-lacks-a-privilege"
 
-// notReachableCommand cures a node's own certificate error. The interface words the same command
-// wherever it names this fault.
 const notReachableCommand = "pvecm updatecerts --force && systemctl restart pveproxy"
 
-// notReachableDocs is the troubleshooting entry for a node that is online and does not answer.
 const notReachableDocs = "https://kubehenge.dev/troubleshooting#a-node-is-online-but-not-reachable"
 
-// upgradeAttention adds what the controller found of a Proxmox VE upgrade under way, which it
-// records on the Cluster: nodes on different major versions, VMs with different interface sizes
-// and HA rules that wait.
 func upgradeAttention(c *clusterv1.Cluster, a *attention) {
 	if groups := provisioner.ParseVersionNote(c.Annotations[provisioner.ProxmoxVersionsAnnotation]); len(groups) > 1 {
 		majors := make([]string, len(groups))

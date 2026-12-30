@@ -7,16 +7,12 @@ import (
 	"encoding/json"
 )
 
-// proofIndex finds a secret's hash by the hash of that hash. It is built again after a change,
-// which replaces the contents, and after grants expire, which shortens them.
 type proofIndex struct {
 	of     *contents
 	grants int
 	keys   map[[sha256.Size]byte][]byte
 }
 
-// ProofKey returns the SHA-256 of the key or access token whose own SHA-256 is hashed, or nil. A
-// stopped grant and an expired access token count, since this opens nothing.
 func (s *Store) ProofKey(ctx context.Context, hashed [sha256.Size]byte) ([]byte, error) {
 	var key []byte
 	err := s.read(ctx, func(c *contents) {

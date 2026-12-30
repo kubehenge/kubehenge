@@ -368,7 +368,6 @@ func TestAMovedBackupTargetIsNoted(t *testing.T) {
 	}
 }
 
-// A loss a preview reports waits as the person chose, and the page asks for that choice by canLose.
 func TestEveryActionWhosePreviewCanLoseIsMarked(t *testing.T) {
 	t.Parallel()
 	classified := []string{"change_lossy_settings", "remove_nodes", "delete_cluster", "delete_backup", "restore_etcd", "abandon_deletion"}

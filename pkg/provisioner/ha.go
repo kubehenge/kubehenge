@@ -31,37 +31,24 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// HAHook holds a control-plane Machine's deletion until its VM is out of Proxmox VE HA: Proxmox VE
-// refuses to destroy a VM that is an HA resource, and capmox destroys VMs without taking them out.
-// It waits for no other hook, since the control-plane providers' own hooks wait for it.
 const HAHook = clusterv1.PreTerminateDeleteHookAnnotationPrefix + "/kubehenge-ha"
 
-// LocateAnnotation names, on a ProxmoxMachine, the node its VM was last seen on. Changing it has
-// capmox reconcile the machine and find a VM that HA moved: capmox destroys a VM on the node it
-// recorded, and takes a VM missing from there for one already gone.
 const LocateAnnotation = "kubehenge.dev/proxmox-node"
 
-// proxmoxHAVariable lets a cluster opt out of Proxmox VE HA. Unset means it takes part.
 const proxmoxHAVariable = "proxmoxHA"
 
-// haFieldOwner writes the hook: RKE2's and k3s's providers drop the managed fields of "manager".
 const haFieldOwner = client.FieldOwner("kubehenge-ha")
 
-// proxmoxMachineVersion is the capmox API the ClusterClasses create ProxmoxMachines with.
 const proxmoxMachineVersion = "v1alpha2"
 
-// infrastructureGroup is the API group of capmox's objects.
 const infrastructureGroup = "infrastructure.cluster.x-k8s.io"
 
-// proxmoxMachineList is an empty list of capmox's ProxmoxMachines to read into.
 func proxmoxMachineList() *unstructured.UnstructuredList {
 	l := &unstructured.UnstructuredList{}
 	l.SetGroupVersionKind(schema.GroupVersionKind{Group: infrastructureGroup, Version: proxmoxMachineVersion, Kind: "ProxmoxMachineList"})
 	return l
 }
 
-// ProxmoxMachineVMIDs maps the names of a cluster's ProxmoxMachines to the guest IDs capmox recorded
-// on them. A ProxmoxMachine whose VM does not exist yet is left out.
 func ProxmoxMachineVMIDs(ctx context.Context, c client.Reader, namespace, cluster string) (map[string]int, error) {
 	pms := proxmoxMachineList()
 	if err := c.List(ctx, pms, client.InNamespace(namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: cluster}); err != nil {
@@ -76,79 +63,54 @@ func ProxmoxMachineVMIDs(ctx context.Context, c client.Reader, namespace, cluste
 	return ids, nil
 }
 
-// What Proxmox VE's resource list says of whether a VM runs.
 const (
 	guestRunning = "running"
 	guestStopped = "stopped"
 )
 
-// HAComment marks the HA resources and rules of the cluster whose pool is given, and nothing else:
-// the controller changes no HA object without it.
 func HAComment(pool string) string { return haCommentPrefix + pool }
 
 const haCommentPrefix = "Kubehenge cluster "
 
-// The cluster's rules: keeping its control-plane VMs apart, and on its nodes.
 const (
 	apartRule = "apart"
 	nodesRule = "nodes"
 )
 
-// haRuleID names one of the cluster's rules.
 func haRuleID(pool, rule string) string {
 	sum := sha256.Sum256([]byte(pool))
 	return "kubehenge-" + hex.EncodeToString(sum[:8]) + "-" + rule
 }
 
-// haCluster is how one cluster takes part in HA: its objects' comment, and whether its
-// control-plane VMs are HA resources.
 type haCluster struct {
 	cluster   *clusterv1.Cluster
 	comment   string
 	takesPart bool
 }
 
-// HAReconciler has Proxmox VE HA keep each cluster's control-plane VMs on separate nodes, within
-// the nodes the cluster may use, and restart them elsewhere when a node fails.
 type HAReconciler struct {
-	Client client.Client
-	// Machines lists control-plane Machines.
+	Client         client.Client
 	Machines       client.Reader
 	ClassNamespace string
 	WorkloadPool   string
-	// Proxmox reads where the VMs run and the storages, with the controller's own token.
-	Proxmox *proxmox.Client
-	// Nodes tells the online nodes' CPU levels, so that HA never restarts a VM on a node whose CPU
-	// its node OS stops on. Nil leaves the CPU out.
-	Nodes Nodes
-	// HA writes HA resources and rules with the token that holds Sys.Console on /: HAJobs in the
-	// controller. Without it the reconciler only takes back the hooks it set, once capmox knows
-	// where each VM is.
-	HA HAWriter
-	// Events reports an HA resource that someone else manages.
-	Events events.EventRecorder
+	Proxmox        *proxmox.Client
+	Nodes          Nodes
+	HA             HAWriter
+	Events         events.EventRecorder
 
 	versions versionCache
 }
 
-// HAManagedElsewhere is the reason of the Warning event for an HA resource or rule that Kubehenge
-// did not make and leaves alone.
 const HAManagedElsewhere = "HAManagedElsewhere"
 
-// HARulesPendingCondition is true on a Cluster whose HA rules wait: Proxmox VE refuses them until
-// its HA groups are migrated, which takes every node on the new major version, and Kubehenge writes
-// none while the nodes run different ones.
 const HARulesPendingCondition = "HARulesPending"
 
-// HAWriteRefusedReason is the reason of HARulesPendingCondition when a write to HA failed.
 const HAWriteRefusedReason = "WriteRefused"
 
-// haWriteError is a failed write to HA, which the Cluster shows.
 type haWriteError struct{ error }
 
 func (e haWriteError) Unwrap() error { return e.error }
 
-// The reasons of HARulesPendingCondition.
 const (
 	haGroupsNotMigrated = "GroupsNotMigrated"
 	haMixedVersions     = "MixedVersions"
@@ -156,17 +118,12 @@ const (
 	haLocalStorage      = "LocalStorage"
 )
 
-// haGroupsError is what Proxmox VE answers a rule written while its HA groups are not migrated.
 const haGroupsError = "ha groups have not been migrated yet"
 
-// haRulesRetry is how soon a waiting rule is tried again.
 const haRulesRetry = 5 * time.Minute
 
-// haNodesRetry is how soon the HA manager's node list is read again while it is empty.
 const haNodesRetry = 30 * time.Second
 
-// writeHARules writes the cluster's HA rules, or none while they cannot take effect, and keeps
-// HARulesPendingCondition to match. It tells whether the rules wait.
 func writeHARules(ctx context.Context, r *HAReconciler, cluster *clusterv1.Cluster, pool string, s *haState, members, allowed []string, takesPart bool) (bool, error) {
 	var cond *metav1.Condition
 	switch mixed := takesPart && haVersionsMixed(ctx, r); {
@@ -214,8 +171,6 @@ func writeHARules(ctx context.Context, r *HAReconciler, cluster *clusterv1.Clust
 	return cond != nil && s.local == "", nil
 }
 
-// haVersionsMixed tells whether the Proxmox VE nodes run different major versions. A read that fails
-// says no: Proxmox VE's own refusal is the next check.
 func haVersionsMixed(ctx context.Context, r *HAReconciler) bool {
 	mixed, err := mixedPVE(ctx, r.Proxmox, &r.versions)
 	if err != nil {
@@ -224,7 +179,6 @@ func haVersionsMixed(ctx context.Context, r *HAReconciler) bool {
 	return mixed
 }
 
-// SetupWithManager registers the reconciler for Clusters and their control-plane Machines.
 func (r *HAReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	toCluster := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []ctrl.Request {
 		name := o.GetLabels()[clusterv1.ClusterNameLabel]
@@ -271,23 +225,17 @@ type haStatus struct {
 }
 
 type haManagerStatus struct {
-	// NodeStatus has every node the HA manager knows, whatever its state: Proxmox VE sizes rules
-	// by them.
 	NodeStatus map[string]string `json:"node_status"`
 }
 
-// haState is what Proxmox VE holds: HA resources by ID, rules by ID, the nodes HA knows, and the
-// node each of the token's VMs runs on.
 type haState struct {
 	resources map[string]haResource
 	rules     map[string]haRuleConfig
 	nodes     []string
 	located   map[int64]string
-	// local is the first node-local storage of the cluster being reconciled, which keeps it out of HA.
-	local string
+	local     string
 }
 
-// Reconcile implements reconcile.Reconciler.
 func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
@@ -329,8 +277,6 @@ func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		if pending && !waiting {
 			return ctrl.Result{RequeueAfter: haRulesRetry}, nil
 		}
-		// Proxmox VE lists the nodes once its HA manager has started, which the first HA resource
-		// does. The rule keeping VMs apart can be sized only then.
 	}
 	if waiting {
 		return ctrl.Result{RequeueAfter: waitInterval}, nil
@@ -341,7 +287,6 @@ func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 	return ctrl.Result{RequeueAfter: resync}, nil
 }
 
-// markRefused shows a failed write to HA on the Cluster until a later reconcile gets through.
 func (r *HAReconciler) markRefused(ctx context.Context, cluster *clusterv1.Cluster, err error) error {
 	var refused haWriteError
 	if !errors.As(err, &refused) {
@@ -355,8 +300,6 @@ func (r *HAReconciler) markRefused(ctx context.Context, cluster *clusterv1.Clust
 	return errors.Join(err, client.IgnoreNotFound(markErr))
 }
 
-// releaseDeleting lets the deleting machines go of their hook and HA resource, for a reconcile that
-// cannot place the cluster: no machine waits on a placement that fails.
 func (r *HAReconciler) releaseDeleting(ctx context.Context, machines []clusterv1.Machine, s *haState, hc haCluster) error {
 	var errs []error
 	for i := range machines {
@@ -368,8 +311,6 @@ func (r *HAReconciler) releaseDeleting(ctx context.Context, machines []clusterv1
 	return errors.Join(errs...)
 }
 
-// sweepGone takes the HA resources and rules of a cluster that no longer exists out of Proxmox VE,
-// as an interrupted removal can leave them. Only what carries the cluster's comment goes.
 func (r *HAReconciler) sweepGone(ctx context.Context, key types.NamespacedName) error {
 	names, err := NamesFor(r.WorkloadPool, key.Namespace, key.Name)
 	if r.HA == nil || err != nil {
@@ -391,8 +332,6 @@ func (r *HAReconciler) sweepGone(ctx context.Context, key types.NamespacedName) 
 	return r.reconcileRules(ctx, nil, names.Pool, s, nil, nil)
 }
 
-// read gathers what the reconcile decides on, with the controller's own token: its Sys.Audit on /
-// reads HA. Without HA it reads only where VMs run.
 func (r *HAReconciler) read(ctx context.Context) (*haState, error) {
 	s := &haState{resources: map[string]haResource{}, rules: map[string]haRuleConfig{}, located: map[int64]string{}}
 	var vms []struct {
@@ -433,9 +372,6 @@ func (r *HAReconciler) read(ctx context.Context) (*haState, error) {
 	return s, nil
 }
 
-// placement tells whether the cluster's control-plane VMs take part in HA, and the nodes HA may
-// move them to when that is fewer than all: those the cluster may use that have its storage and a
-// CPU its node OS runs on. A storage that is not shared keeps the cluster out, and s.local names it.
 func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster, s *haState) (bool, []string, error) {
 	s.local = ""
 	if r.HA == nil || !cluster.DeletionTimestamp.IsZero() {
@@ -466,7 +402,6 @@ func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster
 		if used == name {
 			def = &list[i]
 		}
-		// HA moves and restarts a VM only where its disks are reachable from the other nodes.
 		if list[i].Shared == 0 && s.local == "" {
 			s.local = used
 		}
@@ -488,8 +423,6 @@ func (r *HAReconciler) placement(ctx context.Context, cluster *clusterv1.Cluster
 	return true, haNodes(s.nodes, chosen, def.Nodes, below), nil
 }
 
-// nodesBelow are the online nodes whose CPU does not reach the level the cluster's node OS needs.
-// A node that is down is not among them: its CPU is unknown until it is back, and the rule follows.
 func (r *HAReconciler) nodesBelow(ctx context.Context, cluster *clusterv1.Cluster) ([]string, error) {
 	if r.Nodes == nil {
 		return nil, nil
@@ -511,8 +444,6 @@ func (r *HAReconciler) nodesBelow(ctx context.Context, cluster *clusterv1.Cluste
 	return below, nil
 }
 
-// haNodes are the nodes HA may run the cluster's VMs on, nil for every node it knows, or empty
-// when it knows nodes but none is usable.
 func haNodes(known, chosen []string, storageNodes string, below []string) []string {
 	var limited []string
 	if storageNodes != "" {
@@ -527,9 +458,6 @@ func haNodes(known, chosen []string, storageNodes string, below []string) []stri
 	return nodes
 }
 
-// reconcileMachines makes each control-plane VM that has joined the cluster an HA resource while
-// the cluster takes part, and takes the others out. It returns the HA resources of the cluster,
-// and whether a hook waits for capmox to find a VM that HA moved.
 func (r *HAReconciler) reconcileMachines(ctx context.Context, machines []clusterv1.Machine, s *haState, hc haCluster) ([]string, bool, error) {
 	var members []string
 	waiting := false
@@ -539,7 +467,6 @@ func (r *HAReconciler) reconcileMachines(ctx context.Context, machines []cluster
 		m := &machines[i]
 		got, err := r.reconcileMachine(ctx, m, s, hc)
 		if err != nil {
-			// The others go on, so that a deleting machine's hook is released though another machine fails.
 			errs = append(errs, fmt.Errorf("machine %s: %w", m.Name, err))
 		}
 		seen[got.sid] = true
@@ -548,8 +475,6 @@ func (r *HAReconciler) reconcileMachines(ctx context.Context, machines []cluster
 		}
 		waiting = waiting || got.waiting
 	}
-	// A VM whose machine is gone leaves its HA resource behind only if the controller missed it.
-	// A machine that failed has no sid in seen, so a partial view never removes anything.
 	for sid, res := range s.resources {
 		if len(errs) == 0 && res.Comment == hc.comment && !seen[sid] {
 			if err := r.removeResource(ctx, sid); err != nil {
@@ -563,8 +488,6 @@ func (r *HAReconciler) reconcileMachines(ctx context.Context, machines []cluster
 	return members, waiting, errors.Join(errs...)
 }
 
-// machineHA is where one control-plane machine stands: its VM's HA resource, whether that is one
-// of the cluster's, and whether the machine's hook waits for capmox to find its VM.
 type machineHA struct {
 	sid     string
 	member  bool
@@ -588,7 +511,6 @@ func (r *HAReconciler) reconcileMachine(ctx context.Context, m *clusterv1.Machin
 		return got, r.patchHook(ctx, m, "null")
 	}
 	if joined {
-		// The hook first, so that no deletion can reach an HA resource without it.
 		if err := r.patchHook(ctx, m, `"kubehenge"`); err != nil {
 			return got, err
 		}
@@ -614,8 +536,6 @@ func (r *HAReconciler) reconcileMachine(ctx context.Context, m *clusterv1.Machin
 	return got, r.patchHook(ctx, m, "null")
 }
 
-// foreign tells whether the VM's HA resource is someone else's, and says so in an event. Kubehenge
-// leaves such a resource out of its rules and never removes it.
 func (r *HAReconciler) foreign(s *haState, sid string, hc haCluster, vmid int64) bool {
 	res, ok := s.resources[sid]
 	if !ok || res.Comment == hc.comment {
@@ -628,12 +548,10 @@ func (r *HAReconciler) foreign(s *haState, sid string, hc haCluster, vmid int64)
 	return true
 }
 
-// proxmoxMachine reads the machine's ProxmoxMachine and its VMID, or nil and 0 before it exists.
 func (r *HAReconciler) proxmoxMachine(ctx context.Context, m *clusterv1.Machine) (*unstructured.Unstructured, int64, error) {
 	return proxmoxMachineOf(ctx, r.Client, m)
 }
 
-// proxmoxMachineOf reads a machine's ProxmoxMachine and its VMID, or nil and 0 before it exists.
 func proxmoxMachineOf(ctx context.Context, c client.Reader, m *clusterv1.Machine) (*unstructured.Unstructured, int64, error) {
 	ref := m.Spec.InfrastructureRef
 	if ref.Name == "" {
@@ -656,8 +574,6 @@ func proxmoxMachineOf(ctx context.Context, c client.Reader, m *clusterv1.Machine
 	return pm, vmid, nil
 }
 
-// locate has capmox look for the VM again when it runs elsewhere than capmox recorded, and tells
-// whether it does.
 func (r *HAReconciler) locate(ctx context.Context, pm *unstructured.Unstructured, node string) (bool, error) {
 	recorded, _, _ := unstructured.NestedString(pm.Object, "status", "proxmoxNode")
 	if node == "" || node == recorded {
@@ -673,7 +589,6 @@ func (r *HAReconciler) locate(ctx context.Context, pm *unstructured.Unstructured
 	return true, nil
 }
 
-// patchHook sets the hook to value, JSON for its annotation's value or null to remove it.
 func (r *HAReconciler) patchHook(ctx context.Context, m *clusterv1.Machine, value string) error {
 	if (m.Annotations[HAHook] != "") == (value != "null") {
 		return nil
@@ -695,21 +610,16 @@ func (r *HAReconciler) addResource(ctx context.Context, sid, comment string) err
 	return nil
 }
 
-// removeResource takes a VM out of HA and out of every rule naming it. The VM keeps running.
 func (r *HAReconciler) removeResource(ctx context.Context, sid string) error {
 	err := r.HA.Delete(ctx, "/cluster/ha/resources/"+url.PathEscape(sid), nil)
 	// Proxmox VE refuses to delete a resource that is gone with "cannot delete service '<sid>', not
-	// HA managed!". The HA Job hands its refusal on as text.
+	// HA managed!".
 	if err != nil && !isMissing(err) && !strings.Contains(err.Error(), "', not HA managed!") {
 		return haWriteError{fmt.Errorf("taking %s out of HA: %w", sid, err)}
 	}
 	return nil
 }
 
-// reconcileRules keeps the cluster's HA resources on separate nodes and, when it may use fewer
-// than all, on its own. Proxmox VE refuses a rule it cannot keep, so the rule keeping VMs apart
-// names no more than there are nodes for: during a rolling update the newest stays out of it
-// until an old one is gone.
 func (r *HAReconciler) reconcileRules(ctx context.Context, cluster *clusterv1.Cluster, pool string, s *haState, members, allowed []string) error {
 	apartID, nodesID := haRuleID(pool, apartRule), haRuleID(pool, nodesRule)
 	limit := len(s.nodes)
@@ -718,8 +628,6 @@ func (r *HAReconciler) reconcileRules(ctx context.Context, cluster *clusterv1.Cl
 		onNodes = &haRuleConfig{Rule: nodesID, Type: "node-affinity", Resources: strings.Join(members, ","), Nodes: strings.Join(allowed, ","), Strict: true}
 		limit = min(limit, len(allowed))
 	}
-	// With no usable node the node rule stays as it is, since removing it would free HA to use every
-	// node. So no more VMs are kept apart than it has nodes for.
 	noNode := allowed != nil && len(allowed) == 0 && len(members) > 0
 	if kept := splitList(s.rules[nodesID].Nodes); noNode && len(kept) > 0 {
 		limit = min(limit, len(kept))
@@ -729,8 +637,6 @@ func (r *HAReconciler) reconcileRules(ctx context.Context, cluster *clusterv1.Cl
 	if chosen := apartResources(members, splitList(current.Resources), limit); len(chosen) > 1 {
 		apart = &haRuleConfig{Rule: apartID, Type: "resource-affinity", Resources: strings.Join(chosen, ","), Affinity: "negative"}
 	}
-	// Proxmox VE checks the rules together: fewer VMs to keep apart go in before fewer nodes, more
-	// nodes before more VMs.
 	steps := []func() error{
 		func() error { return r.applyRule(ctx, cluster, pool, s, nodesID, onNodes) },
 		func() error { return r.applyRule(ctx, cluster, pool, s, apartID, apart) },
@@ -749,7 +655,6 @@ func (r *HAReconciler) reconcileRules(ctx context.Context, cluster *clusterv1.Cl
 	return nil
 }
 
-// apartResources picks at most limit of the members, those the rule already names first.
 func apartResources(members, current []string, limit int) []string {
 	chosen := slices.DeleteFunc(slices.Clone(current), func(sid string) bool { return !slices.Contains(members, sid) })
 	for _, sid := range members {
@@ -771,12 +676,10 @@ func splitList(s string) []string {
 	return list
 }
 
-// applyRule writes the rule as wanted, or removes it when want is nil.
 func (r *HAReconciler) applyRule(ctx context.Context, cluster *clusterv1.Cluster, pool string, s *haState, id string, want *haRuleConfig) error {
 	have, exists := s.rules[id]
 	path := "/cluster/ha/rules/" + id
 	if exists && have.Comment != HAComment(pool) {
-		// A cluster that is gone has nothing to carry the event.
 		if cluster != nil && r.Events != nil {
 			r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, HAManagedElsewhere, "ReconcileHA",
 				"HA rule %s has a comment that is not Kubehenge's, so Kubehenge leaves it alone. Set its comment to %q, or remove it.", id, HAComment(pool))
@@ -822,8 +725,6 @@ func (r *HAReconciler) applyRule(ctx context.Context, cluster *clusterv1.Cluster
 	return nil
 }
 
-// forget drops a removed HA resource from the rules, and a rule left without resources, as Proxmox
-// VE does.
 func (s *haState) forget(sid string) {
 	for id, rule := range s.rules {
 		resources := slices.DeleteFunc(splitList(rule.Resources), func(r string) bool { return r == sid })

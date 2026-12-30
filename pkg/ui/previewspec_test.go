@@ -25,7 +25,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// exported is the spec of a cluster web with one typed credential, which is then deleted.
 func exported(t *testing.T) (*asking, *appliance.Appliance, string) {
 	t.Helper()
 	h := newHarness(t)

@@ -13,10 +13,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/oauth"
 )
 
-// oauthGrants is the grants' store as the OAuth server sees it.
 type oauthGrants struct{ s *Server }
 
-// consentKey carries the consenting user from the consent page's request to Make.
 type consentKey struct{}
 
 func (o oauthGrants) Ready(ctx context.Context) error {
@@ -49,13 +47,11 @@ func (o oauthGrants) Make(ctx context.Context, c oauth.Client, answer json.RawMe
 	return g.ID, oauthError(err)
 }
 
-// signedOut reports whether a sign-in's tokens ended while the grant stayed.
 func signedOut(g *assist.Grant) bool {
 	var t oauth.Tokens
 	return g.Made == assist.ByOAuth && json.Unmarshal(g.Tokens, &t) == nil && t.Client != "" && t.Refresh == ""
 }
 
-// signedOutOf is the person's assistant that this client is signed out of, if there is one.
 func (s *Server) signedOutOf(ctx context.Context, person, client, name string) (*assist.Grant, error) {
 	grants, err := s.grants.Grants(ctx)
 	if err != nil {
@@ -70,7 +66,6 @@ func (s *Server) signedOutOf(ctx context.Context, person, client, name string) (
 	return nil, nil //nolint:nilnil // none is no failure
 }
 
-// sameClient reports whether tokens were made for the grant's client, which they name by its hash.
 func sameClient(g *assist.Grant, t *oauth.Tokens) bool {
 	sum := sha256.Sum256([]byte(g.Client))
 	return t.Client == base64.RawURLEncoding.EncodeToString(sum[:])
@@ -88,7 +83,6 @@ func (o oauthGrants) Grant(ctx context.Context, id string) (oauth.Grant, error) 
 	if err := json.Unmarshal(g.Tokens, &out.Tokens); err != nil {
 		return oauth.Grant{}, fmt.Errorf("reading the grant's tokens: %w", err)
 	}
-	// A signed-out grant may be taken up by another registration of its client.
 	if out.Tokens.Refresh != "" && !sameClient(g, &out.Tokens) {
 		return oauth.Grant{}, oauth.ErrNoGrant
 	}
@@ -116,8 +110,6 @@ func (o oauthGrants) Save(ctx context.Context, id string, tokens *oauth.Tokens) 
 	return nil
 }
 
-// replaceEarlier ends the person's other live assistants of this very registration, once the new one
-// holds tokens. Only a loopback client is known to be one program on one computer.
 func (s *Server) replaceEarlier(ctx context.Context, made *assist.Grant) {
 	if s.oauth == nil || !s.oauth.Loopback(made.Client) {
 		return
@@ -145,7 +137,6 @@ func (o oauthGrants) ProofKey(ctx context.Context, hashed [sha256.Size]byte) ([]
 	return key, oauthError(err)
 }
 
-// End leaves the Proxmox VE token, which only its owner's sign-in deletes: it shows as left over.
 func (o oauthGrants) End(ctx context.Context, id string) error {
 	_, err := o.s.grants.End(ctx, id)
 	return endingError(err)
@@ -164,7 +155,6 @@ func (o oauthGrants) ownGrant(ctx context.Context, id string) (*assist.Grant, er
 	return g, oauthError(err)
 }
 
-// endingError is an ending's error: with its counter not kept, the grant has still ended.
 func endingError(err error) error {
 	if errors.Is(err, assist.ErrCounter) {
 		return nil
@@ -172,7 +162,6 @@ func endingError(err error) error {
 	return oauthError(err)
 }
 
-// oauthError names the store's errors as the OAuth server knows them.
 func oauthError(err error) error {
 	switch {
 	case errors.Is(err, assist.ErrNoGrant):

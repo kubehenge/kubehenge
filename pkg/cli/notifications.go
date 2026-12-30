@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// notificationSent is a notification target's last sending, as the interface answers it.
 type notificationSent struct {
 	Kind  string    `json:"kind"`
 	At    time.Time `json:"at,omitzero"`
@@ -21,7 +20,6 @@ type notificationSent struct {
 	Error string    `json:"error,omitempty"`
 }
 
-// notificationTargets names the targets by their credential's purpose.
 var notificationTargets = map[string]string{"notify-webhook": "Webhook", "notify-ntfy": "ntfy", "notify-email": "Email"}
 
 func (o *applianceOptions) notificationsCommand() *cobra.Command {
@@ -46,7 +44,6 @@ as the Secrets kubehenge-notify-webhook, kubehenge-notify-ntfy and kubehenge-not
 	return cmd
 }
 
-// targetPurpose is the credential purpose of a target named as the interface names it.
 func targetPurpose(name string) (string, error) {
 	purpose := "notify-" + strings.ToLower(name)
 	if _, ok := notificationTargets[purpose]; !ok {

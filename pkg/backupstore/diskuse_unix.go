@@ -7,9 +7,6 @@ import (
 	"syscall"
 )
 
-// DiskUse is how many bytes are taken on the file system holding path, and how many an
-// unprivileged process may still write there. Their sum leaves out the blocks kept for root, as df
-// does.
 func DiskUse(path string) (uint64, uint64, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil {

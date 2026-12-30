@@ -14,7 +14,6 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// A release a killed run left mid-install or mid-upgrade is cleared, and everything else stays.
 func TestApplyClearsReleasesAKilledRunLeft(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)

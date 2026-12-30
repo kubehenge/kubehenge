@@ -24,8 +24,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
-// A firewall that filters nothing is said beside the phase and what holds the cluster, never in
-// their place.
 func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 	t.Parallel()
 	inactive := listedCondition{Type: provisioner.FirewallInactiveCondition, Status: "True"}
@@ -46,7 +44,6 @@ func TestClusterListSaysTheFirewallIsInactive(t *testing.T) {
 	}
 }
 
-// A cluster the interface calls degraded, updating or unreachable is not just provisioned.
 func TestClusterListGivesTheInterfacesWord(t *testing.T) {
 	t.Parallel()
 	for verdict, want := range map[string]string{"healthy": "Available", "degraded": "Degraded", "changing": "Updating", "unreachable": "Unreachable", "": "Available"} {
@@ -61,7 +58,6 @@ func TestClusterListGivesTheInterfacesWord(t *testing.T) {
 	}
 }
 
-// While an upgrade is under way the version shown is the one the nodes run, then the one they go to.
 func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ running, want string }{
@@ -76,12 +72,9 @@ func TestClusterListShowsTheRunningVersionOfAnUpgrade(t *testing.T) {
 	}
 }
 
-// fakeClusterAPI answers the interface's cluster API for the token dev@pve!ci=secret, and records
-// each change it is sent.
 type fakeClusterAPI struct {
-	mu   sync.Mutex
-	sent []string
-	// paused makes the cluster web a paused one, and version the one it runs.
+	mu      sync.Mutex
+	sent    []string
 	paused  bool
 	version string
 }
@@ -93,7 +86,6 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
-	// The plan is a dry run: it changes nothing, so it is not one of the changes sent.
 	if r.URL.Path == "/api/clusters/clusters/web/plan" {
 		if strings.Contains(string(body), `"md-0":0`) {
 			_, _ = io.WriteString(w, `{"warnings":["Removes every worker. Pods stay pending until one is added."]}`)
@@ -181,8 +173,6 @@ func (f *fakeClusterAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// loggedIn is a context whose login is a token's at url, kept in a file of its own, or no login for
-// an empty token.
 func loggedIn(t *testing.T, url, token string) context.Context {
 	t.Helper()
 	ctx := context.WithValue(t.Context(), loginFileKey{}, filepath.Join(t.TempDir(), "login.json"))
@@ -200,18 +190,15 @@ func runCluster(t *testing.T, url, token string, args ...string) (string, error)
 	return out, err
 }
 
-// runClusterStreams is runCluster with what the command wrote to standard error apart.
 func runClusterStreams(t *testing.T, url, token string, args ...string) (string, string, error) {
 	t.Helper()
 	cmd := newClusterCommand()
-	// These tests are about what a command asks for. The waits have tests of their own.
 	if sub, _, err := cmd.Find(args); err == nil && sub.Flags().Lookup("no-wait") != nil && !slices.Contains(args, "--no-wait") {
 		args = append(slices.Clone(args), "--no-wait")
 	}
 	return runClusterWaiting(t, cmd, url, token, args...)
 }
 
-// runClusterWaiting runs args as they are, so a command waits as a user's does.
 func runClusterWaiting(t *testing.T, cmd *cobra.Command, url, token string, args ...string) (string, string, error) {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -222,7 +209,6 @@ func runClusterWaiting(t *testing.T, cmd *cobra.Command, url, token string, args
 	return out.String(), errOut.String(), err
 }
 
-// Scaling every pool away says what the plan warns of, as kubectl gets it from the webhook, before the change.
 func TestClusterScaleToNoWorkersWarns(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})
@@ -405,7 +391,6 @@ func TestClusterEtcdCommands(t *testing.T) {
 	}
 }
 
-// Each flag of update sends its own variable and no other, alone or mixed.
 func TestClusterCommandsSetTheHostOutageGrace(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{}
@@ -441,7 +426,6 @@ func TestClusterCommandsSetTheHostOutageGrace(t *testing.T) {
 		t.Errorf("sent\n%s\nwant\n%s", sent, want)
 	}
 
-	// The node customisation flags mix with the others too, on update and on create.
 	for _, args := range [][]string{
 		{"update", "web", "--host-outage-grace-minutes", "30", "--kubelet-arg", "event-qps=50"},
 		{"create", "-f", file, "--host-outage-grace-minutes", "30", "--kubelet-arg", "event-qps=50"},
@@ -476,7 +460,6 @@ func TestClusterCommandsSetTheHostOutageGrace(t *testing.T) {
 			t.Errorf("%v: error %v, want %q", c.args, err, c.want)
 		}
 	}
-	// An exported spec is created as it was saved, and -f's own flags stay with -f.
 	for _, args := range [][]string{
 		{"create", "--from", file, "--host-outage-grace-minutes", "30"},
 		{"create", "--from", file, "--kubelet-arg", "event-qps=50"},
@@ -515,7 +498,6 @@ func TestClusterExportSavesTheSpecAndCreateFromRecreatesIt(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	// Each create is checked first, then made.
 	if len(fake.sent) != 4 || !strings.HasPrefix(fake.sent[0], "POST /api/cluster-specs ") || !strings.Contains(fake.sent[0], "kind: Cluster") ||
 		!strings.Contains(fake.sent[1], `"withoutSecrets":false`) || !strings.Contains(fake.sent[3], `"withoutSecrets":true`) {
 		t.Errorf("sent %v", fake.sent)
@@ -672,7 +654,6 @@ func TestClusterCommandsSayWhatWentWrong(t *testing.T) {
 	}
 }
 
-// A node no cluster has machines on is an empty result, not a failure, so a script can count it.
 func TestClusterListWithNothingOnTheNodePrintsAnEmptyList(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})
@@ -685,7 +666,6 @@ func TestClusterListWithNothingOnTheNodePrintsAnEmptyList(t *testing.T) {
 	}
 }
 
-// Deleting a cluster that is gone says so and succeeds, so a repeated cleanup step passes.
 func TestClusterDeleteOfAClusterAlreadyGoneSucceeds(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{}
@@ -765,7 +745,6 @@ func TestOnlyTheCommandsFindingAClusterTakeANamespace(t *testing.T) {
 	}
 }
 
-// A change to a paused cluster is stored and ends at once, since Cluster API acts on it only after a resume.
 func TestClusterScaleOfAPausedClusterDoesNotWait(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{paused: true})
@@ -776,7 +755,6 @@ func TestClusterScaleOfAPausedClusterDoesNotWait(t *testing.T) {
 	}
 }
 
-// A change to a paused cluster says so, and a resume does not.
 func TestClusterScaleSaysTheClusterIsPaused(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{paused: true}

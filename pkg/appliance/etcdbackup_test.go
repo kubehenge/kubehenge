@@ -22,7 +22,6 @@ import (
 
 const passphrase = "correct horse battery staple"
 
-// memoryStore is a bucket in memory.
 type memoryStore struct {
 	mu      sync.Mutex
 	objects map[string][]byte
@@ -88,23 +87,19 @@ func (*memoryStore) PresignGet(context.Context, string, time.Duration) (string, 
 	return "", errors.New("no links")
 }
 
-// fakeManagementTalos hands out a backup talosconfig and a snapshot ending in etcd's checksum, and
-// records a restore.
 type fakeManagementTalos struct {
 	mu       sync.Mutex
 	asked    []string
 	restored []byte
 	nodes    []string
-	// noData and dataErr are what EtcdData answers, by default that a node holds etcd's data.
-	noData  bool
-	dataErr error
+	noData   bool
+	dataErr  error
 }
 
 func (f *fakeManagementTalos) EtcdData(context.Context, []byte, []string) (bool, error) {
 	return !f.noData, f.dataErr
 }
 
-// etcdDatabase is a snapshot as etcd sends it: the database, then its SHA-256.
 func etcdDatabase() []byte {
 	db := []byte("etcd database")
 	sum := sha256.Sum256(db)
@@ -151,8 +146,6 @@ func (f *fakeManagementTalos) Restore(_ context.Context, admin []byte, nodes []s
 func (*fakeManagementTalos) StartFirstEtcd(context.Context, []byte, []string, map[string]provisioner.EtcdStart, func() error, func(string)) {
 }
 
-// backupAppliance is an appliance with a management cluster, state and a backup target, and the
-// bucket of that target.
 func backupAppliance(t *testing.T, store *memoryStore) (*Appliance, *fakeManagementTalos) {
 	t.Helper()
 	a, _ := newAppliance(t)
@@ -181,8 +174,6 @@ func backupAppliance(t *testing.T, store *memoryStore) (*Appliance, *fakeManagem
 	return a, talos
 }
 
-// sealedAt checks that age sealed the key at the scrypt work factor, which its header names last on
-// the scrypt stanza's line.
 func sealedAt(t *testing.T, key []byte, workFactor int) {
 	t.Helper()
 	if !regexp.MustCompile(fmt.Sprintf(`(?m)^-> scrypt \S+ %d$`, workFactor)).Match(key) {
@@ -259,7 +250,6 @@ func TestEtcdBackups(t *testing.T) {
 
 	requireKeyOutlivesTarget(t, a, &settings, store.objects["kubehenge/management/etcd/"+names[2]])
 
-	// A wrong passphrase starts nothing. The right one restores the checked snapshot.
 	requirePassphrase(t, a)
 	if err := a.RestoreEtcd(ctx, list[1].Name, "wrong passphrase, long enough", ticket()); !errors.Is(err, ErrPassphrase) {
 		t.Fatalf("wrong passphrase: %v", err)
@@ -281,7 +271,6 @@ func TestEtcdBackups(t *testing.T) {
 		t.Errorf("left %v", left)
 	}
 
-	// Another appliance on the same target needs the passphrase the key was stored with.
 	other, _ := backupAppliance(t, store)
 	if err := other.ConfigureEtcdBackups(ctx, &settings, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatalf("same passphrase: %v", err)
@@ -298,7 +287,6 @@ func TestEtcdBackups(t *testing.T) {
 	}
 }
 
-// A snapshot that fails says why and is tried again after a while, not at once.
 func TestEtcdBackupFailure(t *testing.T) {
 	t.Parallel()
 	store := newMemoryStore()
@@ -321,15 +309,12 @@ func TestEtcdBackupFailure(t *testing.T) {
 	}
 }
 
-// noDelete is a store that refuses to delete anything.
 type noDelete struct{ provisioner.ObjectStore }
 
 func (noDelete) Remove(context.Context, string) error {
 	return errors.New("access denied")
 }
 
-// A snapshot stored whose older ones could not be deleted counts as taken, with the failure as a
-// warning, and the next is due at the usual interval.
 func TestEtcdBackupCountsASnapshotWhoseOldOnesStayBehind(t *testing.T) {
 	t.Parallel()
 	store := newMemoryStore()
@@ -366,8 +351,6 @@ func TestRestoreNeedsBackups(t *testing.T) {
 	}
 }
 
-// A last snapshot dated ahead of the clock, from a clock that ran ahead, does not push the next one
-// into the future.
 func TestNextEtcdBackupIgnoresALastSnapshotFromTheFuture(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -380,7 +363,6 @@ func TestNextEtcdBackupIgnoresALastSnapshotFromTheFuture(t *testing.T) {
 	}
 }
 
-// Switching the target off keeps the key of the snapshots that remain there.
 func requireKeyOutlivesTarget(t *testing.T, a *Appliance, settings *EtcdBackupSettings, sealed []byte) {
 	t.Helper()
 	requireKeyOpensSnapshot(t, a, sealed)
@@ -396,7 +378,6 @@ func requireKeyOutlivesTarget(t *testing.T, a *Appliance, settings *EtcdBackupSe
 	}
 }
 
-// The downloaded key opens a stored snapshot without the appliance.
 func requireKeyOpensSnapshot(t *testing.T, a *Appliance, sealed []byte) {
 	t.Helper()
 	key, err := a.SnapshotKey(t.Context(), passphrase)

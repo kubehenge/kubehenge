@@ -20,9 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The receivers of Alertmanager's own that a cluster can name. Each takes the same alerts, and each
-// is one receiver type of Alertmanager, so that a Slack-compatible or Teams-compatible service
-// needs no gateway.
 const (
 	alertEmail   = "email"
 	alertWebhook = "webhook"
@@ -30,15 +27,12 @@ const (
 	alertTeams   = "teams"
 )
 
-// How a remote write target or an external Alertmanager is signed in to.
 const (
 	authNone   = "none"
 	authBasic  = "basic"
 	authBearer = "bearer"
 )
 
-// The user credentials of the monitoring add-on, by purpose (credentials.go). Each holds what the
-// cluster's variable must not: a password, a token, or a URL that carries one.
 const (
 	purposeAlertsEmail          = "alerts-email"
 	purposeAlertsWebhook        = "alerts-webhook"
@@ -47,31 +41,21 @@ const (
 	purposeRemoteWrite          = "remote-write"
 	purposeExternalAlertmanager = "external-alertmanager"
 
-	// secretKey is the one value of a remote write or external Alertmanager credential: the password
-	// of basic authentication, or the bearer token.
 	secretKey = "secret"
-	// tokenKey is the optional bearer token of a webhook's credential.
-	tokenKey = "token"
+	tokenKey  = "token"
 
 	credentialsAuthKey = "authorization"
 	schemeKey          = "scheme"
 )
 
 const (
-	// alertmanagerSecret and prometheusSecret are the Secrets the controller keeps in the monitoring
-	// namespace of the workload cluster, from the cluster's stored credentials. They never pass
-	// through the chart's values, which are plain text in the management cluster.
-	alertmanagerSecret = "kubehenge-alertmanager" //nolint:gosec // a Secret's name, not a credential
-	prometheusSecret   = "kubehenge-prometheus"   //nolint:gosec // a Secret's name, not a credential
-	// monitoringSecretsAnnotation marks a cluster whose workload cluster may hold those Secrets, until
-	// the controller has taken them out again.
+	alertmanagerSecret          = "kubehenge-alertmanager"           //nolint:gosec // a Secret's name, not a credential
+	prometheusSecret            = "kubehenge-prometheus"             //nolint:gosec // a Secret's name, not a credential
 	monitoringSecretsAnnotation = "kubehenge.dev/monitoring-secrets" //nolint:gosec // an annotation's name, not a credential
 
-	// The operator mounts a Secret named in a spec's secrets under these directories.
 	alertmanagerSecretDir = "/etc/alertmanager/secrets/" + alertmanagerSecret
 	prometheusSecretDir   = "/etc/prometheus/secrets/" + prometheusSecret
 
-	// The keys of the two Secrets.
 	emailPasswordKey   = "email-password"
 	webhookURLKey      = "webhook-url"
 	webhookTokenKey    = "webhook-token"
@@ -81,36 +65,26 @@ const (
 	remoteWriteKey     = "remote-write-secret"
 	externalAlertKey   = "external-alertmanager-secret"
 
-	// kubehengeReceiver is the one receiver all the cluster's integrations belong to.
 	kubehengeReceiver = "kubehenge"
 	nullReceiver      = "null"
 )
 
-// AlertReceiver is where Alertmanager sends what fires. Email takes smarthost, from and to. A
-// webhook, a Slack-compatible service and a Teams-compatible service take their URL from the
-// credential of their type, a webhook its bearer token too.
 type AlertReceiver struct {
-	Type string `json:"type"`
-	// Smarthost, From, To, Username and RequireTLS are the email receiver's. Its password is the
-	// alerts-email credential.
+	Type       string   `json:"type"`
 	Smarthost  string   `json:"smarthost,omitempty"`
 	From       string   `json:"from,omitempty"`
 	To         []string `json:"to,omitempty"`
 	Username   string   `json:"username,omitempty"`
 	RequireTLS *bool    `json:"requireTLS,omitempty"`
-	// Channel is the Slack-compatible receiver's channel, where the URL's own is not wanted.
-	Channel string `json:"channel,omitempty"`
+	Channel    string   `json:"channel,omitempty"`
 }
 
-// RemoteWrite is a store that takes Prometheus's samples. Its secret is the remote-write credential.
 type RemoteWrite struct {
 	URL      string `json:"url"`
 	Auth     string `json:"auth,omitempty"`
 	Username string `json:"username,omitempty"`
 }
 
-// ExternalAlertmanagers are Alertmanagers besides the cluster's own. Their secret is the
-// external-alertmanager credential.
 type ExternalAlertmanagers struct {
 	URLs     []string `json:"urls"`
 	Auth     string   `json:"auth,omitempty"`
@@ -133,13 +107,10 @@ func (e *ExternalAlertmanagers) auth() string {
 
 func (a *AlertReceiver) requireTLS() bool { return a.RequireTLS == nil || *a.RequireTLS }
 
-// monitoringState is what the controller found of the monitoring add-on's stored credentials: each
-// purpose's values, for those that hold what they need.
 type monitoringState struct {
 	credentials map[string]map[string][]byte
 }
 
-// receiverPurpose is the credential an alert receiver type takes.
 var receiverPurpose = map[string]string{
 	alertEmail: purposeAlertsEmail, alertWebhook: purposeAlertsWebhook, alertSlack: purposeAlertsSlack, alertTeams: purposeAlertsTeams,
 }
@@ -148,13 +119,10 @@ func (s *monitoringState) value(purpose, key string) []byte {
 	return s.credentials[purpose][key]
 }
 
-// needsCredential reports whether an alert receiver cannot work without its credential: all but an
-// email receiver that signs in to nothing.
 func (a *AlertReceiver) needsCredential() bool {
 	return a.Type != alertEmail || a.Username != ""
 }
 
-// active lists the receivers whose credential is there when they need one.
 func (s *monitoringState) active(m *Monitoring) []AlertReceiver {
 	var active []AlertReceiver
 	for i := range m.AlertReceivers {
@@ -166,18 +134,15 @@ func (s *monitoringState) active(m *Monitoring) []AlertReceiver {
 	return active
 }
 
-// remoteWriteOn reports whether Prometheus has a remote write target to send to.
 func (s *monitoringState) remoteWriteOn(m *Monitoring) bool {
 	return m.RemoteWrite != nil && (m.RemoteWrite.auth() == authNone || s.credentials[purposeRemoteWrite] != nil)
 }
 
-// externalOn reports whether Prometheus has external Alertmanagers to send to.
 func (s *monitoringState) externalOn(m *Monitoring) bool {
 	e := m.ExternalAlertmanagers
 	return e != nil && len(e.URLs) > 0 && (e.auth() == authNone || s.credentials[purposeExternalAlertmanager] != nil)
 }
 
-// missing names the stored credentials the cluster's settings need that are not there.
 func (s *monitoringState) missing(m *Monitoring) []string {
 	var missing []string
 	for i := range m.AlertReceivers {
@@ -195,7 +160,6 @@ func (s *monitoringState) missing(m *Monitoring) []string {
 	return missing
 }
 
-// alertmanagerData is what Alertmanager's Secret holds: the values of the receivers that are active.
 func (s *monitoringState) alertmanagerData(m *Monitoring) map[string][]byte {
 	data := map[string][]byte{}
 	for _, a := range s.active(m) {
@@ -218,9 +182,6 @@ func (s *monitoringState) alertmanagerData(m *Monitoring) map[string][]byte {
 	return data
 }
 
-// prometheusData is what Prometheus's Secret holds: the remote write target's and the external
-// Alertmanagers' secrets. The user name is no secret, but a remote write target's basic
-// authentication takes it from a Secret as well.
 func (s *monitoringState) prometheusData(m *Monitoring) map[string][]byte {
 	data := map[string][]byte{}
 	if s.remoteWriteOn(m) && m.RemoteWrite.auth() != authNone {
@@ -235,9 +196,6 @@ func (s *monitoringState) prometheusData(m *Monitoring) map[string][]byte {
 	return data
 }
 
-// alertmanagerValues are Alertmanager's: its volume and requests, and when the cluster names
-// receivers, a route to them besides the chart's own for the Watchdog alert, which fires always and
-// goes nowhere. Every secret is a file in the Secret the controller keeps, never a value.
 func alertmanagerValues(m *Monitoring, state *monitoringState) map[string]any {
 	spec := map[string]any{
 		"storage":   claim(alertmanagerStorage),
@@ -264,7 +222,6 @@ func alertmanagerValues(m *Monitoring, state *monitoringState) map[string]any {
 	return values
 }
 
-// integrations are the active receivers as Alertmanager's receiver configurations, by their key.
 func (s *monitoringState) integrations(m *Monitoring) map[string]any {
 	out := map[string]any{}
 	for _, a := range s.active(m) {
@@ -308,17 +265,11 @@ func webhookConfig(token []byte) map[string]any {
 	return config
 }
 
-// prometheusSpec is Prometheus's: its volume, retention and requests, and what the cluster names to
-// send samples and alerts to.
 func prometheusSpec(m *Monitoring, state *monitoringState) map[string]any {
 	spec := map[string]any{
 		"storageSpec":   claim(prometheusStorage),
 		"retentionSize": prometheusRetention,
 		"resources":     reserved("100m", "256Mi"),
-		// Prometheus selects every monitor and rule of the cluster, not only those labelled for the
-		// release: the chart's defaults leave a workload's own ServiceMonitors, PodMonitors, Probes,
-		// ScrapeConfigs and PrometheusRules unread. The chart's own carry the label too, so each is
-		// read once.
 		"serviceMonitorSelectorNilUsesHelmValues": false,
 		"podMonitorSelectorNilUsesHelmValues":     false,
 		"probeSelectorNilUsesHelmValues":          false,
@@ -349,16 +300,12 @@ func remoteWriteConfig(r *RemoteWrite) map[string]any {
 	return config
 }
 
-// externalConfigs are Prometheus's alertmanager configurations, one for each address, since the
-// scheme and path prefix belong to a configuration. A secret is a file in the Secret the
-// controller keeps.
 func externalConfigs(e *ExternalAlertmanagers) []any {
 	file := prometheusSecretDir + "/" + externalAlertKey
 	configs := make([]any, 0, len(e.URLs))
 	for _, raw := range e.URLs {
 		u, err := url.Parse(raw)
 		if err != nil {
-			// Refused at admission.
 			continue
 		}
 		config := map[string]any{schemeKey: u.Scheme, "static_configs": []any{map[string]any{"targets": []any{u.Host}}}}
@@ -376,9 +323,6 @@ func externalConfigs(e *ExternalAlertmanagers) []any {
 	return configs
 }
 
-// validateMonitoring holds the monitoring add-on's alert, remote write and external Alertmanager
-// settings to what the class's schema cannot say: addresses that parse, hold no secret, and
-// receivers that are given once.
 func validateMonitoring(cluster *clusterv1.Cluster) field.ErrorList {
 	variable := field.NewPath("spec", "topology", "variables").Key(monitoringAddon)
 	m, _, err := optionalVariable[Monitoring](cluster, monitoringAddon)
@@ -448,8 +392,6 @@ func (a *AlertReceiver) validate(path *field.Path) field.ErrorList {
 	return errs
 }
 
-// validateTarget holds addresses to http or https without a user name or password in them, which
-// would sit in the variable in plain text, and basic authentication to a user name.
 func validateTarget(path *field.Path, at []*field.Path, urls []string, auth, username string) field.ErrorList {
 	var errs field.ErrorList
 	for i, raw := range urls {
@@ -470,8 +412,6 @@ func validateTarget(path *field.Path, at []*field.Path, urls []string, auth, use
 	return errs
 }
 
-// monitoringCredentials reads the stored credentials the monitoring add-on's settings name, and
-// tells the cluster which of them are not there, so that the receiver waits instead of failing.
 func (r *Reconciler) monitoringCredentials(ctx context.Context, cluster *clusterv1.Cluster, m *Monitoring) (monitoringState, error) {
 	state := monitoringState{credentials: map[string]map[string][]byte{}}
 	if !m.Enabled {
@@ -507,9 +447,6 @@ func (r *Reconciler) monitoringCredentials(ctx context.Context, cluster *cluster
 	return state, nil
 }
 
-// reconcileMonitoringSecrets keeps the two Secrets of the monitoring add-on's credentials in the
-// workload cluster's monitoring namespace, and takes them out again when nothing needs them. It
-// reports whether it waits for the namespace, which the chart creates.
 func (r *Reconciler) reconcileMonitoringSecrets(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) (bool, error) {
 	_, marked := cluster.Annotations[monitoringSecretsAnnotation]
 	m, state := &addons.Monitoring, &addons.monitoringFound
@@ -522,7 +459,6 @@ func (r *Reconciler) reconcileMonitoringSecrets(ctx context.Context, cluster *cl
 		return false, nil
 	}
 	if needed && !marked {
-		// Marked first, so that whatever is applied from here on is taken out again.
 		if err := r.markMonitoringSecrets(ctx, cluster); err != nil {
 			return false, err
 		}
@@ -542,7 +478,6 @@ func (r *Reconciler) reconcileMonitoringSecrets(ctx context.Context, cluster *cl
 	return waiting, nil
 }
 
-// writeMonitoringSecrets applies the Secrets that hold a value and deletes the others.
 func writeMonitoringSecrets(ctx context.Context, c client.Client, wanted map[string]map[string][]byte) (bool, error) {
 	waiting := false
 	for _, name := range []string{alertmanagerSecret, prometheusSecret} {

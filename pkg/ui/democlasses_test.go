@@ -18,7 +18,6 @@ import (
 
 var updateDemoClasses = flag.Bool("update-demo-classes", false, "write demo-classes.json from the chart")
 
-// chartDocument is what the demo keeps of a document the chart renders.
 type chartDocument struct {
 	APIVersion string        `json:"apiVersion"`
 	Kind       string        `json:"kind"`
@@ -41,15 +40,11 @@ type chartWorkerClass struct {
 	MachineDeployments []chartMachineClass `json:"machineDeployments"`
 }
 
-// chartMachineClass is the part of a control plane or a worker class that the wizard shows: the
-// waits a removed machine's node is given.
 type chartMachineClass struct {
 	Class    string         `json:"class,omitempty"`
 	Deletion map[string]int `json:"deletion"`
 }
 
-// checkHostOutageGraceSchema holds every ClusterClass to the variable's default of 30 minutes and
-// its rule that 0 or at least 5 is allowed, since the wizard and the webhook read the same numbers.
 func checkHostOutageGraceSchema(t *testing.T, class *chartDocument) {
 	t.Helper()
 	for _, v := range class.Spec.Variables {
@@ -71,8 +66,6 @@ func checkHostOutageGraceSchema(t *testing.T, class *chartDocument) {
 	t.Errorf("class %s has no variable %s", class.Metadata.Name, provisioner.HostOutageGraceVariable)
 }
 
-// reachPatches are patches that reach the machines the class's own patches reach for each variable
-// and hold nothing else, so that the demo's plan says which machines a change replaces.
 func reachPatches(class *clusterv1.ClusterClass) []any {
 	reach := provisioner.VariableReach(class)
 	var patches []any
@@ -106,8 +99,6 @@ func reachPatches(class *clusterv1.ClusterClass) []any {
 	return patches
 }
 
-// The demo's ClusterClasses are the chart's, cut to what the interface reads, so the wizard it
-// shows is the real one.
 func TestDemoClassesMatchTheChart(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", "../../charts/kubehenge", "--namespace", "kubehenge-system",

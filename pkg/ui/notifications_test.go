@@ -22,7 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// hook is a webhook target that keeps what it was sent.
 type hook struct {
 	*httptest.Server
 
@@ -51,7 +50,6 @@ func newHook(t *testing.T) *hook {
 	return h
 }
 
-// taken returns what the hook was sent since it was last asked.
 func (h *hook) taken() []notify.Notice {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -101,7 +99,6 @@ func TestAClusterProblemIsToldOnceItHasStoodAndAgainWhenItClears(t *testing.T) {
 			Type: provisioner.VMsCondition, Status: status, Reason: provisioner.VMsPaused, Message: "one-md-0-abc is paused.",
 			LastTransitionTime: metav1.NewTime(h.clock),
 		})
-		// The harness's client has no status subresource, so an update writes the status too.
 		if err := h.kube.Update(ctx, &live); err != nil {
 			t.Fatal(err)
 		}
@@ -262,12 +259,10 @@ func TestTheStateKeepsWhatWasNotReadAndDropsWhatIsGone(t *testing.T) {
 	if got := st.step(start.Add(notifyHold), both); len(got) != 2 {
 		t.Fatalf("told %v, want both", titles(got))
 	}
-	// a is read only in part and b's list failed: neither problem is taken for resolved.
 	partial := &notifyFound{read: map[string]bool{"default/a": false}}
 	if got := st.step(start.Add(notifyHold+time.Minute), partial); len(got) != 0 || len(st.Problems) != 2 {
 		t.Fatalf("told %v, kept %d problems", titles(got), len(st.Problems))
 	}
-	// b is gone from a list that was read: dropped without a word. a was read and is fine.
 	fine := &notifyFound{read: map[string]bool{"default/a": true}, listed: true}
 	got := st.step(start.Add(notifyHold+2*time.Minute), fine)
 	if len(got) != 1 || got[0].Title != "Resolved: default/a: Unreachable" || len(st.Problems) != 0 {

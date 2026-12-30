@@ -1,10 +1,8 @@
 // Package assist holds what AI assistants may do with Kubehenge.
 package assist
 
-// Category is a row of "What it may do".
 type Category string
 
-// The categories.
 const (
 	Read     Category = "Read"
 	Logs     Category = "Logs"
@@ -21,23 +19,18 @@ const (
 	Platform Category = "Appliance"
 )
 
-// Categories are the categories in the order they are shown.
 var Categories = []Category{Read, Logs, Secrets, Care, Backup, Scale, Create, Upgrade, Settings, Repair, Destroy, Trust, Platform}
 
-// Effect is what an action does to what there is.
 type Effect string
 
-// The effects. Loses is a cluster, machine, volume, backup or snapshot going, or a backup setting cut.
 const (
 	Reads   Effect = "reads"
 	Changes Effect = "changes"
 	Loses   Effect = "loses"
 )
 
-// State is what a choice sets a category to.
 type State string
 
-// The states. Read, Logs and Secrets are on or off, the others off, approval or allowed.
 const (
 	Off      State = "off"
 	On       State = "on"
@@ -45,23 +38,18 @@ const (
 	Allowed  State = "allowed"
 )
 
-// Action is one tool. Its Name is stable from the first release on.
 type Action struct {
-	Name     string
-	Category Category
-	// Switch is false for the tools that are always there.
+	Name        string
+	Category    Category
 	Switch      bool
 	Effect      Effect
 	Title       string
 	Description string
-	// Routes are the mux patterns of the interface that serve it.
-	Routes []string
+	Routes      []string
 }
 
-// ActionCredential stores and removes credentials.
 const ActionCredential = "change_credential"
 
-// The names of actions that are named in more than one place.
 const (
 	ActionAdd          = "add_nodes"
 	ActionRemove       = "remove_nodes"
@@ -83,7 +71,6 @@ const (
 	ActionRollOut      = "roll_out_template"
 )
 
-// Routes that serve several actions.
 const (
 	patchCluster   = "PATCH /api/clusters/{namespace}/{name}"
 	getCluster     = "GET /api/clusters/{namespace}/{name}"
@@ -93,7 +80,6 @@ const (
 	getStorages    = "GET /api/proxmox/storages"
 )
 
-// Actions are every tool.
 var Actions = []Action{
 	{
 		Name: "list_clusters", Category: Read, Switch: true, Effect: Reads,
@@ -436,13 +422,11 @@ var Actions = []Action{
 	},
 }
 
-// Choice is one of the answers to "What it may do".
 type Choice struct {
 	Name   string             `json:"name"`
 	States map[Category]State `json:"states"`
 }
 
-// Choices are the four answers, from the narrowest to the widest.
 var Choices = []Choice{
 	choice("Look only", Off, Off, Off),
 	choice("Ask me first", Approval, Approval, Approval),
@@ -450,7 +434,6 @@ var Choices = []Choice{
 	choice("Full control", Allowed, Allowed, Allowed),
 }
 
-// choice sets care to Care and Backup, changes to Scale to Repair, and guarded to Destroy, Trust and Platform.
 func choice(name string, care, changes, guarded State) Choice {
 	return Choice{Name: name, States: map[Category]State{
 		Read: On, Logs: On, Secrets: Off,

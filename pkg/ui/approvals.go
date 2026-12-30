@@ -21,16 +21,13 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// backupTimeout is how long a change waits for the backup it takes first.
 const backupTimeout = 4 * time.Hour
 
-// approval is who approved a request and the secrets they entered, kept in memory only.
 type approval struct {
 	u       user
 	secrets map[string]string
 }
 
-// answersOf are the assistant's answers, with what the approver chose on the card over them.
 func answersOf(q *assist.Request) map[string]string {
 	var args assist.Args
 	answers := map[string]string{}
@@ -41,7 +38,6 @@ func answersOf(q *assist.Request) map[string]string {
 	return answers
 }
 
-// startBackup takes a backup of the cluster and names it, or says why there is none.
 func (s *Server) startBackup(ctx context.Context, u user, c *clusterv1.Cluster) (string, string) {
 	backUp, err := assist.ReplayOf("back_up_cluster", &assist.Args{Namespace: c.Namespace, Cluster: c.Name})
 	if err != nil {
@@ -58,7 +54,6 @@ func (s *Server) startBackup(ctx context.Context, u user, c *clusterv1.Cluster) 
 	return made.Name, ""
 }
 
-// backupState tells whether the backup is complete, and why it never will be.
 func (s *Server) backupState(ctx context.Context, u user, c *clusterv1.Cluster, name string) (bool, string) {
 	ctx, cancel := context.WithTimeout(ctx, veleroTimeout)
 	defer cancel()
@@ -85,7 +80,6 @@ func (s *Server) backupState(ctx context.Context, u user, c *clusterv1.Cluster, 
 	return false, ""
 }
 
-// backupGate is why the change waits for the backup it takes first, or nil once that is complete.
 func (s *Server) backupGate(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, approved bool) *assist.Later { //nolint:revive // whether a person approved is a fact of the run
 	a := answersOf(q)
 	if s.demo != nil || a[assist.AnswerBackup] != assist.BackupTakeFirst && a[assist.AnswerLastBackup] != assist.BackUpFirst {
@@ -120,7 +114,6 @@ func (s *Server) backupGate(ctx context.Context, u user, q *assist.Request, rep 
 	return pending
 }
 
-// secretFields are the settings that send a stored credential somewhere, and the credential's purpose.
 var secretFields = []struct{ field, purpose string }{
 	{"backups.", runBackup},
 	{"etcdSnapshots.", runBackup},
@@ -134,7 +127,6 @@ var secretFields = []struct{ field, purpose string }{
 	{"monitoring.alertReceivers", "alerts-email"},
 }
 
-// secretNames are what a person enters for a setting, as purpose.key.
 func secretNames(field string) []string {
 	var purpose string
 	if rest, ok := strings.CutPrefix(field, "logs.outputs["); ok {
@@ -161,12 +153,10 @@ func secretNames(field string) []string {
 	return names
 }
 
-// mayStayEmpty says whether a secret may be left out: a proxy may take a user name alone.
 func mayStayEmpty(name string, keyLater bool) bool {
 	return name == cardProxyLogin || keyLater && strings.HasPrefix(name, "backup.")
 }
 
-// unfitSecrets says why a value entered on a card cannot be taken at all.
 func unfitSecrets(names []string, values map[string]string) string {
 	for name := range values {
 		if !slices.Contains(names, name) {
@@ -181,9 +171,7 @@ func unfitSecrets(names []string, values map[string]string) string {
 	return ""
 }
 
-// credentialsOf sorts the entered secrets by purpose, or says what is wrong with them.
 func credentialsOf(action string, names []string, values map[string]string) (map[string]map[string]string, int, string) {
-	// As on the create page, a new cluster's backups may wait for their key.
 	keyLater := action == createClusterAction && values["backup.accessKeyID"] == "" && values["backup.secretAccessKey"] == ""
 	if problem := unfitSecrets(names, values); problem != "" {
 		return nil, http.StatusUnprocessableEntity, problem
@@ -209,7 +197,6 @@ func credentialsOf(action string, names []string, values map[string]string) (map
 	return out, 0, ""
 }
 
-// refusedCredentials is why a purpose does not take the values entered for it.
 func refusedCredentials(entered map[string]map[string]string) string {
 	for purpose, given := range entered {
 		if p, known := provisioner.CredentialPurposeNamed(purpose); known {
@@ -221,7 +208,6 @@ func refusedCredentials(entered map[string]map[string]string) string {
 	return ""
 }
 
-// storeSecrets stores what the approver entered, through the interface's own routes, as them.
 func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, rep *assist.Replay) error {
 	var entered map[string]string
 	if kept, ok := s.approvers.Load(q.ID); ok {
@@ -263,14 +249,12 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 	return nil
 }
 
-// enterSecrets puts the secrets into the change where it takes them itself, and tells whether it does.
 func enterSecrets(rep *assist.Replay, entered map[string]string, credentials map[string]map[string]string) (bool, error) {
 	body := map[string]any{}
 	switch {
 	case rep.Route == "POST /api/setup" || rep.Route == routeCreateCluster || rep.Route == routeCreateFromSpec:
 		return true, addSecrets(rep, entered, credentials)
 	case credentialRoute(rep.Route):
-		// The credential as a whole is what a person entered.
 		values := credentials[purposeOf(rep)]
 		body["values"] = values
 	case strings.Contains(rep.Route, " /api/appliance/") || strings.Contains(rep.Route, " /api/setup/"):
@@ -333,10 +317,8 @@ func addSecrets(rep *assist.Replay, entered map[string]string, credentials map[s
 	return nil
 }
 
-// cardChoices are the actions whose card offers the backup choice.
 var cardChoices = []string{deleteClusterAction, actionRestoreBackup, actionRestoreEtcd}
 
-// tick keeps what the approver chose on the card. It answers when it has refused.
 func (s *Server) tick(w http.ResponseWriter, r *http.Request, u user, store *assist.Store, q *assist.Request, answers map[string]string) bool {
 	for name, value := range answers {
 		ok := name == assist.AnswerBackup && slices.Contains(cardChoices, q.Action) &&
@@ -362,14 +344,13 @@ func (s *Server) tick(w http.ResponseWriter, r *http.Request, u user, store *ass
 	return true
 }
 
-// accessRefusal is why u cannot approve the change of access, which its preview does not check.
 func (s *Server) accessRefusal(ctx context.Context, u user, owner string, rep *assist.Replay) string {
 	var body struct {
 		Switches map[string]assist.State `json:"switches"`
 		Loss     assist.Loss             `json:"loss"`
 	}
 	if len(rep.Body) > 0 && json.Unmarshal(rep.Body, &body) != nil {
-		return "" // The run says so.
+		return ""
 	}
 	switch {
 	case rep.Values["namespace"] != "":

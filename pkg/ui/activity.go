@@ -18,45 +18,29 @@ import (
 )
 
 const (
-	// activityFile is the interface's record of who did what, one JSON line each, in the
-	// appliance's folder.
-	activityFile = "activity.jsonl"
-	// activityKept is how long a line is kept.
-	activityKept = 90 * day
-	// activityMaxBytes bounds the file. Past it, the oldest half goes.
-	activityMaxBytes = 8 << 20
-	// activityInMemory bounds the lines kept without an appliance, as in development.
+	activityFile                 = "activity.jsonl"
+	activityKept                 = 90 * day
+	activityMaxBytes             = 8 << 20
 	activityInMemory             = 2000
 	activityFileMode fs.FileMode = 0o600
-	// day is activityKept's unit, as the pages and the CLI count it.
-	day = 24 * time.Hour
-	// scanStart is a line reader's first buffer.
-	scanStart = 64 << 10
-	// detailSettings is the detail that says which settings a change was of.
-	detailSettings = "settings"
+	day                          = 24 * time.Hour
+	scanStart                    = 64 << 10
+	detailSettings               = "settings"
 )
 
-// activityEntry is one thing a user did, or tried, through the interface.
 type activityEntry struct {
-	At      time.Time `json:"at"`
-	User    string    `json:"user"`
-	What    string    `json:"what"`
-	Cluster string    `json:"cluster,omitempty"`
-	// Assistant is which of the user's assistants did it.
-	Assistant string `json:"assistant,omitempty"`
-	// Failed is set when the action ended in an error.
-	Failed bool `json:"failed,omitempty"`
-	// Details are the line's other attributes, as text.
-	Details map[string]string `json:"details,omitempty"`
-	// Changes are the settings' values kept apart from Details, and More counts those left out.
-	Changes []valueChange `json:"changes,omitempty"`
-	More    int           `json:"more,omitempty"`
-	// Named is the settings without their values, for a reader who may not see those. It is stored
-	// and never sent.
-	Named string `json:"named,omitempty"`
+	At        time.Time         `json:"at"`
+	User      string            `json:"user"`
+	What      string            `json:"what"`
+	Cluster   string            `json:"cluster,omitempty"`
+	Assistant string            `json:"assistant,omitempty"`
+	Failed    bool              `json:"failed,omitempty"`
+	Details   map[string]string `json:"details,omitempty"`
+	Changes   []valueChange     `json:"changes,omitempty"`
+	More      int               `json:"more,omitempty"`
+	Named     string            `json:"named,omitempty"`
 }
 
-// changedValuesOf is what a change's entry holds and its log line does not.
 type changedValuesOf struct {
 	line    string
 	changes []valueChange
@@ -65,15 +49,12 @@ type changedValuesOf struct {
 
 type changedValuesKey struct{}
 
-// withChangedValues hands the activity log a change's values beside the line, not in it.
 func withChangedValues(ctx context.Context, v changedValuesOf) context.Context {
 	return context.WithValue(ctx, changedValuesKey{}, v)
 }
 
-// askedKey carries the assistant's request that a line is logged for.
 type askedKey struct{}
 
-// askedBy names the assistant on the line. On another person's line it stands among the details.
 func (e *activityEntry) askedBy(q *assist.Request) {
 	delete(e.Details, "assistant")
 	if q.Person == e.User {
@@ -86,29 +67,23 @@ func (e *activityEntry) askedBy(q *assist.Request) {
 	e.Details["assistant"], e.Details["person"] = q.Assistant, q.Person
 }
 
-// changeMutex is a mutex whose Unlock tells whoever waits on next that the state it guards may have
-// changed, so that a wait ends on the change and not on a clock. release unlocks without telling,
-// for a reader.
 type changeMutex struct {
 	sync.Mutex
 
 	changed chan struct{}
 }
 
-// Unlock unlocks and wakes the waiters.
 func (m *changeMutex) Unlock() {
 	m.signal()
 	m.Mutex.Unlock()
 }
 
-// wake tells the waiters that something changed that the lock does not guard.
 func (m *changeMutex) wake() {
 	m.Lock()
 	m.signal()
 	m.release()
 }
 
-// signal closes the channel the waiters hold. The caller holds the lock.
 func (m *changeMutex) signal() {
 	if m.changed != nil {
 		close(m.changed)
@@ -118,7 +93,6 @@ func (m *changeMutex) signal() {
 
 func (m *changeMutex) release() { m.Mutex.Unlock() }
 
-// next is the channel the next Unlock closes. The caller holds the lock.
 func (m *changeMutex) next() <-chan struct{} {
 	if m.changed == nil {
 		m.changed = make(chan struct{})
@@ -126,15 +100,12 @@ func (m *changeMutex) next() <-chan struct{} {
 	return m.changed
 }
 
-// activityLog keeps the entries, in a file when there is a folder for one.
 type activityLog struct {
-	mu   changeMutex
-	path string
-	size int64
-	// maxBytes is activityMaxBytes, smaller in tests.
+	mu       changeMutex
+	path     string
+	size     int64
 	maxBytes int64
-	// mem holds the entries without a file, oldest first.
-	mem []activityEntry
+	mem      []activityEntry
 }
 
 func newActivityLog(dir, name string) *activityLog {
@@ -149,7 +120,6 @@ func newActivityLog(dir, name string) *activityLog {
 	return l
 }
 
-// add appends an entry.
 func (l *activityLog) add(e *activityEntry) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -179,7 +149,6 @@ func (l *activityLog) add(e *activityEntry) error {
 	return errors.Join(werr, f.Close())
 }
 
-// trim keeps the newer half of the file's entries, and none older than activityKept.
 func (l *activityLog) trim(now time.Time) error {
 	all, err := l.readFile()
 	if err != nil {
@@ -205,7 +174,6 @@ func (l *activityLog) trim(now time.Time) error {
 	return nil
 }
 
-// readFile reads the file's entries, oldest first. A line that does not read is skipped.
 func (l *activityLog) readFile() ([]activityEntry, error) {
 	f, err := os.Open(l.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -227,8 +195,6 @@ func (l *activityLog) readFile() ([]activityEntry, error) {
 	return out, sc.Err() //nolint:wrapcheck // as above
 }
 
-// since returns the entries at or after from that keep says to, newest first, at most limit. The
-// API server's changes come in up to a minute late, so the file is not in order of time.
 func (l *activityLog) since(from time.Time, limit int, keep func(*activityEntry) bool) ([]activityEntry, error) {
 	l.mu.Lock()
 	var all []activityEntry
@@ -243,7 +209,6 @@ func (l *activityLog) since(from time.Time, limit int, keep func(*activityEntry)
 		return nil, err
 	}
 	out := []activityEntry{}
-	// Newest written first, so entries of the same time stay in that order.
 	for i := len(all) - 1; i >= 0; i-- {
 		if e := &all[i]; !e.At.Before(from) && keep(e) {
 			out = append(out, *e)
@@ -256,7 +221,6 @@ func (l *activityLog) since(from time.Time, limit int, keep func(*activityEntry)
 	return out, nil
 }
 
-// activityHandler keeps every line logged with a user in the activity log, beside logging it.
 type activityHandler struct {
 	slog.Handler
 
@@ -264,18 +228,14 @@ type activityHandler struct {
 	attrs []slog.Attr
 }
 
-// withActivity is the logger. Each line logged with a user also goes into log.
 func withActivity(l *slog.Logger, log *activityLog) *slog.Logger {
 	return slog.New(activityHandler{Handler: l.Handler(), log: log})
 }
 
-// Enabled implements slog.Handler. The activity log takes what users did whatever level the logger
-// behind it keeps.
 func (h activityHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return level >= slog.LevelInfo || h.Handler.Enabled(ctx, level)
 }
 
-// Handle implements slog.Handler.
 func (h activityHandler) Handle(ctx context.Context, rec slog.Record) error { //nolint:gocritic // slog.Handler takes the record by value
 	if e := activityEntryOf(&rec, h.attrs); e != nil {
 		if v, ok := ctx.Value(changedValuesKey{}).(changedValuesOf); ok {
@@ -295,11 +255,8 @@ func (h activityHandler) Handle(ctx context.Context, rec slog.Record) error { //
 	return h.Handler.Handle(ctx, rec) //nolint:wrapcheck // a handler's error is the logger's, passed on as it is
 }
 
-// userKey names a user in the log's attributes and in a kubeconfig.
 const userKey = "user"
 
-// activityEntryOf is a line, with the logger's attributes, as an activity entry, or nil for a line
-// no user's action logged.
 func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
 	if rec.Level < slog.LevelInfo || rec.Level >= slog.LevelError {
 		return nil
@@ -312,7 +269,6 @@ func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
 		case "cluster":
 			e.Cluster = a.Value.String()
 		case severityError:
-			// The error's text is the system's, and may say more than a cluster's viewers should see.
 			e.Failed = true
 		default:
 			if e.Details == nil {
@@ -332,13 +288,10 @@ func activityEntryOf(rec *slog.Record, attrs []slog.Attr) *activityEntry {
 	return e
 }
 
-// WithAttrs implements slog.Handler.
 func (h activityHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return activityHandler{Handler: h.Handler.WithAttrs(attrs), log: h.log, attrs: slices.Concat(h.attrs, attrs)}
 }
 
-// WithGroup implements slog.Handler. A group's attributes are no user's or cluster's, so the
-// activity log takes no line logged within one.
 func (h activityHandler) WithGroup(name string) slog.Handler {
 	return h.Handler.WithGroup(name)
 }

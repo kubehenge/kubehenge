@@ -66,7 +66,6 @@ func TestUpgradeStatusOfAnotherRelease(t *testing.T) {
 		kept bool
 	}{
 		{appliance.UpdateStatus{State: "succeeded", From: "0.1.0", To: "0.1.1"}, true},
-		// Upgraded on from the shell since.
 		{appliance.UpdateStatus{State: "succeeded", From: "0.0.9", To: "0.1.0"}, false},
 		{appliance.UpdateStatus{State: "failed", From: "0.1.1"}, true},
 		{appliance.UpdateStatus{State: "failed", From: "0.1.0"}, false},
@@ -81,7 +80,6 @@ func TestUpgradeStatusOfAnotherRelease(t *testing.T) {
 	}
 }
 
-// The default keeps machines, and a saved choice stays, but minor releases now wait for a click.
 func TestUpgradeSettingsDefault(t *testing.T) {
 	t.Parallel()
 	up := &Upgrades{SettingsPath: filepath.Join(t.TempDir(), "upgrades.json")}
@@ -105,8 +103,6 @@ func TestUpgradeSettingsDefault(t *testing.T) {
 	}
 }
 
-// A save replaces the file, so a reader never sees half of it: an older name for the same file
-// keeps the content it had.
 func TestUpgradeSettingsAreWrittenByReplacingTheFile(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -202,7 +198,6 @@ func TestApplianceUpgrades(t *testing.T) {
 	_ = up
 }
 
-// Nobody acts while an upgrade is under way, and everyone is still signed in after it.
 func TestUpgradeKeepsSessions(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -218,7 +213,6 @@ func TestUpgradeKeepsSessions(t *testing.T) {
 	expect(t, a.do("GET", "/api/session", ""), http.StatusUnauthorized)
 	expect(t, other.do("GET", "/api/appliance/upgrades", ""), http.StatusUnauthorized)
 
-	// Before the updater says anything, the earlier report is not about this upgrade.
 	stale := appliance.UpdateStatus{State: appliance.StateFailed, From: "0.1.0", Time: h.clock.Add(-time.Hour)}
 	writeStatus(t, up, &stale)
 	anyone := h.browser()
@@ -236,7 +230,6 @@ func TestUpgradeKeepsSessions(t *testing.T) {
 		t.Fatalf("state = %s, want the step", got)
 	}
 
-	// The updater gave up: the interface is usable again and says it failed.
 	failed := appliance.UpdateStatus{State: appliance.StateFailed, From: "0.1.0", Time: h.clock.Add(time.Second)}
 	writeStatus(t, up, &failed)
 	if got := anyone.do("GET", "/api/upgrade", "").Body.String(); !strings.Contains(got, `"state":"failed"`) {
@@ -246,8 +239,6 @@ func TestUpgradeKeepsSessions(t *testing.T) {
 	expect(t, other.do("GET", "/api/session", ""), http.StatusOK)
 }
 
-// Headlamp lets no session act while an upgrade is under way, as the interface does, and a sign-out
-// still holds.
 func TestAnUpgradeHoldsHeadlampBackAndTakesSignOuts(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -269,7 +260,6 @@ func TestAnUpgradeHoldsHeadlampBackAndTakesSignOuts(t *testing.T) {
 	expect(t, a.do("GET", "/api/session", ""), http.StatusUnauthorized)
 }
 
-// A failed upgrade says why and what runs now.
 func TestUpgradeStateShowsTheFailure(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -283,7 +273,6 @@ func TestUpgradeStateShowsTheFailure(t *testing.T) {
 	}
 }
 
-// An updater that never answers does not lock the interface for good.
 func TestUpgradeAskedGivesUp(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -358,8 +347,6 @@ func TestSetupNeedsAnAdministrator(t *testing.T) {
 	expect(t, d.do("POST", "/api/setup", `{"settings":{},"passphrase":"correct horse battery staple"}`), http.StatusForbidden)
 }
 
-// The module grants SDN.Use on the zone the settings name, so a VNet written as a plain bridge or in
-// the wrong zone would get an ACL that Proxmox VE never checks.
 func TestSetupHoldsBridgesToTheirZones(t *testing.T) {
 	t.Parallel()
 	h, a := preflightHarness(t)
@@ -390,14 +377,11 @@ func TestSetupHoldsBridgesToTheirZones(t *testing.T) {
 	if h.server.Appliance.Current() != nil {
 		t.Error("a run started although a bridge was in the wrong zone")
 	}
-	// VNets in their own zones, on a node that carries them, pass.
 	if errs := checkSettings(t, a, bridges("vlanz/corp", `"vmbr0","evpn/tenants"`)).Errors; len(errs) != 0 {
 		t.Errorf("errors = %q", errs)
 	}
 }
 
-// Restores through the guest agent grant Kubehenge a token with VM.GuestAgent.Unrestricted, which
-// only who holds it may hand on.
 func TestSetupWithEtcdRestoresNeedsTheGuestAgent(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -409,7 +393,6 @@ func TestSetupWithEtcdRestoresNeedsTheGuestAgent(t *testing.T) {
 	}
 	held := h.accounts.grants["admin@pve"]["/"]
 	withoutRestoreRight(h)
-	// Past the rights check, the request is refused for its empty settings.
 	expect(t, setUp(`{}`), http.StatusUnprocessableEntity)
 	expect(t, setUp(`{"etcdRestore":true}`), http.StatusForbidden)
 	expect(t, setUp(`{"etcdRestore":false}`), http.StatusUnprocessableEntity)
@@ -444,8 +427,6 @@ func writeManagement(t *testing.T, a *appliance.Appliance, file, content string)
 	}
 }
 
-// Switching Proxmox VE HA on grants Kubehenge's token Sys.Console on /, and switching it off removes
-// the HA objects the controller left, both of which Proxmox VE lets only Sys.Console do.
 func TestSetupWithProxmoxHANeedsSysConsole(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -472,8 +453,6 @@ func TestSetupWithProxmoxHANeedsSysConsole(t *testing.T) {
 	h.accounts.mu.Unlock()
 	expect(t, setUp(`{}`), http.StatusUnprocessableEntity)
 
-	// Once a run is through, the interface switches to the management cluster, and the clusters
-	// leave HA only when a run switched it off, until a release has got through.
 	var switched int
 	h.server.NewKube = func([]byte) (client.Client, error) { switched++; return h.kube, nil }
 	admin := &pve.Ticket{Username: "admin@pve"}
@@ -514,7 +493,6 @@ func TestSetupTellsAdministratorsAboutBackups(t *testing.T) {
 		if got := rec.Body.String(); want == "" && strings.Contains(got, "backup") || !strings.Contains(got, want) {
 			t.Errorf("guest %d: setup = %s", vmid, got)
 		}
-		// The page asks every few seconds during a run. The backup jobs are read once a while.
 		if got := a.do("GET", "/api/setup", "").Body.String(); !strings.Contains(got, want) || vmid != 0 && h.accounts.backupChecks != 1 {
 			t.Errorf("guest %d: asked again: setup = %s after %d checks", vmid, got, h.accounts.backupChecks)
 		}
@@ -526,8 +504,6 @@ func TestSetupTellsAdministratorsAboutBackups(t *testing.T) {
 	}
 }
 
-// A restore to another ID or a clone leaves the installed ID behind. The appliance's MAC finds
-// its guest again, or tells that the user sees none.
 func TestSetupFindsTheApplianceByItsMAC(t *testing.T) {
 	t.Parallel()
 	for mac, want := range map[string]string{"bc:24:11:00:01:50": `"backup":true`, "bc:24:11:00:01:99": ""} {
@@ -549,8 +525,6 @@ func TestSetupFindsTheApplianceByItsMAC(t *testing.T) {
 	}
 }
 
-// An appliance upgraded from the interface alone is told its network cards by the configuration of
-// its guest that the setup reads, and one whose guest the user does not see keeps what it holds.
 func TestSetupRecordsTheAppliancesNetwork(t *testing.T) {
 	t.Parallel()
 	for mac, want := range map[string]string{
@@ -573,8 +547,6 @@ func TestSetupRecordsTheAppliancesNetwork(t *testing.T) {
 	}
 }
 
-// A DHCP lease that changed leaves the certificate for the old address. Reached by a name the
-// certificate is for, the appliance still serves without a warning, so nothing is said.
 func TestSetupTellsAdministratorsWhenTheAddressMoved(t *testing.T) {
 	t.Parallel()
 	old, moved := netip.MustParseAddr("192.0.2.40"), netip.MustParseAddr("192.0.2.41")
@@ -601,8 +573,6 @@ func TestSetupTellsAdministratorsWhenTheAddressMoved(t *testing.T) {
 	}
 }
 
-// A root disk fills over the years with OpenTofu's plugins and logs, and an upgrade needs room for
-// three copies of the software. From 80 % in use, administrators are told to grow it.
 func TestSetupTellsAdministratorsWhenTheDiskFillsUp(t *testing.T) {
 	t.Parallel()
 	const mib = 1 << 20
@@ -690,8 +660,6 @@ func TestRemoveNeedsNoClustersLeft(t *testing.T) {
 	expect(t, d.do("POST", "/api/setup/remove", `{"passphrase":"correct horse battery staple","confirm":"remove"}`), http.StatusForbidden)
 }
 
-// While a job holds the appliance, setup and removal are refused as conflicts, before the removal
-// asks a management cluster that may be going.
 func TestSetupAndRemovalWaitForTheRunningJob(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -704,7 +672,6 @@ func TestSetupAndRemovalWaitForTheRunningJob(t *testing.T) {
 	a := h.browser()
 	a.signIn("admin@pve")
 	expect(t, a.do("POST", "/api/templates", `{"distribution":"rke2","node":"pve1","storage":"ceph","importStorage":"local"}`), http.StatusAccepted)
-	// The build ends, and records itself in the appliance's folder, before the test's folder goes.
 	defer func() {
 		close(built)
 		templateBuildEnded(h.server.Appliance)
@@ -748,7 +715,6 @@ func TestAutomaticUpgradeIsDueOnceADayAtItsHour(t *testing.T) {
 	if _, ok := up.due(false); ok {
 		t.Fatal("due twice in one day")
 	}
-	// An upgrade restarts the interface. The new one remembers the check.
 	restarted := &Upgrades{SettingsPath: up.SettingsPath, Now: up.Now}
 	if _, ok := restarted.due(false); ok {
 		t.Fatal("due again after a restart")
@@ -763,7 +729,6 @@ func TestAutomaticUpgradeIsDueOnceADayAtItsHour(t *testing.T) {
 	}
 }
 
-// The interface sleeps until the chosen hour rather than looking every minute of the day.
 func TestAutomaticUpgradeSleepsUntilItsHour(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -788,7 +753,7 @@ func TestAutomaticUpgradeSleepsUntilItsHour(t *testing.T) {
 		time.Date(2026, 10, 14, 1, 30, 0, 0, berlin):   90 * time.Minute,
 		time.Date(2026, 10, 14, 3, 20, 0, 0, berlin):   0,
 		time.Date(2026, 10, 14, 5, 0, 0, 0, berlin):    22 * time.Hour,
-		time.Date(2026, 10, 24, 23, 0, 0, 0, berlin):   5 * time.Hour, // summer time ends at 03:00 on the 25th
+		time.Date(2026, 10, 24, 23, 0, 0, 0, berlin):   5 * time.Hour,
 		time.Date(2026, 10, 14, 23, 0, 0, 0, time.UTC): 2 * time.Hour,
 	} {
 		if got, on := up.untilHour(now, false); !on || got != want {
@@ -797,7 +762,6 @@ func TestAutomaticUpgradeSleepsUntilItsHour(t *testing.T) {
 	}
 }
 
-// The hour is the one in the chosen time zone, whatever the appliance's clock says.
 func TestAutomaticUpgradeHourIsInItsTimeZone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -12,15 +12,11 @@ import (
 )
 
 const (
-	proofPath = "/oauth/proof"
-	// The redirect's parameter, and its value behind a proxy, whose certificate the client sees.
+	proofPath        = "/oauth/proof"
 	paramFingerprint = "fingerprint"
 	proxiedPrint     = "proxied"
 )
 
-// proof shows a client that a new certificate is still this appliance's: an HMAC over the client's
-// nonce and the certificate served, keyed with the hash of a key or access token the client holds.
-// Someone in between gets a proof for this certificate only. An unknown hash gets a random one.
 func (s *Server) proof(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(cacheControl, noStore)
 	var req struct {
@@ -50,7 +46,7 @@ func (s *Server) proof(w http.ResponseWriter, r *http.Request) {
 	var proof []byte
 	if key == nil || certificate == nil {
 		proof = make([]byte, sha256.Size)
-		_, _ = rand.Read(proof) // crypto/rand.Read never fails
+		_, _ = rand.Read(proof)
 	} else {
 		mac := hmac.New(sha256.New, key)
 		_, _ = mac.Write(slices.Concat(nonce, certificate))

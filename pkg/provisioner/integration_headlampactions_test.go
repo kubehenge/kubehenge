@@ -10,8 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// The chart tells the interface, in the ConfigMap it reads its namespaces from, that the shared
-// Headlamp offers its actions, and says nothing of them otherwise.
 func TestIntegrationChartHeadlampActions(t *testing.T) {
 	t.Parallel()
 	actions := func(values ...string) (string, bool) {

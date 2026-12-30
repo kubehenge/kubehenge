@@ -28,8 +28,7 @@ type change struct {
 	inBody   []string
 	steps    []string
 	undo     string
-	// either are arguments of which a call gives one.
-	either []string
+	either   []string
 }
 
 type schema = map[string]any
@@ -386,7 +385,6 @@ func (c *change) input() schema {
 	return object(properties, required...)
 }
 
-// missing names an argument the call still lacks, or nothing.
 func (c *change) missing(args arguments) string {
 	lacks := func(name string) bool { _, given := args[name]; return !given }
 	if len(c.either) > 0 && !slices.ContainsFunc(c.either, func(name string) bool { return !lacks(name) }) {
@@ -400,7 +398,6 @@ func (c *change) missing(args arguments) string {
 		return ""
 	}
 	for _, name := range slices.Concat(c.need, c.path) {
-		// A machine can be left out where the call is for a whole cluster.
 		if name != argNamespace && name != argCluster && (name != argMachine || c.body == nil) && lacks(name) {
 			return name
 		}
@@ -421,7 +418,6 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 		}
 		a.Answers[name] = asType[string](value)
 	}
-	// A new cluster's namespace is one of its settings, not the request's path.
 	if slices.Contains(c.path, argNamespace) {
 		a.Namespace = args.text(argNamespace)
 	}
@@ -443,11 +439,9 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 	return a, replayable(action, a)
 }
 
-// settings is the request's body, or nil where the call changes no setting.
 func (c *change) settings(action string, args arguments, a *assist.Args) ([]byte, error) {
 	body := schema{}
 	for name := range c.body {
-		// The version is the call's own argument, but a new cluster's is one of its settings.
 		if value, given := args[name]; given && (name != argVersion || action == assist.ActionCreate) {
 			body[name] = value
 		}
@@ -473,7 +467,6 @@ func (c *change) settings(action string, args arguments, a *assist.Args) ([]byte
 func replayable(action string, a *assist.Args) error {
 	replay, err := assist.ReplayOf(action, a)
 	if err != nil {
-		// The queue asks for what is missing, or says what is wrong.
 		return nil //nolint:nilerr // only an argument nothing reads is caught here
 	}
 	for name, drop := range map[string]func(*assist.Args){
@@ -521,8 +514,6 @@ func (s *server) ask(a *assist.Action, c *change) call {
 	}
 }
 
-// complete reads what a change takes that no assistant can know: the whole of the saved settings
-// beside those to change, and a release's digests.
 func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a *assist.Args) *sdk.CallToolResult {
 	body := schema{}
 	if len(a.Body) > 0 && decode(a.Body, &body) != nil {
@@ -565,7 +556,6 @@ func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a
 	return nil
 }
 
-// wholeSettings is the appliance's saved settings with those to change.
 func (s *server) wholeSettings(ctx context.Context, g *assist.Grant, change map[string]any) (schema, *sdk.CallToolResult) {
 	var saved struct {
 		Settings map[string]any `json:"settings"`
@@ -583,7 +573,6 @@ func (s *server) wholeSettings(ctx context.Context, g *assist.Grant, change map[
 	return body, nil
 }
 
-// wholeBackups is the management backups' saved settings, else the page's defaults, with those to change.
 func (s *server) wholeBackups(ctx context.Context, g *assist.Grant, change map[string]any) (schema, *sdk.CallToolResult) {
 	var now struct {
 		Targets  []string       `json:"targets"`

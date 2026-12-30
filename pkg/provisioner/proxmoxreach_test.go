@@ -136,7 +136,6 @@ func TestProxmoxReachRecordsWhetherProxmoxVEAnswers(t *testing.T) {
 	if got := recorded(); got.OK || got.Error == "" {
 		t.Fatalf("failing API recorded as %+v, want the error", got)
 	}
-	// A name nothing resolves is the case the check exists for.
 	srv.Close()
 	if err := r.publish(ctx); err != nil {
 		t.Fatal(err)

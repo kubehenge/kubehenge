@@ -19,7 +19,6 @@ import (
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
 )
 
-// fakeReleases serves releases as GitHub does, its files' content changeable under a test.
 type fakeReleases struct {
 	mu    sync.Mutex
 	files map[string]string
@@ -72,7 +71,6 @@ func releaseFiles(release *distributionRelease, version, listed string) map[stri
 	}
 }
 
-// newReleaseChecksums pins the releases its server publishes as they are when it starts.
 func newReleaseChecksums(t *testing.T) (*ReleaseChecksums, *fakeReleases) {
 	t.Helper()
 	f := &fakeReleases{files: map[string]string{}}
@@ -93,7 +91,6 @@ func newReleaseChecksums(t *testing.T) (*ReleaseChecksums, *fakeReleases) {
 	return &ReleaseChecksums{Pins: pins, HTTP: srv.Client(), GitHub: srv.URL, Raw: srv.URL}, f
 }
 
-// releaseItem is a template of the kind given, with the control plane's and the workers' versions.
 func releaseItem(t *testing.T, kind, controlPlane, workers string) *runtimehooksv1.GeneratePatchesRequestItem {
 	t.Helper()
 	builtins, err := json.Marshal(runtimehooksv1.Builtins{
@@ -131,7 +128,6 @@ func releaseOps(t *testing.T, patch []byte) map[string]any {
 		if op.Op != "add" {
 			t.Errorf("%s: op %s", op.Path, op.Op)
 		}
-		// Of the files appended, the first is the release's script. The rest are listed beside it.
 		if _, seen := byPath[op.Path]; seen && strings.HasSuffix(op.Path, "/files/-") {
 			more, ok := byPath[op.Path+"+"].([]any)
 			if !ok {
@@ -189,7 +185,6 @@ func TestReleasePatchesInstallThePinnedFiles(t *testing.T) {
 			if file, ok := ops[tc.spec+"/files/-"].(map[string]any); !ok || file["path"] != releaseScriptPath || file["content"] != releaseScript || file["permissions"] != "0700" {
 				t.Errorf("script file %v", ops[tc.spec+"/files/-"])
 			}
-			// The default node OS enforces SELinux, which the distribution is told to work with.
 			dropIn := "/etc/rancher/" + string(release.distribution) + "/config.yaml.d/50-kubehenge-selinux.yaml"
 			more, ok := ops[tc.spec+"/files/-+"].([]any)
 			var first map[string]any

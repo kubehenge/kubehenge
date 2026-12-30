@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// A dropped SSH session sends SIGHUP. The installer must see it to remove its half-made container,
-// unless the process started with SIGHUP ignored (nohup), which must survive the drop.
 func TestShutdownSignalsAndHangUp(t *testing.T) {
 	t.Parallel()
 	if hangUp == nil {
@@ -30,7 +28,6 @@ func TestShutdownSignalsAndHangUp(t *testing.T) {
 	}
 }
 
-// A script reads 130 after Ctrl+C and 143 after SIGTERM, as a shell gives for a command a signal ended.
 func TestStoppedCodeIsTheShellsForInterruptAndTerminate(t *testing.T) {
 	t.Parallel()
 	for sig, want := range map[os.Signal]int{os.Interrupt: 130, syscall.SIGTERM: 143} {

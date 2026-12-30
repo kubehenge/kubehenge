@@ -76,7 +76,6 @@ func openBrowser(ctx context.Context, link string) error {
 	if open, ok := ctx.Value(openerKey{}).(func(string) error); ok {
 		return open(link)
 	}
-	// Standard output carries the protocol.
 	browser.Stdout, browser.Stderr = os.Stderr, os.Stderr
 	if err := browser.OpenURL(link); err != nil {
 		return fmt.Errorf("opening the browser: %w", err)
@@ -90,8 +89,7 @@ type mcpConnection struct {
 	Access   string    `json:"access,omitempty"`
 	Refresh  string    `json:"refresh,omitempty"`
 	Expires  time.Time `json:"expires,omitzero"`
-	// Failed is why a sign-in in the background failed, for the next run to tell.
-	Failed string `json:"failed,omitempty"`
+	Failed   string    `json:"failed,omitempty"`
 }
 
 type untrustedError struct {
@@ -209,8 +207,6 @@ func (b *mcpBridge) update(ctx context.Context, change func(*mcpConnection) erro
 	return b.keep(all)
 }
 
-// ForgetSignIn deletes what this computer keeps of the sign-in of the OAuth client, and tells
-// whether it held one. The string is the file it is kept in.
 func ForgetSignIn(ctx context.Context, clientID string) (string, bool, error) {
 	loginFile, err := Path(ctx)
 	if err != nil {
@@ -423,7 +419,7 @@ func (b *mcpBridge) prove(ctx context.Context, seen, secret string) (bool, error
 	h := sha256.Sum256([]byte(secret))
 	hashed := sha256.Sum256(h[:])
 	nonce := make([]byte, sha256.Size)
-	_, _ = rand.Read(nonce) // crypto/rand.Read never fails
+	_, _ = rand.Read(nonce)
 	enc := base64.RawURLEncoding
 	body, err := json.Marshal(map[string]string{"nonce": enc.EncodeToString(nonce), "hash": enc.EncodeToString(hashed[:])})
 	if err != nil {
@@ -455,7 +451,6 @@ type mcpSignIn struct {
 	err  error
 }
 
-// open starts the browser beside the link, which is given whether or not one opens.
 func (b *mcpBridge) open(ctx context.Context, link string) {
 	go func() {
 		if err := openBrowser(ctx, link); err != nil {
@@ -623,7 +618,6 @@ func option(value, means string) map[string]string {
 	return map[string]string{"value": value, "means": means}
 }
 
-// certificateQuestion is the question about a certificate and what may have caused it.
 func (b *mcpBridge) certificateQuestion() (string, string) {
 	c, _ := b.load()
 	if b.fingerprint == "" && c.Pin == "" && c.Access == "" {
@@ -689,8 +683,6 @@ func (b *mcpBridge) connect(ctx context.Context, args connectArgs) (string, erro
 	return b.waitingFor(s), nil
 }
 
-// trustNew saves the person's yes to a certificate. The sign-in stays: to ask for a new one after
-// a changed certificate, drop Access and Refresh here.
 func (b *mcpBridge) trustNew(ctx context.Context, sum string) error {
 	if !validPrint(sum) {
 		return errors.New("trust: give the fingerprint from the question, or stop")
@@ -730,7 +722,6 @@ func (b *mcpBridge) waitingFor(s *mcpSignIn) string {
 		"\nA browser opens by itself where there is one. If this computer has none, " + keyWay(b.base) + "."
 }
 
-// online tells the client to list the tools again, once, if it was last given none of the appliance's.
 func (b *mcpBridge) online(ctx context.Context) {
 	b.mu.Lock()
 	was := b.offline
@@ -747,7 +738,6 @@ func (b *mcpBridge) online(ctx context.Context) {
 	b.emit(ctx, message)
 }
 
-// connected tells whether the appliance takes this assistant's sign-in now.
 func (b *mcpBridge) connected(ctx context.Context) (bool, error) {
 	line, err := json.Marshal(map[string]any{jsonRPCKey: jsonRPC, "id": 1, "method": mcpPing})
 	if err != nil {
@@ -770,7 +760,6 @@ func (b *mcpBridge) connected(ctx context.Context) (bool, error) {
 	return ok, err
 }
 
-// watch waits for the tools to be there, beside an assistant that only listed them.
 func (b *mcpBridge) watch() {
 	for pause := firstRetry; ; pause = min(retryGrowth*pause, lastRetry) {
 		select {
@@ -783,7 +772,6 @@ func (b *mcpBridge) watch() {
 			b.online(b.life)
 		}
 		b.mu.Lock()
-		// An untrusted certificate waits for the person, which the connect tool sees to.
 		_, asks := errors.AsType[*untrustedError](err)
 		done := !b.offline || asks
 		if done {
@@ -816,7 +804,6 @@ func (b *mcpBridge) handshake(ctx context.Context, m *mcpMessage) error {
 	})
 }
 
-// local answers for the appliance while there is no way to it.
 func (b *mcpBridge) local(ctx context.Context, m *mcpMessage, why string) error {
 	if !m.isRequest() {
 		return nil
@@ -987,7 +974,6 @@ func (c *mcpConnect) run(cmd *cobra.Command, args []string) error {
 	return b.signInFailed(failureOf(s.err), again)
 }
 
-// trusted checks the certificate before anything is sent, and saves a fingerprint the person gave.
 func (c *mcpConnect) trusted(ctx context.Context, b *mcpBridge, again string) error {
 	if err := b.proving(ctx, func() error { return b.reach(ctx) }); err != nil {
 		untrusted, ok := errors.AsType[*untrustedError](err)
@@ -1041,7 +1027,6 @@ func (b *mcpBridge) signInFailed(failure, again string) error {
 	return fmt.Errorf("%s. To try again, run: %s", failure, again)
 }
 
-// failedBefore tells once why the last sign-in in the background failed.
 func (b *mcpBridge) failedBefore(ctx context.Context, again string) error {
 	kept, err := b.load()
 	if err != nil || kept.Failed == "" {
@@ -1070,8 +1055,6 @@ func (o *mcpOptions) childArgs(args []string, client string) []string {
 
 type signInCommandKey struct{}
 
-// signInBeside starts this command again as a process of its own, which outlives this one and
-// waits for the browser, and returns what it says before it lets go of its output.
 func signInBeside(ctx context.Context, args []string) (string, error) {
 	var child *exec.Cmd
 	if build, ok := ctx.Value(signInCommandKey{}).(func([]string) *exec.Cmd); ok {
@@ -1105,7 +1088,6 @@ func signInBeside(ctx context.Context, args []string) (string, error) {
 	return "", fmt.Errorf("starting the sign-in: %s", strings.TrimSpace(string(said)))
 }
 
-// letGo closes the pipes to the process that started this one, which waits for that.
 func (b *mcpBridge) letGo(cmd *cobra.Command) error {
 	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {

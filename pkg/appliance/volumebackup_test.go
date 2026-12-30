@@ -15,8 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// volumeAppliance is an appliance with a management cluster whose backup volume is vol, and no
-// backup target set up.
 func volumeAppliance(t *testing.T, now *time.Time) (*Appliance, backupstore.Dir, *memoryStore) {
 	t.Helper()
 	bucket := newMemoryStore()
@@ -35,8 +33,6 @@ func volumeAppliance(t *testing.T, now *time.Time) (*Appliance, backupstore.Dir,
 	return a, vol, bucket
 }
 
-// An installation with volume backups only gets its key too, and the key opens both places'
-// snapshots once a target is added.
 func TestSnapshotKeyOfVolumeBackups(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -219,8 +215,6 @@ func TestApplySetsUpVolumeBackups(t *testing.T) {
 	if j := waitFor(t, a); j.State != StateSucceeded {
 		t.Fatalf("apply: %+v", j)
 	}
-	// The first snapshot is due from the setup on, not from the zero time, which the schedule
-	// would read as long overdue.
 	if st := a.VolumeBackups(); st == nil || st.Next == nil || st.Next.Before(setUp) || st.Next.After(time.Now()) {
 		t.Fatalf("the first snapshot onto the volume is due at %+v, want the setup's time", st)
 	}
@@ -252,7 +246,6 @@ func TestVolumeBackupFailureShows(t *testing.T) {
 	}
 }
 
-// A snapshot stored on the volume whose older ones could not be deleted counts as taken.
 func TestVolumeBackupCountsASnapshotWhoseOldOnesStayBehind(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -297,7 +290,6 @@ func TestApplianceKeepsACopyOfTheLatest(t *testing.T) {
 		t.Fatalf("the copy shows as %+v", st)
 	}
 
-	// A snapshot over the cap goes to the volume alone, and the copy before it stays.
 	a.CopyCap = 8
 	taken, err := a.TakeEtcdSnapshot(ctx)
 	if err != nil {

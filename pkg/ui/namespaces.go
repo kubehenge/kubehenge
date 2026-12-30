@@ -19,21 +19,15 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// interfaceConfigMap is where the chart lists the namespaces it gives the interface rights in,
-// beside the ClusterClasses, under namespacesKey as a JSON list.
 const (
 	interfaceConfigMap = "kubehenge-interface"
 	namespacesKey      = "namespaces"
 )
 
-// managedNamespaces are the namespaces the interface creates and changes clusters in, the one new
-// clusters go to unless they name another first.
 type managedNamespaces []string
 
 func (m managedNamespaces) has(namespace string) bool { return slices.Contains(m, namespace) }
 
-// namespacesPhrase names the namespaces in a sentence: "namespace clusters", or "namespaces
-// clusters, team-a".
 func namespacesPhrase(m managedNamespaces) string {
 	if len(m) == 1 {
 		return "namespace " + m[0]
@@ -41,8 +35,6 @@ func namespacesPhrase(m managedNamespaces) string {
 	return "namespaces " + strings.Join(m, ", ")
 }
 
-// namespaces reads the namespaces the chart gives the interface rights in. A chart that lists
-// none, or that does not let the interface read the list, gives it rights in Namespace alone.
 func (s *Server) namespaces(ctx context.Context, kube client.Client) (managedNamespaces, error) {
 	listed := managedNamespaces{s.Namespace}
 	if kube == nil {
@@ -72,7 +64,6 @@ func (s *Server) namespaces(ctx context.Context, kube client.Client) (managedNam
 	return listed, nil
 }
 
-// madeNamespaces are the namespaces the controller made on request, in the order of their names.
 func (s *Server) madeNamespaces(ctx context.Context, kube client.Client) ([]string, error) {
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.ManagedNamespacesName}, cm)
@@ -92,21 +83,15 @@ func (s *Server) madeNamespaces(ctx context.Context, kube client.Client) ([]stri
 	return made, nil
 }
 
-// namespaceRefusedError is why the controller refused a namespace, against an error that a later try may get past.
 type namespaceRefusedError string
 
 func (r namespaceRefusedError) Error() string { return string(r) }
 
-// How long a request for a namespace waits for the controller's answer, and how often it looks.
 var (
 	namespaceWait = 20 * time.Second
 	namespacePoll = time.Second
 )
 
-// requestNamespace has the controller make namespace for clusters, with the interface's role in it,
-// and waits for it. The name is checked already. The request is always written, since the controller
-// puts back what was deleted since, and the answer is read once the request is gone. A refusal is the
-// controller's own words.
 func (s *Server) requestNamespace(ctx context.Context, kube client.Client, namespace string) error {
 	cm := &corev1.ConfigMap{}
 	key := client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.ManagedNamespacesName}
@@ -114,7 +99,6 @@ func (s *Server) requestNamespace(ctx context.Context, kube client.Client, names
 		return fmt.Errorf("asking for namespace %s: %w", namespace, err)
 	}
 	data := map[string]*string{provisioner.NamespaceRequestPrefix + namespace: new(string)}
-	// A ready answer stays, so that the namespace is listed throughout. Any other is stale.
 	if answer, ok := cm.Data[namespace]; ok && answer != provisioner.NamespaceReady {
 		data[namespace] = nil
 	}
@@ -141,7 +125,6 @@ func (s *Server) requestNamespace(ctx context.Context, kube client.Client, names
 			case strings.HasPrefix(answer, provisioner.NamespaceRefusedPrefix):
 				return namespaceRefusedError(strings.TrimPrefix(answer, provisioner.NamespaceRefusedPrefix))
 			case strings.HasPrefix(answer, provisioner.NamespaceErrorPrefix):
-				// The API's own words stay behind the interface's Detail, which finds them after "not made:".
 				return fmt.Errorf("%s not made: %s", namespace, strings.TrimPrefix(answer, provisioner.NamespaceErrorPrefix))
 			}
 		}
@@ -157,8 +140,6 @@ func timedOut(namespace string) error {
 	return fmt.Errorf("%s is not ready, try again", namespace)
 }
 
-// newNamespaceRefusal says why namespace may not be made, as the controller would answer, or "". An
-// interface that may not read namespaces leaves a namespace that exists to the controller.
 func (s *Server) newNamespaceRefusal(ctx context.Context, kube client.Client, namespace string) (string, error) {
 	why, err := provisioner.NewNamespaceRefusal(ctx, kube, namespace, s.ClassNamespace)
 	if apierrors.IsForbidden(err) {
@@ -173,8 +154,6 @@ func (s *Server) newNamespaceRefusal(ctx context.Context, kube client.Client, na
 	return why, nil
 }
 
-// mayAskForNamespace tries the request for a namespace as a dry run, so that an interface without the
-// right to ask is told so before the cluster is made, and answers the request where it may not.
 func (s *Server) mayAskForNamespace(w http.ResponseWriter, r *http.Request, kube client.Client, namespace string) bool {
 	patch, err := json.Marshal(map[string]any{"data": map[string]string{provisioner.NamespaceRequestPrefix + namespace: ""}})
 	if err != nil {
@@ -194,8 +173,6 @@ func (s *Server) mayAskForNamespace(w http.ResponseWriter, r *http.Request, kube
 	return false
 }
 
-// newNamespace checks that clusters may go to a new namespace, and unless dryRun is All has the
-// controller make it, so that the wizard can show each stage of creating a cluster in it.
 func (s *Server) newNamespace(w http.ResponseWriter, r *http.Request, u user) {
 	namespace := r.PathValue("namespace")
 	if !u.namespaces.has(namespace) {

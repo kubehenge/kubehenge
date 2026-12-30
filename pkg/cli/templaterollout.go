@@ -70,8 +70,6 @@ each cluster with kubehenge.dev/node-image-rollout=<tag>.`,
 	return cmd
 }
 
-// rollOut asks the upgrader to move the clusters on the template's line that run an older build to
-// the build, and names them. It asks nothing of a line a cluster is busy on.
 func rollOut(ctx context.Context, kube client.Client, out io.Writer, classNamespace string, t *templates.Template, build string) error {
 	if !t.Refreshed() {
 		return fmt.Errorf("%s has no builds", t.LineName)

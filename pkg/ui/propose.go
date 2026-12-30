@@ -18,8 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// proposalRequest is what a person chooses of a new cluster. All but Name and Distribution may be
-// left out.
 type proposalRequest struct {
 	Name                 string   `json:"name"`
 	Distribution         string   `json:"distribution"`
@@ -33,9 +31,8 @@ type proposalRequest struct {
 	TimeZone             string   `json:"timeZone"`
 	Endpoint             string   `json:"endpoint"`
 	Addresses            []string `json:"addresses"`
-	// Gateway is the nodes' gateway with the prefix length, such as 192.0.2.1/24.
-	Gateway string   `json:"gateway"`
-	DNS     []string `json:"dns"`
+	Gateway              string   `json:"gateway"`
+	DNS                  []string `json:"dns"`
 }
 
 type proposalChoice struct {
@@ -44,15 +41,12 @@ type proposalChoice struct {
 	Reason string `json:"reason"`
 }
 
-// proposalQuestion is what only the person can answer, or an administrator must do first. Field is
-// the proposalRequest's it is about.
 type proposalQuestion struct {
 	Field    string   `json:"field"`
 	Question string   `json:"question"`
 	Answers  []string `json:"answers,omitempty"`
 }
 
-// proposalView is the create request proposed. It is complete once it has no questions.
 type proposalView struct {
 	Cluster   createRequest      `json:"cluster"`
 	Choices   []proposalChoice   `json:"choices"`
@@ -60,14 +54,12 @@ type proposalView struct {
 }
 
 const (
-	haControlPlanes = 3
-	givenReason     = "given"
-	// The wizard's upgrade window.
+	haControlPlanes      = 3
+	givenReason          = "given"
 	upgradeWindowStart   = "02:00"
 	upgradeWindowMinutes = 240
 )
 
-// proposal is a proposalView being built.
 type proposal struct {
 	proposalView
 
@@ -92,20 +84,16 @@ func (p *proposal) variable(name string) *classVariable {
 	return &p.view.Variables[i]
 }
 
-// set gives the request a variable, where the class defines it.
 func (p *proposal) set(name string, value any) {
 	if p.variable(name) == nil {
 		return
 	}
-	// Strings, numbers and maps of them always marshal.
 	raw, err := json.Marshal(value)
 	if err == nil {
 		p.Cluster.Variables[name] = raw
 	}
 }
 
-// proposeCluster answers a create request for a new cluster, each value chosen as the wizard
-// chooses it, and what is left to ask. It writes nothing.
 func (s *Server) proposeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	ctx, cancel := context.WithTimeout(r.Context(), createTimeout)
 	defer cancel()
@@ -150,8 +138,6 @@ func (p *proposal) setMachine(name string, m provisioner.Machine) {
 	}
 }
 
-// startProposal checks the name, distribution, counts, namespace and the user's rights, reads the
-// class and sets the node counts, or answers the request.
 func (s *Server) startProposal(w http.ResponseWriter, r *http.Request, u user, p *proposal) bool {
 	in := &p.in
 	p.Cluster = createRequest{
@@ -165,7 +151,6 @@ func (s *Server) startProposal(w http.ResponseWriter, r *http.Request, u user, p
 	if in.WorkerReplicas != nil {
 		p.Cluster.WorkerReplicas, workersReason = *in.WorkerReplicas, givenReason
 	}
-	// The version is checked once one is chosen.
 	check := p.Cluster
 	check.Version = provisioner.VersionExample(templates.Distribution(in.Distribution))
 	if msg := check.invalid(); msg != "" {
@@ -211,8 +196,6 @@ func (s *Server) startProposal(w http.ResponseWriter, r *http.Request, u user, p
 	return true
 }
 
-// proposeRelease sets the node OS or Talos release and the Kubernetes version, and asks about the
-// VM template where the class has none for them, or answers the request.
 func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *proposal) bool {
 	ctx := r.Context()
 	dist := p.in.Distribution
@@ -268,7 +251,6 @@ func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *propo
 	return true
 }
 
-// proposeTalos picks the newest Talos release with a template, and a version it runs.
 func (p *proposal) proposeTalos(offered []string, version, reason string) (string, string, string) {
 	talos := ""
 	releases := provisioner.ClassTalosTemplates(p.class)
@@ -290,7 +272,6 @@ func talosRuns(release, version string) bool {
 	return unknown != nil || templates.TalosRunsKubernetes(release, version) == nil
 }
 
-// proposeAddOns sets what the wizard switches on by itself.
 func (s *Server) proposeAddOns(ctx context.Context, u user, p *proposal) error {
 	zone := p.proposeZone()
 	p.proposeCNI()
@@ -347,9 +328,7 @@ func (p *proposal) proposeCNI() {
 	}
 }
 
-// proposeBackups switches backups and etcd snapshots on, to the class's first target.
 func (s *Server) proposeBackups(ctx context.Context, u user, p *proposal, zone string) {
-	// The controller refuses backups of a class whose targets do not read.
 	targets, _ := provisioner.BackupTargets(p.class)
 	target := ""
 	if i := slices.IndexFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && t.Bucket != "" }); i >= 0 {
@@ -358,7 +337,6 @@ func (s *Server) proposeBackups(ctx context.Context, u user, p *proposal, zone s
 	const onByDefault, needsKey = "on by default", "Needs a storage access key"
 	stored := s.targetKeys(ctx)
 	if target != "" && p.variable("backups") != nil {
-		// As the wizard does for those who may: the cluster takes the target's key.
 		shared := false
 		if held, err := s.Accounts.Privileges(ctx, u.ticket, "/"); err == nil && stored[target] && !u.ownKeys {
 			shared = !slices.ContainsFunc(setupPrivileges, func(p string) bool { return !held[p] })
@@ -407,8 +385,6 @@ func (s *Server) proposeStorage(ctx context.Context, u user, p *proposal) error 
 	return nil
 }
 
-// nodeBridges are the bridges of the online nodes the user sees. A node whose bridges cannot be
-// read offers none, as in the wizard.
 func (s *Server) nodeBridges(ctx context.Context, u user) ([]bridgeView, error) {
 	nodes, err := s.Accounts.Nodes(ctx, u.ticket)
 	if err != nil {
@@ -432,8 +408,6 @@ func (s *Server) nodeBridges(ctx context.Context, u user) ([]bridgeView, error) 
 	return all, nil
 }
 
-// chosenBridge is the bridge given, else the only one usable, else the first usable one a node
-// reaches its gateway through, else none, with those usable.
 func chosenBridge(p *proposal, bridges []bridgeView) (string, string, []string) {
 	allowed := classChoices(p.class, "network", "bridge")
 	var usable []string
@@ -443,7 +417,6 @@ func chosenBridge(p *proposal, bridges []bridgeView) (string, string, []string) 
 			usable = append(usable, name)
 		}
 	}
-	// A bridge the class allows and no node lists is offered too.
 	for _, name := range allowed {
 		if !slices.ContainsFunc(bridges, func(b bridgeView) bool { return b.Bridge.Bridge == name }) {
 			usable = append(usable, name)
@@ -500,7 +473,6 @@ func (s *Server) proposeNetwork(ctx context.Context, u user, p *proposal) error 
 	return nil
 }
 
-// bridgeOn is the bridge on a node where it reaches a gateway, else on any node that has it.
 func bridgeOn(bridges []bridgeView, name string) bridgeView {
 	var on bridgeView
 	for i := range bridges {
@@ -518,11 +490,8 @@ func bridgeOn(bridges []bridgeView, name string) bridgeView {
 	return on
 }
 
-// defaultPrefix is the wizard's prefix length where the bridge gives none.
 const defaultPrefix = 24
 
-// proposeGateway is the gateway and prefix length given, else the bridge's. It is false when the one
-// given does not read.
 func (p *proposal) proposeGateway(on *bridgeView) (string, int, bool) {
 	gateway, prefix, reason := on.Gateway, defaultPrefix, "the bridge's network"
 	if network, err := netip.ParsePrefix(on.CIDR); err == nil {
@@ -544,12 +513,10 @@ func (p *proposal) proposeGateway(on *bridgeView) (string, int, bool) {
 	return gateway, prefix, true
 }
 
-// proposeDNS are the DNS servers, those given or the node's, and the search domains.
 func (s *Server) proposeDNS(ctx context.Context, u user, p *proposal, node string) ([]string, []string) {
 	var search []string
 	dns, reason := p.in.DNS, givenReason
 	if node != "" {
-		// A user who may not read a node's resolver is asked for one.
 		if resolver, err := s.Accounts.DNS(ctx, u.ticket, node); err == nil {
 			search = strings.Fields(strings.ReplaceAll(resolver.Search, ",", " "))
 			if len(dns) == 0 {
@@ -572,7 +539,6 @@ func (s *Server) proposeDNS(ctx context.Context, u user, p *proposal, node strin
 	return dns, search
 }
 
-// proposeAddresses are the API address and the node addresses: those given, else found free.
 func (s *Server) proposeAddresses(ctx context.Context, u user, p *proposal, on *bridgeView, gateway string, prefix int) (string, []string, error) {
 	endpoint, addresses := p.in.Endpoint, p.in.Addresses
 	endpointReason, addressesReason := givenReason, givenReason
@@ -601,8 +567,6 @@ func (s *Server) proposeAddresses(ctx context.Context, u user, p *proposal, on *
 	return endpoint, addresses, nil
 }
 
-// freeForProposal is an API address and node addresses free on the bridge's network, found as the
-// free-address route finds them, each "" when there is none.
 func (s *Server) freeForProposal(ctx context.Context, u user, p *proposal, on *bridgeView, gateway string, prefix int) (string, string, error) {
 	if on.Node == "" || gateway == "" {
 		return "", "", nil
@@ -620,7 +584,6 @@ func (s *Server) freeForProposal(ctx context.Context, u user, p *proposal, on *b
 		return "", "", err
 	}
 	taken = append(taken, s.knownHosts(ctx, u)...)
-	// What was given is not suggested again. An entry that does not read is refused at create.
 	for _, entry := range append(slices.Clone(p.in.Addresses), p.in.Endpoint) {
 		if given, err := provisioner.AddressSpans([]string{entry}); err == nil {
 			taken = append(taken, given...)

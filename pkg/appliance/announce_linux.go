@@ -14,11 +14,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// systemAnnouncer sends the frames over raw sockets, which need CAP_NET_RAW, and learns of added
-// addresses from the kernel's address notifications. The arp_notify and ndisc_notify settings cannot
-// replace them. Both act when a device comes up or changes its hardware address, ndisc_notify also
-// when duplicate address detection ends, and a restart of the service alone does none of these. The
-// service cannot set them either, with its kernel tunables read-only.
 func systemAnnouncer(ctx context.Context, log *slog.Logger) *Announcer {
 	n := &Announcer{Log: log, List: announceable, Send: sendAnnouncement}
 	changes, err := watchAddresses(ctx)
@@ -30,8 +25,6 @@ func systemAnnouncer(ctx context.Context, log *slog.Logger) *Announcer {
 	return n
 }
 
-// watchAddresses signals on each address the kernel adds or finishes duplicate address detection
-// for, until ctx ends.
 func watchAddresses(ctx context.Context) (<-chan struct{}, error) {
 	conn, err := netlink.Dial(unix.NETLINK_ROUTE, &netlink.Config{Groups: unix.RTMGRP_IPV4_IFADDR | unix.RTMGRP_IPV6_IFADDR})
 	if err != nil {
@@ -63,7 +56,6 @@ func watchAddresses(ctx context.Context) (<-chan struct{}, error) {
 	return changes, nil
 }
 
-// announceable lists the addresses of the machine's interfaces to announce.
 func announceable() ([]Announcement, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
@@ -81,8 +73,6 @@ func announceable() ([]Announcement, error) {
 	return out, nil
 }
 
-// sendAnnouncement sends one frame: the ARP announcement on a packet socket for an IPv4 address, the
-// advertisement to all nodes (ff02::1) from the address itself for an IPv6 one.
 func sendAnnouncement(a Announcement) error {
 	if a.IP.Is4() {
 		return sendARP(a)
@@ -126,9 +116,6 @@ func sendNA(a Announcement) error {
 	return nil
 }
 
-// senderError is why the address cannot be the sender. The kernel refuses a tentative address
-// (EADDRNOTAVAIL), so an address in duplicate address detection is not ready yet. When detection
-// ends the kernel reports the address again, and the watcher has it announced then.
 func senderError(ip netip.Addr, err error) error {
 	if errors.Is(err, unix.EADDRNOTAVAIL) {
 		return fmt.Errorf("use %s as the sender: %w: %w", ip, errAddressNotReady, err)
@@ -136,8 +123,6 @@ func senderError(ip netip.Addr, err error) error {
 	return fmt.Errorf("use %s as the sender: %w", ip, err)
 }
 
-// neighbourHopLimit is the hop limit of neighbour discovery messages, which hosts check to know they came
-// from the link.
 const neighbourHopLimit = 255
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }

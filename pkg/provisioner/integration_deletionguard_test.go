@@ -18,8 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// whileAway answers as a controller that is away while away is set: it drops the connection, so
-// that the API server fails to call the webhook.
 func whileAway(away *atomic.Bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !away.Load() {
@@ -36,8 +34,6 @@ func whileAway(away *atomic.Bool, next http.Handler) http.Handler {
 	})
 }
 
-// deleteCluster deletes a Kubehenge cluster as the interface and the CLI do: it annotates the
-// cluster first, which the chart's deletion policy asks for.
 func deleteCluster(ctx context.Context, c client.Client, cluster client.Object) error {
 	allow := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+AllowDeletionAnnotation+`":"true"}}}`))
 	if err := c.Patch(ctx, cluster, allow); err != nil {
@@ -46,11 +42,6 @@ func deleteCluster(ctx context.Context, c client.Client, cluster client.Object) 
 	return c.Delete(ctx, cluster)
 }
 
-// TestIntegrationDeletionGuard holds the chart's deletion policy on a real API server, with Cluster
-// API's conversion: a delete of a Kubehenge cluster through v1beta1, alone or as a collection, is
-// refused without the annotation, and the v1beta2 delete with it goes through. The annotation, a
-// metadata-only patch, goes through while Kubehenge's cluster webhook cannot be reached, which a
-// spec change does not.
 func TestIntegrationDeletionGuard(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	var away atomic.Bool
 	objects, webhooks := apiObjects(t, "testdata/clusterapi-values.yaml")

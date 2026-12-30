@@ -14,16 +14,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// oidcVariable is the variable naming the identity providers a cluster's API server trusts.
-// Whoever sets it decides who can sign in to the cluster, and as whom: a provider one controls
-// issues tokens for any name. So choosing a provider that neither the class's default nor the
-// cluster trusts already needs what taking the cluster's admin kubeconfig needs.
 const oidcVariable = "oidc"
 
-// jsonNull is JSON's null, which as a variable's value gives a cluster the class's default again.
 const jsonNull = "null"
 
-// parseOIDC decodes and checks an oidc variable.
 func parseOIDC(raw json.RawMessage) ([]appliance.OIDCProvider, error) {
 	var providers []appliance.OIDCProvider
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -37,7 +31,6 @@ func parseOIDC(raw json.RawMessage) ([]appliance.OIDCProvider, error) {
 	return providers, nil
 }
 
-// classDefault is a variable's default in the class, or nil.
 func classDefault(class *clusterv1.ClusterClass, name string) *apiextensionsv1.JSON {
 	for i := range class.Spec.Variables {
 		if v := &class.Spec.Variables[i]; v.Name == name {
@@ -47,8 +40,6 @@ func classDefault(class *clusterv1.ClusterClass, name string) *apiextensionsv1.J
 	return nil
 }
 
-// classChoices is the list of strings a class variable, or a property of it, is limited to. Nil
-// when it is not limited.
 func classChoices(class *clusterv1.ClusterClass, name string, property ...string) []string {
 	for i := range class.Spec.Variables {
 		v := &class.Spec.Variables[i]
@@ -74,7 +65,6 @@ func classChoices(class *clusterv1.ClusterClass, name string, property ...string
 	return nil
 }
 
-// sameJSON tells whether two JSON documents hold the same value.
 func sameJSON(a, b []byte) bool {
 	var x, y any
 	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
@@ -85,10 +75,6 @@ func sameJSON(a, b []byte) bool {
 	return errX == nil && errY == nil && bytes.Equal(xJSON, yJSON)
 }
 
-// alreadyTrusted tells whether every provider in raw is one the class's default lists as it stands,
-// or one the cluster trusts already (current, nil for a new cluster), so keeping or dropping them
-// lets nobody in who was not let in before. null, which gives the cluster the default again, is
-// within it.
 func alreadyTrusted(class *clusterv1.ClusterClass, raw, current json.RawMessage) bool {
 	if string(raw) == jsonNull {
 		return true
@@ -111,10 +97,6 @@ func alreadyTrusted(class *clusterv1.ClusterClass, raw, current json.RawMessage)
 	return true
 }
 
-// checkOIDC checks a new oidc value for a cluster of the class, and answers the request when it
-// is malformed or the user may not choose it. held are the user's privileges where the choice
-// applies: the workload pool for a new cluster, the cluster's pool for a change, whose current
-// value is current.
 func checkOIDC(w http.ResponseWriter, u user, class *clusterv1.ClusterClass, path string, held map[string]bool, raw, current json.RawMessage) bool {
 	if string(raw) != jsonNull {
 		if _, err := parseOIDC(raw); err != nil {

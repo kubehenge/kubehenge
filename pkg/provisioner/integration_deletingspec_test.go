@@ -18,9 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// TestIntegrationDeletingClusterTakesNoSpecChange holds, on a real API server with the chart's
-// webhook calling the controller, that a spec change to a cluster being deleted is refused, and that
-// what a deletion writes still goes through until the cluster is gone.
 func TestIntegrationDeletingClusterTakesNoSpecChange(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	objects, webhooks := apiObjects(t, "testdata/clusterapi-values.yaml")
 	api := integration.Start(t, &integration.Options{
@@ -64,9 +61,6 @@ func TestIntegrationDeletingClusterTakesNoSpecChange(t *testing.T) { //nolint:pa
 	}
 }
 
-// TestIntegrationDeletingClusterLosesARetiredVariable holds, on a real API server with Cluster API's
-// webhooks and the chart's, that a cluster being deleted while it sets a variable its class no
-// longer defines has the variable taken off, and then deletes once its finalizers go.
 func TestIntegrationDeletingClusterLosesARetiredVariable(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	api, _ := startClusterAPI(t, "testdata/clusterapi-values.yaml")
 	c := api.Client
@@ -103,15 +97,12 @@ func TestIntegrationDeletingClusterLosesARetiredVariable(t *testing.T) { //nolin
 	}
 }
 
-// useExistingDefinition is how the classes defined the retired variable useExisting.
 var useExistingDefinition = clusterv1.ClusterClassVariable{Name: "useExisting", Required: new(false), Schema: clusterv1.VariableSchema{
 	OpenAPIV3Schema: clusterv1.JSONSchemaProps{Type: "object", Properties: map[string]clusterv1.JSONSchemaProps{
 		"certManager": {Type: "boolean", Default: &apiextensionsv1.JSON{Raw: []byte("false")}},
 	}},
 }}
 
-// redefineUseExisting takes useExisting out of the class and puts the definitions given in, then
-// waits for Cluster API to pass the class.
 func redefineUseExisting(t *testing.T, c client.Client, class string, definitions ...clusterv1.ClusterClassVariable) {
 	t.Helper()
 	cc := &clusterv1.ClusterClass{}

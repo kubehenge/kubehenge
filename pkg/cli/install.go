@@ -11,15 +11,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/installer"
 )
 
-// What the install command takes from the machine. Tests stand in for it.
 var (
 	isTerminal     = func(f *os.File) bool { return term.IsTerminal(f.Fd()) }
 	openFile       = func(name string) (io.ReadCloser, error) { return os.Open(name) } //nolint:gosec // the one file opened is the controlling terminal.
 	executeInstall = installer.Execute
 )
 
-// newInstallCommand installs the appliance on this Proxmox VE node, with a full-screen installer
-// on a terminal and one line per step without.
 func newInstallCommand() *cobra.Command {
 	var cfg installer.Config
 	cmd := &cobra.Command{
@@ -48,9 +45,6 @@ The Upgrade and Certificate options change an appliance that is installed. --cer
 	return cmd
 }
 
-// questionInput returns where the installer's questions are asked and whether it can ask them.
-// With the script piped into sh, standard input is the pipe, so the questions go to the
-// controlling terminal when the output is one.
 func questionInput(stdin io.Reader, stdinTerminal, stdoutTerminal bool, openTerminal func() (io.ReadCloser, error)) (io.Reader, bool, func()) {
 	switch {
 	case !stdoutTerminal:

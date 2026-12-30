@@ -19,16 +19,14 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// etcdSnapshotsAnswer is what the interface says of a cluster's etcd snapshots.
 type etcdSnapshotsAnswer struct {
-	Enabled   bool                       `json:"enabled"`
-	Target    string                     `json:"target"`
-	Last      *provisioner.EtcdSnapshot  `json:"last"`
-	Requested bool                       `json:"requested"`
-	Snapshots []provisioner.EtcdSnapshot `json:"snapshots"`
-	Message   string                     `json:"message"`
-	// Restore is the cluster's last restore, as the interface shows it.
-	Restore *provisioner.EtcdRestoreStatus `json:"restore"`
+	Enabled   bool                           `json:"enabled"`
+	Target    string                         `json:"target"`
+	Last      *provisioner.EtcdSnapshot      `json:"last"`
+	Requested bool                           `json:"requested"`
+	Snapshots []provisioner.EtcdSnapshot     `json:"snapshots"`
+	Message   string                         `json:"message"`
+	Restore   *provisioner.EtcdRestoreStatus `json:"restore"`
 }
 
 func (o *clusterOptions) etcdSnapshotsCommand() *cobra.Command {
@@ -125,8 +123,6 @@ else non-zero with the reason. Ctrl+C stops following, and the restore goes on i
 	return cmd
 }
 
-// removedEtcdSnapshotsCommand reaches the snapshots the backup volume keeps of removed clusters, as
-// the interface's Backups view does, through the same routes and the same typed-name rule.
 func (o *clusterOptions) removedEtcdSnapshotsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "removed-etcd-snapshots",
@@ -179,7 +175,6 @@ the snapshots open with. They cannot be brought back.`,
 	return cmd
 }
 
-// errNoRemovedNamespace asks for the namespace, which a removed cluster no longer shows.
 var errNoRemovedNamespace = errors.New("--namespace is required: the namespace the deleted cluster was in")
 
 func (o *clusterOptions) listRemovedEtcdSnapshots(ctx context.Context, out io.Writer) error {
@@ -230,8 +225,6 @@ func (o *clusterOptions) etcdSnapshotsAnswer(ctx context.Context, path string) (
 	return &a, nil
 }
 
-// untilRestored follows the restore asked for after before until it ends, for at most timeout. It
-// prints each phase to out and asks again for as long as pollOutage after polls fail.
 func (o *clusterOptions) untilRestored(ctx context.Context, out io.Writer, path string, before *provisioner.EtcdRestoreStatus, timeout time.Duration) error {
 	var phase provisioner.RestorePhase
 	return follow(ctx, timeout, "the restore", "the controller", func(ctx context.Context) (bool, error) {
@@ -247,8 +240,6 @@ func (o *clusterOptions) untilRestored(ctx context.Context, out io.Writer, path 
 	})
 }
 
-// restoreSince reads the status of the restore asked for after before, nil while there is none. A
-// status that is still the one from before the request is an older restore's.
 func (o *clusterOptions) restoreSince(ctx context.Context, path string, before *provisioner.EtcdRestoreStatus) (*provisioner.EtcdRestoreStatus, error) {
 	a, err := o.etcdSnapshotsAnswer(ctx, path)
 	if err != nil || a.Restore == nil || (before != nil && a.Restore.RequestedAt.Equal(before.RequestedAt)) {
@@ -257,7 +248,6 @@ func (o *clusterOptions) restoreSince(ctx context.Context, path string, before *
 	return a.Restore, nil
 }
 
-// restoreEnded tells whether a restore is over, and why it failed if it did.
 func restoreEnded(st *provisioner.EtcdRestoreStatus) (bool, error) {
 	switch st.Phase {
 	case provisioner.RestoreSucceeded:
@@ -348,7 +338,6 @@ func (o *clusterOptions) downloadEtcdSnapshot(ctx context.Context, out io.Writer
 	return writeErr(err)
 }
 
-// writeErr names a failed write to the terminal.
 func writeErr(err error) error {
 	if err != nil {
 		return fmt.Errorf("writing the answer: %w", err)

@@ -9,24 +9,15 @@ import (
 	"time"
 )
 
-// KubernetesRegistry is where kubeadm pulls a release's images from. Kubernetes' release process
-// signs each with cosign, which stores the signature beside it as the tag sha256-<digest>.sig.
 const KubernetesRegistry = "https://registry.k8s.io"
 
-// Signatures change only when a release is signed late, so an answer is kept for hours. The map is
-// emptied once it holds signatureCacheSize releases, far more than are ever asked for.
 const (
 	signatureCacheFor  = 6 * time.Hour
 	signatureCacheSize = 256
-	// nearestSearch bounds how many patch releases either side the nearest signed one is looked for.
-	nearestSearch = 16
+	nearestSearch      = 16
 )
 
-// ReleaseSignatures tells whether a Kubernetes release's images carry its release signature, as
-// images.sh demands of a kubeadm template, so that a release it would refuse is refused before any
-// build starts.
 type ReleaseSignatures struct {
-	// Registry is KubernetesRegistry outside tests.
 	Registry string
 	HTTP     *http.Client
 
@@ -40,7 +31,6 @@ const (
 	releaseSigned releaseSignature = iota
 	releaseUnsigned
 	releaseMissing
-	// releaseUnknown is a release the registry did not answer for.
 	releaseUnknown
 )
 
@@ -49,9 +39,6 @@ type signatureAnswer struct {
 	at    time.Time
 }
 
-// Check refuses a release whose images carry no signature, naming the nearest signed release of its
-// minor version, and a release that does not exist. A registry that does not answer leaves the
-// release to the build's own check, and note says so.
 func (r *ReleaseSignatures) Check(ctx context.Context, version string) (string, error) {
 	state, unanswered := r.state(ctx, version)
 	switch state {
@@ -69,8 +56,6 @@ func (r *ReleaseSignatures) Check(ctx context.Context, version string) (string, 
 	return "", fmt.Errorf("%s has no signature of Kubernetes' release", version)
 }
 
-// nearest is the signed release of version's minor version closest to it, the newer one first, or
-// "" when none is found.
 func (r *ReleaseSignatures) nearest(ctx context.Context, version string) string {
 	var minor, patch int
 	if _, err := fmt.Sscanf(version, "v1.%d.%d", &minor, &patch); err != nil {
@@ -96,9 +81,6 @@ func (r *ReleaseSignatures) nearest(ctx context.Context, version string) string 
 	return ""
 }
 
-// state reads whether version's images are signed, or keeps the answer read within
-// signatureCacheFor. A registry that does not answer is not remembered: the release is
-// releaseUnknown, and the second value says why.
 func (r *ReleaseSignatures) state(ctx context.Context, version string) (releaseSignature, string) {
 	r.mu.Lock()
 	cached, ok := r.seen[version]
@@ -107,8 +89,6 @@ func (r *ReleaseSignatures) state(ctx context.Context, version string) (releaseS
 		return cached.state, ""
 	}
 	state := releaseSigned
-	// A release's images named after it, those images.sh refuses unsigned. The first one missing
-	// means there is no such release.
 	for i, image := range [...]string{"kube-apiserver", "kube-controller-manager", "kube-scheduler", "kube-proxy"} {
 		digest, found, err := r.head(ctx, image+"/manifests/"+version)
 		if err != nil {
@@ -141,11 +121,9 @@ func (r *ReleaseSignatures) state(ctx context.Context, version string) (releaseS
 	return state, ""
 }
 
-// manifestTypes are those a release's tag and its signature's are, a list of images and an image.
 const manifestTypes = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, " +
 	"application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 
-// head asks the registry for a manifest, and gives its digest and whether there is one.
 func (r *ReleaseSignatures) head(ctx context.Context, path string) (string, bool, error) {
 	url := r.Registry + "/v2/" + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, http.NoBody)

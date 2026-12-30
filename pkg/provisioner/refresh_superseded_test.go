@@ -35,7 +35,6 @@ func TestSupersededKubeadmPatchesGoWhenNothingNeedsThem(t *testing.T) {
 			templates.LineKey(other):  {built(other, day(1))},
 		}
 	}
-	// The superseded patch is VM 1 of the pool.
 	deleted := func(builds map[string][]templates.Built, clusters []refreshedCluster, pending map[string]bool) []uint64 {
 		gone := unneededBuilds(builds, nil, clusters, pending, 2, DefaultNodeImageSoak)
 		out := make([]uint64, 0, len(gone))

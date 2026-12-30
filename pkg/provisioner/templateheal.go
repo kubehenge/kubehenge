@@ -21,33 +21,22 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// TemplateMissingCondition is true on a Cluster while a template line its machines run has no build
-// in the pool. The topology patch fails until one exists, so nothing scales, upgrades or replaces a
-// machine meanwhile. The reason is the state of the build: HealWaiting, HealBuilding, HealFailed or HealOff.
 const TemplateMissingCondition = "TemplateMissing"
 
-// The reasons of TemplateMissingCondition.
 const (
 	HealWaiting  = "Waiting"
 	HealBuilding = "Building"
 	HealFailed   = "Failed"
-	// HealOff is the reason where the template refresh is off, so nothing builds the line.
-	HealOff = "RefreshOff"
+	HealOff      = "RefreshOff"
 )
 
 const (
-	// healRequestBy is who the controller's own requests for a missing line name.
-	healRequestBy = "the missing template check"
-	// healBackoff is the wait after one failed Job before the line is asked for again. Each failure
-	// in a row doubles it, up to healBackoffMax.
-	healBackoff    = 15 * time.Minute
-	healBackoffMax = 6 * time.Hour
-	// healBackoffDoublings is how many failures in a row still double the wait.
+	healRequestBy        = "the missing template check"
+	healBackoff          = 15 * time.Minute
+	healBackoffMax       = 6 * time.Hour
 	healBackoffDoublings = 5
 )
 
-// missingLines are the template lines the cluster's machines run that the pool has no build of, as
-// request keys such as rke2-almalinux-10. A cluster that clones nothing, as a Talos one, has none.
 func missingLines(c *clusterv1.Cluster, builds NodeImageBuilds) ([]string, error) {
 	if !RefreshesNodes(c) {
 		return nil, nil
@@ -72,20 +61,13 @@ func missingLines(c *clusterv1.Cluster, builds NodeImageBuilds) ([]string, error
 	return out, nil
 }
 
-// healQueue is what the controller needs to know of the builds under way, read afresh each pass.
 type healQueue struct {
-	// asked are the request keys waiting for their Job.
-	asked map[string]bool
-	// running says a refresh Job has not finished.
+	asked   map[string]bool
 	running bool
-	// retryAt is when a line may be asked for again after failures. Zero is now.
 	retryAt time.Time
-	// failure is why the last Job failed.
 	failure string
 }
 
-// readHealQueue reads the requests, the Jobs and how the last run went. It is false where the
-// requests ConfigMap does not exist, which is where the refresh is off.
 func (p *TemplateVersions) readHealQueue(ctx context.Context) (healQueue, *corev1.ConfigMap, error) {
 	requests := &corev1.ConfigMap{}
 	err := p.Reader.Get(ctx, client.ObjectKey{Namespace: p.ClassNamespace, Name: TemplateRequestsName}, requests)
@@ -144,12 +126,6 @@ func jobFailedAt(j *batchv1.Job) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// healMissing builds the template lines clusters need that the pool has no build of, through the
-// refresh's own Job (TemplateRequests), which one run at a time holds the Lease of. The decision is
-// read afresh each pass from the pool, the requests and the Jobs, so a restart in the middle asks
-// for nothing twice and forgets nothing. A line that has a build is never asked for. A failed Job
-// delays the next ask, longer each time. Every cluster that waits for a line carries
-// TemplateMissingCondition with the state, and the others lose it.
 func (p *TemplateVersions) healMissing(ctx context.Context, seen *poolTemplates) error {
 	if p.Reader == nil {
 		return nil
@@ -174,8 +150,6 @@ func (p *TemplateVersions) healMissing(ctx context.Context, seen *poolTemplates)
 	return errors.Join(append(errs, p.markWaiting(ctx, &list, waiting, verdict)...)...)
 }
 
-// waitingClusters finds the clusters that wait for template lines the pool has no build of: the lines
-// by the cluster's index in list, and every line needed. A cluster that cannot be read is an error.
 func (p *TemplateVersions) waitingClusters(list *clusterv1.ClusterList, seen *poolTemplates) (map[int][]string, map[string]bool, []error) {
 	waiting := map[int][]string{}
 	needed := map[string]bool{}
@@ -200,16 +174,12 @@ func (p *TemplateVersions) waitingClusters(list *clusterv1.ClusterList, seen *po
 	return waiting, needed, errs
 }
 
-// healVerdict is what a pass decided for the lines clusters need: the reason their clusters carry,
-// and why a failed build failed. stop is set when the queue could not be read.
 type healVerdict struct {
 	reason, why string
 	err         error
 	stop        bool
 }
 
-// decideHeal waits for a Job already asked for or running, holds back a retry after a failure,
-// and otherwise asks for the lines nobody has asked for.
 func (p *TemplateVersions) decideHeal(ctx context.Context, needed map[string]bool, now time.Time) healVerdict {
 	v := healVerdict{reason: HealWaiting}
 	q, requests, err := p.readHealQueue(ctx)
@@ -222,7 +192,6 @@ func (p *TemplateVersions) decideHeal(ctx context.Context, needed map[string]boo
 	fresh := slices.DeleteFunc(slices.Sorted(maps.Keys(needed)), func(key string) bool { return q.asked[key] })
 	switch {
 	case len(fresh) < len(needed):
-		// Asked for, and its Job not started yet.
 	case q.running:
 		v.reason = HealBuilding
 	case now.Before(q.retryAt):
@@ -234,8 +203,6 @@ func (p *TemplateVersions) decideHeal(ctx context.Context, needed map[string]boo
 	return v
 }
 
-// markWaiting sets TemplateMissingCondition on every cluster that waits for a line, and clears it
-// on the others.
 func (p *TemplateVersions) markWaiting(ctx context.Context, list *clusterv1.ClusterList, waiting map[int][]string, v healVerdict) []error {
 	var errs []error
 	for i := range list.Items {
@@ -264,7 +231,6 @@ func (p *TemplateVersions) markWaiting(ctx context.Context, list *clusterv1.Clus
 	return errs
 }
 
-// askForLines adds a request for each line to the requests ConfigMap.
 func (p *TemplateVersions) askForLines(ctx context.Context, keys []string, now time.Time) error {
 	raw, err := json.Marshal(TemplateRequest{By: healRequestBy, At: now.UTC().Truncate(time.Second)})
 	if err != nil {

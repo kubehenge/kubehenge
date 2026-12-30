@@ -43,12 +43,9 @@ func TestControlPlanesTaintedOnceAWorkerJoins(t *testing.T) {
 		tainted      bool
 	}{
 		{"workers wanted and one joined", true, false, true, true},
-		// Until a worker joins, the control planes are all there is to run the add-ons' workloads.
 		{"workers wanted, none joined yet", true, false, false, false},
-		// Scaled to none: the workers being drained are still there, and their pods need somewhere to go.
 		{"no workers wanted", false, false, true, false},
 		{"no workers at all", false, false, false, false},
-		// A pending workload is what has the autoscaler add the first worker.
 		{"autoscaled, no worker yet", true, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,7 +94,6 @@ func TestWantsWorkers(t *testing.T) {
 		{"no machine deployments", withDeployments(), false},
 		{"scaled to none", withDeployments(new(int32(0))), false},
 		{"one of two has workers", withDeployments(new(int32(0)), new(int32(2))), true},
-		// Cluster API gives a machine deployment without replicas one.
 		{"replicas unset", withDeployments(nil), true},
 		{"autoscaled from none", func() *clusterv1.Cluster {
 			c := withDeployments(nil)
