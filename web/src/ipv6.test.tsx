@@ -36,7 +36,6 @@ import {
 import { fromCluster, startKeys } from "./start-from";
 import type { Cluster, ClusterClass } from "./types";
 
-// address reads an address a test names, which is always one.
 function address(text: string): Address {
   const a = parseAddress(text);
   if (a === undefined) {
@@ -45,7 +44,6 @@ function address(text: string): Address {
   return a;
 }
 
-// reserved are the addresses no node of a gateway's network takes, as text.
 function reserved(gateway: string, prefix: number): string[] {
   const g = address(gateway);
   return reservedAddresses(g, prefix).map((at) => formatAddress({ family: g.family, value: at }));
@@ -53,7 +51,6 @@ function reserved(gateway: string, prefix: number): string[] {
 
 const noProblems = new Map<FieldKey, string>();
 
-// Text that is neither an IPv4 nor an IPv6 address.
 const noAddresses = [
   "",
   "2001:db8",
@@ -82,7 +79,6 @@ const classWith = (network: Record<string, { type: string }>): ClusterClass => (
   ],
 });
 
-// The class as the chart defines it, with the families, and an older one without.
 const cls = classWith({ ipFamilies: { type: "array" } });
 const legacy = classWith({});
 
@@ -415,7 +411,6 @@ describe("the form around the families", () => {
       "IPv4 prefix length and gateway": "/24, 10.0.0.1",
     });
     expect(labels(dual6)).not.toContain("Node addresses");
-    // One family takes the plain labels, whichever it is.
     expect(Object.fromEntries(summary(v6, cls))).toMatchObject({
       "Node addresses": "2001:db8::21-2001:db8::29",
       "Prefix length and gateway": "/64, 2001:db8::1",
@@ -440,7 +435,6 @@ describe("the form around the families", () => {
   });
 
   it("starts a new cluster from the families and IPv6 network of another", () => {
-    // fromCluster reads only the fields given here.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     const from = {
       namespace: "clusters",
@@ -495,7 +489,6 @@ function Step({ initial, c = cls }: { initial?: Partial<Form>; c?: ClusterClass 
   );
 }
 
-// One family's fields have the plain labels. Where both show, each names its family.
 const plainFields = ["Node addresses", "Prefix length", "Gateway"];
 const ipv4Fields = ["IPv4 node addresses", "IPv4 prefix length", "IPv4 gateway"];
 const ipv6Fields = ["IPv6 node addresses", "IPv6 prefix length", "IPv6 gateway"];
@@ -520,7 +513,6 @@ describe("the family switch", () => {
     expect(screen.getByLabelText("Prefix length")).toHaveAttribute("max", "128");
     await user.selectOptions(families, "Dual stack, IPv6 primary");
     expect(shownFields()).toStrictEqual([...ipv4Fields, ...ipv6Fields]);
-    // The primary family's fields come first.
     const v6First = screen.getByLabelText("IPv6 node addresses");
     expect(v6First.compareDocumentPosition(screen.getByLabelText("IPv4 node addresses"))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,

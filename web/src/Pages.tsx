@@ -6,8 +6,6 @@ import { ClusterList } from "./ClusterList";
 import { Link, match, usePath } from "./router";
 import { ReadError, Skeleton } from "./ui";
 
-// Pages only some people open, now and then, load when first opened: whoever only looks at clusters
-// never fetches them.
 const RunPage = lazy(async () => {
   const m = await import("./RunPage");
   return { default: m.RunPage };
@@ -36,8 +34,6 @@ const Setup = lazy(async () => {
   const m = await import("./Setup");
   return { default: m.Setup };
 });
-// A cluster's page is what nearly everyone opens next, so its code is fetched as soon as the first
-// page has drawn, and is there by the time a cluster is clicked.
 const loadClusterDetail = async (): Promise<unknown> => import("./ClusterDetail");
 const ClusterDetail = lazy(async () => {
   const m = await import("./ClusterDetail");
@@ -58,7 +54,6 @@ export type Route =
 export interface At {
   route: Route;
   title: string;
-  // A page keeps its state across its own views: only another page starts afresh.
   key: string;
 }
 
@@ -79,7 +74,6 @@ function adminAt(path: string, canManage: boolean | undefined): At | undefined {
   };
 }
 
-/** routeAt is the page at a path, with its title. canManage is undefined while it is not known. */
 export function routeAt(path: string, needsSetup: boolean | undefined, canManage: boolean | undefined): At {
   if (needsSetup === undefined) {
     return { route: { page: "loading" }, title: "Kubehenge", key: path };
@@ -118,7 +112,6 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
       key: clusterPath(namespace, name),
     };
   }
-  // Every cluster's address starts /clusters/, so the bare /clusters is where people look for the list.
   if (path === "/" || path === "/clusters") {
     return { route: { page: "list" }, title: "Clusters", key: "/" };
   }
@@ -128,7 +121,6 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
   return { route: { page: "none" }, title: notFound, key: path };
 }
 
-// guessed leads an address a user would guess to its page: the sign-in and setup have no address of their own.
 function guessed(path: string, canManage: boolean | undefined): At | undefined {
   if (path === "/tokens") {
     return { route: { page: "tokens" }, title: "API tokens", key: path };
@@ -146,7 +138,6 @@ function guessed(path: string, canManage: boolean | undefined): At | undefined {
   return undefined;
 }
 
-/** RoutePage is the page a route names. */
 export function RoutePage({
   route,
   canCreate,
@@ -164,7 +155,6 @@ export function RoutePage({
   namespaces: string[];
   headlamp: number | undefined;
   onSetupChanged: () => void;
-  /** The read of the setup status, which tells whether this user administers the appliance. */
   setupRead: { error: string | undefined; next: () => number; reload: () => Promise<void> };
 }): JSX.Element {
   useEffect(() => {

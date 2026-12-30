@@ -16,17 +16,12 @@ import logo from "./logo.svg";
 import type { Realm, SecondFactor, Session } from "./types";
 import { ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, waitMillis } from "./ui";
 
-// The realm last signed in with is the next sign-in's choice, as in Proxmox VE's own dialog: on a
-// host whose people sign in with pve, the realm marked default (or else pam) would otherwise have to
-// be changed every time, and a password manager fills in only the user name and password.
 const realmKey = "kubehenge-realm";
 
 function rememberRealm(realm: string): void {
   try {
     localStorage.setItem(realmKey, realm);
-  } catch {
-    // Storage the browser refuses only costs the choice next time.
-  }
+  } catch {}
 }
 
 function rememberedRealm(): string | null {
@@ -37,29 +32,23 @@ function rememberedRealm(): string | null {
   }
 }
 
-// The page's address without a failed sign-in's reason.
 function here(): string {
   const query = new URLSearchParams(window.location.search);
   query.delete("signin-error");
   return window.location.pathname + (query.size > 0 ? `?${query.toString()}` : "");
 }
 
-// focusInvalid moves the focus to the form's first empty field once its messages have rendered, so a
-// screen reader hears the message and a submit never seems dead.
 function focusInvalid(form: HTMLFormElement): void {
   requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
 }
 
-// emptyMessage is what a field says once a sign-in was tried with it empty.
 const emptyMessage = (tried: boolean, value: string, what: string): string | undefined =>
   tried && value === "" ? `Enter a ${what}` : undefined;
 
-// A realms read that failed is made again after this long.
 const realmsRetry = 5000;
 
 const ready = (username: string, password: string): boolean => username.trim() !== "" && password !== "";
 
-// useHold holds for as long as a refusal asks to wait before the next try.
 function useHold(): [boolean, (message: string) => void] {
   const [held, setHeld] = useState(false);
   const holdFor = useCallback((message: string) => {
@@ -80,7 +69,6 @@ function SubmitButton({ primary, busy, off }: { primary: boolean; busy: boolean;
   );
 }
 
-// The fields follow Proxmox VE's own sign-in dialog: user name, password, then realm.
 export function SignIn({
   onSignedIn,
   notice,
@@ -88,7 +76,6 @@ export function SignIn({
 }: {
   onSignedIn: (s: Session) => void;
   notice?: string | undefined;
-  /** Shown inside SignInDialog, so without the page and the brand. */
   over: boolean;
 }): JSX.Element {
   const [realms, setRealms] = useState<Realm[]>([]);
@@ -96,36 +83,27 @@ export function SignIn({
   const [realm, setRealm] = useState("");
   const [password, setPassword] = useState("");
   const [factor, setFactor] = useState<SecondFactor>();
-  // A Proxmox VE API token is the way in for a user whose second factor is a security key, which
-  // answers only on Proxmox VE's own page.
   const [byToken, setByToken] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Set by a submit with a field empty, so its message shows from then on.
   const [tried, setTried] = useState(false);
-  // An OpenID sign-in that failed comes back with its reason.
   const [error, setError] = useState<string | undefined>(
     () => new URLSearchParams(window.location.search).get("signin-error") ?? undefined,
   );
   const [held, holdFor] = useHold();
   const last = useMemo(() => rememberedRealm(), []);
-  // An identity provider signs in with one click. The others take a user name and password.
   const sso = realms.filter((r) => r.type === "openid");
   const withPassword = realms.filter((r) => r.type !== "openid");
-  // Shown while the realms load too, so the user name has its focus from the first paint.
   const passwordForm = realms.length === 0 || withPassword.length > 0;
   const lastWasSSO = sso.some((r) => r.realm === last);
   const first = useRef<HTMLInputElement>(null);
-  // The identity provider last signed in with takes the focus as its button appears, once.
   const focusLast = useCallback((a: HTMLAnchorElement | null) => {
     a?.focus();
   }, []);
 
-  // Before the browser paints, so the form never shows without its focus.
   useLayoutEffect(() => {
     first.current?.focus();
   }, []);
 
-  // The realms are read again while the server does not answer, so the form recovers by itself.
   const [realmsError, setRealmsError] = useState<string>();
   const realmsNext = useRef(0);
   const realmsTimer = useRef<number>(undefined);
@@ -306,8 +284,6 @@ function Brand(): JSX.Element {
   );
 }
 
-// SignInDialog is the sign-in over a page whose session ended. The page stays mounted behind it, so
-// what was typed there survives. It closes only where the session still stands and onCancel is given.
 export function SignInDialog({
   onSignedIn,
   onCancel,
@@ -544,10 +520,6 @@ function SecondFactorForm({
   );
 }
 
-/**
- * Booting is the console's frame while the session is read: the bar and the rail's place, and the
- * page's skeleton, or the reason the server does not answer.
- */
 export function Booting({
   read,
 }: {
@@ -555,7 +527,6 @@ export function Booting({
 }): JSX.Element {
   return (
     <div className="shell">
-      {/* Plain divs, so the page's landmarks appear once the console is there. */}
       <div className="topbar">
         <span className="brand">
           <img src={logo} alt="" />

@@ -13,7 +13,6 @@ const noop = (): void => {
   // The rows' edits are not followed here.
 };
 
-// A class that offers Proxmox VE HA, which waits on the storages.
 const offering: ClusterClass = {
   name: web.class,
   distribution: "rke2",

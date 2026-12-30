@@ -298,7 +298,6 @@ describe("the cluster header", () => {
   });
 });
 
-// menuOf is the menu that follows the button which opens it.
 function menuOf(button: HTMLElement): HTMLElement {
   const menu = button.nextElementSibling;
   if (!(menu instanceof HTMLElement)) {
@@ -340,7 +339,6 @@ describe("the keyboard and the addresses", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await screen.findByRole("button", { name: "Upgrade" });
-    // The page can show an earlier read of the cluster first, whose menu has no item to go to.
     const firstItem = (): HTMLElement | undefined => {
       const shownMenu = menuOf(screen.getByRole("button", { name: "More actions" }));
       return within(shownMenu).getAllByRole("button")[0];

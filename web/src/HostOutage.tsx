@@ -5,22 +5,18 @@ import type { Cluster } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
 import { quantity } from "./values";
 
-/** The ClusterClass variable giving the minutes machines of an away host wait before replacement. */
 export const graceVariable = "hostOutageGraceMinutes";
 
-/** The class's default, which a cluster that sets nothing has. */
 export const defaultGrace = "30";
 
 const leastGrace = 5;
 const mostGrace = 10_080;
 
-/** graceOf reads a cluster's variable as the text of a field. */
 export const graceOf = (v: unknown): string => {
   const minutes = quantity(v);
   return minutes === undefined ? defaultGrace : String(minutes);
 };
 
-/** graceProblem names what is wrong with the minutes, as the class's schema and the webhook do. */
 export function graceProblem(text: string): string | undefined {
   const minutes = Number(text);
   if (text === "" || !Number.isInteger(minutes)) {
@@ -32,10 +28,8 @@ export function graceProblem(text: string): string | undefined {
   return undefined;
 }
 
-/** graceText says the wait as the review and the options do. */
 export const graceText = (text: string): string => (text === "0" ? "Until the node returns" : `${text} minutes`);
 
-/** HostOutageField chooses how long machines wait for a host that reboots or is in maintenance. */
 export function HostOutageField({
   value,
   onChange,

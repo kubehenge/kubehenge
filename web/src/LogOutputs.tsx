@@ -174,11 +174,6 @@ function OutputFields({
   );
 }
 
-/**
- * LogOutputsFields lists the destinations every log also goes to. A field shows its problem once
- * touched, or all of them once the user tried to go on (showAll). The disclosure starts closed
- * unless outputs exist.
- */
 export function LogOutputsFields({
   value,
   onChange,
@@ -203,7 +198,6 @@ export function LogOutputsFields({
       <p className="hint">Every log also goes to these, beside Loki.</p>
       {value.map((o, i) => (
         <OutputFields
-          // The list has no ids, and an output's position is what its fields are keyed on.
           // eslint-disable-next-line react/no-array-index-key
           key={i}
           output={o}

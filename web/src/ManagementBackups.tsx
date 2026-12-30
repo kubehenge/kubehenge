@@ -45,7 +45,6 @@ interface EntryErrors {
 
 const firstError = (e: EntryErrors): string | undefined => e.every ?? e.keep ?? e.keyID ?? e.secret ?? e.passphrase;
 
-// entryErrors marks each wrong entry on its own field, since Save stays off until all are right.
 function entryErrors(
   e: {
     everyHours: number;
@@ -77,25 +76,19 @@ function entryErrors(
 
 const recipientText = (s: ManagementBackupSettings | undefined): string => (s?.specRecipients ?? []).join("\n");
 
-/** The keys typed one per line, without blank lines. The server validates them. */
 const recipientLines = (text: string): string[] =>
   text
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
 
-// ManagementBackups snapshots the management cluster's etcd into a backup target on a schedule,
-// lists the snapshots there and restores one. The appliance does all of it through the nodes'
-// Talos API, so a restore works while the management cluster's API is down.
 export function ManagementBackups({
   blocked,
   targetsEditor,
   busy: busyClusters,
 }: {
   blocked?: Blocked | undefined;
-  /** The backup targets, which are edited where they are listed. */
   targetsEditor?: ReactNode;
-  /** The clusters being changed now, which a restore would take back to the snapshot. */
   busy?: string[] | undefined;
 }): JSX.Element {
   const read = usePoll(api.managementBackups, (v) => (v?.taking === true ? pollRunning : pollIdle));
@@ -195,8 +188,6 @@ export function ManagementBackups({
   );
 }
 
-// VolumeBox shows the backups on the management cluster's own volume, which run with no settings,
-// and the appliance's copy of the latest.
 export function VolumeBox({
   volume: v,
   sameHost,
@@ -270,7 +261,6 @@ export function VolumeBox({
   );
 }
 
-// offersSetUp is whether backups are off and have a target to go to.
 const offersSetUp = (b: Backups): boolean => b.settings === undefined && b.targets.length > 0;
 
 function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => void }): JSX.Element {
@@ -283,7 +273,6 @@ function NotSetUp({ backups: b, onSetUp }: { backups: Backups; onSetUp: () => vo
       </>
     );
   }
-  // The warning above holds the button while it shows.
   const warned = b.warning !== undefined && b.warning.dismissal === undefined;
   return (
     <div className="state-row">
@@ -315,7 +304,6 @@ function StateLine({
 }: {
   backups: Backups;
   settings: ManagementBackupSettings;
-  /** A later read failed, so that none was taken since is not known. */
   unread: boolean;
 }): JSX.Element {
   const failed = b.error !== undefined && b.error !== "";
@@ -363,7 +351,6 @@ export function Snapshots({
   const [restoring, setRestoring] = useState<EtcdSnapshot>();
   const [recreating, setRecreating] = useState<EtcdSnapshot>();
   const list = v?.snapshots ?? [];
-  // Nothing is listed yet: still reading, not read, or read and none taken.
   let empty = "None yet.";
   if (v === undefined) {
     empty = error === undefined ? "Loading…" : "Unknown";
@@ -431,7 +418,6 @@ export function Snapshots({
   );
 }
 
-// KeyFields asks for an S3 key of the backups' own, or says which key they take.
 function KeyFields({
   taken,
   stored,
@@ -445,9 +431,7 @@ function KeyFields({
   onSecret,
   onTouch,
 }: {
-  /** What the backups take with nothing typed. */
   taken: "target" | "stored" | undefined;
-  /** A key of the backups' own is stored. */
   stored: boolean;
   offersTarget: boolean;
   own: boolean;
@@ -516,7 +500,6 @@ interface KeyChoice {
   stored: boolean;
   offersTarget: boolean;
   own: boolean;
-  /** Whether a key is there, so none has to be typed. */
   keep: boolean;
   accessKeyID: string;
   secretAccessKey: string;
@@ -526,11 +509,9 @@ interface KeyChoice {
   sent: { accessKeyID: string; secretAccessKey: string; useTargetKey: boolean };
 }
 
-// useKeyChoice is which key the backups take: a typed one, the stored one or the target's.
 function useKeyChoice(b: Backups, target: string): KeyChoice {
   const [accessKeyID, setAccessKeyID] = useState("");
   const [secretAccessKey, setSecretAccessKey] = useState("");
-  // Whether the person asked for a key of the backups' own, or for the target's.
   const [own, setOwn] = useState<boolean>();
   const offersTarget = (b.targetKeys ?? []).includes(target);
   const ownStored = b.keysStored && b.followsTarget !== true;
@@ -584,7 +565,6 @@ function SetUpDialog({
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
   const errors = entryErrors({ everyHours, keep, accessKeyID, secretAccessKey, passphrase }, key.keep);
-  // An empty field says nothing until it has been left, as the passphrase dialog does.
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const touch = (k: string) => (): void => setTouched((t) => new Set([...t, k]));
   const shown = (k: keyof EntryErrors): string | undefined => (touched.has(k) ? errors[k] : undefined);
@@ -704,7 +684,6 @@ function SetUpDialog({
   );
 }
 
-/** ManagementRestoreDialog restores the management cluster's etcd; onStarted, where given, takes over once it has begun. */
 export function ManagementRestoreDialog({
   snapshot: s,
   busy: busyNames,
@@ -712,7 +691,6 @@ export function ManagementRestoreDialog({
   onStarted,
 }: {
   snapshot: EtcdSnapshot;
-  /** The clusters being changed now. The restore waits for the user's confirmation while there are any. */
   busy?: string[] | undefined;
   onClose: () => void;
   onStarted?: () => void;

@@ -6,7 +6,6 @@ const css = readFileSync(`${process.cwd()}/src/styles.css`, "utf8").replaceAll("
 
 const long = (hex: string): string => hex.replace(/^#(?<r>.)(?<g>.)(?<b>.)$/u, "#$<r>$<r>$<g>$<g>$<b>$<b>");
 
-// The two values of a light-dark() token.
 const pair = (name: string): [string, string] => {
   const m = new RegExp(`--${name}: light-dark\\((#[0-9a-f]{3,6}), (#[0-9a-f]{3,6})\\)`, "u").exec(css);
   return [long(m?.[1] ?? ""), long(m?.[2] ?? "")];

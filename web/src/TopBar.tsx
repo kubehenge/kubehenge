@@ -10,9 +10,6 @@ import { setShortcuts, useShortcutsOn } from "./shortcut-setting";
 import { setTheme, themes, useTheme, type Theme } from "./theme";
 import { Elapsed } from "./ui";
 
-/** TopBar is the bar across the top: the brand, the pages, the management cluster's state, the palette, the runs toggle and the account. */
-// runsChip is the runs button's word and dot, which say the same thing: work under way leads, then
-// a failure, then a stall. What else is wrong follows a run under way.
 function runsChip(runs: Run[]): {
   running: number;
   chip: { word: string; count: string; dot: string };
@@ -39,7 +36,6 @@ function runsChip(runs: Run[]): {
   return { running, chip, also, managing };
 }
 
-// An administrator has the tokens in Administration, so the account area links them only for others.
 const tokensLinked = (settingUp: boolean, canManage: boolean): boolean => !settingUp && !canManage;
 
 export function TopBar({
@@ -80,7 +76,6 @@ export function TopBar({
   onSignOut: () => void;
 }): JSX.Element {
   const { running, chip, also, managing } = runsChip(runs);
-  // The run named beside the count is the first one under way: what it is, how far, how long.
   const under = runs.filter((r) => r.group === "running");
   const current = under.find((r) => r.started !== undefined) ?? under[0];
   return (
@@ -231,7 +226,6 @@ function ShortcutsToggle(): JSX.Element {
   );
 }
 
-// ThemeButton goes round the themes: the system's, light, dark.
 function ThemeButton(): JSX.Element {
   const theme = useTheme();
   const at = themes.findIndex((t) => t.theme === theme);

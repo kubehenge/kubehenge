@@ -33,19 +33,15 @@ import {
   Toast,
 } from "./ui";
 
-// allowedOf is the nodes a cluster may use, none when it is not limited to some.
 function allowedOf(c: Cluster): string[] {
   const v = c.variables["allowedNodes"];
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
-// A link to one machine, as from what the cluster's health found, brings its row into view.
 function intoView(row: HTMLTableRowElement | null): void {
   row?.scrollIntoView({ block: "center" });
 }
 
-// heldText says why a machine is not replaced yet, and the latest time it is.
-/** foldedOf is what a narrow table keeps of a machine's lesser columns, under its name. */
 const foldedOf = (m: Machine): string[] => [
   m.vmid === undefined ? "" : `VM ${m.vmid}`,
   m.talos ?? "",
@@ -62,10 +58,6 @@ function heldText(m: Machine): string {
   return `${held}. Replaced after ${until} at the latest.`;
 }
 
-/**
- * crowding says which Proxmox VE node runs more than one of the cluster's control-plane VMs, and
- * what losing it costs, or undefined when none does.
- */
 export function crowding(machines: Machine[]): string | undefined {
   const controlPlane = machines.filter((m) => m.role === "control-plane");
   const perNode = new Map<string, number>();
@@ -78,15 +70,10 @@ export function crowding(machines: Machine[]): string | undefined {
   if (count < 2) {
     return undefined;
   }
-  // etcd needs a majority of the control-plane nodes.
   const cost = count * 2 > controlPlane.length ? "stops the control plane" : `takes ${count} down`;
   return `${node} runs ${count} of ${controlPlane.length} control-plane machines, so losing it ${cost}. Migrate one to another node.`;
 }
 
-/**
- * Machines is the Machines view: every machine of the cluster with where it runs and how it is, and
- * a machine's replacement for those who may change the cluster.
- */
 export function Machines({
   cluster: c,
   can,
@@ -97,7 +84,6 @@ export function Machines({
   cluster: Cluster;
   can: boolean;
   why: string | undefined;
-  /** The cluster's own read failed, so machines it has not listed are not known. */
   failed?: boolean;
   onChanged: () => void;
 }): JSX.Element {
@@ -132,7 +118,6 @@ export function Machines({
   };
   const [bootLog, setBootLog] = useState<Machine>();
   const focused = useQuery("machine");
-  // Beside the Talos release, the version is named for what it is.
   const versionLabel = talos ? "Kubernetes" : "Version";
   const columns = [
     "Name",
@@ -145,7 +130,6 @@ export function Machines({
     "Addresses",
     "Age",
   ];
-  // The columns a user can do without when the table is narrow: they drop out below 1000px.
   const lesser = new Set(["VM ID", "Addresses", "Age", "Talos"]);
   return (
     <section className="box scroll" aria-label="Machines">
@@ -252,9 +236,7 @@ export function Machines({
                       setRowError(undefined);
                       setRebooting(m);
                     }}
-                    // Forgetting a machine leaves its VM unmanaged, so it goes to those the admin kubeconfig goes to.
                     onForget={c.allowed.kubeconfig && filled(m.stalled) ? () => setForgetting(m) : undefined}
-                    // Boot logs carry secrets often enough, so they go to those the admin kubeconfig goes to.
                     onBootLog={c.allowed.kubeconfig ? () => setBootLog(m) : undefined}
                   />
                 </td>
@@ -315,11 +297,9 @@ export function Machines({
   );
 }
 
-// poolOf names a machine's pool as the Pools table does.
 const poolOf = (m: Machine, c: Cluster): string =>
   m.role === "control-plane" ? "Control plane" : poolLabel(m.pool ?? "", c.workerPools);
 
-// MachineStatusCell is a machine's state, with whether its node is cordoned and what holds it up.
 function MachineStatusCell({
   machine: m,
   offline,
@@ -328,7 +308,6 @@ function MachineStatusCell({
 }: {
   machine: Machine;
   offline: boolean;
-  /** Why its Proxmox VE node, though up, does not answer. */
   silent: string | undefined;
   node: HealthNode | undefined;
 }): JSX.Element {
@@ -360,16 +339,12 @@ const rolesFirst = (a: Machine, b: Machine): number =>
 interface Host {
   name: string;
   online: boolean | undefined;
-  /** Why the appliance's calls to a node that is up fail, for one it cannot reach. */
   fault?: string | undefined;
   machines: Machine[];
 }
 
-// A node the appliance cannot reach is up, and so are the machines on it.
 const down = (h: Host): boolean => h.online === false && !filled(h.fault);
 
-// hosts are the Proxmox VE nodes with the cluster's machines on them, then the ones it may use
-// that are empty. Other nodes are no part of it. Machines whose node the user may not see last.
 function hosts(machines: Machine[], nodes: PveNode[] | undefined, allowed: string[]): Host[] {
   const byName = new Map<string, Host>();
   for (const n of (nodes ?? []).filter(
@@ -406,8 +381,6 @@ const countedRoles = (machines: Machine[]): string => {
 
 const placeholderTiles = 3;
 
-// hostState is a node tile's line: whether it is offline or out of the appliance's reach, and which
-// of the cluster's machines it runs.
 function hostState(h: Host): string {
   const roles = countedRoles(h.machines);
   if (h.online === false) {
@@ -417,20 +390,13 @@ function hostState(h: Host): string {
   return roles === "" ? "Empty" : roles;
 }
 
-/**
- * Placement shows where a cluster's machines run: one tile per Proxmox VE node, each machine with
- * its role and state, so losing a node shows what it takes with it.
- */
 export function Placement({ cluster: c, failed = false }: { cluster: Cluster; failed?: boolean }): JSX.Element {
-  // Only those who see the nodes get them. The others see the nodes of their machines alone.
   const nodesRead = useProxmoxNodesRead();
   const nodes = nodesRead.data;
   const health = useClusterHealth(c);
   const nodeOf = new Map((health.data?.nodes.items ?? []).map((n) => [n.machine ?? n.name, n]));
   const machines = c.machines ?? [];
   const crowded = crowding(machines);
-  // Until the cluster's machines and the nodes are read, no node is known to be empty. Without the
-  // nodes, only those running the machines show.
   const nodesPending = nodes === undefined && nodesRead.error === undefined;
   const list = c.machines === undefined || nodesPending ? [] : hosts(machines, nodes, allowedOf(c));
   const spread = new Set(machines.map((m) => m.proxmoxNode)).size;

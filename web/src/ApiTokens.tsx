@@ -17,16 +17,13 @@ import {
   usePoll,
 } from "./ui";
 
-// What Proxmox VE accepts of a token's name, and the longest expiry the interface sets.
 const namePattern = /^[A-Za-z][A-Za-z0-9._-]+$/u;
 const maxDays = 3650;
 const dayMs = 86_400_000;
 
-/** The line that signs the kubehenge command in with a token. */
 export const loginLine = (token: CreatedApiToken): string =>
   `KUBEHENGE_PROXMOX_TOKEN='${token.id}=${token.secret}' kubehenge login ${window.location.origin}`;
 
-/** ApiTokens lists the signed-in user's own Proxmox VE API tokens, makes new ones and revokes them. */
 export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Element {
   const read = usePoll(api.apiTokens, pollIdle);
   const [creating, setCreating] = useState<number>();
@@ -125,7 +122,6 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
   );
 }
 
-/** PageFrame is the page of API tokens for a user who has no Administration. */
 function PageFrame({ children }: { children: ReactNode }): JSX.Element {
   return (
     <section className="page">
@@ -233,7 +229,6 @@ function CreateDialog({
   );
 }
 
-// SecretDialog shows the secret once, with what uses it.
 function SecretDialog({ token, onClose }: { token: CreatedApiToken; onClose: () => void }): JSX.Element {
   const line = loginLine(token);
   return (

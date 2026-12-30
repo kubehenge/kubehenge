@@ -39,7 +39,6 @@ const read = (over: Partial<Certificate> = {}): Record<string, Route> => ({
   [`GET ${path}`]: { body: certificate(over) },
 });
 
-// sequence answers each request with the next of its answers, and the last again after them.
 function sequence(answers: Answer[]): () => Answer {
   let n = 0;
   return () => {
@@ -530,7 +529,6 @@ describe("interface certificate", () => {
   });
 
   it("13: shows what the demo answers as a believable certificate with nothing to warn of", async () => {
-    // The answer of `kubehenge serve --demo --demo-time 2026-10-13T09:00:00Z`.
     const demo: Certificate = {
       source: "installer",
       subject: "CN=kubehenge.example.org",
@@ -579,15 +577,12 @@ describe("interface certificate", () => {
     await screen.findByText("Source");
     await expectNoViolations(container, "interface certificate, warnings");
 
-    // Tab order: the link to the public address, the address edit, the source (one stop), the
-    // file picker's button.
     await user.tab();
     expect(screen.getByRole("link", { name: "Open" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus();
     await user.tab();
     expect(screen.getByText("Fingerprint and chain")).toHaveFocus();
-    // jsdom lets the tab reach the folded copy button, which a browser skips.
     await user.tab();
     expect(screen.getByRole("button", { name: "Copy fingerprint" })).toHaveFocus();
     await user.tab();
@@ -714,7 +709,6 @@ describe("interface certificate", () => {
     await user.type(screen.getByLabelText("Server CA"), "-----BEGIN CERTIFICATE-----");
     await user.type(screen.getByLabelText("Contact email"), "admin@example.org");
     await user.selectOptions(screen.getByLabelText("Proof"), "dns-01");
-    // A name lego does not know gets no link to a page that does not exist.
     await user.type(screen.getByLabelText("DNS provider"), "rfc");
     expect(screen.queryByRole("link", { name: "Its variables" })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("DNS provider"), "2136");
@@ -749,7 +743,6 @@ describe("interface certificate", () => {
       resolvers: ["192.0.2.53:53", "198.51.100.53"],
       externalAccountBinding: { keyID: "kid-1", hmacKey: "aG1hYw" },
     });
-    // The secrets sent are cleared from the form, and the saved ones say so.
     expect(screen.getByLabelText("HMAC key")).toHaveValue("");
     expect(screen.getByLabelText("Server CA")).toHaveValue("");
     expect(within(variable(2)).getByLabelText("Value")).toHaveValue("");
@@ -803,7 +796,6 @@ describe("interface certificate", () => {
       dnsCredentials: { CF_DNS_API_TOKEN: "" },
     });
     expect(screen.getByLabelText("DNS provider")).toHaveValue("cloudflare");
-    // Another server is a fresh attempt, so the last refusal goes.
     await user.selectOptions(screen.getByLabelText("ACME server"), "letsencrypt-staging");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

@@ -10,7 +10,6 @@ let stop = () => {};
 onMounted(() => (stop = start(root.value)));
 onBeforeUnmount(() => stop());
 
-// What a reader without script sees instead of the animation: the finished henge, unchanged.
 const stones = [
   { name: "prod", dist: "RKE2", ver: "v1.37.1+rke2r1", decos: ["Rancher"] },
   { name: "staging", dist: "k3s", ver: "v1.37.1+k3s1", decos: ["Headlamp"] },
@@ -51,7 +50,6 @@ const label = (c) =>
                   <span class="title">as root, in a Proxmox VE node's shell</span><span class="spacer"></span
                   ><button class="btn copy" type="button" data-copy=".cmd">copy</button>
                 </div>
-                <!-- One line: the box keeps white space, and the prompt's space must stay. -->
                 <!-- prettier-ignore -->
                 <div class="tbody"><span class="ps">#</span> <span class="cmd" data-text="curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh &amp;&amp; sh install.sh">curl -fsSLO <wbr />https://github.com/<wbr />kubehenge/kubehenge/<wbr />releases/<wbr />latest/download/<wbr />install.sh &amp;&amp; sh install.sh</span><span class="cur" aria-hidden="true"></span></div>
               </div>
@@ -59,7 +57,6 @@ const label = (c) =>
           </div>
 
           <div class="henge">
-            <!-- The five slots ship empty, so the ring has its size before the script draws into them. -->
             <ul class="ring ring-live" data-ring aria-label="The henge: one stone per cluster, sample clusters">
               <li v-for="n in 5" :key="n" class="slot bare">
                 <div class="aw">
@@ -74,7 +71,6 @@ const label = (c) =>
                 </div>
               </li>
             </ul>
-            <!-- Shown only where script does not run (the noscript style in config.mts). -->
             <ul class="ring ring-still" aria-label="The henge: one stone per cluster, sample clusters">
               <li v-for="c in stones" :key="c.name" class="slot up" :aria-label="label(c)">
                 <div class="aw">

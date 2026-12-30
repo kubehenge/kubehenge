@@ -117,13 +117,11 @@ import "./setup.css";
 
 const unique = (xs: string[]): string[] => [...new Set(xs)].toSorted();
 
-// A management cluster has one node, or three or five for high availability.
 const highAvailability = 3;
 const largestCluster = 5;
 const nodeCounts = new Set<number>([1, highAvailability, largestCluster]);
 const msPerMinute = 60_000;
 
-// Within this many pixels of its end, the log counts as read to the end.
 const scrollSlack = 4;
 
 export interface SetupForm {
@@ -132,10 +130,8 @@ export interface SetupForm {
   vmDatastore: string;
   bridge: string;
   vlan: string;
-  // Empty: the bridge's.
   mtu: string;
   families: FamilyChoice;
-  // One per line. The IPv4 ones and gateway count only with IPv4, the IPv6 ones only with IPv6.
   nodeAddresses: string;
   nodeAddresses6: string;
   apiAddress: string;
@@ -147,37 +143,23 @@ export interface SetupForm {
   workloadDatastores: string[];
   workloadBridges: string[];
   bootstrapDatastore: string;
-  // registry=endpoint, one per line.
   mirrors: string;
-  // host=address, one per line, for charts.
   chartMirrors: string;
-  // PEM certificates of the chart mirrors' authority.
   chartMirrorCA: string;
-  // The address the RKE2 and k3s releases come from in place of GitHub.
   releaseMirror: string;
-  // PEM certificates of the release mirror's authority.
   releaseMirrorCA: string;
-  // PEM certificates of the site's private CA, the default of every connection with none of its own.
   siteCA: string;
-  // The IANA time zone of schedules that name none.
   timeZone: string;
-  // The VM IDs of new clusters' VMs and the VM templates, as start-end.
   vmIDRange: string;
-  // The address alone, with no user name or password.
   proxyURL: string;
   proxyUser: string;
-  // Typed anew. A saved password never reaches the page.
   proxyPassword: string;
-  // Whether the server holds a password, and what the form does with it.
   proxyPasswordSaved: boolean;
   proxyPasswordAction: "keep" | "replace" | "remove";
-  // Comma or line separated.
   proxyExceptions: string;
-  // PEM certificates.
   proxyCA: string;
   podSubnets: string;
   serviceSubnets: string;
-  // Kept from the last run. Not edited here.
   controllerImage?: string | undefined;
   clusterOIDC: OIDCProvider[];
   proxmoxHA: boolean;
@@ -185,28 +167,23 @@ export interface SetupForm {
   backupTargets: BackupTarget[];
   etcdRestore: boolean;
   restoreLeftOff: boolean;
-  // The weekly build of the node OS VM templates.
   refresh: boolean;
   refreshWeekday: string;
   refreshTime: string;
   refreshTimeZone: string;
-  // Empty: the first storage for clusters.
   refreshStorage: string;
-  // Empty: the first management node.
   refreshNode: string;
   creatorBuilds: boolean;
   kubeadmPatches: boolean;
   clusterSysAudit: boolean;
   nodeBootLogs: boolean;
   apiAuditLog: boolean;
-  // Set through the CLI or kubectl, which the form keeps as they are.
   extraClusterNamespaces: string[];
   headlampSignIn: boolean;
   headlampActions: boolean;
   passphrase: string;
 }
 
-// When the refresh runs unless the settings say otherwise, as the module has it.
 const refreshDefaults = { weekday: "Sun", time: "01:00" };
 
 function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["templateRefresh"]> {
@@ -276,7 +253,6 @@ function formatChartMirrors(m: Record<string, string> | undefined): string {
     .join("\n");
 }
 
-// releaseMirror is the release mirror the form names, if it names one.
 function releaseMirror(f: SetupForm): ManagementSettings["releaseMirror"] {
   if (!filled(f.releaseMirror) && !filled(f.releaseMirrorCA)) {
     return undefined;
@@ -291,7 +267,6 @@ function releaseMirror(f: SetupForm): ManagementSettings["releaseMirror"] {
   return out;
 }
 
-// chartRepositories is the chart mirrors the form names, if it names any.
 function chartRepositories(f: SetupForm): ManagementSettings["chartRepositories"] {
   const mirrors = parseChartMirrors(f.chartMirrors);
   const hasMirrors = Object.keys(mirrors).length > 0;
@@ -308,7 +283,6 @@ function chartRepositories(f: SetupForm): ManagementSettings["chartRepositories"
   return out;
 }
 
-// proxySettings is the proxy the form names, if it names an address.
 function proxySettings(f: SetupForm): ManagementSettings["proxy"] {
   if (!filled(f.proxyURL)) {
     return undefined;
@@ -331,7 +305,6 @@ function proxySettings(f: SetupForm): ManagementSettings["proxy"] {
   return proxy;
 }
 
-/** outboundSettings are the settings for how the management cluster reaches registries, chart mirrors and the internet, and its subnets. */
 function outboundSettings(f: SetupForm): Partial<ManagementSettings> {
   const s: Partial<ManagementSettings> = {};
   const mirrors = parseMirrors(f.mirrors);
@@ -368,12 +341,10 @@ function outboundSettings(f: SetupForm): Partial<ManagementSettings> {
   return s;
 }
 
-/** linkSettings holds the optional numbers of the management VMs' interface: set ones only. */
 function linkSettings(f: SetupForm): Pick<ManagementSettings, "vlan" | "mtu"> {
   return { ...(f.vlan ? { vlan: Number(f.vlan) } : {}), ...(f.mtu ? { mtu: Number(f.mtu) } : {}) };
 }
 
-// The lists the settings leave out when empty, where the module has a default for them.
 function optionalLists(f: SetupForm): Pick<ManagementSettings, "searchDomains" | "timeServers"> {
   const domains = list(f.searchDomains);
   const servers = list(f.timeServers);
@@ -383,8 +354,6 @@ function optionalLists(f: SetupForm): Pick<ManagementSettings, "searchDomains" |
   };
 }
 
-// familySettings are each family's node addresses and gateway, the IPv4 ones empty without IPv4.
-// The families are named where they are not IPv4 alone.
 function familySettings(
   f: SetupForm,
 ): Pick<ManagementSettings, "ipFamilies" | "nodeAddresses" | "gateway" | "nodeAddressesIPv6" | "gatewayIPv6"> {
@@ -453,8 +422,6 @@ export function settings(f: SetupForm): ManagementSettings {
   return s;
 }
 
-// What a first run starts from: nothing chosen, but Proxmox VE's own local storage for the Talos
-// and cloud-init images.
 const unsaved: ManagementSettings = {
   nodes: [],
   imageDatastore: "local",
@@ -481,8 +448,6 @@ type RefreshFields = Pick<
   | "kubeadmPatches"
 >;
 
-// refreshFields fills the refresh's fields. Settings that name no refresh have it on, with every
-// default.
 function refreshFields(r: ManagementSettings["templateRefresh"]): RefreshFields {
   return {
     refresh: r?.enabled ?? true,
@@ -542,7 +507,6 @@ const proxyFields = (
   proxyCA: saved.proxy?.caBundle ?? "",
 });
 
-// The server keeps a switch that a save leaves out, so one switched back on is named.
 export function switchedBackOn(f: SetupForm, saved: ManagementSettings | undefined): ManagementSettings {
   const sent = settings(f);
   for (const name of ["etcdRestore", "headlampSignIn", "headlampActions"] as const) {
@@ -553,7 +517,6 @@ export function switchedBackOn(f: SetupForm, saved: ManagementSettings | undefin
   return sent;
 }
 
-/** formOf fills the form from saved settings, or with nothing chosen yet. */
 export function formOf(saved: ManagementSettings = unsaved, restoreLeftOff = false): SetupForm {
   return {
     nodes: saved.nodes,
@@ -632,7 +595,6 @@ export type SetupField =
   | "refreshTimeZone"
   | "passphrase";
 
-// The first run's steps, in order. The Administration page shows them all at once, each a section.
 const allSetupSteps = ["Placement", "Network", "Clusters", "Services", "Passphrase", "Review"] as const;
 type SetupStep = (typeof allSetupSteps)[number];
 
@@ -674,7 +636,6 @@ const stepFields: Record<SetupStep, SetupField[]> = {
 
 const stepOf = (k: SetupField): SetupStep => allSetupSteps.find((s) => stepFields[s].includes(k)) ?? "Placement";
 
-// What each step keeps behind its Advanced group: a problem in one opens the group.
 const advancedFields: Record<SetupStep, SetupField[]> = {
   Placement: ["imageDatastore", "bootstrapDatastore"],
   Network: ["vlan", "mtu", "searchDomains", "timeServers", "timeZone", "vmIDRange", "podSubnets", "serviceSubnets"],
@@ -684,7 +645,6 @@ const advancedFields: Record<SetupStep, SetupField[]> = {
   Review: [],
 };
 
-// The fields of the company network group: the proxy, the CA and the mirrors.
 const companyFields: SetupField[] = [
   "mirrors",
   "chartMirrors",
@@ -699,8 +659,6 @@ const companyFields: SetupField[] = [
   "proxyCA",
 ];
 
-// preferredDisk is the storage for the management cluster's disks a first run starts from: a shared
-// one, which lets its VMs move between nodes, else the one with the most room.
 function preferredDisk(storages: Storage[], offered: string[]): string {
   const [best] = storages
     .filter((s) => offered.includes(s.storage) && s.content.includes("images"))
@@ -708,16 +666,10 @@ function preferredDisk(storages: Storage[], offered: string[]): string {
   return best?.storage ?? "";
 }
 
-// isoOnly is a storage that allows nothing but ISO images. Cluster API takes full control of the
-// storage it keeps cloud-init ISOs on, so one of its own is the fit, and the first run starts there
-// instead of on one that also holds disks or backups.
 function isoOnly(storages: Storage[], names: string[]): string | undefined {
   return names.find((name) => storages.filter((s) => s.storage === name).every((s) => s.content.length === 1));
 }
 
-// sharesHost tells whether one Proxmox VE host's loss can take the backup volume, as the module
-// decides it: the VM disks' storage is a node's own, or the cluster has one node. It is false while
-// either is unread.
 function sharesHost(storages: Storage[] | undefined, nodes: PveNode[], vmDatastore: string): boolean {
   const disk = (storages ?? []).filter((s) => s.storage === vmDatastore);
   if (disk.length === 0 || nodes.length === 0) {
@@ -726,8 +678,6 @@ function sharesHost(storages: Storage[] | undefined, nodes: PveNode[], vmDatasto
   return nodes.length < 2 || !disk.some((s) => s.shared);
 }
 
-// uplink is the bridge a node reaches its gateway through, or else one it has an address on.
-// Two that fit equally are a tie, so none is chosen and the select offers both.
 const sole = (fits: Bridge[]): Bridge | undefined => (fits.length === 1 ? fits[0] : undefined);
 
 function uplink(bridges: Bridge[]): Bridge | undefined {
@@ -735,18 +685,15 @@ function uplink(bridges: Bridge[]): Bridge | undefined {
   return gated.length > 0 ? sole(gated) : sole(bridges.filter((b) => filled(b.cidr) || filled(b.cidr6)));
 }
 
-// startFamilies is a first run's address families: IPv6 where the first node's uplink has no IPv4 network.
 const startFamilies =
   (read: Record<string, Bridge[]>, kept: boolean) =>
   (f: SetupForm): SetupForm =>
     !kept && f.families === "ipv4" && v6Only(uplink(read[f.nodes[0] ?? ""] ?? [])) ? { ...f, families: "ipv6" } : f;
 
-// v6Only tells whether a bridge has an IPv6 network and no IPv4 one.
 const v6Only = (b: Bridge | undefined): boolean => b !== undefined && filled(b.cidr6) && !filled(b.cidr);
 
 const orElse = (value: string, otherwise: string): string => (value === "" ? otherwise : value);
 
-// The fields and words of each family's node network.
 const familyFields: Record<
   Family,
   {
@@ -779,9 +726,6 @@ interface NodeNetwork {
   taken: bigint[];
 }
 
-// nodeNetwork checks one family's node addresses against each other and the gateway, as the
-// appliance does: one network, the gateway in it, no address taken twice. It returns the network
-// or the problem.
 function nodeNetwork(addresses: string[], gateway: Address | undefined, family: Family): NodeNetwork | string {
   const wrongCount = "Enter 1, 3 or 5 addresses.";
   if (!nodeCounts.has(addresses.length)) {
@@ -813,9 +757,6 @@ function nodeNetwork(addresses: string[], gateway: Address | undefined, family: 
   return first ? { ...first, taken } : wrongCount;
 }
 
-// setupFieldProblems says, by field, what keeps the settings from being applied. The passphrase is
-// asked only where the state needs one (asks). A management cluster that exists (was) keeps its
-// nodes' addresses, as the appliance insists.
 export function setupFieldProblems(
   f: SetupForm,
   asks = false,
@@ -836,7 +777,6 @@ export function setupFieldProblems(
 
 type SetupProblems = Partial<Record<SetupField, string>>;
 
-// placementProblems are those of where the management cluster's VMs go.
 function placementProblems(f: SetupForm): SetupProblems {
   const p: SetupProblems = {};
   const addresses = primaryAddresses(f);
@@ -866,19 +806,15 @@ function placementProblems(f: SetupForm): SetupProblems {
   return p;
 }
 
-// primaryAddresses are the node addresses of the primary family, one per node.
 const primaryAddresses = (f: SetupForm): string[] =>
   list(f[familyFields[familiesOf(f.families)[0] ?? "IPv4"].addresses]);
 
-// What a family's node network gives the API address check: its gateway and network, where valid.
 interface FamilyNetwork {
   family: Family;
   gateway: Address | undefined;
   network: NodeNetwork | undefined;
 }
 
-// familyNetwork checks one family's node addresses and gateway. A management cluster that exists
-// (was) keeps its nodes' addresses, as the appliance insists.
 function familyNetwork(
   f: SetupForm,
   family: Family,
@@ -903,7 +839,6 @@ function familyNetwork(
   return { problems: p, net: { family, gateway, network: typeof network === "string" ? undefined : network } };
 }
 
-// apiAddressProblem holds the API address to the primary family's network.
 function apiAddressProblem(apiAddress: string, primary: FamilyNetwork): string | undefined {
   const ip = parseAddress(apiAddress);
   if (ip?.family !== primary.family) {
@@ -918,7 +853,6 @@ function apiAddressProblem(apiAddress: string, primary: FamilyNetwork): string |
   return undefined;
 }
 
-// dnsProblem holds the DNS servers to the families: each of one of them, and one of each.
 function dnsProblem(servers: string[], families: readonly Family[]): string | undefined {
   if (servers.length === 0) {
     return "Enter at least one DNS server.";
@@ -935,7 +869,6 @@ function dnsProblem(servers: string[], families: readonly Family[]): string | un
   return lacking === undefined ? undefined : `Add an ${lacking} DNS server too.`;
 }
 
-// networkProblems are those of the management cluster's addresses, for each of its families.
 function networkProblems(f: SetupForm, was: ManagementSettings | undefined): SetupProblems {
   const families = familiesOf(f.families);
   const checked = families.map((family) => familyNetwork(f, family, was));
@@ -948,7 +881,6 @@ function networkProblems(f: SetupForm, was: ManagementSettings | undefined): Set
   if (apiProblem !== undefined) {
     p.apiAddress = apiProblem;
   }
-  // Node i takes the i-th address of each family.
   if (
     families.length > 1 &&
     p.nodeAddresses6 === undefined &&
@@ -970,7 +902,6 @@ function networkProblems(f: SetupForm, was: ManagementSettings | undefined): Set
   return p;
 }
 
-/** proxySummary is the proxy as the review shows it: the address and user, never a password. */
 export function proxySummary(proxy: ManagementSettings["proxy"]): string {
   if (!proxy) {
     return "None";
@@ -981,8 +912,6 @@ export function proxySummary(proxy: ManagementSettings["proxy"]): string {
   return `${proxy.url}, user ${proxy.user}${proxy.passwordSet === true || filled(proxy.password) ? ", password set" : ""}`;
 }
 
-// proxyProblems are those of the proxy's address, user, exceptions and certificate authority. The
-// errors never repeat what was typed, which may be a password.
 function proxyProblems(f: SetupForm): SetupProblems {
   const p: SetupProblems = {};
   if (!filled(f.proxyURL)) {
@@ -1010,7 +939,6 @@ function proxyProblems(f: SetupForm): SetupProblems {
   return p;
 }
 
-// badMirror is the first line of the registry mirrors that is no registry=endpoint.
 function badMirror(mirrors: string): string | undefined {
   return mirrorLines(mirrors).find((line) => {
     const [registry, endpoint, ...rest] = line.split("=").map((x) => x.trim());
@@ -1023,8 +951,6 @@ function badMirror(mirrors: string): string | undefined {
   });
 }
 
-// badChartMirror is the first line of the chart mirrors that is no host=address with an oci://,
-// https:// or http:// address that has no credentials and no trailing slash.
 function badChartMirror(mirrors: string): string | undefined {
   return mirrorLines(mirrors).find((line) => {
     const at = line.indexOf("=");
@@ -1041,7 +967,6 @@ function badChartMirror(mirrors: string): string | undefined {
   });
 }
 
-// chartMirrorProblems are those of the chart mirrors and their certificate authority.
 function chartMirrorProblems(f: SetupForm): SetupProblems {
   const p: SetupProblems = {};
   const bad = badChartMirror(f.chartMirrors);
@@ -1060,10 +985,8 @@ function chartMirrorProblems(f: SetupForm): SetupProblems {
   return p;
 }
 
-// releaseMirrorAddress is an http(s):// address that a node's command line carries as it is.
 const releaseMirrorAddress = /^https?:\/\/[A-Za-z0-9._~:[\]-]+(?<path>\/[A-Za-z0-9._~:/[\]-]*[A-Za-z0-9._~:[\]-])?$/u;
 
-// releaseMirrorProblems are those of the release mirror and its certificate authority.
 function releaseMirrorProblems(f: SetupForm): SetupProblems {
   const p: SetupProblems = {};
   const address = f.releaseMirror.trim();
@@ -1083,8 +1006,6 @@ function releaseMirrorProblems(f: SetupForm): SetupProblems {
   return p;
 }
 
-// siteDefaultProblems are those of the site CA and the VM ID range. The server judges the time zone,
-// with its own time zone database, as useTimeZoneProblem asks it.
 function siteDefaultProblems(f: SetupForm): SetupProblems {
   const p: SetupProblems = {};
   const range = vmIDRangeProblem(f.vmIDRange);
@@ -1098,8 +1019,6 @@ function siteDefaultProblems(f: SetupForm): SetupProblems {
   return p;
 }
 
-// bundleProblem is what the server says of the layout of a bundle as it is saved, as an error.
-// The appliance's limit of the proxy's and the chart mirrors' authorities.
 const applianceAuthorityKiB = 256;
 
 function bundleProblem(bundle: string, maxKiB?: number): string | undefined {
@@ -1107,8 +1026,6 @@ function bundleProblem(bundle: string, maxKiB?: number): string | undefined {
   return problem === undefined ? undefined : `${sentence(problem)}.`;
 }
 
-// useTimeZoneProblem asks the server whether it knows the time zone, once the typing has paused.
-// Empty is no problem: the schedules then stay in UTC.
 export function useTimeZoneProblem(timeZone: string): string | undefined {
   const zone = timeZone.trim();
   const [verdict, setVerdict] = useState<{ zone: string; problem: string | undefined }>();
@@ -1124,9 +1041,7 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
           setVerdict({ zone, problem: undefined });
         }
       } catch (err) {
-        // Only a refusal is a verdict. A failure to answer leaves the zone unjudged, as saving judges it.
         if (current && err instanceof ApiError && err.status === httpUnprocessable) {
-          // A field error carries no request id, which only ErrorBox shows.
           setVerdict({ zone, problem: err.message });
         }
       }
@@ -1145,7 +1060,6 @@ export function useTimeZoneProblem(timeZone: string): string | undefined {
 const timeZoneAskDelayMs = 400;
 const httpUnprocessable = 422;
 
-/** siteCARollText says what saving a site CA does to the clusters, empty where nothing changes. */
 export function siteCARollText(roll: SiteCARoll): string {
   const total = roll.now + roll.windows + roll.waiting;
   if (total === 0) {
@@ -1159,10 +1073,8 @@ export function siteCARollText(roll: SiteCARoll): string {
   return `Replaces nodes (${parts.join(", ")}).`;
 }
 
-// SiteCARollNote tells, before the site CA is saved, how many clusters take it and when.
 function SiteCARollNote({ siteCA }: { siteCA: string }): JSX.Element | null {
   const [text, setText] = useState("");
-  // Clearing a site CA that was there replaces the nodes of the clusters that hold it too.
   const complete = siteCA.includes("-----END CERTIFICATE-----");
   const blank = siteCA.trim() === "";
   const [wasFilled, setWasFilled] = useState(!blank);
@@ -1180,7 +1092,6 @@ function SiteCARollNote({ siteCA }: { siteCA: string }): JSX.Element | null {
           setText(roll === undefined ? "" : siteCARollText(roll));
         }
       } catch {
-        // Saving says what is wrong with the authority.
         if (current) {
           setText("");
         }
@@ -1194,7 +1105,6 @@ function SiteCARollNote({ siteCA }: { siteCA: string }): JSX.Element | null {
   return text === "" ? null : <div>{text}</div>;
 }
 
-// ProxyRollNote tells, before a changed proxy is saved, how many clusters replace their nodes for it.
 function ProxyRollNote({ form }: { form: SetupForm }): JSX.Element | null {
   const [saved] = useReducer(<T,>(first: T) => first, { url: form.proxyURL.trim(), user: form.proxyUser.trim() });
   const changed =
@@ -1211,9 +1121,7 @@ function ProxyRollNote({ form }: { form: SetupForm }): JSX.Element | null {
         if (current) {
           setClusters(roll.proxied ?? 0);
         }
-      } catch {
-        // Saving says what is wrong.
-      }
+      } catch {}
     }
     if (changed) {
       void load();
@@ -1228,7 +1136,6 @@ function ProxyRollNote({ form }: { form: SetupForm }): JSX.Element | null {
   return <p className="warning">{`Replaces nodes of ${clusters} ${clusters === 1 ? "cluster" : "clusters"}.`}</p>;
 }
 
-// offerProblems are those of what the management cluster offers the clusters it makes.
 function offerProblems(f: SetupForm): SetupProblems {
   const p: SetupProblems = {};
   if (f.workloadDatastores.length === 0) {
@@ -1262,14 +1169,10 @@ export function setupProblems(f: SetupForm, asks = false): string[] {
   return Object.values(setupFieldProblems(f, asks));
 }
 
-// running tells whether the page has to follow a run: one going on, or an apply that succeeded
-// and waits for the interface to switch to the new cluster. A removal that succeeded is over.
 const running = (s: SetupStatus): s is SetupStatus & { job: Job } =>
   s.job !== undefined &&
   (s.job.state === "running" || (s.job.kind !== "remove" && s.job.state === "succeeded" && !s.ready));
 
-// Setup is the appliance's first run: it creates the management cluster with the signed-in
-// administrator's Proxmox VE session.
 export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   const read = usePoll(api.setupStatus, (s) => (s && running(s) ? pollRunning : pollIdle));
   const { data: status, error, reload } = read;
@@ -1305,7 +1208,6 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   const reloaded = (): void => {
     void reload();
   };
-  // A first run that failed shows the failure with the way on, not the wizard from its start.
   if (!editing && status.settings !== undefined && status.job?.state === "failed" && !status.job.stale) {
     return (
       <>
@@ -1322,7 +1224,6 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   );
 }
 
-// RestoreImported restores the management cluster once an export is imported, before the first apply.
 function RestoreImported({ status }: { status: SetupStatus }): JSX.Element | null {
   const { data } = usePoll(api.managementBackups, pollIdle);
   if (data?.settings === undefined && data?.volume === undefined) {
@@ -1339,8 +1240,6 @@ function RestoreImported({ status }: { status: SetupStatus }): JSX.Element | nul
   );
 }
 
-// FailedSetup is the first run after it failed: Retry runs the saved settings again, Edit settings
-// goes back to the wizard.
 function FailedSetup({
   status,
   saved,
@@ -1380,8 +1279,6 @@ function FailedSetup({
   );
 }
 
-// ManagementCluster is the management cluster's part of the Administration page: its settings, and
-// applying them again, which brings it to what this appliance carries or repairs it.
 export function ManagementCluster({
   status,
   reload,
@@ -1394,7 +1291,6 @@ export function ManagementCluster({
   onEditing: (editing: boolean) => void;
 }): JSX.Element {
   const editHeading = useRef<HTMLHeadingElement>(null);
-  // The form opens where the summary was, with the cursor on its heading.
   useEffect(() => {
     if (editing) {
       editHeading.current?.focus();
@@ -1521,7 +1417,6 @@ function LastRun({
   );
 }
 
-// refreshSummary says when and where the templates are built again.
 function refreshSummary(s: ManagementSettings): string {
   const f = refreshFields(s.templateRefresh);
   if (!f.refresh) {
@@ -1543,8 +1438,6 @@ function refreshSummary(s: ManagementSettings): string {
 
 const onOff = (on: boolean, detail = "On"): string => (on ? detail : "Off");
 
-// optInRows summarise the choices, each off by default, that let Kubehenge or the clusters do more
-// in Proxmox VE than their pools allow.
 function optInRows(s: ManagementSettings): [string, string][] {
   return [
     ["Proxmox VE HA", onOff(s.proxmoxHA === true)],
@@ -1588,17 +1481,14 @@ function networkRows(s: ManagementSettings): [string, string][] {
 
 const noneOr = (items: string[] | undefined): string => (items && items.length > 0 ? items.join(", ") : "None");
 
-// reviewed are the settings as the review shows them, which names what an apply leaves off.
 const reviewed = (f: SetupForm): ManagementSettings =>
   f.restoreLeftOff ? { ...settings(f), etcdRestore: false } : settings(f);
 
-/** summaryGroups are the saved settings under the setup form's own groups, each setting shown. */
 function summaryGroups(
   s: ManagementSettings,
   applied: string | undefined,
   restores?: string,
 ): [string, [string, ReactNode][]][] {
-  // The groups of the setup form, so that a saved setting is found where it is changed.
   const groups: [string, [string, ReactNode][]][] = [
     ["Placement", placementRows(s)],
     [
@@ -1649,7 +1539,6 @@ function summaryGroups(
   return groups;
 }
 
-// SummaryGroups lists settings under the setup form's groups, a definition list each.
 function SummaryGroups({ groups }: { groups: [string, [string, ReactNode][]][] }): JSX.Element {
   return (
     <>
@@ -1670,8 +1559,6 @@ function SummaryGroups({ groups }: { groups: [string, [string, ReactNode][]][] }
   );
 }
 
-// stepStates is how each step shows in the step bar: the one open, one with a problem the person has seen,
-// and one passed with none.
 function stepStates(
   steps: readonly SetupStep[],
   index: number,
@@ -1688,20 +1575,17 @@ function stepStates(
   });
 }
 
-// lockedSteps are the steps out of reach, those after one that has a problem, past the one open.
 const lockedSteps = (steps: readonly SetupStep[], index: number, problemsIn: (s: SetupStep) => boolean): boolean[] =>
   steps.map((_, i) => i > index && steps.slice(0, i).some((p) => problemsIn(p)));
 
 const stepAt = (steps: readonly SetupStep[], i: number, fallback: SetupStep): SetupStep => steps[i] ?? fallback;
 
-// reviewRanges are the ranges the check chose, shown on the review's rows of a stepped setup.
 const reviewRanges = (
   on: boolean,
   findings: SetupFindings | undefined,
 ): { pods: string[]; services: string[] } | undefined =>
   on ? { pods: findings?.podRanges ?? [], services: findings?.serviceRanges ?? [] } : undefined;
 
-// withoutRanges leaves the ranges to the review's rows, so that they show once.
 const withoutRanges = (found: SetupFindings | undefined): SetupFindings | undefined =>
   found === undefined
     ? undefined
@@ -1711,7 +1595,6 @@ const withoutRanges = (found: SetupFindings | undefined): SetupFindings | undefi
         ...(found.missingRoots ? { missingRoots: found.missingRoots } : {}),
       };
 
-// FindingsAt shows the check's findings where reviewLayout puts them: above the review or below the step.
 function FindingsAt({
   review,
   inline,
@@ -1728,8 +1611,6 @@ function FindingsAt({
   ) : null;
 }
 
-// reviewLayout says where the check's findings show. The stepped setup's review leads with them and
-// shows the ranges once, on their rows, so the findings leave them out.
 function reviewLayout(
   stepped: boolean,
   reviewing: boolean,
@@ -1744,7 +1625,6 @@ function reviewLayout(
   };
 }
 
-// chosenRanges is what the check chose for a row of the review, empty for any other row.
 function chosenRanges(row: string, ranges: { pods: string[]; services: string[] } | undefined): string {
   if (row === "Pod ranges") {
     return ranges?.pods.join(", ") ?? "";
@@ -1752,10 +1632,6 @@ function chosenRanges(row: string, ranges: { pods: string[]; services: string[] 
   return row === "Service ranges" ? (ranges?.services.join(", ") ?? "") : "";
 }
 
-// ReviewSettings is the first run's last step: what was set, each group named for its step, then the
-// settings that keep their default in one block.
-// From any step but the last one, a valid form jumps to the review, so a site that keeps every
-// pre-filled value reaches Create in two clicks.
 function SkipToReview({
   stepped,
   complete,
@@ -1786,7 +1662,6 @@ function ReviewSettings({
   onGo,
 }: {
   settings: ManagementSettings;
-  /** The ranges the check chose where none is set, so a row never says only Automatic. */
   ranges?: { pods: string[]; services: string[] } | undefined;
   onGo: (step: SetupStep) => void;
 }): JSX.Element {
@@ -1797,7 +1672,6 @@ function ReviewSettings({
     ),
   );
   const all = summaryGroups(s, undefined);
-  // A setting that follows another one shows once, under the one it follows.
   const follows: Record<string, string> = { "Cluster storages": "VM disks", "Cluster bridges": "Bridge" };
   const shownBefore = new Map(all.flatMap(([, rows]) => rows.map(([k, v]): [string, ReactNode] => [k, v])));
   const groups = all.map(([group, listed]) => ({
@@ -1855,7 +1729,6 @@ function ReviewSettings({
   );
 }
 
-// restoresOff says why etcd restores do not run although the settings do not switch them off.
 function restoresOff(status: SetupStatus): string | undefined {
   if (status.etcdRestoreLeftOff === true) {
     return "By hand, needs VM.GuestAgent.Unrestricted on /";
@@ -1942,8 +1815,6 @@ function BusyClusters({ names }: { names?: string[] | undefined }): JSX.Element 
   ) : null;
 }
 
-// ApplyDialog applies the saved settings again as they are, given the state passphrase where one is
-// required. What it brings goes above the passphrase.
 export function ApplyDialog({
   title,
   action,
@@ -1959,9 +1830,7 @@ export function ApplyDialog({
   action: string;
   settings: ManagementSettings;
   targetKeys?: TargetKeyChanges | undefined;
-  /** The clusters being changed now, which an apply may disturb. */
   busy?: string[] | undefined;
-  /** Nothing differs from what is saved, so there is nothing to apply. */
   unchanged?: boolean;
   onClose: () => void;
   onStarted: () => void;
@@ -2025,7 +1894,6 @@ export function ApplyDialog({
   );
 }
 
-// elapsed says how long ago a run started, in whole minutes.
 function elapsed(started: string, now = Date.now()): string {
   const minutes = Math.max(0, Math.floor((now - new Date(started).getTime()) / msPerMinute));
   if (minutes < 1) {
@@ -2034,10 +1902,8 @@ function elapsed(started: string, now = Date.now()): string {
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
-/** logFileName names a job's saved log after its kind and start, without the colons Windows refuses. */
 export const logFileName = (job: Job): string => `${job.kind ?? "apply"}-${job.started.replaceAll(":", "-")}.log`;
 
-// LogActions copies the log the page has, or saves it as a file, for a bug report.
 function LogActions({ job }: { job: Job }): JSX.Element {
   const [copied, setCopied] = useState(false);
   const text = `${(job.log ?? []).join("\n")}\n`;
@@ -2062,8 +1928,6 @@ function LogActions({ job }: { job: Job }): JSX.Element {
   );
 }
 
-// CancelRun stops the run under way once the user has confirmed. The run then ends as failed, and
-// running it again carries on from the state OpenTofu saved.
 function CancelRun({ job }: { job: Job }): JSX.Element {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -2110,7 +1974,6 @@ function CancelRun({ job }: { job: Job }): JSX.Element {
   );
 }
 
-// stageOf is a run's stage as the list draws it: the part that changes resources shows its count.
 function stageOf(s: JobStage): Stage {
   const stage: Stage = { name: s.name, state: s.state };
   if (s.total !== undefined && s.total > 0) {
@@ -2122,7 +1985,6 @@ function stageOf(s: JobStage): Stage {
 function Progress({ job }: { job: Job }): JSX.Element {
   const log = job.log ?? [];
   const box = useRef<HTMLPreElement>(null);
-  // The log follows new lines as long as the reader has not scrolled up to read.
   const atEnd = useRef(true);
   useLayoutEffect(() => {
     const b = box.current;
@@ -2172,8 +2034,6 @@ function Progress({ job }: { job: Job }): JSX.Element {
   );
 }
 
-// choiceNote says where a storage or bridge clusters may use is: shared, on some nodes, or no
-// longer found at all.
 function choiceNote(nodes: string[], shared: boolean, allNodes: number): string {
   if (nodes.length === 0) {
     return "not found";
@@ -2184,10 +2044,6 @@ function choiceNote(nodes: string[], shared: boolean, allNodes: number): string 
   return allNodes > 1 ? `on ${nodes.join(", ")}` : "";
 }
 
-/**
- * addressRows are the address families, where not IPv4 alone, and each family's node addresses and
- * gateway around the API address.
- */
 export function addressRows(s: ManagementSettings): [string, string][] {
   const families = choiceOf(s.ipFamilies);
   const v4 = hasFamily(families, "IPv4");
@@ -2204,7 +2060,6 @@ export function addressRows(s: ManagementSettings): [string, string][] {
   return rows.filter((r): r is [string, string] => r[1] !== undefined);
 }
 
-// keepOffered keeps a choice once the choices are known only if it is among them.
 const keepOffered = (value: string, choices: string[], ready: boolean): string =>
   !ready || choices.includes(value) ? value : "";
 
@@ -2222,7 +2077,6 @@ function FieldError({ message }: { message: string | undefined }): JSX.Element |
 
 interface Offered {
   name: string;
-  /** What the choice reads as, where that is not its name. */
   label?: string;
   note: string;
 }
@@ -2349,8 +2203,6 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
   );
 }
 
-// offeredRefreshStorage sends template disks the clusters may no longer use back to the first that
-// they may.
 const offeredRefreshStorage = (f: SetupForm): string =>
   f.workloadDatastores.includes(f.refreshStorage) ? f.refreshStorage : "";
 
@@ -2538,8 +2390,6 @@ function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
   );
 }
 
-// EtcdRestoreConfirm asks before the restore token is granted. It stands outside the setup form,
-// whose submit would otherwise apply the settings along with the dialog's.
 function EtcdRestoreConfirm({
   open,
   onClose,
@@ -2577,10 +2427,6 @@ function EtcdRestoreConfirm({
   );
 }
 
-/**
- * ProxyPassword takes the proxy's password. A saved one is only shown as set, with a way to replace
- * or remove it, as the interface's other stored secrets are: it never comes back to the page.
- */
 function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
   const action = form.proxyPasswordAction;
   if (form.proxyPasswordSaved && action !== "replace") {
@@ -2590,7 +2436,6 @@ function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
         {(id) => (
           <div className="secret-state">
             <span className="muted">{removing ? "Removed when you apply" : "Set"}</span>
-            {/* The label's own name would hide what the button does, so each button names itself. */}
             <button
               id={id}
               type="button"
@@ -2646,15 +2491,12 @@ function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
   );
 }
 
-// withRoots is the Site CA with each root the hosts presented appended, none twice.
 export function withRoots(siteCA: string, roots: string[]): string {
   const have = siteCA.trim();
   const added = roots.map((r) => r.trim()).filter((r) => !have.includes(r));
   return `${[have, ...added].filter((r) => r !== "").join("\n")}\n`;
 }
 
-// Optional keeps the fields most sites leave empty behind one disclosure. It opens while one of them
-// holds a value or an error, and stays open once the reader has opened it.
 function Optional({ used, flat = false, children }: { used: boolean; flat?: boolean; children: ReactNode }): ReactNode {
   const [opened, setOpened] = useState(false);
   if (flat) {
@@ -2668,12 +2510,9 @@ function Optional({ used, flat = false, children }: { used: boolean; flat?: bool
   );
 }
 
-// anyUsed tells whether any of the fields has a value or shows a problem.
 const anyUsed = (values: string[], shown: FieldsProps["shown"], keys: SetupField[]): boolean =>
   values.some((v) => v.trim() !== "") || keys.some((k) => shown(k) !== undefined);
 
-// SiteFields are what a proxied or offline site fills first: the site's time zone and CA, the mirrors
-// and the proxy. Each group keeps what most sites leave empty under Optional.
 const siteLegend = { all: "Site", site: "Time and IDs", company: "CA" } as const;
 
 export function SiteFields({
@@ -2686,7 +2525,6 @@ export function SiteFields({
 }: FieldsProps & {
   siteRoots?: MissingRoot[];
   places?: SitePlace[] | undefined;
-  /** "site" is the time zone and VM IDs, "company" the CA, mirrors and proxy as one flat list. */
   part?: "all" | "site" | "company";
 }): JSX.Element {
   const flat = part === "company";
@@ -2872,7 +2710,6 @@ export function SiteFields({
   );
 }
 
-// AdvancedFields are what hardly anyone changes: the ranges of pods and Services.
 export function AdvancedFields({
   form,
   set,
@@ -2930,8 +2767,6 @@ export function AdvancedFields({
   );
 }
 
-// PassphraseFields asks for the passphrase of a state that needs one: one an administrator
-// requires, or one made before the appliance kept the state's key.
 function PassphraseFields({ form, set, shown }: FieldsProps): JSX.Element {
   return (
     <>
@@ -2951,32 +2786,24 @@ function PassphraseFields({ form, set, shown }: FieldsProps): JSX.Element {
   );
 }
 
-// savedNodeCount is the node count a saved setup has, when it is one the code allows.
 function savedNodeCount(saved: ManagementSettings | undefined): number | undefined {
   const count = saved?.nodeAddresses.length;
   return count !== undefined && nodeCounts.has(count) ? count : undefined;
 }
 
-// nodeCountOf is the node count chosen, else what the Proxmox VE nodes chosen suit.
 const nodeCountOf = (chosen: number | undefined, pveNodes: number): number =>
   chosen ?? addressesFor(Math.max(1, pveNodes));
 
-// zoneOf is the time zone of the first node chosen, empty where it was not read.
 const zoneOf = (zones: Record<string, string>, chosen: string[]): string => zones[chosen[0] ?? ""] ?? "";
 
-// addressesToFind is how many free addresses the setup asks for: none on the Administration page, else
-// the nodes'.
 const addressesToFind = (manage: boolean, count: number): number => (manage ? 0 : count);
 
-// refreshZoneProblem is the template refresh's time zone when it is none the browser lists or one of
-// the extra ones, which it may not list: the node's and the saved one.
 function refreshZoneProblem(f: SetupForm, nodeZone: string, status: SetupStatus): SetupProblems {
   const saved = status.settings?.templateRefresh?.timeZone ?? "";
   const known = !f.refresh || [nodeZone, saved, ...timeZones("")].includes(f.refreshTimeZone.trim());
   return known ? {} : { refreshTimeZone: "Choose a time zone from the list." };
 }
 
-// Restore is offered in the panel's head of a first run, while nothing has been saved.
 function RestoreOffer({ status, onImported }: { status: SetupStatus; onImported: () => void }): ReactNode {
   return status.settings === undefined ? <ImportBox onImported={onImported} /> : null;
 }
@@ -3014,7 +2841,6 @@ function ManageHeading({
   );
 }
 
-// ManageSections lists every section of the settings on one page, with a nav that follows the scroll.
 function ManageSections({
   headingId,
   steps,
@@ -3026,7 +2852,6 @@ function ManageSections({
   bad: (s: SetupStep) => boolean;
   fields: Record<SetupStep, ReactNode>;
 }): JSX.Element {
-  // A link from another page may name a group inside a section.
   useEffect(() => {
     const at = window.location.hash.slice(1);
     if (at !== "") {
@@ -3071,14 +2896,9 @@ function SetupWizard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [form, setForm] = useState<SetupForm>(() => formOf(status.settings, status.etcdRestoreLeftOff));
-  // The stamp of the settings the form was filled from, which stays as the status is read again.
   const stamp = useRef(status.settingsStamp);
-  // The first run goes step by step. The Administration page shows every step at once.
   const stepped = !manage;
-  // A first run that failed has its settings saved, so it opens on the review, not on the first step.
   const [step, setStep] = useState<SetupStep>(() => firstStep(stepped, status));
-  // A field's problem shows once it has been changed, or after Next or the run was asked for on its
-  // step.
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const [attempted, setAttempted] = useState<ReadonlySet<SetupStep>>(new Set());
   const [askingRestore, setAskingRestore] = useState(false);
@@ -3094,7 +2914,6 @@ function SetupWizard({
   const stepsRef = useRef<HTMLElement>(null);
   const headingId = useId();
   useOpenAtTop(step, stepsRef, stepHeadingRef);
-  // Edit settings holds 65 fields, so a tab or a cluster clicked by mistake asks before it drops them.
   const discard = useEditedPrompt(form, manage);
 
   const fixed = manage && status.ready ? status.settings : undefined;
@@ -3119,7 +2938,6 @@ function SetupWizard({
               setZoneByNode((all) => ({ ...all, [node]: z }));
             }),
         );
-        // A first run on an IPv6-only network starts on IPv6, as the node's uplink answers.
         setForm(startFamilies(read, kept));
       } catch (err) {
         setError(errorMessage(err));
@@ -3155,9 +2973,6 @@ function SetupWizard({
       bridge: before.effective.bridge,
       vlan: form.vlan,
       families: form.families,
-      // The search looks in the gateway's network, at the prefix length a bare node address takes,
-      // so what it fills is in the gateway's network. Until it answers for a changed gateway,
-      // nothing is filled.
       gateway: before.effective.gateway,
       prefix: prefixOf(before.nodeNetworks.IPv4),
       gateway6: before.effective.gateway6,
@@ -3184,9 +2999,7 @@ function SetupWizard({
       touch("workload");
     }
   };
-  // The passphrase is asked only where the state needs one.
   const asks = status.passphrase === true;
-  // The Administration page shows its settings in the sections already, so it has no review.
   const setupSteps: readonly SetupStep[] = allSetupSteps.filter(
     (s) => (asks || s !== "Passphrase") && (stepped || s !== "Review"),
   );
@@ -3203,8 +3016,6 @@ function SetupWizard({
   const following = setupSteps[index + 1];
   const previous = setupSteps[index - 1];
 
-  // Proxmox VE is asked about the settings once they are complete: on the last step, or at once on
-  // the Administration page.
   const complete = setupSteps.every((s) => !problemsIn(s));
   const reviewing = complete && (!stepped || following === undefined);
   const findings = usePreflight(complete, effective);
@@ -3240,8 +3051,6 @@ function SetupWizard({
     }
   };
 
-  // reveal shows every problem of the steps, opening Advanced where one is, and puts the cursor on the
-  // first once the step shown has been laid out.
   const reveal = (steps: readonly SetupStep[]): void => {
     setAttempted((a) => new Set([...a, ...steps]));
     if (Object.values(advancedFields).some((ks) => ks.some((k) => byField[k] !== undefined))) {
@@ -3316,14 +3125,12 @@ function SetupWizard({
 
   return (
     <section className="panel" aria-labelledby={headingId}>
-      {/* On the Administration page it is one section among others, headed as they are. */}
       {!manage && (
         <div className="toolbar">
           <h2 id={headingId}>Set up Kubehenge</h2>
           <RestoreOffer status={status} onImported={onStarted} />
         </div>
       )}
-      {/* A form, so that password managers offer to keep the new passphrase. */}
       <form
         className={manage ? "box setup-manage" : "wizard setup"}
         ref={wizardRef}
@@ -3415,23 +3222,17 @@ function SetupWizard({
   );
 }
 
-// sectionId is the address of a section on the Administration page, unique among its forms.
 const sectionId = (formId: string, step: SetupStep): string => `${formId.replaceAll(":", "")}-${step}`;
 
 const searchDomainsOf = (s: ManagementSettings): string => s.searchDomains?.join(", ") ?? "None";
 const timeServersOf = (s: ManagementSettings): string => s.timeServers?.join(", ") ?? "Talos defaults";
 
-// checkDelay waits for typing to stop before Proxmox VE is asked, as the answer probes addresses.
 const checkDelay = 600;
 
-// usePreflight asks what the settings would run into, once typing has stopped. Its findings belong to
-// the settings they were read for, so a change hides them until the next answer. Without settings
-// nothing is asked.
 function usePreflight(complete: boolean, form: SetupForm): SetupFindings | undefined {
   const current = settings(form);
   const key = complete ? JSON.stringify(current) : "";
   const [checked, setChecked] = useState<{ key: string; findings: SetupFindings }>();
-  // The check reads the settings the key stands for, so that only a change of the key restarts it.
   const latest = useRef(current);
   useEffect(() => {
     latest.current = current;
@@ -3444,9 +3245,7 @@ function usePreflight(complete: boolean, form: SetupForm): SetupFindings | undef
         if (!stale) {
           setChecked({ key, findings: answer });
         }
-      } catch {
-        // The run itself refuses what the check would have said.
-      }
+      } catch {}
     }
     const timer =
       key === ""
@@ -3462,10 +3261,6 @@ function usePreflight(complete: boolean, form: SetupForm): SetupFindings | undef
   return checked?.key === key ? checked.findings : undefined;
 }
 
-// stopsRun tells whether the run would refuse these settings, on the last step, where errors are
-// listed. Warnings never stop it.
-// The faults of the hosts' chains against the Site CA show beside its field, one per line, without
-// the label they open with. Where every section shows at once, the list of errors leaves them out.
 const siteCAFault = "Site CA: ";
 
 const siteCAFaultsOf = (findings: SetupFindings | undefined): string | undefined => {
@@ -3474,7 +3269,6 @@ const siteCAFaultsOf = (findings: SetupFindings | undefined): string | undefined
   return faults.length > 0 ? faults.join("\n") : undefined;
 };
 
-// A node that is up but not answering through the cluster shows under its own row in Placement.
 const unreachableNode = /^Node (?<node>\S+) is online but not answering /u;
 
 const nodeFaultsOf = (stepped: boolean, findings: SetupFindings | undefined): Record<string, string> =>
@@ -3496,13 +3290,10 @@ const withoutSiteCAFaults = (findings: SetupFindings | undefined): SetupFindings
         errors: findings.errors.filter((e) => !e.startsWith(siteCAFault) && !unreachableNode.test(e)),
       };
 
-// firstSentence is a reason up to its first full stop, so the line beside Apply never ends mid-sentence.
 const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
 
-// nodeCure is a node fault without its first sentence, which the line beside Apply already says.
 const nodeCure = (text: string): string => text.slice(firstSentence(text).length).trim() || text;
 
-// The stepped setup keeps the Site CA's faults in the list, since its field sits on another step.
 const reviewFindings = (
   reviewing: boolean,
   stepped: boolean,
@@ -3514,9 +3305,6 @@ const reviewFindings = (
   return stepped ? findings : withoutSiteCAFaults(findings);
 };
 
-// The findings of the Placement step show beside its fields as soon as the check has them: a storage's
-// faults beside the field that chose it, for the content type that field needs, and the warning that
-// management VMs share nodes beside the nodes.
 const lacksContent = /lacks the (?<content>\S+) content type/u;
 
 function storageFaultsOf(findings: SetupFindings | undefined, name: string, content: string): string | undefined {
@@ -3535,14 +3323,11 @@ const sharedNodesOf = (findings: SetupFindings | undefined): string[] =>
 const stopsRun = (reviewing: boolean, findings: SetupFindings | undefined): boolean =>
   reviewing && (findings?.errors.length ?? 0) > 0;
 
-// rangeWarning matches the pre-flight warnings that belong beside the pod and service range fields.
 const rangeWarning = /^The (?:pod|service) range /u;
 
 const rangeWarningsOf = (findings: SetupFindings | undefined): string[] =>
   findings?.warnings.filter((w) => rangeWarning.test(w)) ?? [];
 
-// missingContent says which nodes lack a storage with the content type and how to add one, where the
-// wizard has none to offer. It is undefined while the storages are unread or any is offered.
 export function missingContent(
   storages: Storage[] | undefined,
   nodes: string[],
@@ -3555,8 +3340,6 @@ export function missingContent(
   return `No ${content} storage on ${unique(lacking.length > 0 ? lacking : nodes).join(", ")}. Add one under Datacenter, Storage, Edit, Content.`;
 }
 
-// PreflightFindings lists what Proxmox VE would refuse or what is likely a mistake, and the pod and
-// service ranges the cluster gets.
 export function PreflightFindings({
   findings,
   edit = false,
@@ -3614,10 +3397,8 @@ export function PreflightFindings({
   );
 }
 
-// Edit settings shows every field, so a problem it shows stops Apply and says so.
 const applyProblemOf = (stop: string | undefined, shownProblem: boolean): string | undefined => {
   if (stop !== undefined) {
-    // A parenthesis is the cause, which the node row shows.
     return firstSentence(stop).replace(/\s*\([^)]*\)/u, "") || "Fix the errors above to apply.";
   }
   return shownProblem ? "Fix what is marked above." : undefined;
@@ -3659,24 +3440,17 @@ const submitLabel = (manage: boolean, last: boolean): string => {
   return last ? "Create management cluster" : "Next";
 };
 
-// What the setup has read of Proxmox VE: storages are undefined until read, a node is missing from
-// the bridges and DNS servers until its own are. Fixed is what a running management cluster was made
-// with, whose network and disks stay as they are.
 interface Found {
   storages: Storage[] | undefined;
   bridgesByNode: Record<string, Bridge[]>;
   dnsByNode: Record<string, NodeDNS>;
   zoneByNode: Record<string, string>;
-  // The Proxmox VE host's own time servers, none where it uses only the public pools.
   timeServers: string[];
-  // The Proxmox VE host's proxy address, empty where it has none.
   hostProxy: string | undefined;
   fixed: ManagementSettings | undefined;
-  // The chosen nodes that do not answer. What they have cannot be read, so it cannot narrow the choices.
   unreachable: string[];
 }
 
-// Where the management cluster may go: the storages and bridges every chosen node has.
 interface Offers {
   vmDisks: string[];
   images: string[];
@@ -3684,15 +3458,6 @@ interface Offers {
   bridges: string[];
 }
 
-/**
- * withDefaults is the form as it is checked and sent. The management cluster's storages and bridge
- * must be on every node it runs on. Once the choices are known, a preset that is not among them
- * gives way, a default storage to the first that fits and a choice made for other nodes to none, so
- * nothing is sent that the page does not show. Where nothing is chosen yet, it starts from what the
- * first chosen node says of itself: the bridge it reaches its gateway through, that gateway, its DNS
- * servers, and the roomiest storage, which clusters are offered too. A field the user has emptied
- * stays empty.
- */
 function withDefaults(
   form: SetupForm,
   touched: ReadonlySet<string>,
@@ -3716,18 +3481,14 @@ function withDefaults(
     reached.every((n) => (found.bridgesByNode[n] ?? []).some((b) => bridgeRef(b) === ref)),
   );
   const bridgesKnown = reached.every((n) => found.bridgesByNode[n] !== undefined);
-  // A management cluster that exists keeps what it was set up with. A choice that no longer fits is
-  // marked, never swapped for another.
-  // Of several that fit equally none is chosen, and the select offers them.
   const fit = (value: string, choices: string[]): string => {
     if (!known || choices.includes(value) || (fixed !== undefined && value !== "")) {
       return value;
     }
     return choices.length === 1 ? (choices[0] ?? "") : "";
   };
-  // The preset, Proxmox VE's local storage, gives way to the one shared storage of ISO images, else
-  // to a storage of ISO images alone, until chosen. Several shared ones are left to the user. A VM
-  // that moves nodes needs its ISO on both.
+  // The preset, Proxmox VE's local storage, gives way to the one shared storage of ISO images,
+  // else to a storage of ISO images alone, until chosen.
   const startIso = (value: string): string => {
     if (fixed !== undefined || touched.has("bootstrapDatastore") || value !== "local") {
       return value;
@@ -3793,8 +3554,6 @@ function withDefaults(
   };
 }
 
-// networkFor is a family's nodes' network: the gateway's, at the prefix length of the bridge's network,
-// which a changed gateway moves, else the bridge's own.
 function networkFor(cidr: string | undefined, gateway: string, family: Family): string | undefined {
   const bits = parseCidr(cidr ?? "")?.bits;
   if (cidr === undefined) {
@@ -3803,7 +3562,6 @@ function networkFor(cidr: string | undefined, gateway: string, family: Family): 
   return (bits === undefined ? undefined : gatewayNetwork(gateway, bits, family)) ?? networkOf(cidr);
 }
 
-// networksOf are the nodes' networks of the bridge and gateways chosen, and the DNS servers outside them.
 function networksOf(
   onBridge: Bridge | undefined,
   gateways: { gateway: string; gateway6: string },
@@ -3820,8 +3578,6 @@ function networksOf(
   return { nodeNetworks, outside: dnsOutside(servers, nodeNetworks, bridgeNetworks) };
 }
 
-// dnsOutside names the DNS servers outside a family's nodes' network, where a changed gateway moved
-// the network from the bridge's. They stay in place, so it only warns.
 function dnsOutside(
   servers: string[],
   networks: Record<Family, string | undefined>,
@@ -3841,19 +3597,14 @@ function dnsOutside(
   });
 }
 
-// prefixOf is a network's prefix length, 0 where there is none.
 const prefixOf = (network: string | undefined): number => parseCidr(network ?? "")?.bits ?? 0;
 
-// untagged is the bridge's network for node addresses, which a VLAN's tagged network is not.
 function untagged(vlan: string, cidr: string | undefined): string | undefined {
   return filled(vlan) ? undefined : cidr;
 }
 
-// A first run offers the management cluster up to this many Proxmox VE nodes, so that it survives
-// the loss of one.
 const failoverNodes = highAvailability;
 
-// addressesFor is how many node addresses the management cluster takes for the nodes chosen.
 function addressesFor(nodes: number): number {
   if (nodes <= 1) {
     return nodes;
@@ -3861,7 +3612,6 @@ function addressesFor(nodes: number): number {
   return nodes <= highAvailability ? highAvailability : largestCluster;
 }
 
-// expandRange lists the addresses of a range such as 192.0.2.11-192.0.2.13, one per line.
 function expandRange(range: string | undefined): string {
   const [from, to = from] = (range ?? "").split("-");
   const first = parseAddress(from ?? "");
@@ -3875,11 +3625,9 @@ function expandRange(range: string | undefined): string {
   ).join("\n");
 }
 
-// nodeRows are the rows of a list of addresses, one per line, as many as there are nodes.
 const nodeRows = (text: string, count: number): string[] =>
   Array.from({ length: count }, (_, i) => text.split("\n")[i] ?? "");
 
-// resize holds a list of addresses to as many rows as there are nodes, empty where none is filled.
 function resize(text: string, count: number): string {
   const rows = nodeRows(text, count);
   return rows.some((r) => r.trim() !== "") ? rows.join("\n") : "";
@@ -3889,8 +3637,6 @@ const freeRun = (range: string | undefined): string[] => list(expandRange(range)
 
 type Suggested = "nodeAddresses" | "nodeAddresses6" | "apiAddress" | "timeZone" | "refreshTimeZone";
 
-// useSuggestedVMIDRange offers a first run a block of VM IDs that no guest holds, since empty means
-// no range, and clusters' VMs then take IDs among everyone else's. The block is an editable default.
 function useSuggestedVMIDRange(on: boolean, setForm: Dispatch<SetStateAction<SetupForm>>): void {
   useEffect(() => {
     let current = on;
@@ -3900,9 +3646,7 @@ function useSuggestedVMIDRange(on: boolean, setForm: Dispatch<SetStateAction<Set
         if (current && range !== undefined) {
           setForm((f) => (f.vmIDRange === "" ? { ...f, vmIDRange: range } : f));
         }
-      } catch {
-        // No range is offered, and the field stays empty.
-      }
+      } catch {}
     }
     if (on) {
       void ask();
@@ -3913,9 +3657,6 @@ function useSuggestedVMIDRange(on: boolean, setForm: Dispatch<SetStateAction<Set
   }, [on, setForm]);
 }
 
-// withFreeAddresses fills what was not typed from what Proxmox VE and the earlier answers offer: the
-// node addresses and the API address from those found free on the gateway's network, and the time
-// zone, the template refresh's too, from the first node's.
 function withFreeAddresses(o: {
   form: SetupForm;
   free: FreeAddresses | undefined;
@@ -3940,8 +3681,6 @@ function withFreeAddresses(o: {
   };
 }
 
-// chosenBridge is the bridge the management cluster uses. One that exists keeps its own, offered or
-// not. A first run keeps the one chosen while it is offered, else the node's uplink.
 function chosenBridge(
   chosen: string,
   uplinkBridge: Bridge | undefined,
@@ -3953,8 +3692,6 @@ function chosenBridge(
   return keepOffered(orElse(chosen, uplinkBridge ? bridgeRef(uplinkBridge) : ""), found.bridges, found.known);
 }
 
-// goneChoices marks what a management cluster that exists was set up with and the nodes no longer
-// offer, by field.
 function goneChoices(o: {
   form: SetupForm;
   offers: Offers;
@@ -3978,8 +3715,6 @@ function goneChoices(o: {
   return gone;
 }
 
-// withPrefix gives each node address typed without a prefix length the one of the network the bridge
-// has, as the create wizard does. Anything else stays as typed, for its own error.
 function withPrefix(addresses: string, cidr: string | undefined): string {
   const bits = cidr?.split("/")[1];
   if (bits === undefined) {
@@ -3990,12 +3725,9 @@ function withPrefix(addresses: string, cidr: string | undefined): string {
     .join("\n");
 }
 
-// ownFamilies are the servers of the families chosen, those a node lists of another left out.
 const ownFamilies = (servers: string[], families: FamilyChoice): string[] =>
   servers.filter((s) => familiesOf(families).includes(familyOf(s) ?? "IPv4"));
 
-// clusterChoices are the storages and bridges clusters may be offered, any node's, each with where
-// it is. One chosen before that is no longer found stays, said to be gone.
 function clusterChoices(
   form: SetupForm,
   found: Found,
@@ -4034,8 +3766,6 @@ function clusterChoices(
   return { clusterStorages, clusterBridges };
 }
 
-// setupFields lays out the setup's fields by step.
-// companyInUse tells whether the company network group holds a value or a problem, so it opens.
 function companyInUse(form: SetupForm, shown: FieldsProps["shown"], roots: MissingRoot[]): boolean {
   const values = [
     form.mirrors,
@@ -4080,7 +3810,6 @@ function setupFields({
   clusterStorages: Offered[];
   clusterBridges: Offered[];
   attempted: boolean;
-  /** The settings of a management cluster that exists, whose lists are edited on their own pages. */
   manage: boolean;
   advancedOpen: boolean;
   rangeWarnings: string[];
@@ -4400,18 +4129,13 @@ function setupFields({
   };
 }
 
-// hintUnlessWrong is a field's hint while it has no error, which then says what to do instead.
 const hintUnlessWrong = (hint: string, error: string | undefined): string | undefined =>
   error === undefined ? hint : undefined;
 
-// nodeAddressHint says how many node addresses to give, and in which network where the bridge's is
-// known.
 function nodeAddressHint(family: Family, network: string | undefined): string {
   return network === undefined ? `Like ${familyFields[family].example}` : `In ${network}`;
 }
 
-// NodeRows are the node addresses, a row for each node. Only the first row carries the field's id
-// and its error, so that the label and the focus on a problem reach it.
 function NodeRows({
   id,
   aria,
@@ -4449,8 +4173,6 @@ function NodeRows({
   );
 }
 
-// FamilyAddressFields are one family's node addresses and gateway. Their labels name the family
-// where both families show.
 function FamilyAddressFields({
   family,
   shownFamilies,

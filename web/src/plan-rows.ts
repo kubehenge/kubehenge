@@ -9,14 +9,12 @@ import type { Cluster, ClusterClass, Effect, MachineSize, PlannedChange, WorkerP
 import { siteZone } from "./ui";
 
 const controlPlaneTimeoutsLabel = "Control plane timeouts";
-// The pools are every pool on either side of a change, so that a pool keeps one label on both.
 type Pools = readonly { name: string }[];
 
 const poolTimeoutsLabel = (pool: string, pools: Pools): string => `Pool ${poolLabel(pool, pools)} timeouts`;
 
 const bothSides = (before: Cluster, after: Cluster): Pools => [...before.workerPools, ...after.workerPools];
 
-// The rows of the page a setting shows in. Most show in one.
 const settingLabels: Record<string, string[]> = {
   version: ["Kubernetes version"],
   controlPlaneReplicas: ["Control plane"],
@@ -63,10 +61,8 @@ const settingLabels: Record<string, string[]> = {
 
 const labelsOf = (setting: string): string[] => settingLabels[setting] ?? [setting];
 
-/** settingLabel is what the page calls a setting. */
 export const settingLabel = (setting: string): string => labelsOf(setting)[0] ?? setting;
 
-/** effects say what each effect does to the machines. */
 export const effects: Record<Effect, string> = {
   none: "Replaces no machine",
   scales: "Adds or removes machines",
@@ -75,10 +71,8 @@ export const effects: Record<Effect, string> = {
   all: "Replaces every machine one by one",
 };
 
-// The effects from the least to the most a cluster goes through.
 const weight: Effect[] = ["none", "scales", "workers", "control-plane", "all"];
 
-/** worstEffect is what a change does to the machines as a whole: the most any of its settings does. */
 export function worstEffect(changes: PlannedChange[]): Effect {
   const has = (e: Effect): boolean => changes.some((x) => x.effect === e);
   if (has("workers") && has("control-plane")) {
@@ -90,7 +84,6 @@ export function worstEffect(changes: PlannedChange[]): Effect {
   );
 }
 
-// A cluster with one pool has just its number of workers. Several are told apart by name.
 const workersText = (c: Cluster, pools: Pools): string =>
   c.workerPools.length === 1
     ? String(c.workerPools[0]?.replicas)
@@ -103,7 +96,6 @@ function autoscalingText(c: Cluster, pools: Pools): string {
   return scaled.length === 0 ? "Off" : scaled.join(", ");
 }
 
-// The timeouts of the control plane and of each pool, as they apply with the class's behind them.
 function timeoutRows(c: Cluster, cls: ClusterClass | undefined, pools: Pools): Setting[] {
   return [
     {
@@ -117,7 +109,6 @@ function timeoutRows(c: Cluster, cls: ClusterClass | undefined, pools: Pools): S
   ];
 }
 
-// settingRows are every setting of a cluster a change can set, as the page shows them.
 function settingRows(c: Cluster, cls: ClusterClass | undefined, pools: Pools): Setting[] {
   return [
     { label: "Kubernetes version", value: c.version },
@@ -135,22 +126,16 @@ function settingRows(c: Cluster, cls: ClusterClass | undefined, pools: Pools): S
 
 type Setting = Pick<OptionRow<string>, "label" | "value">;
 
-/** A row of the plan: a setting as it is and as it would be, and what that does to the machines. */
 export interface PlanRow {
   label: string;
   now: string;
   after: string;
-  /** What the change does to the machines in its own words, where the effect's sentence is too general. */
   machines?: string;
-  /** Unset on the rows that follow the first of a setting, which the first row's effect covers. */
   effect: Effect | undefined;
 }
 
 const valueOf = (rows: Setting[], label: string): string => rows.find((r) => r.label === label)?.value ?? "";
 
-// nodeRows are the node customisation's row as one row per item that differs, each with what it was
-// and becomes, since a line of counts would read the same on both sides. The row itself when no
-// item differs.
 function nodeRows(row: PlanRow, before: Cluster, after: Cluster): PlanRow[] {
   const diff = nodeCustomisationChanges(
     nodeCustomisationOf(before.variables["nodeCustomisation"]),
@@ -167,11 +152,9 @@ function nodeRows(row: PlanRow, before: Cluster, after: Cluster): PlanRow[] {
   }));
 }
 
-// The nodes a cluster has in each group: its control plane and each worker pool.
 const groups = (c: Cluster): Map<string, number> =>
   new Map([["", c.controlPlane.desired], ...c.workerPools.map((p) => [p.name, p.replicas] as const)]);
 
-/** scaleText says how many machines a change adds and removes, or nothing where it does neither. */
 export function scaleText(before: Cluster, after: Cluster): string | undefined {
   const [was, is] = [groups(before), groups(after)];
   const by = [...new Set([...was.keys(), ...is.keys()])].map((n) => (is.get(n) ?? 0) - (was.get(n) ?? 0));
@@ -180,7 +163,6 @@ export function scaleText(before: Cluster, after: Cluster): string | undefined {
   return scaledText(adds, removes);
 }
 
-/** scaledText is scaleText from the numbers of machines added and removed. */
 export function scaledText(adds: number, removes: number): string | undefined {
   if (adds > 0 && removes > 0) {
     return `Adds ${machinesText(adds)}, removes ${removes}`;
@@ -191,19 +173,16 @@ export function scaledText(adds: number, removes: number): string | undefined {
   return removes > 0 ? `Removes ${machinesText(removes)}` : undefined;
 }
 
-// A row that changes a number of nodes says how many machines that adds or removes.
 function counted(row: PlanRow, before: Cluster, after: Cluster): PlanRow {
   if (row.label !== "Control plane" && row.label !== "Workers") {
     return row;
   }
-  // The row speaks for its own nodes alone.
   const own = (c: Cluster): Cluster =>
     row.label === "Workers" ? { ...c, controlPlane: before.controlPlane } : { ...c, workerPools: before.workerPools };
   const machines = scaleText(own(before), own(after));
   return machines === undefined ? row : { ...row, machines };
 }
 
-/** planRows are the rows of a plan: one per row of the page whose value a change sets anew. */
 export function planRows(
   { before, after }: { before: Cluster; after: Cluster },
   changes: PlannedChange[],
@@ -233,7 +212,6 @@ const has = (c: Cluster, n: string): WorkerPool | undefined => c.workerPools.fin
 
 const machinesText = (n: number): string => `${n} machine${n === 1 ? "" : "s"}`;
 
-// A pool's own labels and taints, in words. A pool without its own takes the cluster's, which is no change of the pool.
 function nodesText(n: NodeSettings): string {
   return [
     ...(n.labels.length > 0 ? [`labels ${n.labels.map(labelText).join(" ")}`] : []),
@@ -241,7 +219,6 @@ function nodesText(n: NodeSettings): string {
   ].join(", ");
 }
 
-// What a pool the change adds is: its workers, the size of each and its labels and taints.
 function newPoolText(c: Cluster, p: WorkerPool): string {
   const size = poolSize(c, p);
   const nodes = nodesText(nodesOf(p.nodes));
@@ -258,7 +235,6 @@ const sizeParts = (m: MachineSize): Record<"cores" | "memory" | "disk", string> 
   disk: `${m.diskGiB} GiB disk`,
 });
 
-// What of a machine size differs, on each side, or nothing where the sizes are the same.
 function sizeChange(
   a: MachineSize | undefined,
   b: MachineSize | undefined,
@@ -276,7 +252,6 @@ function sizeChange(
       };
 }
 
-// The rows of a pool both sides have: its size and its labels and taints, where they differ.
 function changedPoolRows(
   { before, after }: { before: Cluster; after: Cluster },
   { n, all }: { n: string; all: Pools },
@@ -305,8 +280,6 @@ function changedPoolRows(
   ];
 }
 
-// The rows of a change of pools: a pool it adds or deletes is one row with the machines it adds or
-// removes, and the other rows are the settings of the pools it changes.
 function poolRows(
   { before, after }: { before: Cluster; after: Cluster },
   effect: Effect,
@@ -339,13 +312,11 @@ function poolRows(
   return rows.length > 0 ? rows : [{ label: labelsOf("pools")[0] ?? "", now: "", after: "", effect }];
 }
 
-// A pool's text on one side of a change. A pool the change adds has none yet, nor has one it deletes.
 const poolSide = (c: Cluster, name: string): string => {
   const p = c.workerPools.find((x) => x.name === name);
   return p === undefined ? "" : poolText(p);
 };
 
-// A value of comma-separated parts shows only the parts that differ, where the two share any.
 function named(label: string, now: string, after: string): string {
   if (now === "") {
     return `${label}: ${after}`;
@@ -369,10 +340,6 @@ function named(label: string, now: string, after: string): string {
 const poolLine = (label: string, now: string, after: string): string =>
   after === "" ? `${label}: deleted` : named(label, now, after);
 
-/**
- * changeLines name each staged change with the numbers it sets, such as "Workers: 4 to 60" or
- * "Control plane: 3 to 5", for the bar that holds them until they are applied.
- */
 export function changeLines(
   { before, after }: { before: Cluster; after: Cluster },
   changes: PlannedChange[],
@@ -384,7 +351,6 @@ export function changeLines(
     }
     const all = bothSides(before, after);
     const names = [...new Set(all.map((p) => p.name))];
-    // A pool resized or given labels keeps its workers, so only a pool the change adds or deletes has a line of workers.
     const sized = names
       .filter((n) => poolSide(before, n) !== poolSide(after, n))
       .filter((n) => change.setting !== "pools" || poolSide(before, n) === "" || poolSide(after, n) === "")
@@ -397,7 +363,6 @@ export function changeLines(
     if (change.setting === "workerPools") {
       return sized;
     }
-    // A pool the change adds or deletes is its line alone, without a row for each of its settings.
     const comesOrGoes = new Set(
       names
         .filter((n) => poolSide(before, n) === "" || poolSide(after, n) === "")
@@ -407,7 +372,6 @@ export function changeLines(
     if (change.setting !== "pools") {
       return rows.map((r) => named(r.label, r.now, r.after));
     }
-    // The pools row itself has no text, and the lines above name each pool.
     const settings = rows.filter(
       (r) => r.machines === undefined && !comesOrGoes.has(r.label) && (r.now !== "" || r.after !== ""),
     );
@@ -415,13 +379,8 @@ export function changeLines(
   });
 }
 
-/**
- * shownChanges are the changes a plan lists. The firewall's security groups are one row with the
- * firewall, so they are not listed again where both are staged.
- */
 export const shownChanges = (changes: PlannedChange[]): PlannedChange[] =>
   changes.some((c) => c.setting === "firewall") ? changes.filter((c) => c.setting !== "securityGroups") : changes;
 
-// The settings a request holds that its plan lists under the one row, so that one is removed with the other.
 export const settingsOfRow = (setting: string): string[] =>
   setting === "firewall" ? [setting, "securityGroups"] : [setting];

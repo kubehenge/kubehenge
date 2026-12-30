@@ -106,15 +106,9 @@ function SavedNote({ text }: { text: string | undefined }): JSX.Element | null {
   return text === undefined ? null : <output className="muted toast">{text}</output>;
 }
 
-// configSaved is the note on a saved config: the file holds admin rights.
 const configSaved = (kind: "kubeconfig" | "talosconfig"): string =>
   `${kind === "kubeconfig" ? "Kubeconfig" : "Talosconfig"} saved. It gives admin access.`;
 
-/**
- * useIntent starts what the address asks for once its cluster has loaded, and takes the ask out of
- * the address, so going back or reloading does not start it again. An action the user may not
- * start is dropped, and so is the cluster shown until the one the address names has loaded.
- */
 function useIntent(
   c: Cluster | undefined,
   named: { namespace: string; name: string },
@@ -135,22 +129,18 @@ function useIntent(
   }, [c, named.namespace, named.name, intent, start]);
 }
 
-// A cluster on its way somewhere is looked at more often than a settled one.
 const pollChanging = 5000;
 
 const httpNotFound = 404;
 
 const clusterCache = pollCache<Cluster>();
 
-// The health view is the largest, and fetched once the cluster's page has drawn, so the page does
-// not wait for it and it is there when its tab or a warning is clicked.
 const loadHealth = async (): Promise<unknown> => import("./Health");
 const HealthView = lazy(async () => {
   const m = await import("./Health");
   return { default: m.HealthView };
 });
 
-// headlampOf is the cluster's page in the shared Headlamp, when one runs and can reach the cluster.
 function headlampOf(port: number | undefined, c: Cluster): string | undefined {
   return port !== undefined && port > 0 && filled(c.headlamp) && c.available
     ? headlampURL(port, c.headlamp)
@@ -162,11 +152,9 @@ const poolName = (pool: string): string => pool.replace(/^\/pool\//u, "");
 interface TabBadge {
   shown: string;
   state: "error" | "warning";
-  /** What a screen reader says after the tab's name. */
   text: string;
 }
 
-// tabBadges marks the views that hold something to look at, so it shows from any of them.
 function tabBadges(c: Cluster, found: FleetHealth | undefined): Partial<Record<View, TabBadge>> {
   const badges: Partial<Record<View, TabBadge>> = {};
   if (found?.verdict === "unreachable") {
@@ -217,8 +205,6 @@ const severityState: Record<Severity, "error" | "warning" | "progress"> = {
   progress: "progress",
 };
 
-// AttentionStrip carries the worst thing the cluster's health found onto its other views, with the
-// way to the details, so nobody has to open Health to learn something is wrong. Health lists it all.
 function AttentionStrip({ cluster: c, view }: { cluster: Cluster; view: View }): JSX.Element | null {
   const fleet = useFleet();
   const found = fleet?.health?.get(fleetKey(c));
@@ -238,7 +224,6 @@ function AttentionStrip({ cluster: c, view }: { cluster: Cluster; view: View }):
       </section>
     );
   }
-  // The run's own line tells its progress.
   const faults = faultsOf(
     underWay === true
       ? { ...found, attention: found.attention.filter((a) => a.severity !== "progress" || a.section === "addons") }
@@ -263,8 +248,6 @@ function AttentionStrip({ cluster: c, view }: { cluster: Cluster; view: View }):
   );
 }
 
-// autoUpgradeText reads the controller's record of the last automatic upgrade, "from to to at
-// time", with the time in the reader's own terms.
 function autoUpgradeText(upgraded: string): string {
   const { from, to, at } = /^(?<from>\S+) to (?<to>\S+) at (?<at>\S+)$/u.exec(upgraded)?.groups ?? {};
   if (at === undefined || Number.isNaN(Date.parse(at))) {
@@ -273,8 +256,6 @@ function autoUpgradeText(upgraded: string): string {
   return `${from} to ${to}, ${dateTime(at)}`;
 }
 
-// buildText reads a template build's tag, build-YYYYMMDDhhmm in UTC, as a time in the reader's own
-// terms.
 export function buildText(build: string): string {
   const m = /^build-(?<y>\d{4})(?<mo>\d{2})(?<d>\d{2})(?<h>\d{2})(?<mi>\d{2})$/u.exec(build)?.groups;
   if (m === undefined) {
@@ -284,7 +265,6 @@ export function buildText(build: string): string {
   return `build ${dateTime(at)}`;
 }
 
-// nodeRefreshText reads the controller's record of the last node refresh, "from to to at time".
 function nodeRefreshText(refreshed: string): string {
   const { from, to, at } = /^(?<from>\S+) to (?<to>\S+) at (?<at>\S+)$/u.exec(refreshed)?.groups ?? {};
   if (from === undefined || to === undefined || at === undefined || Number.isNaN(Date.parse(at))) {
@@ -293,8 +273,6 @@ function nodeRefreshText(refreshed: string): string {
   return `${dateTime(at)}, from ${buildText(from)} to ${buildText(to)}`;
 }
 
-// NodeImageRows say which template builds a cluster's nodes are clones of, and when they move to a
-// newer one.
 function NodeImageRows({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const image = c.nodeImage;
   if (!image) {
@@ -337,7 +315,6 @@ function NodeImageRows({ cluster: c }: { cluster: Cluster }): JSX.Element | null
   );
 }
 
-// whyNot says why a cluster's actions are off, for the disabled buttons to say.
 function whyNot(c: Cluster, unread: boolean): string | undefined {
   if (unread) {
     return noConnection;
@@ -348,8 +325,6 @@ function whyNot(c: Cluster, unread: boolean): string | undefined {
   return c.allowed.change ? undefined : `Changes need VM.Allocate on pool ${poolName(c.pool)}`;
 }
 
-// pageNote is why the actions are off, beside them, naming what is in the way. A reason that holds one
-// button alone stands with that button. A cluster being deleted says so in its status.
 function pageNote(c: Cluster, unread: boolean): Block | undefined {
   if (c.deleting && !unread) {
     return undefined;
@@ -369,13 +344,11 @@ function pageNote(c: Cluster, unread: boolean): Block | undefined {
   return c.blocked?.[action];
 }
 
-// Namespace names the cluster's namespace only where the fleet has more than one.
 function Namespace({ name }: { name: string }): JSX.Element | null {
   const clusters = useFleet()?.clusters ?? [];
   return clusters.some((c) => c.namespace !== name) ? <span className="hint">{name}</span> : null;
 }
 
-// PageNote leaves out a reason that only names a run the page already shows.
 function PageNote({ cluster: c, unread }: { cluster: Cluster; unread: boolean }): JSX.Element | null {
   const note = pageNote(c, unread);
   const told = useListedRun(note?.link);
@@ -389,8 +362,6 @@ function PageNote({ cluster: c, unread }: { cluster: Cluster; unread: boolean })
   );
 }
 
-// The page opens on the cluster as last read, or as the fleet list has it, while it reads it again.
-// After a change the list reads it again too, so the rail does not lag behind the page.
 function useListed(namespace: string, name: string): { listed: Cluster | undefined; relist: () => void } {
   const fleet = useFleet();
   return {
@@ -441,7 +412,6 @@ export function ClusterDetail({
   useEffect(() => {
     void loadHealth();
   }, []);
-  // Fetched rather than linked, so that a refusal shows here instead of as a broken download.
   const download = async (save: () => Promise<void>, done?: string): Promise<boolean> => {
     setDownloadError(undefined);
     setSaved(undefined);
@@ -478,7 +448,6 @@ export function ClusterDetail({
       setDownloadError(errorMessage(err));
     }
   };
-  // Back up now and the etcd snapshot start where they are, and say so, so no view has to be open.
   const startFromPalette = async (asked: Cluster, intent: "backUp" | "etcdSnapshot"): Promise<void> => {
     try {
       await (intent === "backUp"
@@ -533,7 +502,6 @@ export function ClusterDetail({
   const can = c.allowed.change && !c.deleting && !unread;
   const marked: MarkedCluster = c;
   const why = whyNot(c, unread);
-  // The header's own view adds what the versions read says, so that Upgrade is off before it opens.
   const shown: Cluster = upgradeBlock === undefined ? c : { ...c, blocked: { ...c.blocked, upgrade: upgradeBlock } };
   const inHeadlamp = headlampOf(headlamp, c);
   const close = (): void => {
@@ -718,7 +686,6 @@ export function ClusterDetail({
           </div>
         </div>
 
-        {/* The bar is the page's last child, so that it holds the foot of the column and the page ends above it. */}
         <StagedBar cluster={c} />
         {action !== undefined && <ActionDialog action={action} cluster={c} onClose={close} />}
       </section>
@@ -726,8 +693,6 @@ export function ClusterDetail({
   );
 }
 
-// HeldUp is what holds a cluster up as the controller reports it on the Cluster, above every view:
-// the error it last met there, and machines that are stuck.
 function HeldUp({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   if (!filled(c.controllerError) && !filled(c.stalled)) {
     return null;
@@ -752,7 +717,6 @@ function HeldUp({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
 
 const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
 
-// Facts are what a cluster is, in a line under its name.
 function Facts({ cluster: c }: { cluster: Cluster }): JSX.Element {
   return (
     <p className="facts">
@@ -780,7 +744,6 @@ function ActionDialog({
   cluster: Cluster;
   onClose: () => void;
 }): JSX.Element {
-  // A dialog starts from what is staged, so that a second change builds on the first.
   const c = useStaging()?.staged?.plan.cluster ?? current;
   if (action === "scale") {
     return (
@@ -818,7 +781,6 @@ function ActionDialog({
   return <OptionDialog action={action} cluster={c} onClose={onClose} />;
 }
 
-// ExtraForm is the form of an on or off setting whose dialog lives with a view of its own.
 function ExtraForm({
   cluster: c,
   action,
@@ -835,14 +797,11 @@ function ExtraForm({
     return <EtcdSnapshotsDialog cluster={c} onClose={onClose} />;
   }
   if (action === "autoscaler") {
-    // The autoscaler's row has its own button and no form.
     return <span hidden />;
   }
   return <OptionDialog action={action} cluster={c} onClose={onClose} />;
 }
 
-// OptionsView is the Options view, with the rows of the settings whose dialogs live with views of
-// their own, and the autoscaler's, which lives with the Scale dialog's.
 function OptionsView({
   cluster: c,
   can,
@@ -852,7 +811,6 @@ function OptionsView({
   can: boolean;
   onEdit: (a: Action) => void;
 }): JSX.Element {
-  // Rows stay listed while the class's targets are not known, so a failed read hides none.
   const { targets, read: classesRead } = useClassTargets(c.class);
   const offered = targets === undefined || targets.length > 0;
   const staged = useStaging()?.staged?.plan.cluster;
@@ -878,7 +836,6 @@ function OptionsView({
 interface Check {
   label: string;
   view: View;
-  /** Absent for a figure, which is no state. */
   state?: "ok" | "warning" | "progress";
   value: string;
 }
@@ -888,7 +845,6 @@ function readyCheck(label: string, { ready, desired }: Cluster["workers"], machi
   return { label, view: "machines", state: ready < desired ? short : "ok", value: `${ready} of ${desired} ready` };
 }
 
-// certificateCheck is undefined while the fleet's health does not tell.
 function certificateCheck(health: FleetHealth | undefined): Check | undefined {
   if (health === undefined || health.verdict === "unreachable") {
     return undefined;
@@ -913,7 +869,6 @@ function backupCheck(read: ClusterBackups | undefined): Check | undefined {
     : { ...check, state: read.attention.length > 0 ? "warning" : "ok", value: `${age(read.lastBackup)} ago` };
 }
 
-// SummaryChecks leads the summary with how the cluster stands.
 function SummaryChecks({ cluster: c }: { cluster: Cluster }): JSX.Element {
   const health = useFleet()?.health?.get(fleetKey(c));
   const { enabled } = backupsOf(c.variables["backups"]);
@@ -954,7 +909,6 @@ function Summary({
   why: string | undefined;
   onChanged: () => void;
 }): JSX.Element {
-  // The header already says the status, distribution, versions, node counts and endpoint.
   return (
     <div className="box">
       <dl className="summary summary-columns">
@@ -1035,8 +989,6 @@ function Summary({
   );
 }
 
-// preferredTarget is the newest version the cluster may move to, by minor, patch and build, or the
-// one it runs without any.
 function preferredTarget(targets: string[], held: string[], running: string): string {
   const open = targets.filter((v) => !held.includes(v));
   const sorted = open.toSorted((a, b) => {
@@ -1046,8 +998,6 @@ function preferredTarget(targets: string[], held: string[], running: string): st
   return sorted[0] ?? running;
 }
 
-// offeredOf is what the versions read offers. A failed read leaves the version to be typed in, as
-// when the server has none to offer. Pending, nothing is offered yet.
 function offeredOf(read: { data: Versions | undefined; error: string | undefined }): Versions | undefined {
   if (read.data !== undefined || read.error === undefined) {
     return read.data;
@@ -1055,7 +1005,6 @@ function offeredOf(read: { data: Versions | undefined; error: string | undefined
   return { versions: [] };
 }
 
-// useNoUpgrade is noUpgrade with the versions read for it.
 function useNoUpgrade(c: Cluster | undefined): Block | undefined {
   const asked = c === undefined ? undefined : versionsAsked(c);
   const read = usePoll(
@@ -1063,7 +1012,6 @@ function useNoUpgrade(c: Cluster | undefined): Block | undefined {
     pollIdle,
   );
   const { reload } = read;
-  // A page that opens before the cluster is read reads the versions once it is.
   const key = asked === undefined ? undefined : `${asked.distribution}/${asked.os ?? ""}`;
   useEffect(() => {
     if (key !== undefined) {
@@ -1073,7 +1021,6 @@ function useNoUpgrade(c: Cluster | undefined): Block | undefined {
   return c === undefined || read.error !== undefined ? undefined : noUpgrade(c, read.data);
 }
 
-// versionState names the version the plan holds: planned apart from the one running, else as it goes.
 function versionState(c: Cluster, planned: boolean): string {
   if (planned) {
     return "planned";
@@ -1087,14 +1034,11 @@ function UpgradeDialog({
   onClose,
 }: {
   cluster: Cluster;
-  /** The cluster as it runs, where `cluster` is as the plan has it. */
   live: Cluster;
   onClose: () => void;
 }): JSX.Element {
-  // Until one is chosen, the newest the cluster may move to.
   const [chosen, setChosen] = useState<string>();
   const { busy, error, send } = useChange(c, onClose);
-  // A kubeadm cluster moves only to versions with a template on its node OS.
   const kubeadmOS = c.distribution === "kubeadm" && c.nodeOS ? nodeOSKey(c.nodeOS) : undefined;
   const versionsRead = usePoll(async () => api.versions(c.distribution, kubeadmOS), pollIdle);
   const offered = offeredOf(versionsRead);
@@ -1106,7 +1050,6 @@ function UpgradeDialog({
   const read = usePlan(c, version);
   const going = rollingOut(c);
   const changing = version !== c.version && !going;
-  // The plan may already hold a version the cluster does not run yet.
   const planned = live.version !== c.version;
   const checks = useChecks({ before: c, version, read, change: true, on: changing });
   return (
@@ -1175,8 +1118,6 @@ function UpgradeDialog({
   );
 }
 
-// ResumeButton has Cluster API reconcile a paused cluster again at once: it changes nothing a plan
-// could review, and what a paused cluster waits for, such as expiring certificates, should not wait.
 function ResumeButton({
   cluster: c,
   can,
@@ -1220,10 +1161,6 @@ function ResumeButton({
   );
 }
 
-// One rule for what acts at once: what disrupts asks first, what restores or only holds back
-// new work does not. Pausing stops upgrades and repairs, so it asks. Resuming, and cordoning a node
-// (running pods stay), act at once.
-// PauseDialog asks before pausing, which acts at once and is not staged.
 function PauseDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -1262,7 +1199,6 @@ function PauseDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =>
   );
 }
 
-// NoTarget says why the upgrade dialog has no version to offer.
 function NoTarget({
   c,
   error,
@@ -1301,8 +1237,6 @@ function NoTarget({
   );
 }
 
-// TalosNote says what the Talos release in the way holds back: versions it does not run, or the
-// whole upgrade while Talos itself upgrades.
 function TalosNote({
   running,
   held,
@@ -1329,7 +1263,6 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
   const [dropSnapshots, setDropSnapshots] = useState(false);
   const etcd = etcdSnapshotsOf(c.variables["etcdSnapshots"]);
   const onVolume = etcd.enabled && etcd.target === undefined;
-  // A new cluster of the same name and target restores what stays behind.
   const kept = [
     ...(backupsOf(c.variables["backups"]).enabled ? ["Backups"] : []),
     ...(etcd.enabled && !onVolume ? ["etcd snapshots"] : []),

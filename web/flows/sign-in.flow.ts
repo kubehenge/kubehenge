@@ -1,10 +1,7 @@
 import { expect, sent, test, written } from "./fixture.ts";
 
-// The demo takes any password, so a wrong password's message has no flow to show here: the Go test
-// TestDemoSignsInAgainAfterSignOut holds that, and the interface's own tests hold the message.
 test("signs out and in again", async ({ page }) => {
   await page.goto("/");
-  // The sidebar has a heading of the same name, so it is the page's own that is looked for.
   const list = page.locator("#content").getByRole("heading", { name: "Clusters", exact: true });
   await expect(list).toBeVisible();
 

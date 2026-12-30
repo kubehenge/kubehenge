@@ -90,7 +90,6 @@ describe("registering with Rancher in the create wizard", () => {
     const form = { ...newForm(), rancherExists: false, rancherRegister: true };
     expect(request(form, cls).variables).not.toHaveProperty("rancher");
     expect(Object.fromEntries(summary(form, cls))["Rancher"]).toBe("Registers once a cluster installs Rancher");
-    // The user may not see the cluster that runs Rancher.
     const out = { ...form, rancherRegister: false };
     expect(request(out, cls).variables["rancher"]).toStrictEqual({ register: false });
     expect(Object.fromEntries(summary(out, cls))["Rancher"]).toBe("Not registered");
@@ -111,7 +110,6 @@ describe("registering with Rancher in the create wizard", () => {
     ],
   };
 
-  // The wizard up to its add-ons step, with clusters the user sees.
   async function toAddOns(clusters: object[]): Promise<{ calls: ReturnType<typeof fakeServer>; user: User }> {
     window.history.replaceState(null, "", "/clusters/new");
     const calls = fakeServer({
@@ -191,7 +189,6 @@ describe("registering with Rancher in the create wizard", () => {
 
 type User = ReturnType<typeof userEvent.setup>;
 
-// From the add-ons step, through Confirm, to the create: what Confirm says, and the variables sent.
 async function create(
   calls: ReturnType<typeof fakeServer>,
   user: User,

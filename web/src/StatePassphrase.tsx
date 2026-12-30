@@ -15,9 +15,6 @@ import {
   passphraseShort,
 } from "./ui";
 
-// RequirePassphrase shows whether a state passphrase is set and the one action that changes it. The
-// passphrase opens the management cluster's state: it is asked for before the admin kubeconfig
-// is given out or an etcd snapshot is restored. The change is made in place.
 export function RequirePassphrase({
   status,
   running = false,
@@ -59,7 +56,6 @@ export function RequirePassphrase({
   );
 }
 
-// SwitchForm asks for the passphrase in force, when there is one, and a new one to require.
 function SwitchForm({
   on,
   current,
@@ -76,7 +72,6 @@ function SwitchForm({
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  // Nothing is marked until the form is sent, then the first thing wrong is said.
   let problem: string | undefined;
   if (passphraseMissing(current, passphrase)) {
     problem = "Enter the state passphrase.";

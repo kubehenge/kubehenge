@@ -80,7 +80,6 @@ describe("certificates", () => {
       "Let's Encrypt by DNS-01 through Amazon Route 53, for apps.example.com and *.apps.example.com",
     );
 
-    // HTTP-01 takes neither a domain nor a DNS provider, the CA no ACME account.
     expect(certificatesVariable({ ...f, issuer: "acme-http01", staging: true })).toStrictEqual({
       enabled: true,
       issuer: "acme-http01",
@@ -92,7 +91,6 @@ describe("certificates", () => {
       domain: "apps.example.com",
     });
     expect(certificatesVariable({ ...f, enabled: false })).toBeUndefined();
-    // Another ACME server stands in for Let's Encrypt staging.
     expect(
       certificatesVariable({ ...f, issuer: "acme-http01", staging: true, server: "https://acme.example/dir" }),
     ).toMatchObject({ acme: { server: "https://acme.example/dir" } });
@@ -200,7 +198,6 @@ describe("certificates", () => {
     expect(shared).toBeDisabled();
     expect(shared).toHaveAccessibleDescription("Needs Sys.Modify on the cluster's pool You don't hold it");
     await user.selectOptions(screen.getByLabelText("DNS provider"), "akamai");
-    // Akamai takes a Secret of the cluster's only.
     expect(screen.queryByRole("radio", { name: /For this cluster/u })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Secret name")).toHaveAccessibleDescription(
       "In cert-manager, with keys clientToken, clientSecret and accessToken",
@@ -386,7 +383,6 @@ describe("certificates of an ACME server with a binding, and of an issuer you ru
     await user.type(certificates.getByLabelText("ACME server"), "https://ca.example/acme/directory");
     await user.type(certificates.getByLabelText("Key ID"), "kid-1");
     await user.type(certificates.getByLabelText("HMAC key"), "hmac-secret");
-    // Policies, Confirm.
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("ACME HMAC key")).toBeInTheDocument();
@@ -420,12 +416,10 @@ const createWithToken = async (): Promise<void> => {
 
   const certificates = within(screen.getByRole("group", { name: "Certificates" }));
   await user.click(certificates.getByRole("checkbox", { name: "Issue certificates" }));
-  // Next on an incomplete choice stays and says what is missing.
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(certificates.getByLabelText("Domain")).toHaveAccessibleDescription(/^Enter a domain name/u);
   await user.type(certificates.getByLabelText("Domain"), "apps.example.com");
   await user.type(certificates.getByLabelText("API token"), "zone-token");
-  // Policies, Confirm.
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByText("Stored once created")).toBeInTheDocument();
@@ -446,7 +440,6 @@ describe("certificates of a new cluster", () => {
     expect(calls.find((c) => c.key === "POST /api/clusters")?.body).toMatchObject({
       variables: { certificates: { enabled: true, domain: "apps.example.com", dns01: { provider: "cloudflare" } } },
     });
-    // The token goes only to its own store, never into the cluster or its check.
     for (const key of ["POST /api/clusters?dryRun=All", "POST /api/clusters"]) {
       expect(JSON.stringify(calls.find((c) => c.key === key)?.body)).not.toContain("zone-token");
     }

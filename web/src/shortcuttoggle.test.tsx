@@ -42,7 +42,6 @@ describe("the keyboard shortcuts setting", () => {
     await screen.findByText("No clusters yet");
     await user.click(toggle);
     expect(localStorage.getItem("kubehenge-shortcuts")).toBe("off");
-    // Focus leaves the checkbox, since keys typed in a field are ignored anyway.
     toggle.blur();
     await user.keyboard("?");
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();

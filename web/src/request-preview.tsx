@@ -9,7 +9,6 @@ import type { ClusterRef } from "./types";
 import { BreakableText, filled, Status } from "./ui";
 
 const findings = "unaccepted-findings";
-// Values longer than this, or of several lines, or hidden, stay in sight.
 const short = 40;
 
 function Things({
@@ -41,7 +40,6 @@ function Things({
   );
 }
 
-// Nothing stood before a creation, so its values stand alone.
 function said(change: { name: string; old?: string; new?: string }, creating: boolean): string {
   const old = valueWord(change.name, change.old ?? "");
   const next = valueWord(change.name, change.new ?? "");
@@ -54,7 +52,6 @@ function said(change: { name: string; old?: string; new?: string }, creating: bo
   return filled(next) ? `Set to ${next}` : `${old} removed`;
 }
 
-// The rows a creation names differently from what the assistant wrote.
 const rows: Record<string, string> = {
   controlPlaneReplicas: "control planes",
   pods: "pod range",
@@ -62,14 +59,12 @@ const rows: Record<string, string> = {
   workerReplicas: "workers",
 };
 
-// Whether the row for this field lists its value.
 function listed(input: Input, changes: NonNullable<Preview["changes"]>): boolean {
   const bare = input.field.replace(/^variables\.(?:network\.)?/u, "").replace(/\[\d+\]$/u, "");
   const row = rows[bare] ?? bare;
   return changes.some((c) => c.name === row && (c.new ?? "").split(", ").includes(input.value));
 }
 
-// A value the changes already show is left out, matched one to one so that nothing runs unseen.
 function unshown(input: Input[], preview: Preview): Input[] {
   const changes = preview.changes ?? [];
   return input.filter((i) => {
@@ -91,7 +86,6 @@ function unshown(input: Input[], preview: Preview): Input[] {
   });
 }
 
-/** RequestInput is every value the assistant wrote that the changes do not show, each whole. */
 export function RequestInput({
   input,
   preview,
@@ -138,14 +132,12 @@ const noteLine = (w: { code: string; text: string }): JSX.Element => (
   </p>
 );
 
-// What is touched that neither the loss nor the heading names.
 function affectedBy(q: AssistantRequest): Thing[] {
   const gone = new Set((q.preview.lost ?? []).map((t) => `${t.kind} ${t.name}`));
   const named = new Set([...(q.clusters ?? []).map((c) => `Cluster ${c}`), "Setting management cluster"]);
   return (q.preview.touched ?? []).filter((t) => !gone.has(`${t.kind} ${t.name}`) && !named.has(`${t.kind} ${t.name}`));
 }
 
-/** previews tells whether the preview or what else was sent has anything to show. */
 export function previews(q: AssistantRequest): boolean {
   const { lost, warnings, changes, kept } = q.preview;
   return (
@@ -154,7 +146,6 @@ export function previews(q: AssistantRequest): boolean {
   );
 }
 
-/** RequestPreview is what a request would do: what is lost first, then what changes and warnings. */
 export function RequestPreview({ q, clusters }: { q: AssistantRequest; clusters: ClusterRef[] }): JSX.Element {
   const { preview } = q;
   const lost = preview.lost ?? [];
@@ -167,7 +158,6 @@ export function RequestPreview({ q, clusters }: { q: AssistantRequest; clusters:
   const notes = warnings.filter((w) => w.stops !== true);
   const changeWord = q.action === "change_credential" ? credentialWord : fieldWord;
   const to = q.action === "upgrade_cluster" ? preview.changes?.find((c) => c.name === "version")?.new : undefined;
-  // Only the missing backup is part of the loss.
   const withLoss = lost.length > 0 ? notes.filter((w) => w.code === "no-backup") : [];
   const lines = notes.filter((w) => !withLoss.includes(w)).map((w) => noteLine(w));
   return (
@@ -212,7 +202,6 @@ export function RequestPreview({ q, clusters }: { q: AssistantRequest; clusters:
   );
 }
 
-/** ClusterLinks leads to the pages of the clusters, which show what runs on them. */
 export function ClusterLinks({ refs }: { refs: string[] }): JSX.Element {
   const known = useFleet()?.clusters ?? [];
   return (

@@ -6,7 +6,6 @@ import { Field, filled, revealed, sentence } from "./ui";
 
 export const maxTargets = 16;
 
-// The chart's schema's patterns for a target.
 const targetName = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/u;
 const targetBucket = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/u;
 const targetRegion = /^[a-z0-9-]{1,64}$/u;
@@ -43,7 +42,6 @@ function endpointProblem(endpoint: string, allowHTTP: boolean): string | undefin
     : undefined;
 }
 
-/** fieldProblemsOf finds, field by field, what Kubehenge would refuse in each target. */
 function fieldProblemsOf(targets: BackupTarget[]): TargetFieldProblems[] {
   const seen = new Set<string>();
   return targets.map((t) => {
@@ -74,7 +72,6 @@ function fieldProblemsOf(targets: BackupTarget[]): TargetFieldProblems[] {
   });
 }
 
-/** targetProblems lists what Kubehenge would refuse in a list of targets. */
 export function targetProblems(targets: BackupTarget[]): string[] {
   const p: string[] = targets.length > maxTargets ? [`At most ${maxTargets} backup targets.`] : [];
   fieldProblemsOf(targets).forEach((found, i) => {
@@ -87,7 +84,6 @@ export function targetProblems(targets: BackupTarget[]): string[] {
   return p;
 }
 
-/** cleanTargets drops empty optional fields, so they take the module's defaults. */
 export function cleanTargets(targets: BackupTarget[]): BackupTarget[] {
   return targets.map((t) => {
     const out: BackupTarget = { name: t.name.trim(), bucket: t.bucket.trim() };
@@ -113,7 +109,6 @@ export function cleanTargets(targets: BackupTarget[]): BackupTarget[] {
   });
 }
 
-/** targetSummary names a target and where it keeps the backups. */
 export function targetSummary(t: BackupTarget): string {
   let where = "AWS S3";
   if (filled(t.endpoint)) {
@@ -124,15 +119,12 @@ export function targetSummary(t: BackupTarget): string {
 
 const blank = (): BackupTarget => ({ name: "", bucket: "" });
 
-/** The stored keys of the targets and the changes to them that are not saved yet. */
 export interface TargetKeys {
   state: Record<string, TargetKeyState>;
   pending: TargetKeyChanges;
-  /** change takes a key typed or removed on a target, with the list as it then is. */
   change: (name: string, values: TargetKeyChanges[string], targets: BackupTarget[]) => void;
 }
 
-// The key typed into the form: null removes the stored one, undefined leaves it.
 type KeyDraft = TargetKeyChanges[string] | undefined;
 
 const halfTyped = (k: KeyDraft): boolean =>
@@ -267,12 +259,6 @@ function TargetList({
   );
 }
 
-/**
- * BackupTargets edits the list of S3 stores clusters back up to. It starts from initial. The list
- * holds complete targets only: a new one is typed into a draft that joins the list once nothing in
- * it would be refused, so an empty or half-typed target never reaches the settings. A field of the
- * draft shows its problem once it was edited, or every field once the user tried to go on.
- */
 export function BackupTargets({
   initial,
   showAll = false,
@@ -284,9 +270,7 @@ export function BackupTargets({
   initial: BackupTarget[];
   showAll?: boolean;
   usedBy?: Record<string, string[]> | undefined;
-  /** The targets' keys, where they can be set. */
   keys?: TargetKeys | undefined;
-  /** onForm says whether the form is open, during which the list is not ready to be saved. */
   onForm?: (open: boolean) => void;
   onChange: (v: BackupTarget[]) => void;
 }): JSX.Element {
@@ -328,7 +312,6 @@ export function BackupTargets({
       close();
     }
   };
-  // Enter in a field adds the target, not the whole setup's next step.
   const enter = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();

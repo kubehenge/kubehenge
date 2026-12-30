@@ -3,14 +3,11 @@ import { approved, toDecide, type AssistantRequest, type RequestState, type Thin
 import type { ClusterRef } from "./types";
 import { age, filled } from "./ui";
 
-/** clusterWord is a cluster's name, with its namespace only when another cluster has the same name. */
 export function clusterWord(ref: string, known: { namespace: string; name: string }[]): string {
   const name = ref.slice(ref.indexOf("/") + 1);
   return known.filter((c) => c.name === name).length > 1 ? ref : name;
 }
 
-// Each action's button and title. A title's {marks} are filled from the request, and an action or
-// a mark that is not here reads as the action's own title with "Approve".
 const actions: Record<string, [string, string?]> = {
   abandon_deletion: ["Abandon deletion", "Abandon the deletion of {cluster}"],
   add_appliance_backup: ["Back up appliance"],
@@ -56,7 +53,6 @@ const actions: Record<string, [string, string?]> = {
 const changed = (q: AssistantRequest, name: string): string | undefined =>
   q.preview.changes?.find((c) => c.name === name)?.new;
 
-// The words of an action that its preview's one change narrows, by the change's name.
 const narrowed: Partial<Record<string, [string, string]>> = {
   "change_certificate address": ["Change address", "Change the appliance's address"],
   "change_management_cluster managed by": ["Take over", "Take over the management cluster"],
@@ -75,7 +71,6 @@ interface Reverse {
 
 const backwards: Partial<Record<string, Reverse[]>> = reverses;
 
-/** reverseOf is the way back a request takes, such as lifting a silence. */
 export const reverseOf = (q: AssistantRequest): Reverse | undefined =>
   backwards[q.action ?? ""]?.find(
     (r) =>
@@ -97,7 +92,6 @@ function wordsOf(q: AssistantRequest): [string, string?] {
 
 export const buttonWord = (q: AssistantRequest): string => wordsOf(q)[0];
 
-/** delayedWords are a delayed request's run button, its cancel button and what its countdown says. */
 export const delayedWords = (q: AssistantRequest): [string, string, string] =>
   q.action === "delete_cluster"
     ? ["Delete now", "Cancel deletion", "Will be deleted in"]
@@ -119,14 +113,11 @@ export function headline(q: AssistantRequest, clusters: ClusterRef[]): string {
   return names === "" ? q.title : `${q.title} on ${names}`;
 }
 
-/** destroys tells whether the change loses something, as the server's preview says. */
 export const destroys = (q: AssistantRequest): boolean => (q.preview.lost?.length ?? 0) > 0;
 
-/** upgradeRisk tells whether an upgrade's checks found something that may fail. */
 export const upgradeRisk = (q: AssistantRequest): boolean =>
   q.preview.warnings?.some((w) => w.code === "unaccepted-findings" && w.stops === true) ?? false;
 
-/** asker says who asks while the request is open, and for whom it was once it is not. */
 export const asker = (q: AssistantRequest): string =>
   ` ${toDecide(q) && q.state !== "delayed" ? "asks for" : "for"} ${q.person}, ${age(q.created)} ago`;
 
@@ -143,7 +134,6 @@ export const states: Record<RequestState, { state: "warning" | "progress" | "ok"
   unknown: { state: "warning", text: "Unknown" },
 };
 
-// The changes the cluster goes on with after the call that started them returns.
 const goingOn = new Set([
   "add_nodes",
   "back_up_cluster",
@@ -165,13 +155,11 @@ const goingOn = new Set([
   "upgrade_cluster",
 ]);
 
-/** started tells whether a finished request only started what the cluster is still doing. */
 export const started = (q: AssistantRequest): boolean =>
   q.state === "done" &&
   reverseOf(q) === undefined &&
   (goingOn.has(q.action ?? "") || (q.preview.effect ?? "none") !== "none");
 
-/** standingOf is where a request stands, in a word. */
 export function standingOf(q: AssistantRequest): (typeof states)[RequestState] {
   if (approved(q)) {
     return { state: "progress", text: "Approved" };
@@ -195,9 +183,7 @@ const fields: Record<string, string> = {
   version: "Kubernetes version",
 };
 
-/** fieldWord turns a setting's name in the code, such as backups.schedule, into words. */
 export function fieldWord(name: string): string {
-  // The server writes some names as words, which may hold a version.
   if (name.includes(" ")) {
     return name.charAt(0).toUpperCase() + name.slice(1);
   }
@@ -221,7 +207,6 @@ export function fieldWord(name: string): string {
 
 const perGiB = 1024;
 
-/** valueWord gives a size its unit, which the setting's name in the code carries. */
 export function valueWord(name: string, value: string): string {
   if (name === "certificate" && value === "appliance-ca") {
     return "appliance CA";
@@ -234,7 +219,6 @@ export function valueWord(name: string, value: string): string {
   return unit === "MiB" && size % perGiB === 0 ? `${size / perGiB} GiB` : `${value} ${unit}`;
 }
 
-/** refsWord says cluster legacy where the server's text says clusters/legacy. */
 export function refsWord(text: string): string {
   const said = text.replaceAll(/\bclusters\/(?=[a-z0-9])/gu, "cluster ");
   return said.charAt(0).toUpperCase() + said.slice(1);
@@ -267,7 +251,6 @@ const credentials: Partial<Record<string, string>> = {
   "remote-write": "Remote write password",
 };
 
-/** credentialWord is a credential's purpose in words. A log output's is named by its cluster. */
 export const credentialWord = (purpose: string): string =>
   credentials[purpose] ?? (purpose.startsWith("log-") ? `Log output ${purpose.slice("log-".length)}` : purpose);
 
@@ -312,7 +295,6 @@ const secrets: Record<string, SecretWords> = {
   "remote-write.secret": { label: "Remote write password" },
 };
 
-// A DNS provider names its own variables, and a log output's login is named by the cluster.
 function otherSecret(name: string): SecretWords {
   const output = /^log-(?<output>.+)\.(?<key>username|password|token)$/u.exec(name)?.groups;
   if (output !== undefined) {
@@ -326,7 +308,6 @@ export const secretWords = (name: string): SecretWords => secrets[name] ?? other
 
 const keys = ["backup.accessKeyID", "backup.secretAccessKey"];
 
-/** mayStayEmpty says whether the server takes the request without this secret. A new cluster's backups may wait for their key. */
 export function mayStayEmpty(action: string | undefined, name: string, values: Record<string, string>): boolean {
   const keyLater = action === "create_cluster" && keys.every((k) => (values[k] ?? "") === "");
   return name === "proxy.password" || name === "notify-email.unencrypted" || (keyLater && keys.includes(name));
@@ -340,7 +321,6 @@ export interface Group {
   names: string[];
 }
 
-/** grouped says one thing by its name, and several of a kind by their number and then their names. */
 export function grouped(things: Thing[], clusters: { namespace: string; name: string }[]): Group[] {
   const kinds = new Map<string, string[]>();
   for (const { kind, name } of things) {

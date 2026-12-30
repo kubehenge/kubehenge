@@ -8,7 +8,6 @@ import { clearPollCaches } from "./poll-cache";
 import { pollCache, pollIdle, usePoll, type Kept } from "./ui";
 
 const cache = pollCache<string>();
-// A race of nothing never settles: a read that is still out.
 const unanswered = (): Promise<string> => Promise.race<string>([]);
 const answered = (): Promise<string> => Promise.resolve("Read before");
 

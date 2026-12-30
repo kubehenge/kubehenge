@@ -12,7 +12,6 @@ const goneConditions = new Map([
 
 const httpEarlierCluster = 412;
 
-/** lostSecrets are the Secrets a cluster's conditions say are gone or unreadable. */
 export function lostSecrets(conditions: Condition[]): { name: string; what: string; unreadable: boolean }[] {
   return conditions
     .filter((c) => goneConditions.has(c.type) && c.status === "True")
@@ -32,7 +31,6 @@ function restoredNote({ restored, skipped }: { restored: string[]; skipped: stri
   return skipped.length === 0 ? "No Secret was missing" : "No Secret restored";
 }
 
-// notRestored says why a Secret the server skipped was not restored, and what to do about it.
 function notRestored(entry: string): string {
   const found = /^Secret (?:[^/ ]+\/)?(?<name>\S+) \((?<why>.*)\)$/su.exec(entry)?.groups;
   const name = found?.["name"];
@@ -49,7 +47,6 @@ function notRestored(entry: string): string {
   return `${name}: ${why}`;
 }
 
-// otherCluster words the refusal of a file that is another cluster's spec.
 function otherCluster(message: string, cluster: ClusterRef): string {
   const of = /^the file is the spec of cluster (?<ns>[^/ ]+)\/(?<name>[^, ]+), not of /u.exec(message)?.groups;
   if (of === undefined) {
@@ -70,7 +67,6 @@ function madeOn(spec: string): string {
   return `, made ${day}`;
 }
 
-// holds tells whether a spec has sealed values for each of the Secrets named.
 function holds(spec: string, names: string[]): boolean {
   const docs = spec.split(/^---$/mu).filter((d) => /^kind: Secret$/mu.test(d));
   return (
@@ -79,7 +75,6 @@ function holds(spec: string, names: string[]): boolean {
   );
 }
 
-/** RestoreSecrets says which Secrets a cluster lost, and puts back from its spec those that are gone. */
 export function RestoreSecrets({
   cluster,
   conditions,
@@ -129,8 +124,6 @@ export function RestoreDialog({
   const [earlier, setEarlier] = useState("");
   const keyPicker = useRef<HTMLInputElement>(null);
   const [identity, setIdentity] = useState("");
-  // The spec the appliance keeps of this cluster, offered when it can bring back all that is lost.
-  // An unreadable Secret is still there, so that spec holds the damaged copy.
   const lost = lostSecrets(cluster.conditions ?? []);
   const kept = useOnce(async () => {
     if (lost.length === 0 || lost.some((s) => s.unreadable)) {
@@ -199,7 +192,6 @@ export function RestoreDialog({
                   id={id}
                   ref={picker}
                   className="visually-hidden"
-                  // The button opens the picker, so the input is no stop of its own.
                   tabIndex={-1}
                   type="file"
                   accept=".yaml,.yml"

@@ -16,7 +16,6 @@ describe("labels and taints editor", () => {
   it("keeps the rows in a container the layout follows, with every field named for the stacked layout", () => {
     const { container } = render(<NodeSettingsFields value={value} onChange={vi.fn<(v: NodeSettings) => void>()} />);
 
-    // The stacked layout answers the width of this container, which the style sheet names.
     const containers = container.querySelectorAll(".node-rows");
     expect(containers).toHaveLength(2);
     for (const rows of containers) {
@@ -26,7 +25,6 @@ describe("labels and taints editor", () => {
     const label = within(screen.getByRole("group", { name: "Label 2" }));
     expect(label.getByRole("textbox", { name: "Key" })).toHaveValue("zone");
     expect(label.getByRole("button", { name: "Remove label 2" })).toBeInTheDocument();
-    // Each field carries its name as visible text for where the heading line is hidden.
     expect(
       [...screen.getByRole("group", { name: "Label 2" }).querySelectorAll(".node-field-name")].map(
         (n) => n.textContent,

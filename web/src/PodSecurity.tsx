@@ -4,11 +4,9 @@ import type { ClusterClass } from "./types";
 import { Field, useClasses } from "./ui";
 import { oneOf, record, text } from "./values";
 
-/** The Pod Security Standard levels Pod Security Admission enforces. Privileged is the classes' default. */
 export const admissionLevels = ["privileged", "baseline", "restricted"] as const;
 export type AdmissionLevel = (typeof admissionLevels)[number];
 
-/** The levels Kyverno's policies enforce. Off leaves Kyverno out of the cluster. */
 export const kyvernoLevels = ["off", "baseline", "restricted"] as const;
 export type KyvernoLevel = (typeof kyvernoLevels)[number];
 
@@ -24,7 +22,6 @@ const levelNames: Record<AdmissionLevel | KyvernoLevel, string> = {
   restricted: "Restricted",
 };
 
-/** admissionDefault is the level a class gives a cluster that names none. */
 export function admissionDefault(c: ClusterClass | undefined): AdmissionLevel {
   const d = text(c?.variables.find((v) => v.name === "podSecurity")?.schema?.properties?.["admission"]?.default);
   return oneOf(admissionLevels, d) ? d : "privileged";
@@ -33,7 +30,6 @@ export function admissionDefault(c: ClusterClass | undefined): AdmissionLevel {
 export const useAdmissionDefault = (className: string): AdmissionLevel =>
   admissionDefault(useClasses().data?.find((c) => c.name === className));
 
-/** podSecurityOf reads a cluster's podSecurity variable, with the class's defaults for what it leaves out. */
 export function podSecurityOf(v: unknown, unset: AdmissionLevel = "privileged"): PodSecurity {
   const r = record(v);
   const admission = text(r["admission"]);
@@ -46,16 +42,13 @@ export function podSecurityOf(v: unknown, unset: AdmissionLevel = "privileged"):
 
 export const cisText = (on: boolean): string => (on ? "On" : "Off");
 
-/** cisInfo says what CIS hardening costs workloads, beyond the baseline every cluster gets. */
 export const cisInfo =
   "Pods run with tight limits and idle shell sessions in pods end after 5 minutes. RKE2 also isolates system namespaces.";
 
-/** enforced is what holds a cluster's pods: CIS hardening has Pod Security Admission enforce restricted, whatever was chosen. */
 export function enforced(p: PodSecurity, cis: boolean): PodSecurity {
   return cis ? { ...p, admission: "restricted" } : p;
 }
 
-/** podSecurityVariable is the variable for a choice, or undefined for the defaults, which need none. */
 export function podSecurityVariable(
   p: PodSecurity,
   unset: AdmissionLevel = "privileged",
@@ -72,10 +65,6 @@ export function podSecurityVariable(
 
 const capitalised = (l: string): string => l.charAt(0).toUpperCase() + l.slice(1);
 
-/**
- * podSecurityText says in a line what holds a cluster's pods to which level. A bare level is Pod
- * Security Admission's.
- */
 export function podSecurityText(p: PodSecurity): string {
   const parts: string[] = [];
   if (p.admission !== "privileged") {
@@ -87,7 +76,6 @@ export function podSecurityText(p: PodSecurity): string {
   return parts.length > 0 ? parts.join(", ") : "Not enforced";
 }
 
-/** PodSecurityFields chooses the level Pod Security Admission and Kyverno each enforce. Under CIS hardening, Kyverno's alone. */
 export function PodSecurityFields({
   value,
   onChange,

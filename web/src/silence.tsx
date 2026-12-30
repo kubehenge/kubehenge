@@ -11,7 +11,6 @@ const tomorrowAt = 8;
 
 type Choice = "1 hour" | "4 hours" | "Until tomorrow 08:00" | "Until the change ends";
 
-// askFor is the request a choice makes, its end time counted from now.
 function askFor(choice: Choice, now: Date): SilenceAsk {
   if (choice === "Until the change ends") {
     return { change: true };
@@ -26,7 +25,6 @@ function askFor(choice: Choice, now: Date): SilenceAsk {
   return { until: new Date(now.getTime() + hours * hour).toISOString() };
 }
 
-/** useAttempt runs a call, then onDone, and keeps the error that stopped it. */
 function useAttempt(onDone: () => void): { error: string | undefined; run: (call: () => Promise<void>) => void } {
   const [error, setError] = useState<string>();
   const run = (call: () => Promise<void>): void => {
@@ -55,7 +53,6 @@ interface ItemProps {
   onError: (message: string | undefined) => void;
 }
 
-/** SilenceItems are the menu items that silence a cluster, or one machine when named, and end a silence. */
 export function SilenceItems({
   namespace,
   name,
@@ -120,7 +117,6 @@ export function SilenceItems({
   );
 }
 
-/** SilenceMenu is the cluster page's Silence menu. A user who may not change the cluster sees every item off, with why. */
 export function SilenceMenu({
   namespace,
   name,
@@ -152,7 +148,6 @@ export function SilenceMenu({
   );
 }
 
-/** SilenceLine is the line under a cluster's title while it is silenced, with the button that ends it. */
 export function SilenceLine({
   namespace,
   name,
