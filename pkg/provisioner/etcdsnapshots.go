@@ -73,6 +73,8 @@ const (
 	EtcdSnapshotTimeout = 20 * time.Minute
 	// etcdSnapshotWait is how soon a cluster that cannot be snapshotted yet is looked at again.
 	etcdSnapshotWait = time.Minute
+	// etcdRequestWait is how long a snapshot asked for waits for a ready etcd member.
+	etcdRequestWait = 5 * time.Minute
 	// etcdTrailerSize is the SHA-256 etcd appends to every snapshot it streams.
 	etcdTrailerSize = sha256.Size
 )
@@ -172,7 +174,7 @@ func etcdCredentialMissing(ctx context.Context, c client.Reader, keys string, cl
 const EtcdSnapshotWaitingForKey = "WaitingForKey"
 
 // EtcdSnapshotWaitingForEtcd is the reason of the snapshot condition while the cluster's API gives a
-// scheduled snapshot no answer.
+// scheduled snapshot no answer, or no etcd member is ready.
 const EtcdSnapshotWaitingForEtcd = "WaitingForEtcd"
 
 // checkSharedTarget holds etcd snapshots and backups that are both on to one target. Both are
@@ -551,11 +553,22 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		defer s.release(ctx, t)
 		taken, err = s.take(tctx, cluster, t)
 	}
+	if s.waitsForMember(cluster, err) {
+		return ctrl.Result{RequeueAfter: peerWait}, nil
+	}
 	if err != nil {
 		return ctrl.Result{RequeueAfter: etcdSnapshotRetry}, s.record(ctx, cluster, cluster.Annotations[EtcdSnapshotRequestAnnotation], nil, s.failure(ctx, cluster, err))
 	}
 	pruneErr := s.prune(tctx, t, settings.Keep)
 	return s.succeeded(ctx, cluster, &settings, &taken, pruneErr)
+}
+
+// waitsForMember goes by the request's own time, so that the wait ends across a restart too.
+func (s *EtcdSnapshotter) waitsForMember(cluster *clusterv1.Cluster, failed error) bool {
+	var req EtcdSnapshotRequest
+	err := json.Unmarshal([]byte(cluster.Annotations[EtcdSnapshotRequestAnnotation]), &req)
+	asked := s.now().Sub(req.At)
+	return errors.Is(failed, errNoEtcdMembers) && err == nil && asked >= -time.Minute && asked <= etcdRequestWait
 }
 
 // prune deletes the cluster's snapshots beyond keep, and on the backup volume the removed clusters'.
@@ -955,7 +968,8 @@ func (ts *ClusterTargets) Open(ctx context.Context, cluster *clusterv1.Cluster, 
 }
 
 // failure holds the next try back and gives the condition of a snapshot not taken. The first
-// scheduled one to find the cluster's API or the backup volume not answering waits, without a warning.
+// scheduled one to find the cluster's API or the backup volume not answering, or no etcd member
+// ready, waits without a warning.
 func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluster, err error) *metav1.Condition {
 	s.mu.Lock()
 	if s.failed == nil {
@@ -970,7 +984,7 @@ func (s *EtcdSnapshotter) failure(ctx context.Context, cluster *clusterv1.Cluste
 	have := meta.FindStatusCondition(cluster.Status.Conditions, EtcdSnapshotCondition)
 	_, requested := cluster.Annotations[EtcdSnapshotRequestAnnotation]
 	first := have == nil || have.Status != metav1.ConditionFalse || s.now().Sub(have.LastTransitionTime.Time) < etcdSnapshotRetry
-	if first && !requested && notThereYet(err) {
+	if first && !requested && (notThereYet(err) || errors.Is(err, errNoEtcdMembers)) {
 		switch {
 		case errors.As(err, &etcd):
 			cond.Reason, cond.Message = EtcdSnapshotWaitingForEtcd, unansweredWait+err.Error()
