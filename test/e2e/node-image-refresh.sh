@@ -33,6 +33,7 @@ builds() {
         jq -r --arg p "${pool}" --arg os "${1:-${default_os}}" '[.data[] | select(.type == "qemu" and .template == 1 and .pool == $p)
             | .name | capture("^kubehenge-k3s-" + $os + "-(?<b>build-[0-9]{12})$").b] | sort[]'
 }
+# Proxmox VE's resource list lags a few seconds, so a reused VM ID shows the old guest there.
 has_builds() {
     got=$(builds "$1")
     [ -n "${got}" ]

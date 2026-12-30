@@ -64,10 +64,10 @@ baked() {
     done | sed -n '/^talos/!s/ *$//p' | awk '!seen[$0]++'
 }
 
+# Told of a generic CPU, guest kernels run Meltdown and MDS mitigations, which under nested
+# virtualisation slow them until a worker loses its API server.
 template() {
     : "${KUBEHENGE_E2E_NODE:?}"
-    # The proxy and authority of a lane behind one (test/e2e/ci/egress.sh) reach the build as a user's
-    # environment does, and only the build: the rest of the lane's programs go direct.
     (
         # shellcheck source=/dev/null
         [ -z "${KUBEHENGE_E2E_EGRESS_ENV:-}" ] || . "${KUBEHENGE_E2E_EGRESS_ENV}"
@@ -151,16 +151,12 @@ if [ "${0##*/}" = templates.sh ]; then
     here=$(dirname "${script}")
     repo=$(readlink -f "${here}/../../..")
     node_os=
-    # Talos's templates are baked in the lane that needs them and kept out of the cache, so script
-    # mode names no release.
     talos_from=
     talos_to=
     kubernetes_versions "${repo}"
     case "${1:-}" in
         keys)
             cli_test=${2:?usage: $0 keys <test>}
-            # A test with options runs only at night, which bakes afresh, and its templates would
-            # only crowd the cache.
             case "${cli_test}" in
                 *+*) exit 0 ;;
                 *) ;;
@@ -225,7 +221,6 @@ if [ "${0##*/}" = templates.sh ]; then
             }
             # shellcheck source=/dev/null
             . "${work}/env"
-            # The pool the management cluster's module would make.
             pve pvesh create /pools --poolid kubehenge-templates
             [ -x "${repo}/dist/kubehenge" ] || make -s -C "${repo}" build
             KUBEHENGE_E2E_KEEP_TEMPLATES=1

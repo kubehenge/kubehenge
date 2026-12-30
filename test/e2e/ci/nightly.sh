@@ -69,6 +69,7 @@ cnis() {
         fi
     done
 }
+# jq -j prints no line ends, which jq on Windows ends with CR LF.
 oses=$(jq -j '(.default | "\(.family)-\(.release)") as $d | .available[] | select(. != $d) | . + " "' "${chart}/files/node-oses.json")
 [ -n "${oses}" ] || {
     echo "no node OS but the default in ${chart}/files/node-oses.json" >&2

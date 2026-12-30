@@ -164,6 +164,7 @@ pve_post() {
     shift
     pve -X POST "$@" "${KUBEHENGE_PROXMOX_URL}/api2/json/${api_path}" > /dev/null
 }
+# Proxmox VE answers 500 without starting the task when another one ends at that moment.
 pve_delete() { pve --retry 3 --retry-delay 2 -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null; }
 vm_protection() { pve -X PUT -d "protection=$1" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/config" > /dev/null; }
 remove_unseen_bridge() {
@@ -604,8 +605,6 @@ else
     until_true 1200 "cluster ${name} available" available_or_failed
 fi
 if [ "${distribution}" != k3s ]; then
-    # The default surge puts a fifth VM beside the rolling control plane, which fits the runner only
-    # with k3s's small workers.
     kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/rollout",
         "value": {"strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}}}]'
 fi
@@ -2973,8 +2972,6 @@ EOF
         until_true 300 "an HTTPRoute served over HTTPS with the default certificate" https_answers "${work}/ingress-ca.crt" gateway.e2e.test /hostname '^web$'
         measured "" control_plane_use "${work}/workload" certificates
 
-        # Pebble, an ACME server made for tests, validates challenges against the DNS server it is given:
-        # BIND, which takes the DNS-01 records over RFC 2136 and answers for the HTTP-01 name.
         step "an ACME server, and a DNS server for its challenges"
         # renovate: datasource=docker depName=docker.io/internetsystemsconsortium/bind9
         bind_image=docker.io/internetsystemsconsortium/bind9:9.20@sha256:1b79cac9c1f83c459a0171dd62130f2b195807afa192e9b4287cb67f07b84aed
@@ -3751,7 +3748,6 @@ case ${KUBEHENGE_E2E_EGRESS:-} in proxy*) behind_proxy=true ;; *) ;; esac
 change_site_settings() {
     [ -n "${KUBEHENGE_E2E_REGISTRY:-}" ] || return 0
     step "a registry mirror added to the running cluster"
-    # The CSI proxy's image, which the registry holds, asked for under a host that does not exist.
     mirrored=$(wl -n kube-system get pods -o json |
         jq -r '[.items[].spec.initContainers[]? | select(.name == "kubehenge-csi-proxy") | .image][0] // empty | sub("^[^/]*"; "mirror.e2e.invalid")')
     [ -n "${mirrored}" ] || fail "no kubehenge-csi-proxy image to pull through the mirror"
@@ -4219,8 +4215,8 @@ fi
 
 if [ "${distribution}" != talos ]; then
     step "every node's chrony uses the hypervisor's clock as a source"
-    # A configured server of a lower stratum is preferred, so the host's clock need only be usable
-    # ('?' or 'x' in the second column is not), beside whichever source chrony selected.
+    # chrony prefers a configured server of a lower stratum, so the host's clock need only be usable
+    # (no '?' or 'x' in the second column).
     # shellcheck disable=SC2016 # the node's shell expands it.
     clock_check='sources=$(chronyc -n sources) && printf "%s\n" "${sources}" | grep -Eq "^#[*+-] KVM " &&
         printf "%s\n" "${sources}" | grep -q "^.[*] " || { printf "%s\n" "${sources}"; exit 1; }'

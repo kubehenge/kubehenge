@@ -58,6 +58,8 @@ func newAuthority(now time.Time) (*authority, error) {
 	if err != nil {
 		return nil, fmt.Errorf("making the root: %w", err)
 	}
+	// Go takes an issuer from its parent's raw subject, so the intermediate names its issuer
+	// in the UTF8String set here.
 	issuer := *root
 	issuer.RawSubject, err = asUTF8(root.RawSubject)
 	if err != nil {

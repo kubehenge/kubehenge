@@ -29,6 +29,7 @@ fi
 src=$(mktemp -d)
 archive=$(mktemp)
 trap 'rm -rf "$src" "$archive"' EXIT
+# To a file, which curl can start again on a retry, where a pipe could not.
 curl -fsSL --proto '=https' --retry 8 --retry-all-errors -o "${archive}" "https://github.com/${upstream}/archive/${commit}.tar.gz" || {
     echo "provider-image: could not download ${upstream} at ${commit}" >&2
     exit 1

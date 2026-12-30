@@ -28,6 +28,7 @@ bad=$(awk 'NF != 3 && NF != 5' "${work}/lines")
 awk 'NF == 5' "${work}/lines" > "${work}/talos"
 [ -s "${work}/talos" ] || fail "${pins} holds no Talos pin"
 
+# cosign ignores any tag beside a digest, so each reference is a digest alone.
 while read -r release imager installer extensions agent; do
     printf '%s imager ghcr.io/siderolabs/imager@%s\n' "${release}" "${imager}"
     printf '%s installer-base ghcr.io/siderolabs/installer-base@%s\n' "${release}" "${installer}"
@@ -38,8 +39,7 @@ done < "${work}/talos" > "${work}/jobs"
 trusted_root=${work}/trusted_root.json
 "${root}/pkg/templates/node/sigstore-root.sh" "${trusted_root}" || fail "could not fetch Sigstore's trust root"
 
-# A refusal of a signature exits 1 at once and is never retried. The text is for the shell xargs
-# starts, which expands it.
+# The text is for the shell xargs starts, which expands it.
 # shellcheck disable=SC2016
 verify_one='
 release=$1 name=$2 ref=$3

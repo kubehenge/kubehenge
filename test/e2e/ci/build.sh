@@ -30,8 +30,6 @@ helm_addon=$!
 make -s -C "${repo}" proxmox-csi-image PROXMOX_CSI_IMAGE="${registry}/kubehenge/proxmox-csi-controller" \
     KO_FLAGS=--insecure-registry > "${out}/proxmox-csi.log" 2>&1 &
 proxmox_csi=$!
-# Both builds leave out the pin of the k3s release the lanes upgrade to, so that a lane proves an
-# upgrade to a release Kubehenge does not ship.
 pins=${repo}/pkg/provisioner/releasepins.txt
 unshipped=$(grep "^${to%.*}\.[0-9]*+k3s" "${pins}" | sort -V | tail -n 1)
 [ -n "${unshipped}" ]

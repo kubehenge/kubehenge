@@ -33,8 +33,7 @@ on:
 permissions:
   contents: read
 
-# Go comes from scripts/tools.sh, never a toolchain go.mod downloads. Go does not retry a module
-# download the proxy breaks off, so it then fetches from the source.
+# Go does not retry a module download the proxy breaks off, so GOPROXY then fetches from the source.
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct
@@ -215,6 +214,8 @@ jobs:
           test -c /dev/kvm
           sudo fallocate -l 8G /mnt/e2e.swap && sudo chmod 600 /mnt/e2e.swap
           sudo mkswap /mnt/e2e.swap >/dev/null && sudo swapon /mnt/e2e.swap
+          # With a page cache full of cloned disks the kernel swaps out guests, and a stalled
+          # guest stalls its etcd.
           sudo sysctl -q vm.swappiness=10 vm.watermark_scale_factor=200
           echo 1 | sudo tee /sys/module/zswap/parameters/enabled >/dev/null
           grep -H . /sys/module/zswap/parameters/*
@@ -234,8 +235,8 @@ jobs:
             > "$RUNNER_TEMP/guests-record.log" 2>&1 &
           nohup test/e2e/ci/guests.sh consoles "$RUNNER_TEMP/consoles" \
             > "$RUNNER_TEMP/consoles.log" 2>&1 &
-      # A runner lost to GitHub keeps neither its log nor its artifacts. So the record goes to a
-      # check run as well, once a minute.
+      # A runner lost to GitHub keeps neither log nor artifacts, so its record also goes to
+      # a check run.
       - name: The runner's beacon
         if: env.E2E_RUN == 'true'
         env:
@@ -282,6 +283,8 @@ jobs:
         env:
           TEST: ${{ inputs.test }}
           GITHUB_TOKEN: ${{ github.token }}
+        # A runner lost after the steps never uploads the job log, so the output goes to
+        # artifacts too.
         shell: bash
         run: >-
           test/e2e/ci/guard.sh run "$RUNNER_TEMP/test.pid" "$RUNNER_TEMP/guard.txt"
@@ -394,8 +397,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/e2e/vz/template-1
           key: ${{ steps.templates.outputs.key1 }}
-      # Proxmox VE wrote both as root. A test that failed before backing the second up leaves the
-      # path empty, and the save below then keeps nothing.
+      # Proxmox VE wrote both templates as root, so moving them takes sudo.
       - name: The second template for the cache
         if: >-
           !cancelled() && contains(format(' {0} ', env.KUBEHENGE_E2E_KEEP_TEMPLATES), ' 2 ')
@@ -607,6 +609,7 @@ jobs:
                       | select(.restartCount > 0) | .name] | join(" "))' |
                   while read -r pns pod restarted; do
                     k logs -n "$pns" "$pod" --all-containers --prefix --tail=2000 || true
+                    # With all containers at once, kubectl stops at the first that never restarted.
                     for c in $restarted; do
                       k logs -n "$pns" "$pod" -c "$c" --prefix --previous --tail=500 || true
                     done
@@ -620,6 +623,8 @@ jobs:
           name: e2e-${{ inputs.test }}
           path: ${{ runner.temp }}/artifacts
           retention-days: 7
+      # A runner GitHub stops or loses runs no further step, so a missing output tells it
+      # from a failed test (e2e-lane.yml).
       - name: The try's end
         id: ended
         if: always()

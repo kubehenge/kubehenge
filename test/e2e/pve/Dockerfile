@@ -6,12 +6,12 @@ ARG KEY_SHA256=136673be77aba35dcce385b28737689ad64fd785a797e57897589aed08db6e45
 ENV DEBIAN_FRONTEND=noninteractive container=docker
 ARG PVE_VERSION
 
+# The container runs on the host's kernel, so nothing may pull Proxmox VE's.
 COPY no-kernel.pref /etc/apt/preferences.d/no-kernel.pref
 
 SHELL ["/bin/bash", "-o", "errexit", "-o", "pipefail", "-c"]
 
 # Proxmox VE's repository keeps no older versions to pin to; the base image is pinned by digest.
-# hadolint ignore=DL3008
 # hadolint ignore=DL3008
 RUN : "${PVE_VERSION:?build with --build-arg PVE_VERSION=<version>, as scripts/pve-version.sh prints}" \
     && apt-get update -qq \
@@ -35,8 +35,7 @@ RUN : "${PVE_VERSION:?build with --build-arg PVE_VERSION=<version>, as scripts/p
     && rm -f /etc/ssh/ssh_host_* \
     && apt-get clean && rm -rf /var/lib/apt/lists/* /etc/machine-id /var/lib/dbus/machine-id
 
-# systemd counts a container as one, and lxcfs's unit does not start inside one; containers then
-# fail to start.
+# lxcfs's unit does not start where systemd detects a container, and containers then fail to start.
 COPY lxcfs.conf /etc/systemd/system/lxcfs.service.d/container.conf
 COPY interfaces /etc/network/interfaces
 COPY dnsmasq.conf /etc/dnsmasq.d/vmbr0.conf

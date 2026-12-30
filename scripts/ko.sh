@@ -3,6 +3,8 @@ set -eu
 
 dir=${1:?usage: $0 <directory>}
 
+# ko gzips layers with the Go that compiled it, so a new ko or Go pin changes the image digests
+# that management-cluster/versions.tf names.
 # renovate: datasource=github-releases depName=ko-build/ko
 KO=v0.19.2
 # renovate: datasource=golang-version depName=go

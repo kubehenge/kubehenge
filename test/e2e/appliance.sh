@@ -448,7 +448,6 @@ extendedKeyUsage = serverAuth"
         terminal capture-pane -p -t installer >&2
         fail "Proxmox VE never unpacked the appliance's template"
     fi
-    # The terminal hangs up, as when an SSH client is killed.
     terminal kill-session -t installer
     until_true 180 "the installer to end once its terminal closed" installer_ended
     nothing_left "closing the terminal"
@@ -668,7 +667,6 @@ relayed() {
         | (length > 0) == $want' "${work}/body" > /dev/null ||
         fail "pods of the management cluster running the Proxmox VE relay: expected $1"
 }
-# A Proxmox VE of one node has no other address to fall back to.
 if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then relayed true; else relayed false; fi
 store_deployment=/apis/apps/v1/namespaces/kubehenge-system/deployments/kubehenge-backup-store
 store_ready() {

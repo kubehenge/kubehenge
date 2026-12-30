@@ -16,7 +16,7 @@ jobs:
     name: build
     if: github.repository == 'kubehenge/kubehenge'
     permissions:
-      contents: read # The build reads the tagged source.
+      contents: read
       checks: read # Only the gate job uses it, to read the checks the release commit passed.
       pull-requests: read # Only the gate job uses it, to find the commit's pull request.
       actions: read # Only the gate job uses it, to read the nightly end-to-end run.
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
-      contents: read # Fetches scripts/tools.sh, to install cosign by its checksum.
+      contents: read
       packages: read # Reads the images and their signatures, private on ghcr.io until made public.
     env:
       VERSION: ${{ needs.build.outputs.version }}
@@ -191,7 +191,7 @@ jobs:
     continue-on-error: true
     environment: release
     permissions:
-      contents: read # Fetches the entry's template and the publisher's pin.
+      contents: read
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:

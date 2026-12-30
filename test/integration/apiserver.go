@@ -469,6 +469,7 @@ func ApplyClassTemplates(t *testing.T, c client.Client, namespace, class, key st
 
 func WaitReconciled(t *testing.T, c client.Client, namespace, class string) *clusterv1.ClusterClass {
 	t.Helper()
+	// Until a ClusterClass is reconciled, Cluster API's webhook lets its clusters through unchecked.
 	cc := &clusterv1.ClusterClass{}
 	for deadline := time.Now().Add(classReconcile); ; time.Sleep(poll) {
 		if err := c.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: class}, cc); err != nil {
