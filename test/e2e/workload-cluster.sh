@@ -307,7 +307,8 @@ pve_post() {
     shift
     pve -X POST "$@" "${KUBEHENGE_PROXMOX_URL}/api2/json/${api_path}" > /dev/null
 }
-pve_delete() { pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null; }
+# Proxmox VE answers 500 without starting the task when another one ends at that moment, hence the retries.
+pve_delete() { pve --retry 3 --retry-delay 2 -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null; }
 # vm_protection <0|1>: sets the protection flag of the VM ${vmid} on ${node}, as its owner would in
 # Proxmox VE.
 vm_protection() { pve -X PUT -d "protection=$1" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/config" > /dev/null; }
@@ -5025,7 +5026,7 @@ EOF
         ntp_blocked=1
     fi
     printf 'stopping VM %s (%s) on %s\n' "${vmid}" "${machine}" "${node}"
-    pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+    pve --retry 3 --retry-delay 2 -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     vm_stopped_held() {
         kubectl -n "${ns}" get "cluster/${name}" -o json |
             jq -e '.status.conditions // [] | any(.type == "RemediationHeld" and .status == "True" and .reason == "VMStopped")' > /dev/null
@@ -5106,9 +5107,9 @@ EOF
     }
     until_true 600 "the replacement worker has an address" replacement_address
     [ "${new_address}" != "${forgotten}" ] || fail "the replacement worker has the forgotten VM's address, ${forgotten}"
-    pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+    pve --retry 3 --retry-delay 2 -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     until_true 120 "VM ${vmid} stopped" sh -c "curl -sS --fail ${curl_ca} -H 'Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}' '${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/current' | jq -e '.data.status == \"stopped\"' > /dev/null"
-    pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1" > /dev/null
+    pve_delete "nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1"
     wl delete node "${worker}" --ignore-not-found > /dev/null
     until_true 120 "the hold on ${forgotten} gone" sh -c "held=\$(kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name) && [ -z \"\$held\" ]"
 fi

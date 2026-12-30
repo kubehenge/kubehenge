@@ -209,7 +209,8 @@ EOF
 }
 # migrate <from> <to>: moves the VM ${vmid} live, its disks on shared storage.
 migrate() {
-    task=$(pve -X POST --data-urlencode "target=$2" --data-urlencode online=1 "${pve_url}/api2/json/nodes/$1/qemu/${vmid}/migrate" |
+    # Proxmox VE answers 500 without starting the task when another one ends at that moment.
+    task=$(pve --retry 3 --retry-delay 2 -X POST --data-urlencode "target=$2" --data-urlencode online=1 "${pve_url}/api2/json/nodes/$1/qemu/${vmid}/migrate" |
         jq -r '.data | @uri')
     until_true 300 "VM ${vmid} migrated to $2" task_done "$1"
 }
