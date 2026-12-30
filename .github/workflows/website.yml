@@ -82,7 +82,7 @@ jobs:
     timeout-minutes: 10
     environment: release-index
     permissions:
-      contents: read # Downloads the latest release's files.
+      contents: read
     outputs:
       signed: ${{ steps.sign.outputs.signed }}
       tag: ${{ steps.sign.outputs.tag }}

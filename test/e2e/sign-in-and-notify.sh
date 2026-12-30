@@ -102,7 +102,6 @@ done
 for want in "Subject: Kubehenge test" "To: to@example.com" "Sent by ${admin}."; do
     mail_text | grep -qF -- "${want}" || fail "the test mail lacks ${want}"
 done
-# A server without STARTTLS takes mail only with --unencrypted.
 listen TCP-LISTEN:1025 email
 until_true 10 "a listener on port 1025" listens 1025
 rm "${work}"/notify/email.*

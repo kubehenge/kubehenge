@@ -1,7 +1,5 @@
 #!/bin/sh
 # shellcheck disable=SC2154 # the sourcing test's cluster and S3 store.
-# The kubehenge command's etcd snapshots, defragmentation, backups and restores, and the web
-# page's routes where the command has none.
 
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
     -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${work}/interface.crt" 2> /dev/null

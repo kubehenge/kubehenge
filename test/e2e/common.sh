@@ -76,6 +76,7 @@ until_true() {
     done
 }
 
+# kubectl chooses the port: a guessed one can be another program's, which curl would then read.
 await_forward() {
     forward_log=$1 forward_pid=$2
     until_true 60 "a port-forward listening" forward_listening
@@ -148,6 +149,7 @@ check_release_mirror() {
         fail "the control plane of $2 does not download from its own release mirror ${own}"
 }
 
+# The API server refuses pods until the default service account exists, just after the namespace.
 new_namespace() {
     "$1" create namespace "$2"
     until_true 60 "namespace $2's default service account" has_default_account "$1" "$2"

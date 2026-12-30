@@ -3,7 +3,6 @@ set -eu
 
 work=$(readlink -f "${1:?usage: $0 <work directory> <test>}")
 test=${2:?usage: $0 <work directory> <test>}
-# Where the lanes that run on the runner leave the log scan they make before their teardown.
 KUBEHENGE_E2E_SCAN_DIR=${work}/scan-in-lane
 export KUBEHENGE_E2E_SCAN_DIR
 lane_clear() {
@@ -22,8 +21,6 @@ lane_clear() {
         return 1
     fi
 }
-# A lane of two tests (test/e2e/ci/scope.sh) runs each in turn on this Proxmox VE and stops at the
-# first that fails, naming it in <work directory>/failed-test.
 case "${test}" in
     *,*)
         lane=${test}
@@ -162,13 +159,11 @@ if [ "${test%-addons-?}" = talos ] || [ "${mix_distribution:-}" = talos ]; then
     }
 fi
 
-# Every template line in a VM with no network device needs Proxmox VE alone, no management cluster.
 if [ "${test}" = offline-templates ]; then
     [ "${built}" = true ] || make -s -C "${repo}" build
     exec sh "${repo}/test/e2e/ci/offline.sh" "${work}"
 fi
 
-# The installer against the node's networks needs Proxmox VE alone too.
 if [ "${test}" = host-networks ]; then
     make -s -C "${repo}" dist VERSION=0.0.1 > /dev/null
     # Proxmox VE's container runs on the runner's kernel and cannot load a module itself.
@@ -181,7 +176,6 @@ if [ "${test}" = host-networks ]; then
         /root/kubehenge/kubehenge_0.0.1_linux_amd64.tar.gz
 fi
 
-# The templates test needs Proxmox VE and the pool the module would make, no management cluster.
 case "${test}" in
     templates-*)
         # shellcheck disable=SC2310 # the pool may exist already.
@@ -195,7 +189,7 @@ esac
 mkdir -p "${work}/mgmt"
 make -s -C "${repo}" capi-operator-chart providers
 export TF_CLI_CONFIG_FILE="${repo}/dist/cache/providers/tofu.tfrc"
-# OpenTofu reads only the root module's lock, so the module's own checks the providers.
+# OpenTofu reads only the root module's lock, so management-cluster's lock goes there.
 cp "${repo}/test/e2e/ci/main.tf" "${repo}/management-cluster/.terraform.lock.hcl" "${work}/mgmt/"
 export TF_VAR_repository="${repo}" TF_VAR_proxmox_api_token="${KUBEHENGE_PROXMOX_TOKEN}" TF_VAR_proxmox_endpoint="${KUBEHENGE_PROXMOX_URL}"
 TF_VAR_refresh_weekday=$(LC_ALL=C date -u -d '+3 days' +%a)
@@ -210,11 +204,7 @@ export SSL_CERT_FILE="${work}/ca-bundle.pem"
 
 node_os=
 [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || node_os="--node-os ${KUBEHENGE_E2E_NODE_OS}"
-# A template needs only Proxmox VE and the template pool, which the apply makes in its first
-# seconds, so the ones a test needs are made while the management cluster comes up.
 templates=
-# How many of them are kubeadm's, RKE2's or k3s's, each of whose builds proves, through Proxmox
-# VE, that its guest agent hands out the node's boot log.
 case "${test}" in
     talos | talos-addons-?) boot_log_builds=0 ;;
     kubeadm) boot_log_builds=2 ;;
@@ -223,8 +213,6 @@ case "${test}" in
         ;;
     *) boot_log_builds=1 ;;
 esac
-# node-image-refresh's test makes its Rocky Linux template, its second, only once the refresh's runs
-# are done, which then build none of their own: each takes 8 to 9 minutes, and nothing checks them.
 if [ "${test}" = node-image-refresh ]; then
     export KUBEHENGE_E2E_ROCKY_TEMPLATE="sh '${repo}/test/e2e/ci/templates.sh' made '${work}' 2 k3s --node-os rocky-10"
 fi
@@ -278,8 +266,6 @@ templates_made() {
         exit 1
     fi
     sed 's/ *$//' "${work}/templates.txt" >> "${work}/templates-made"
-    # The controller offers a template made here, outside it, only at its next look, and the API server
-    # refuses a cluster on a template it does not offer yet. node-image-refresh makes its second later.
     while read -r options; do
         case "${KUBEHENGE_E2E_ROCKY_TEMPLATE:-}" in *" ${options}") continue ;; *) ;; esac
         waited=0
@@ -347,8 +333,6 @@ if [ -n "${KUBEHENGE_E2E_MANAGEMENT_MEMORY:-}" ]; then
     export TF_VAR_node_memory_mb="${KUBEHENGE_E2E_MANAGEMENT_MEMORY}"
     echo "the management node has ${TF_VAR_node_memory_mb} MiB of memory"
 fi
-# The workload nodes of the tests in balloon_tests give memory back through their balloons too,
-# down to what the sizing figures say they need (room.sh). shellcheck source=room.sh
 # shellcheck source=room.sh
 . "${repo}/test/e2e/ci/room.sh"
 case " ${balloon_tests} " in
@@ -357,7 +341,6 @@ case " ${balloon_tests} " in
 esac
 # Talos keeps its page cache, so the management node gives memory back only through its balloon.
 export TF_VAR_node_memory_min_mb="${KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN:-3584}"
-# Cluster API reaches an IPv6 API address only from a management cluster with IPv6 (main.tf).
 case "${KUBEHENGE_E2E_IP_FAMILIES:-}" in
     IPv6,*) export TF_VAR_ipv6=true ;;
     *) ;;
@@ -379,8 +362,6 @@ case "${test}" in
         exec sh "${repo}/test/e2e/${test}.sh" "${work}/mgmt"
         ;;
     appliance)
-        # Three releases of the tree under test, to install the first and upgrade to the others,
-        # through the appliance's own updater and through install.sh.
         make -s -C "${repo}" build > /dev/null
         release_key=$("${repo}/dist/kubehenge" release keygen "${work}/release.key")
         for version in 0.0.1 0.0.2 0.0.3; do
@@ -470,7 +451,6 @@ case "${test}" in
             echo "the published release does not have the sums its SHA256SUMS names" >&2
             exit 1
         }
-        # install.sh refuses an older release, so the build is the published version's next patch.
         next=${published%.*}.$((${published##*.} + 1))
         make -s -C "${repo}" build > /dev/null
         make -s -C "${repo}" dist VERSION="${next}" > /dev/null

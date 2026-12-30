@@ -37,6 +37,7 @@ behind_manifests='{
   "kubernetes-sigs/cluster-api-addon-provider-helm/releases/download/v0.6.4/addon-components.yaml": "a70f4eb77eac626231daca1e2a046b4b069bb84320efa327cc8c56a9c4ca03e6"
 }'
 
+# Kubehenge's fixes to capmox and the Add-on Provider for Helm apply only on the tested release.
 # shellcheck disable=SC2034 # read by the scripts that source this.
 behind_names_lane='cluster-api kubeadm rke2 k3s in-cluster'
 # shellcheck disable=SC2034 # read by the scripts that source this.

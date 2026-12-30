@@ -17,6 +17,7 @@ allow-licenses:
   - Python-2.0
   - Python-2.0.1
   - UPL-1.0
+# Build and CI tools Kubehenge never distributes, and modules whose licence files are misread.
 allow-dependencies-licenses:
   - pkg:npm/%40renovatebot/detect-tools
   - pkg:npm/openpgp
@@ -36,6 +37,7 @@ allow-dependencies-licenses:
   - pkg:pypi/yamllint
 fail-on-severity: low
 fail-on-scopes: [runtime, development, unknown]
+# No fixed release yet, and both come only with CI tools that read our own files.
 allow-ghsas:
   - GHSA-gcqx-w48m-w2h4
   - GHSA-vfj7-8cjw-p6xm

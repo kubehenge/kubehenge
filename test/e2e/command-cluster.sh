@@ -54,7 +54,6 @@ annotation "machine/${worker}" cluster.x-k8s.io/remediate-machine > /dev/null ||
 kh machine keep "${name}" "${worker}"
 unannotated "machine/${worker}" cluster.x-k8s.io/remediate-machine || fail "${worker} stays marked to be replaced"
 kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused- > /dev/null
-# A machine stuck deleting takes too long to make, so the write that forgets one is only tried out.
 creator -n "${ns}" annotate "machine/${worker}" "kubehenge.dev/forget-machine=${worker}" --dry-run=server > /dev/null ||
     fail "the interface's account may not ask to forget ${worker}"
 if refusal=$(kh machine forget "${name}" "${worker}" --yes 2>&1); then

@@ -1,6 +1,8 @@
 #!/bin/sh
 # shellcheck disable=SC2154 # distribution, cni, ns, name and work are workload-cluster.sh's, which sources this.
 
+# kube-bench's latest release predates the benchmark's 2.0, so the 2.0 configuration comes from
+# its main branch.
 # renovate: datasource=docker depName=docker.io/aquasec/kube-bench
 kube_bench_image=docker.io/aquasec/kube-bench:v0.17.0@sha256:6ec44f70a156bc2b622a421c6848b280bfd514fd28ae198d8e78ea1c943984ea
 kube_bench_commit=e278a5915a982f2756026de6e2f9ca77077ef9f9
@@ -40,6 +42,7 @@ ${loose}"
 }
 
 cis_job() {
+    # Only what the node has: a missing path would be made on the host, or fail the pod.
     host_paths="/var/lib /var/log/journal /run/log/journal /etc/systemd /lib/systemd"
     case ${distribution} in
         kubeadm)

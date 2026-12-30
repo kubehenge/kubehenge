@@ -14,7 +14,7 @@ if [ "${KUBEHENGE_E2E_PVE_BUILT:-}" != 1 ]; then
         found=$("${here}/../../../scripts/pve-version.sh")
         KUBEHENGE_E2E_PVE_VERSION=${found#version=}
     fi
-    # A failed apt-get says why only in the build's own output, which -q leaves out.
+    # docker build -q leaves out why apt-get failed, so the whole output goes to a log.
     base=$(sed -n 's/^ARG BASE_IMAGE=//p' "${here}/../pve/Dockerfile")
     for try in 1 2 3; do
         [ "${try}" -lt 3 ] || base=mirror.gcr.io/library/debian@${base#*@}

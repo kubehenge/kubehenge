@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
-      contents: read # to check out the branch and main, which the e2e scope compares against
+      contents: read
       pull-requests: read # to find whether the branch's pull request is a draft
     env:
       GOTOOLCHAIN: local

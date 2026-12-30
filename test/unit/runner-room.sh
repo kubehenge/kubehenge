@@ -108,7 +108,6 @@ for balloon_test in ${balloon_tests}; do
             at_most "kubeadm's workers' floors are below their size" "${worker}" "${worker_floor}"
             ;;
         k3s-machines)
-            # At Calico's figure two control planes do not leave the headroom at their floors either.
             use_class "${repo}/charts/kubehenge/templates/k3s.yaml"
             at_most "k3s's control planes' floors are below their size" "$((control_plane - 1))" "${control_plane_floor}"
             ;;

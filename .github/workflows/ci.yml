@@ -11,8 +11,7 @@ on:
 permissions:
   contents: read
 
-# Go comes from scripts/tools.sh, never a toolchain go.mod downloads. Go does not retry a module
-# download the proxy breaks off, so it then fetches from the source.
+# Go does not retry a module download the proxy breaks off, so GOPROXY then fetches from the source.
 env:
   GOTOOLCHAIN: local
   GOPROXY: https://proxy.golang.org|direct

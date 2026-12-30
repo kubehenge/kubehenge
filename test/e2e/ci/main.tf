@@ -33,8 +33,8 @@ variable "node_count" {
   default = 1
 }
 
-# Dual-stack, IPv4 first, for a workload cluster whose API address is IPv6: Cluster API reaches it
-# from the management cluster's pods, which have no IPv6 route on an IPv4-only cluster.
+# Cluster API reaches an IPv6 API address from the management cluster's pods, which have no IPv6
+# route on an IPv4-only cluster, so this makes it dual-stack, IPv4 first.
 variable "ipv6" {
   type    = bool
   default = false

@@ -1,6 +1,7 @@
 ---
 queries:
   - uses: security-and-quality
+# go/log-injection is off: every logger escapes what it logs, and the Go linters refuse any other.
 query-filters:
   - exclude:
       id: go/log-injection

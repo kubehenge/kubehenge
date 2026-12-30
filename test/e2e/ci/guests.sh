@@ -248,13 +248,11 @@ guest_script() {
             echo 'journalctl --no-pager -o short-iso-precise -n 20000 -u k3s -u k3s-agent -u rke2-server \
                 -u rke2-agent -u kubelet -u containerd'
             ;;
-        # The whole journal, or etcd's lines roll out of the part above after a long API outage.
         etcd-journal)
             echo 'journalctl --no-pager -o short-iso-precise -u k3s -u rke2-server |
                 grep -iE "etcd|raft|learner|promote|promoted|promotion|promoting|quorum|leader|member" |
                 grep -vE "watcher\.go|reflector\.go|cacher\.go" | tail -n 3000'
             ;;
-        # Read on the node, where the logs stay readable while the API is down.
         logs)
             echo 'for f in /var/log/pods/kube-system_etcd-*/*/*.log /var/log/pods/kube-system_kube-apiserver-*/*/*.log \
                     /var/log/pods/kube-system_kube-controller-manager-*/*/*.log /var/log/pods/kube-system_kube-vip-*/*/*.log; do
@@ -269,8 +267,6 @@ guest_script() {
                     [ -f "$f" ] && { echo "== $f"; tail -n 2000 "$f"; }
                 done'
             ;;
-        # Every delete the API server audited, with who asked, so an object that went missing names
-        # its remover. Each distribution keeps the log in its own place.
         audit)
             echo 'for f in /var/lib/rancher/rke2/server/logs/audit.log /var/lib/rancher/k3s/server/logs/audit.log \
                     /var/log/kubernetes/audit/audit.log; do
@@ -280,7 +276,6 @@ guest_script() {
         kernel)
             echo 'dmesg -T 2>&1 | tail -n 1500'
             ;;
-        # Neither holds a secret, as capmox writes only addresses, routes, DNS servers and MACs.
         cloud-init)
             echo 'tail -n 3000 /var/log/cloud-init-output.log; echo
                 grep -E "WARNING|ERROR|Traceback" /var/log/cloud-init.log | tail -n 300

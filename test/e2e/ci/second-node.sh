@@ -68,6 +68,7 @@ on pve test -f /etc/pve/corosync.conf || {
     on pve sshd -t >&2 || true
     exit 1
 }
+# A new cluster restarts corosync and refuses a join for seconds: "cluster not ready - no quorum?".
 # shellcheck disable=SC2310 # polled; each check that fails is a cluster not quorate yet.
 quorate() {
     on pve pvesh get /cluster/status --output-format json 2> /dev/null |
@@ -107,6 +108,7 @@ until on pve2 test -f /etc/pve/nodes/pve/pve-ssl.pem; do
     fi
     sleep 2
 done
+# A resync of pve's cluster file system during the join can drop pve2's certificate and SSH keys.
 # shellcheck disable=SC2310 # a file missing is the step to run again.
 if ! on pve test -f /etc/pve/nodes/pve2/pve-ssl.pem || ! on pve test -f /etc/pve/nodes/pve2/ssh_known_hosts; then
     echo "the join's node files for pve2 were lost to a resync of pve's cluster file system; writing them again"

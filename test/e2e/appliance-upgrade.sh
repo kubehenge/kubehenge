@@ -241,18 +241,13 @@ cat "${work}/vms-before"
 awk '{print $2}' "${work}/vms-before" > "${work}/management-ids"
 
 step "a ${cluster_name} cluster of the published release's template, built through its interface"
-# An RKE2 build runs offline and takes no network. The appliance has no kubectl to read the class
-# from.
 body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     '{distribution: "rke2", node: $n, storage: $s, importStorage: $s, cpuType: "host"}')
 expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates" "${body}"
 until_true 3600 "the template build to end" templates_built
 body_is '.job.state == "succeeded" and (.templates | length) > 0' "the template build did not succeed"
 until_true 60 "the interface to offer the RKE2 template to new clusters" template_offered
-# The form fills in the appliance's registry mirrors, as the request does here. The run's own image,
-# which the cluster's CSI proxy runs after the upgrade, is only on the run's registry.
 mirrors=$(jq -c '.registryMirrors // {} | to_entries | map({registry: .key, endpoints: .value})' "${settings}")
-# Cluster API wrote csi.datastoreAllocate into 0.7.0 clusters, so the upgrade must leave such a cluster changeable.
 body=$(jq -n --argjson m "${mirrors}" --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
     --arg p "${KUBEHENGE_E2E_PREFIX}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" '{name: $n, class: "kubehenge-rke2", version: $v, controlPlaneReplicas: 1, workerReplicas: 1,
@@ -396,7 +391,6 @@ done
 scan_cluster management scan_get_admin
 curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" -o "${work}/cluster.kubeconfig" "${ui}${cluster_path}/kubeconfig" ||
     fail "the interface gave no kubeconfig for the cluster: $(head -c 300 "${work}/cluster.kubeconfig" || true)"
-# The appliance has no kubectl, so the cluster's API is read with curl and the kubeconfig's own keys.
 kubeconfig_field certificate-authority-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster-ca.crt"
 kubeconfig_field client-certificate-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster.crt"
 kubeconfig_field client-key-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster.key"
