@@ -28,36 +28,35 @@ type Grant struct {
 	Propagate bool
 }
 
-// CreateUpgrader makes the upgrader's user and token and returns the token as
-// user@realm!name=secret. A user of that ID that Kubehenge made, left from before, is deleted
-// first, with any token it had. One with another comment is refused. Proxmox VE shows the secret
-// once, here.
+// CreateUpgrader makes the upgrader's user where there is none, gives it its grants, and makes a
+// token named u.Token, returned as user@realm!name=secret. A user Kubehenge made keeps its other
+// tokens, which may be another appliance's. One with another comment is refused. Proxmox VE shows
+// the secret once, here.
 func (a *Accounts) CreateUpgrader(ctx context.Context, t *Ticket, u *Upgrader) (string, error) {
 	var existing struct {
 		Comment string `json:"comment"`
 	}
 	readErr := a.send(ctx, t, http.MethodGet, "/access/users/"+url.PathEscape(u.User), nil, &existing)
+	made := IsNoSuchUser(readErr)
 	switch {
-	case IsNoSuchUser(readErr):
+	case made:
+		if err := a.send(ctx, t, http.MethodPost, "/access/users", url.Values{"userid": {u.User}, "comment": {u.Comment}, "groups": {u.Group}}, nil); err != nil {
+			return "", fmt.Errorf("creating the user %s: %w", u.User, err)
+		}
 	case readErr != nil:
 		return "", fmt.Errorf("reading the user %s: %w", u.User, readErr)
 	case existing.Comment != u.Comment:
 		return "", fmt.Errorf("user %s exists and is not Kubehenge's. Remove or rename it", u.User)
 	}
-	if err := a.DeleteUser(ctx, t, u.User); err != nil {
-		return "", err
+	err := a.GrantUpgrader(ctx, t, u)
+	var token string
+	if err == nil {
+		token, err = a.mintToken(ctx, t, u)
 	}
-	if err := a.send(ctx, t, http.MethodPost, "/access/users", url.Values{"userid": {u.User}, "comment": {u.Comment}, "groups": {u.Group}}, nil); err != nil {
-		return "", fmt.Errorf("creating the user %s: %w", u.User, err)
+	if err != nil && made {
+		err = errors.Join(err, a.DeleteUser(ctx, t, u.User))
 	}
-	if err := a.GrantUpgrader(ctx, t, u); err != nil {
-		return "", errors.Join(err, a.DeleteUser(ctx, t, u.User))
-	}
-	token, err := a.mintToken(ctx, t, u)
-	if err != nil {
-		return "", errors.Join(err, a.DeleteUser(ctx, t, u.User))
-	}
-	return token, nil
+	return token, err
 }
 
 // mintToken makes the upgrader's token, named u.Token, and returns it as user@realm!name=secret.

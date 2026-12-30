@@ -95,6 +95,7 @@ type fakeAccounts struct {
 	// refuseReplace has making the upgrader's new token fail. deletedUpgraderTokens are the upgrader's tokens deleted.
 	refuseReplace         bool
 	deletedUpgraderTokens []string
+	onReplace             func()
 	// upgraderTokens are the names of the upgrader's tokens that exist.
 	upgraderTokens []string
 	refuseRoles    bool
@@ -147,6 +148,9 @@ func (f *fakeAccounts) CreateUpgrader(_ context.Context, t *pve.Ticket, u *pve.U
 }
 
 func (f *fakeAccounts) ReplaceUpgraderToken(_ context.Context, t *pve.Ticket, u *pve.Upgrader) (string, error) {
+	if f.onReplace != nil {
+		f.onReplace()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.effective(t.Username, "/").Has("Permissions.Modify", "User.Modify") {

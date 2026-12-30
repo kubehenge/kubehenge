@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -373,6 +374,7 @@ func TestReplacingTheUpgradeToken(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
+	onContainer(h, 150)
 	a := withManagementCluster(t, h)
 	applyAs(t, a, h.server)
 	b := h.browser()
@@ -383,21 +385,40 @@ func TestReplacingTheUpgradeToken(t *testing.T) {
 
 	h.accounts.refuseReplace = true
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusBadGateway)
-	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply=5ec2e7" || len(h.accounts.deletedUpgraderTokens) != 0 {
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-150=5ec2e7" || len(h.accounts.deletedUpgraderTokens) != 0 {
 		t.Fatalf("after a refused replacement: %q, %v, deleted %v", got, err, h.accounts.deletedUpgraderTokens)
 	}
 
 	h.accounts.refuseReplace = false
-	h.accounts.upgraderTokens = []string{"apply"}
+	h.accounts.upgraderTokens = []string{"apply-150"}
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
-	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-2=7ab1c9" {
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-150-2=7ab1c9" {
 		t.Fatalf("the kept token = %q, %v", got, err)
 	}
-	if !slices.Equal(h.accounts.deletedUpgraderTokens, []string{"apply"}) {
+	if !slices.Equal(h.accounts.deletedUpgraderTokens, []string{"apply-150"}) {
 		t.Fatalf("deleted %v", h.accounts.deletedUpgraderTokens)
 	}
 	if got := managementView(t, b); !got.On {
 		t.Fatalf("after replacing: %+v", got)
+	}
+}
+
+// A token that may be another appliance's is left, and the answer names it.
+func TestReplacingTheUpgradeTokenNamesTheOneLeft(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	onContainer(h, 150)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	h.server.ApplianceMACs = nil
+	b := h.browser()
+	b.signIn("admin@pve")
+	h.accounts.upgraderTokens = []string{"apply-150"}
+	rec := b.do("POST", "/api/appliance/upgrades/management/token", "")
+	expect(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), `"left":"`+upgraderUser+`!apply-150"`) || len(h.accounts.deletedUpgraderTokens) != 0 {
+		t.Fatalf("answered %s, deleted %v", rec.Body, h.accounts.deletedUpgraderTokens)
 	}
 }
 
@@ -407,11 +428,12 @@ func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
+	onContainer(h, 150)
 	a := withManagementCluster(t, h)
 	applyAs(t, a, h.server)
 	b := h.browser()
 	b.signIn("admin@pve")
-	h.accounts.upgraderTokens = []string{"apply"}
+	h.accounts.upgraderTokens = []string{"apply-150"}
 	ticket := &pve.Ticket{Username: "admin@pve", Ticket: "PVE:admin@pve:1", CSRF: "csrf", Issued: time.Now()}
 	waiting := make(chan struct{})
 	err := a.Apply(a.SavedSettings(), nil, statePassphrase, ticket, func(ctx context.Context, _ []byte) error {
@@ -430,7 +452,7 @@ func TestReplacingTheUpgradeTokenWaitsForARun(t *testing.T) {
 		t.Errorf("the view of a running apply: %+v", got)
 	}
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusConflict)
-	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply=5ec2e7" || len(h.accounts.deletedUpgraderTokens) != 0 {
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-150=5ec2e7" || len(h.accounts.deletedUpgraderTokens) != 0 {
 		t.Fatalf("after a refusal: %q, %v, deleted %v", got, err, h.accounts.deletedUpgraderTokens)
 	}
 	expect(t, b.do("POST", "/api/setup/cancel", ""), http.StatusNoContent)
@@ -447,16 +469,17 @@ func TestAnUpgradeTokenLeftOverDoesNotBlockTheNext(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
+	onContainer(h, 150)
 	a := withManagementCluster(t, h)
 	applyAs(t, a, h.server)
 	b := h.browser()
 	b.signIn("admin@pve")
-	h.accounts.upgraderTokens = []string{"apply", "apply-2"}
+	h.accounts.upgraderTokens = []string{"apply-150", "apply-150-2"}
 	expect(t, b.do("POST", "/api/appliance/upgrades/management/token", ""), http.StatusOK)
-	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-2=7ab1c9" {
+	if got, err := a.UnattendedToken(); err != nil || got != upgraderUser+"!apply-150-2=7ab1c9" {
 		t.Fatalf("the kept token = %q, %v", got, err)
 	}
-	if !slices.Equal(h.accounts.deletedUpgraderTokens, []string{"apply-2", "apply"}) {
+	if !slices.Equal(h.accounts.deletedUpgraderTokens, []string{"apply-150-2", "apply-150"}) {
 		t.Fatalf("deleted %v", h.accounts.deletedUpgraderTokens)
 	}
 }
@@ -624,6 +647,7 @@ func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
+	onContainer(h, 150)
 	a := withManagementCluster(t, h)
 	if err := a.KeepUnattended(appliance.Unattended{Token: upgraderUser + "!apply=old", By: "admin@pve", Narrow: true}); err != nil {
 		t.Fatal(err)
@@ -645,13 +669,115 @@ func TestAFailedGrantKeepsTheUpgraderUser(t *testing.T) {
 	if err := h.server.switchOnUpgrades(t.Context(), admin, ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.accounts.users[upgraderUser]; got != upgraderUser+"!apply=5ec2e7" {
+	if got := h.accounts.users[upgraderUser]; got != upgraderUser+"!apply-150=5ec2e7" {
 		t.Fatalf("the user's token = %q", got)
 	}
 }
 
-// A restore without the key is mended by switching on again, one click, which makes the user anew.
-func TestRenewingAfterTheKeyIsLost(t *testing.T) {
+// A restore without the key is mended by the next sign-in of a user who may set the appliance up,
+// and the upgrade it held back then starts.
+func TestSigningInRenewsAfterTheKeyIsLost(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	if err := os.Remove(filepath.Join(a.KeyDir, "unattended.key")); err != nil {
+		t.Fatal(err)
+	}
+	released(t, a)
+	h.server.applyDueManagement()
+	viewer := h.browser()
+	viewer.signIn("viewer@pve")
+	expect(t, viewer.do("GET", "/api/setup", ""), http.StatusOK)
+	h.server.finishing.Wait()
+	if got := a.UnattendedOn(); !got.KeyLost || a.Followed() != "" || h.server.followPending() {
+		t.Fatalf("without the rights: %+v, followed %q", got, a.Followed())
+	}
+
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do("GET", "/api/setup", ""), http.StatusOK)
+	h.server.finishing.Wait()
+	if got := managementView(t, b); !got.On || got.KeyLost || !h.server.followPending() {
+		t.Fatalf("after signing in: %+v", got)
+	}
+}
+
+// onContainer has the appliance run in container 150 of one installed in the container installed.
+func onContainer(h *harness, installed int) {
+	h.server.ApplianceVMID, h.server.ApplianceMACs = installed, []string{"bc:24:11:00:01:50"}
+}
+
+// A renewal replaces the appliance's own token alone: a copy in another container leaves the
+// original's, the older releases' one too, and one restored in place replaces that.
+func TestARenewalLeavesAnotherAppliancesToken(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		installed int
+		deleted   []string
+	}{
+		"a copy":            {100, nil},
+		"restored in place": {150, []string{"apply"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			withUpgrades(t, h)
+			onContainer(h, tc.installed)
+			a := withManagementCluster(t, h)
+			applyAs(t, a, h.server)
+			if err := os.Remove(filepath.Join(a.KeyDir, "unattended.key")); err != nil {
+				t.Fatal(err)
+			}
+			h.accounts.upgraderTokens = []string{"apply", "apply-100"}
+			made := h.accounts.upgradersMade
+			b := h.browser()
+			b.signIn("admin@pve")
+			expect(t, b.do("GET", "/api/setup", ""), http.StatusOK)
+			h.server.finishing.Wait()
+			got, err := a.UnattendedToken()
+			if err != nil || got != upgraderUser+"!apply-150=7ab1c9" || h.accounts.upgradersMade != made {
+				t.Fatalf("the kept token = %q, %v", got, err)
+			}
+			if !slices.Equal(h.accounts.deletedUpgraderTokens, tc.deleted) {
+				t.Fatalf("deleted %v, want %v", h.accounts.deletedUpgraderTokens, tc.deleted)
+			}
+		})
+	}
+}
+
+func TestAFailedRenewalIsTriedAgainAnHourLater(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	applyAs(t, a, h.server)
+	if err := os.Remove(filepath.Join(a.KeyDir, "unattended.key")); err != nil {
+		t.Fatal(err)
+	}
+	h.accounts.refuseReplace = true
+	b := h.browser()
+	b.signIn("admin@pve")
+	signedIn := func() *managementAutomatic {
+		expect(t, b.do("GET", "/api/setup", ""), http.StatusOK)
+		h.server.finishing.Wait()
+		return managementView(t, b)
+	}
+	if got := signedIn(); !got.KeyLost || !strings.Contains(got.Failed, "does not sign in") {
+		t.Fatalf("after a failed renewal: %+v", got)
+	}
+	h.accounts.refuseReplace = false
+	if got := signedIn(); !got.KeyLost {
+		t.Fatalf("tried again at once: %+v", got)
+	}
+	h.clock = h.clock.Add(renewRetry)
+	if got := signedIn(); got.KeyLost || got.Failed != "" {
+		t.Fatalf("an hour later: %+v", got)
+	}
+}
+
+func TestSwitchingOffDuringARenewalWins(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
@@ -662,12 +788,16 @@ func TestRenewingAfterTheKeyIsLost(t *testing.T) {
 	}
 	b := h.browser()
 	b.signIn("admin@pve")
-	if got := managementView(t, b); !got.On || !got.KeyLost {
-		t.Fatalf("after losing the key: %+v", got)
+	var off sync.WaitGroup
+	h.accounts.onReplace = func() {
+		off.Go(func() { expect(t, b.do("DELETE", "/api/appliance/upgrades/management", ""), http.StatusOK) })
+		time.Sleep(200 * time.Millisecond)
 	}
-	expect(t, b.do("PUT", "/api/appliance/upgrades/management", "{}"), http.StatusOK)
-	if got := managementView(t, b); !got.On || got.KeyLost {
-		t.Fatalf("after renewing: %+v", got)
+	expect(t, b.do("GET", "/api/setup", ""), http.StatusOK)
+	h.server.finishing.Wait()
+	off.Wait()
+	if got := a.UnattendedOn(); got != nil || !a.UnattendedChoice().Off {
+		t.Fatalf("kept after switching off: %+v", got)
 	}
 }
 
@@ -677,6 +807,7 @@ func TestRefusedUpgraderTokenIsRenewed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	withUpgrades(t, h)
+	onContainer(h, 150)
 	a := withManagementCluster(t, h)
 	applyAs(t, a, h.server)
 	b := h.browser()
@@ -694,7 +825,7 @@ func TestRefusedUpgraderTokenIsRenewed(t *testing.T) {
 		t.Fatal("a failure that is no refusal replaced the user")
 	}
 	h.accounts.tokenUserErr = nil
-	h.accounts.revoked = map[string]bool{upgraderUser + "!" + upgraderTokenName: true}
+	h.accounts.revoked = map[string]bool{upgraderUser + "!apply-150": true}
 	h.clock = h.clock.Add(provisioner.TokenCheckInterval + time.Minute)
 	if got := managementView(t, b); !got.On || !got.Refused || !strings.Contains(got.Failed, "refused by Proxmox VE") {
 		t.Fatalf("refused: %+v", got)

@@ -140,6 +140,14 @@ const HAManagedElsewhere = "HAManagedElsewhere"
 // none while the nodes run different ones.
 const HARulesPendingCondition = "HARulesPending"
 
+// HAWriteRefusedReason is the reason of HARulesPendingCondition when a write to HA failed.
+const HAWriteRefusedReason = "WriteRefused"
+
+// haWriteError is a failed write to HA, which the Cluster shows.
+type haWriteError struct{ error }
+
+func (e haWriteError) Unwrap() error { return e.error }
+
 // The reasons of HARulesPendingCondition.
 const (
 	haGroupsNotMigrated = "GroupsNotMigrated"
@@ -311,12 +319,12 @@ func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 	}
 	members, waiting, err := r.reconcileMachines(ctx, machines.Items, s, haCluster{cluster: cluster, comment: HAComment(names.Pool), takesPart: takesPart})
 	if err != nil {
-		return ctrl.Result{}, err
+		return ctrl.Result{}, r.markRefused(ctx, cluster, err)
 	}
 	if r.HA != nil {
 		pending, err := writeHARules(ctx, r, cluster, names.Pool, s, members, allowed, takesPart)
 		if err != nil {
-			return ctrl.Result{}, err
+			return ctrl.Result{}, r.markRefused(ctx, cluster, err)
 		}
 		if pending && !waiting {
 			return ctrl.Result{RequeueAfter: haRulesRetry}, nil
@@ -331,6 +339,20 @@ func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 		return ctrl.Result{RequeueAfter: haNodesRetry}, nil
 	}
 	return ctrl.Result{RequeueAfter: resync}, nil
+}
+
+// markRefused shows a failed write to HA on the Cluster until a later reconcile gets through.
+func (r *HAReconciler) markRefused(ctx context.Context, cluster *clusterv1.Cluster, err error) error {
+	var refused haWriteError
+	if !errors.As(err, &refused) {
+		return err
+	}
+	cond := &metav1.Condition{
+		Status: metav1.ConditionTrue, Reason: HAWriteRefusedReason,
+		Message: "Proxmox VE HA could not be set for the cluster, and is tried again: " + refused.Error(),
+	}
+	_, markErr := markCluster(ctx, r.Client, r.Client, client.ObjectKeyFromObject(cluster), HARulesPendingCondition, cond)
+	return errors.Join(err, client.IgnoreNotFound(markErr))
 }
 
 // releaseDeleting lets the deleting machines go of their hook and HA resource, for a reconcile that
@@ -668,7 +690,7 @@ func (r *HAReconciler) patchHook(ctx context.Context, m *clusterv1.Machine, valu
 func (r *HAReconciler) addResource(ctx context.Context, sid, comment string) error {
 	err := r.HA.Post(ctx, "/cluster/ha/resources", map[string]any{"sid": sid, "state": "started", "comment": comment}, nil)
 	if err != nil && !strings.Contains(err.Error(), "already defined") {
-		return fmt.Errorf("making %s an HA resource: %w", sid, err)
+		return haWriteError{fmt.Errorf("making %s an HA resource: %w", sid, err)}
 	}
 	return nil
 }
@@ -679,7 +701,7 @@ func (r *HAReconciler) removeResource(ctx context.Context, sid string) error {
 	// Proxmox VE refuses to delete a resource that is gone with "cannot delete service '<sid>', not
 	// HA managed!". The HA Job hands its refusal on as text.
 	if err != nil && !isMissing(err) && !strings.Contains(err.Error(), "', not HA managed!") {
-		return fmt.Errorf("taking %s out of HA: %w", sid, err)
+		return haWriteError{fmt.Errorf("taking %s out of HA: %w", sid, err)}
 	}
 	return nil
 }
@@ -766,7 +788,7 @@ func (r *HAReconciler) applyRule(ctx context.Context, cluster *clusterv1.Cluster
 		return nil
 	case want == nil:
 		if err := r.HA.Delete(ctx, path, nil); err != nil && !isMissing(err) {
-			return fmt.Errorf("removing HA rule %s: %w", id, err)
+			return haWriteError{fmt.Errorf("removing HA rule %s: %w", id, err)}
 		}
 		delete(s.rules, id)
 		return nil
@@ -792,7 +814,7 @@ func (r *HAReconciler) applyRule(ctx context.Context, cluster *clusterv1.Cluster
 		err = r.HA.Post(ctx, "/cluster/ha/rules", params, nil)
 	}
 	if err != nil {
-		return fmt.Errorf("writing HA rule %s: %w", id, err)
+		return haWriteError{fmt.Errorf("writing HA rule %s: %w", id, err)}
 	}
 	rule := *want
 	rule.Comment = HAComment(pool)

@@ -424,9 +424,13 @@ resource "proxmox_download_file" "talos" {
   node_name    = each.value
   datastore_id = var.image_datastore
   content_type = "import"
-  file_name    = "talos-${local.versions.talos}-${substr(talos_image_factory_schematic.this.id, 0, 12)}-nocloud-amd64.qcow2"
-  url          = data.talos_image_factory_urls.this.urls.disk_image
-  overwrite    = false
+  # The cluster's and node's own name, so that replacing a file left outside the state takes nobody
+  # else's, and nodes sharing a storage keep one each.
+  file_name = "kubehenge-${var.cluster_name}-${each.value}-talos-${local.versions.talos}-${substr(talos_image_factory_schematic.this.id, 0, 12)}-nocloud-amd64.qcow2"
+  url       = data.talos_image_factory_urls.this.urls.disk_image
+  overwrite = false
+  # A killed run can leave the file without the state holding it.
+  overwrite_unmanaged = true
 }
 
 resource "proxmox_virtual_environment_vm" "node" {

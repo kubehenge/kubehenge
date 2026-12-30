@@ -117,6 +117,7 @@ export function AutomaticManagement({
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [left, setLeft] = useState<string>();
   const ask = useStatePassphrase();
   if (!m.possible && !m.on) {
     return null;
@@ -124,9 +125,11 @@ export function AutomaticManagement({
   const change = async (on: boolean | "token"): Promise<void> => {
     setBusy(true);
     setError(undefined);
+    setLeft(undefined);
     try {
       if (on === "token") {
-        await api.replaceUpgradeToken();
+        const renewed = await api.replaceUpgradeToken();
+        setLeft(renewed.left);
       } else {
         await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
       }
@@ -170,7 +173,7 @@ export function AutomaticManagement({
           </select>
         )}
       </Field>
-      <ManagementNotes management={m} />
+      <ManagementNotes management={m} left={left} />
       {asking && (
         <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
           {(id) => (
@@ -196,7 +199,9 @@ export function AutomaticManagement({
         </button>
       )}
       <ErrorBox
-        message={error ?? (m.keyLost === true ? "Automatic upgrades are off. Their API token is gone." : m.failed)}
+        message={
+          error ?? m.failed ?? (m.keyLost === true ? "Automatic upgrades are off. Their API token is gone." : undefined)
+        }
       />
       {m.on && (m.keyLost === true || m.refused === true) && !asking && (
         <button
@@ -226,7 +231,13 @@ export function AutomaticManagement({
   );
 }
 
-function ManagementNotes({ management: m }: { management: ManagementAutomatic }): JSX.Element | null {
+function ManagementNotes({
+  management: m,
+  left,
+}: {
+  management: ManagementAutomatic;
+  left: string | undefined;
+}): JSX.Element | null {
   if (!m.on) {
     return null;
   }
@@ -234,6 +245,7 @@ function ManagementNotes({ management: m }: { management: ManagementAutomatic })
     <>
       {m.imageStorage !== undefined && <p className="muted">Also writes VM templates on {m.imageStorage}.</p>}
       {m.waiting !== undefined && <p className="muted">{m.waiting}</p>}
+      {left !== undefined && <p className="muted">Old token {left} is left. Delete it in Proxmox VE.</p>}
     </>
   );
 }

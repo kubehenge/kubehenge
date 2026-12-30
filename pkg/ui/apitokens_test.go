@@ -16,6 +16,9 @@ func (f *fakeAccounts) ListTokens(_ context.Context, t *pve.Ticket, userid strin
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if userid == upgraderUser {
+		if f.users[userid] == "" && f.upgraderTokens == nil {
+			return nil, &pve.APIError{Status: "no such user ('" + userid + "')"}
+		}
 		listed := make([]pve.APIToken, 0, len(f.upgraderTokens))
 		for _, name := range f.upgraderTokens {
 			listed = append(listed, pve.APIToken{Name: name})

@@ -257,7 +257,7 @@ Once the management cluster exists, and until a backup job includes the applianc
 
 The installer sets the container's protection, so Proxmox VE refuses to destroy it or restore a backup over it. Take it off with `pct set <ctid> --protection 0` first.
 
-Backups leave out the key of automatic upgrades. After a restore, switch automatic upgrades off and on again on the Administration page.
+Backups leave out the key of automatic upgrades. After a restore, the next sign-in of a user with the [setup privileges](install.md#who-may-set-it-up) renews their token. Where a passphrase is required, press **Renew token** on the Administration page ([details](upgrading.md#where-they-are-kept)).
 
 ### Test a backup
 
@@ -278,7 +278,7 @@ Use this when the appliance's container is lost or broken. The management cluste
 1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days holds a token the management cluster refuses. The appliance gets a new one by itself. With a required passphrase, press **Reconnect…** ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
 2. Where the container still exists, stop it and take its protection off with `pct set <ctid> --protection 0`, or restore to a new ID.
 3. Restore the backup with `pct restore <ctid> <backup> --storage <storage>`. On another node, give a storage and a bridge that exist there, since the installer's choice may have been on the lost node. Keep the old address, and keep the old container off.
-4. Start it, then switch automatic upgrades off and on again on the Administration page.
+4. Start it and sign in, which renews the token of automatic upgrades. Where a passphrase is required, press **Renew token** on the Administration page.
 5. Expect a refusal that the state is older than the management cluster, and take over ([below](#a-state-older-than-the-management-cluster)).
 
 Without a backup or an [export](#export-for-a-new-appliance) the appliance's state is lost for good.

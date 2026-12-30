@@ -23,8 +23,8 @@ func tokensPath(userid string) string {
 	return "/access/users/" + url.PathEscape(userid) + "/token"
 }
 
-// ListTokens lists the API tokens of userid, who must be the ticket's own user: Proxmox VE lets a
-// user manage their own tokens with no privilege, and refuses it to a token.
+// ListTokens lists the API tokens of userid. Proxmox VE lets a user manage their own tokens with no
+// privilege, and refuses it to a token. An absent user is an error IsNoSuchUser tells.
 func (a *Accounts) ListTokens(ctx context.Context, t *Ticket, userid string) ([]APIToken, error) {
 	var listed []struct {
 		Name    string `json:"tokenid"`
@@ -33,6 +33,14 @@ func (a *Accounts) ListTokens(ctx context.Context, t *Ticket, userid string) ([]
 		PrivSep flag   `json:"privsep"`
 	}
 	if err := a.get(ctx, t, tokensPath(userid), &listed); err != nil {
+		// Proxmox VE refuses all but root@pam the tokens of a user that does not exist, and says
+		// that it does not only when asked for the user.
+		if errors.Is(err, ErrForbidden) {
+			var ignored any
+			if readErr := a.get(ctx, t, "/access/users/"+url.PathEscape(userid), &ignored); IsNoSuchUser(readErr) {
+				err = readErr
+			}
+		}
 		return nil, fmt.Errorf("listing the API tokens of %s: %w", userid, err)
 	}
 	tokens := make([]APIToken, len(listed))

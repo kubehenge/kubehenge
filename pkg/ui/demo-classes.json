@@ -2171,7 +2171,7 @@
                 },
                 "servingPorts": {
                   "default": true,
-                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere. Off, only the security groups and the ports listed let them in.",
+                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere, and on k3s without a load balancer the ports of LoadBalancer Services. Off, only the security groups and the ports listed let them in.",
                   "type": "boolean"
                 }
               },
@@ -5220,7 +5220,7 @@
                 },
                 "servingPorts": {
                   "default": true,
-                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere. Off, only the security groups and the ports listed let them in.",
+                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere, and on k3s without a load balancer the ports of LoadBalancer Services. Off, only the security groups and the ports listed let them in.",
                   "type": "boolean"
                 }
               },
@@ -8278,7 +8278,7 @@
                 },
                 "servingPorts": {
                   "default": true,
-                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere. Off, only the security groups and the ports listed let them in.",
+                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere, and on k3s without a load balancer the ports of LoadBalancer Services. Off, only the security groups and the ports listed let them in.",
                   "type": "boolean"
                 }
               },
@@ -11291,7 +11291,7 @@
                 },
                 "servingPorts": {
                   "default": true,
-                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere. Off, only the security groups and the ports listed let them in.",
+                  "description": "Whether the nodes accept the Kubernetes API (6443), the Talos API (50000, Talos only), ingress (80 and 443), the load-balancer addresses, the NodePorts (30000 to 32767) and ICMP echo from anywhere, and on k3s without a load balancer the ports of LoadBalancer Services. Off, only the security groups and the ports listed let them in.",
                   "type": "boolean"
                 }
               },

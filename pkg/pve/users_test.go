@@ -1,6 +1,7 @@
 package pve
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,6 +26,8 @@ type fakeUsersAPI struct {
 	failToken bool
 	// failSignIn has a token's calls refused.
 	failSignIn bool
+	// refuseUsers has the caller lack the right on the users there.
+	refuseUsers bool
 }
 
 func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
@@ -52,9 +55,16 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 			reply(w, data)
 			return
 		}
+		user := strings.TrimPrefix(path, "/access/users/")
+		index, isIndex := strings.CutSuffix(user, "/token")
+		if f.refused(w, r, user) {
+			return
+		}
 		switch {
+		case r.Method == http.MethodGet && isIndex && f.users[index]:
+			reply(w, []any{})
 		case (r.Method == http.MethodDelete || r.Method == http.MethodGet) && strings.HasPrefix(path, "/access/users/"):
-			user := strings.TrimPrefix(path, "/access/users/")
+			user = cmp.Or(index, user)
 			if !f.users[user] {
 				// Proxmox VE puts its message in the status line, which net/http cannot write.
 				conn, _, err := http.NewResponseController(w).Hijack()
@@ -91,6 +101,21 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
 	return newAccountsFor(t, srv)
+}
+
+// refused answers the reads Proxmox VE refuses the caller: the tokens of a user that is not there,
+// but for root, and any read of a user without the right.
+func (f *fakeUsersAPI) refused(w http.ResponseWriter, r *http.Request, user string) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	index, isIndex := strings.CutSuffix(user, "/token")
+	root := strings.Contains(r.Header.Get("Cookie"), "root@pam")
+	if isIndex && !root && (!f.users[index] || f.refuseUsers) || f.refuseUsers && f.users[user] {
+		http.Error(w, "Permission check failed", http.StatusForbidden)
+		return true
+	}
+	return false
 }
 
 // listOrAccept answers the calls that only list or are accepted as they are: a token deleting
@@ -135,7 +160,6 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 	want := []string{
 		"GET /access/users/upgrader@pve",
-		"DELETE /access/users/upgrader@pve",
 		"POST /access/users comment=for+upgrades&groups=kubehenge-tokens&userid=upgrader%40pve",
 		"GET /access/roles",
 		"PUT /access/roles/KubehengeUpgrader privs=VM.Audit%2CVM.PowerMgmt",
@@ -150,12 +174,12 @@ func TestCreateUpgrader(t *testing.T) {
 		t.Fatalf("changes:\n%s\nwant:\n%s", strings.Join(f.changes, "\n"), strings.Join(want, "\n"))
 	}
 
-	// Made again, the user left from before goes first, with its token.
+	// Made again, the user left from before stays, with its other tokens.
 	f.changes = nil
 	if _, err := a.CreateUpgrader(t.Context(), alice, testUpgrader); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.changes) != len(want) || !f.users["upgrader@pve"] {
+	if slices.ContainsFunc(f.changes, func(c string) bool { return strings.HasPrefix(c, "DELETE") }) || !f.users["upgrader@pve"] {
 		t.Fatalf("changes = %v", f.changes)
 	}
 
@@ -167,7 +191,7 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 }
 
-// A user of that ID that Kubehenge did not make is refused and left, one it made is replaced.
+// A user of that ID that Kubehenge did not make is refused and left, one it made is kept.
 func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, comments: map[string]string{"upgrader@pve": "someone's"}}
@@ -184,7 +208,7 @@ func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
 	if _, err := a.CreateUpgrader(t.Context(), alice, testUpgrader); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(f.changes, "DELETE /access/users/upgrader@pve") {
+	if slices.Contains(f.changes, "DELETE /access/users/upgrader@pve") {
 		t.Fatalf("changes = %v", f.changes)
 	}
 }
@@ -337,5 +361,26 @@ func TestCreateUpgraderLeavesNoUserWhenItFails(t *testing.T) {
 	}
 	if f.users["upgrader@pve"] {
 		t.Fatal("the user stayed without its token")
+	}
+}
+
+func TestListTokensTellsAnAbsentUserFromARefusal(t *testing.T) {
+	t.Parallel()
+	for _, admin := range []*Ticket{alice, {Username: "root@pam", Ticket: "PVE:root@pam:1", CSRF: "csrf"}} {
+		f := &fakeUsersAPI{users: map[string]bool{}}
+		a := f.accounts(t)
+		if _, err := a.ListTokens(t.Context(), admin, testUpgrader.User); !IsNoSuchUser(err) {
+			t.Fatalf("%s listing an absent user's tokens: %v", admin.Username, err)
+		}
+		if _, err := a.CreateUpgrader(t.Context(), admin, testUpgrader); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.ListTokens(t.Context(), admin, testUpgrader.User); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &fakeUsersAPI{users: map[string]bool{testUpgrader.User: true}, refuseUsers: true}
+	if _, err := f.accounts(t).ListTokens(t.Context(), alice, testUpgrader.User); !errors.Is(err, ErrForbidden) || IsNoSuchUser(err) {
+		t.Fatalf("a refusal: %v", err)
 	}
 }
