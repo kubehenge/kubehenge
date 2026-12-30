@@ -417,6 +417,24 @@ func TestOnlyARefusedLoginSaysToLogInAgain(t *testing.T) {
 	}
 }
 
+func TestASecondFactorOtherThanTOTPPointsAtATokenFile(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, _ *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "__Host-kubehenge-session", Value: "s", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		answer(w, http.StatusOK, `{"csrf":"c","secondFactor":{"totp":false,"yubico":true,"recovery":[0]}}`)
+	})
+	srv := httptest.NewTLSServer(mux)
+	t.Cleanup(srv.Close)
+	ca := writeTemp(t, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})))
+	for _, totp := range [][]string{nil, {"--totp", "123456"}} {
+		args := append([]string{"login", srv.URL, "--ca", ca, "--user", "key@pve", "--password-file", writeTemp(t, "pw")}, totp...)
+		if _, err := runIn(t, filepath.Join(t.TempDir(), "login.json"), args...); err == nil || !strings.Contains(err.Error(), "--token-file") {
+			t.Errorf("%v: %v", totp, err)
+		}
+	}
+}
+
 // expiredCertificate is a self-signed certificate for 127.0.0.1 that expired an hour ago.
 func expiredCertificate(t *testing.T) tls.Certificate {
 	t.Helper()

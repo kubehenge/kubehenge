@@ -3,6 +3,7 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
+import { told } from "./live";
 import type { Cluster } from "./types";
 import {
   Dialog,
@@ -184,10 +185,6 @@ function urlProblem(g: GitOpsChoice): string | undefined {
   return undefined;
 }
 
-// Flux reading with the owner's own Secret takes the host's keys from that Secret.
-const knownHostsNeeded = (g: GitOpsChoice): boolean =>
-  g.url.trim().startsWith("ssh://") && !(g.engine === "flux" && g.auth === "existingSecret");
-
 // caBundleProblem says what is wrong with the certificate authority of an https:// repository.
 function caBundleProblem(g: GitOpsChoice): string | undefined {
   const ca = g.caBundle.trim();
@@ -229,9 +226,6 @@ export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, str
   }
   if (g.auth === "existingSecret" && !filled(g.existingSecret.trim())) {
     p.existingSecret = "Enter the Secret's name";
-  }
-  if (knownHostsNeeded(g) && !filled(g.knownHosts.trim())) {
-    p.knownHosts = "Enter the host's keys";
   }
   const ca = caBundleProblem(g);
   if (ca !== undefined) {
@@ -399,7 +393,11 @@ export function GitOpsFields({
             </Field>
           )}
           {g.url.startsWith("ssh://") && (
-            <Field label="SSH host keys" hint="known_hosts lines, from ssh-keygen -F host" error={problems.knownHosts}>
+            <Field
+              label="SSH host keys"
+              hint="Left empty, Kubehenge reads them from the server"
+              error={problems.knownHosts}
+            >
               {(id) => (
                 <textarea
                   id={id}
@@ -530,6 +528,63 @@ function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; u
           <p className="muted">Host keys shown here once saved</p>
         ))}
     </fieldset>
+  );
+}
+
+/** NewHostKeys shows the keys the repository's host presents in place of the trusted ones. */
+function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
+  const [busy, setBusy] = useState(false);
+  const [trusted, setTrusted] = useState<string>();
+  const [error, setError] = useState<string>();
+  const shown = c.gitops?.newHostKeys ?? [];
+  const trust = async (): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.trustHostKey(c.namespace, c.name, shown);
+      setTrusted(shown.join("\n"));
+    } catch (err) {
+      setError(errorMessage(err));
+      told();
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (trusted !== undefined && (shown.length === 0 || shown.join("\n") === trusted)) {
+    return <p className="muted">New key trusted</p>;
+  }
+  if (shown.length === 0) {
+    return error === undefined ? null : <ErrorBox message={error} />;
+  }
+  return (
+    <div className="warning">
+      <strong>Host key changed</strong>
+      {[
+        { label: "Old", keys: c.gitops?.hostKeys ?? [] },
+        { label: "New", keys: shown },
+      ].map(({ label, keys }) => (
+        <div key={label}>
+          <p className="hint">{label}</p>
+          <ul className="key" aria-label={`${label} host keys`}>
+            {keys.map((k) => (
+              <li key={k}>{k}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <ErrorBox message={error} />
+      <div className="actions">
+        <button
+          type="button"
+          disabled={busy || !c.allowed.kubeconfig}
+          onClick={() => {
+            void trust();
+          }}
+        >
+          Trust new key
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -669,6 +724,7 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
         </>
       }
     >
+      <NewHostKeys cluster={c} />
       {!off && (
         <GitOpsFields
           value={value}

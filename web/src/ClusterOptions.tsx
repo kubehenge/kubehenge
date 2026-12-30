@@ -394,6 +394,9 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
   return rows;
 }
 
+const hostKeyNote = (c: Cluster): { note?: string } =>
+  (c.gitops?.newHostKeys ?? []).length > 0 ? { note: "Host key changed" } : {};
+
 /**
  * optionRows are what can be set on a cluster after it was created. more are the rows of settings
  * whose dialogs live elsewhere, with views of their own or the Scale dialog's, after logs.
@@ -593,6 +596,7 @@ export function optionRows<A extends string = never>(
       label: "GitOps",
       help: "Keeps the cluster in sync with a Git repository",
       value: gitOpsText(gitOpsOf(c.variables["gitops"])),
+      ...hostKeyNote(c),
       group: "Add-ons",
       form: {
         on: gitOpsOf(c.variables["gitops"]).engine !== "",

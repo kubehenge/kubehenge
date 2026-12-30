@@ -195,7 +195,8 @@ func (a *Accounts) OpenIDLogin(ctx context.Context, code, state, redirect string
 	now := time.Now()
 	var res ticketResponse
 	err := a.postForm(ctx, "/access/openid/login", url.Values{"code": {code}, "state": {state}, "redirect-url": {redirect}}, &res)
-	if apiErr, ok := errors.AsType[*APIError](err); ok {
+	// Proxmox VE refuses with a 500. Any other 5xx is a gateway or a proxy that did not reach it.
+	if apiErr, ok := errors.AsType[*APIError](err); ok && (apiErr.Status < "501" || apiErr.Status >= "600") {
 		// Proxmox VE's reason is for the log. The user learns no more than with a password.
 		return nil, fmt.Errorf("%w: %s", ErrAuthentication, apiErr.Status)
 	}

@@ -65,13 +65,9 @@ func proxyHarness(t *testing.T, upstream string, kube client.Client, direct bool
 	return &harness{srv: srv, kube: kube, log: log, p: p}
 }
 
-// unreachable is the address of a Proxmox VE that no longer answers.
-func unreachable(t *testing.T) string {
-	t.Helper()
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-	return gone.URL
-}
+// unreachable is the address of a Proxmox VE that no longer answers. Port 1 is never an ephemeral
+// port: a closed server's port could go to the proxy under test, which would then call itself.
+const unreachable = "http://127.0.0.1:1"
 
 // What the proxy answers itself when it cannot do a call, the plugin's releases both read as a
 // failure: attaching, detaching or deleting through it never reads as done when it was not.
@@ -89,8 +85,8 @@ func TestProxyFailuresAreFailuresToBothReleases(t *testing.T) {
 	t.Cleanup(pve.Close)
 	for name, h := range map[string]*harness{
 		"records unreadable":           proxyHarness(t, pve.URL, unreadable, false),
-		"Proxmox VE gone, with copies": proxyHarness(t, unreachable(t), fake.NewClientBuilder().Build(), false),
-		"Proxmox VE gone, direct":      proxyHarness(t, unreachable(t), fake.NewClientBuilder().Build(), true),
+		"Proxmox VE gone, with copies": proxyHarness(t, unreachable, fake.NewClientBuilder().Build(), false),
+		"Proxmox VE gone, direct":      proxyHarness(t, unreachable, fake.NewClientBuilder().Build(), true),
 	} {
 		for _, c := range pluginCalls {
 			status, a := h.call(t, c.method, c.path, url.Values{"idlist": {"scsi1"}})

@@ -1954,7 +1954,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -2065,10 +2065,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",
@@ -4999,7 +4995,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -5110,10 +5106,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",
@@ -8053,7 +8045,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -8164,10 +8156,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",
@@ -11062,7 +11050,7 @@
                   "type": "string"
                 },
                 "knownHosts": {
-                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Required for a repository reached over ssh://, but Flux's with credentials from a Secret of your own, which carries them: Kubehenge never reads them from the network.",
+                  "description": "The SSH host keys of the repository's server, as known_hosts lines (ssh-keygen -F or the forge's published keys), at least one for its host. Empty, the controller reads them on first use and holds to them. Unused for Flux with credentials from a Secret of your own, which carries them.",
                   "maxLength": 16384,
                   "type": "string"
                 },
@@ -11173,10 +11161,6 @@
                 {
                   "message": "A deploy key reads the repository over ssh://.",
                   "rule": "!has(self.repository) || !has(self.auth) || self.auth != 'deployKey' || self.repository.url.startsWith('ssh://')"
-                },
-                {
-                  "message": "A repository reached over ssh:// needs its host's keys in knownHosts.",
-                  "rule": "!self.enabled || !has(self.repository) || !self.repository.url.startsWith('ssh://') || (has(self.knownHosts) \u0026\u0026 size(self.knownHosts) \u003e 0) || (has(self.auth) \u0026\u0026 self.auth == 'existingSecret' \u0026\u0026 has(self.engine) \u0026\u0026 self.engine == 'flux')"
                 },
                 {
                   "message": "Without a key, the repository is read over https://.",

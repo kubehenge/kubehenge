@@ -278,12 +278,12 @@ func TestKnownHostsHaveToNameTheRepositoryHost(t *testing.T) {
 	}
 }
 
-func TestValidatorAsksForTheRepositoryHostsKeys(t *testing.T) {
+func TestValidatorHoldsGivenKeysToTheRepositoryHost(t *testing.T) {
 	t.Parallel()
 	const otherHost = `"knownHosts":"git.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"`
 	for _, tc := range [][2]string{
-		{`{"enabled":true,"auth":"deployKey","repository":` + testRepository + `}`, "knownHosts: Required value"},
-		{`{"enabled":true,"auth":"existingSecret","existingSecret":"s","repository":` + testRepository + `}`, "knownHosts: Required value"},
+		{`{"enabled":true,"auth":"deployKey","repository":` + testRepository + `}`, ""},
+		{`{"enabled":true,"auth":"existingSecret","existingSecret":"s","repository":` + testRepository + `}`, ""},
 		{`{"enabled":true,"engine":"flux","auth":"existingSecret","existingSecret":"s","repository":` + testRepository + `}`, ""},
 		{`{"enabled":true,"auth":"deployKey",` + testKnownHosts + `,"repository":` + testRepository + `}`, ""},
 		{`{"enabled":true,"auth":"deployKey",` + otherHost + `,"repository":` + testRepository + `}`, "no host key is for git.example.org"},
@@ -343,6 +343,9 @@ func newGitOpsWorkload(t *testing.T) *gitOpsWorkload {
 	gvkOf := func(obj runtime.Object) schema.GroupVersionKind {
 		if _, ok := obj.(*corev1.Secret); ok {
 			return corev1.SchemeGroupVersion.WithKind(secretKind)
+		}
+		if _, ok := obj.(*corev1.ConfigMap); ok {
+			return corev1.SchemeGroupVersion.WithKind("ConfigMap")
 		}
 		return obj.GetObjectKind().GroupVersionKind()
 	}
@@ -544,6 +547,23 @@ const (
 	testKnownHosts = `"knownHosts":"git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"`
 )
 
+// The chart's values may wait for the upgrade window, a host's trusted key may not.
+func TestArgoCDTrustsTheHostsKeyWithoutANewChartRelease(t *testing.T) {
+	t.Parallel()
+	h := newGitOpsHarness(t, `{"enabled":true,"engine":"argocd","auth":"deployKey",`+testKnownHosts+`,"repository":`+testRepository+`}`)
+	h.workload.install()
+	h.workload.put(&unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1", "kind": "ConfigMap",
+		"metadata": map[string]any{"name": "argocd-ssh-known-hosts-cm", "namespace": argoCDNamespace},
+		"data":     map[string]any{"ssh_known_hosts": "github.com ssh-rsa X\ngit.example.org ssh-rsa OLD\n"},
+	}})
+	h.run()
+	got := h.workload.object("ConfigMap", argoCDNamespace, "argocd-ssh-known-hosts-cm")
+	if hosts := lookup[string](t, got.Object, "data", "ssh_known_hosts"); hosts != "github.com ssh-rsa X\ngit.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n" {
+		t.Errorf("Argo CD trusts %q", hosts)
+	}
+}
+
 func TestReconcileBootstrapsFluxThenSwitchesToArgoCD(t *testing.T) {
 	t.Parallel()
 	h := newGitOpsHarness(t, `{"enabled":true,"engine":"flux","auth":"deployKey",`+testKnownHosts+`,"repository":`+testRepository+`}`)
@@ -588,7 +608,7 @@ func checkFluxBootstrap(t *testing.T, h *gitOpsHarness) *corev1.Secret {
 // checkSwitchToArgoCD puts Argo CD in Flux's place: it starts syncing once Flux has let go.
 func checkSwitchToArgoCD(t *testing.T, h *gitOpsHarness, keys *corev1.Secret) {
 	t.Helper()
-	h.setGitOps(`{"enabled":true,"engine":"argocd","auth":"deployKey","repository":` + testRepository + `}`)
+	h.setGitOps(`{"enabled":true,"engine":"argocd","auth":"deployKey",` + testKnownHosts + `,"repository":` + testRepository + `}`)
 	if result := h.run(); result.RequeueAfter != waitInterval {
 		t.Errorf("does not wait for Flux to go: %v", result)
 	}

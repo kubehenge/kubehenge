@@ -18,7 +18,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 - Beside it, **Up to date**, or the newest newer release with **All n newer** to list the rest. When the release index could not be fetched or checked, it says **Check failed** with the reason, and **Check again** tries once more.
 - The last upgrade, as **Upgraded from** a release with the time. A failed one shows its error, the step it failed in and whether it was rolled back.
 
-**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. The restart signs browsers out, but not `kubehenge login`. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
+**Upgrade to `<version>`** installs the newest release, once confirmed. The interface restarts and is unavailable for about a minute. Sign-ins carry over, in browsers and by `kubehenge login`. The first upgrade to a release that keeps them still signs everyone out, and later ones do not. A rollback to a release from before asks for a new sign-in. No upgrade starts while the management cluster is being applied or removed or a VM template is being built. A page left open across an upgrade says so and offers to reload.
 
 ### Automatically
 
@@ -60,7 +60,7 @@ The interface writes a request that `kubehenge-update`, a service running as roo
 curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh && sh install.sh --upgrade
 ```
 
-- It checks every download against the checksums it carries, as when installing ([install.md](install.md#downloads-and-checksums)). `--release <file> --sha256 <hex>` installs a local archive instead.
+- It checks every download against the checksums it carries, as when installing ([install.md](install.md#downloads-and-checksums)). `--release <file>` installs a local archive instead, checked as when installing.
 - With several appliances in the cluster, name one with `--ctid <id>`. It refuses a container that is not Kubehenge's appliance (tagged `kubehenge`) and a release older than the installed one. The same release may be installed again.
 - It keeps the appliance's state, settings and certificate. It also keeps a newer OpenTofu that the appliance's own upgrades brought.
 - It stops, changing nothing, while the management cluster is applied or removed, a VM template is built, or the appliance is upgraded.

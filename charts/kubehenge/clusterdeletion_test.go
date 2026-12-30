@@ -29,15 +29,22 @@ type policyExpression struct {
 	MessageExpression string `json:"messageExpression"`
 }
 
+type policyVariable struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression"`
+}
+
 type policySpec struct {
+	Variables        []policyVariable   `json:"variables"`
 	MatchConstraints matchConstraints   `json:"matchConstraints"`
 	MatchConditions  []policyExpression `json:"matchConditions"`
 	Validations      []policyExpression `json:"validations"`
 }
 
 type admissionPolicy struct {
-	Kind string     `json:"kind"`
-	Spec policySpec `json:"spec"`
+	Kind     string     `json:"kind"`
+	Metadata policyMeta `json:"metadata"`
+	Spec     policySpec `json:"spec"`
 }
 
 // controllerDocuments renders the chart's controller.yaml into its YAML documents.

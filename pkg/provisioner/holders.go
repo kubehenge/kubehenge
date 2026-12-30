@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -31,6 +32,9 @@ type holderVM struct {
 	node    string
 	name    string
 	created time.Time
+	// unread is why the configuration of a tagged VM without a name could not be read. Such a VM
+	// may be a person's own, so it is never changed or destroyed.
+	unread error
 }
 
 // EnsureVolumeHolders gives the cluster a holder VM with room for copies on each of nodes: a VM in
@@ -77,6 +81,9 @@ func (p *Proxmox) holderRoomOn(ctx context.Context, n Names, holders []holderVM,
 		if !h.created.IsZero() {
 			return true, nil
 		}
+		if h.unread != nil {
+			return false, fmt.Errorf("reading holder VM %d: %w", h.vmid, h.unread)
+		}
 		var config map[string]any
 		if err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(node), h.vmid), &config); err != nil {
 			if p.vmGone(ctx, h.vmid, err) {
@@ -107,21 +114,52 @@ func unusedDisks(config map[string]any) int {
 
 // volumeHolders are the cluster's holder VMs: those of its pool by the holders' name or tag, so a
 // holder renamed by hand is still found, with those created too lately to be listed yet.
+// Proxmox VE gives no tags in a pool's members, and no name while the VM's node does not report.
 func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error) {
 	members, _, err := p.poolMembers(ctx, n.Pool)
 	if err != nil {
 		return nil, err
 	}
+	var guests []pveResource
+	if err := p.Client.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
+		return nil, fmt.Errorf("listing the VMs: %w", err)
+	}
+	tags := map[int]string{}
+	for i := range guests {
+		tags[int(guests[i].VMID)] = guests[i].Tags
+	}
 	var holders []holderVM
 	for _, m := range members {
-		if m.Type == qemuType && (m.Name == n.VolumeHolders() || m.Name != n.VolumeOwner && holderTagged(m.Tags)) {
-			holders = append(holders, holderVM{vmid: m.VMID, node: m.Node, name: m.Name})
+		if m.Type != qemuType {
+			continue
 		}
+		h := holderVM{vmid: m.VMID, node: m.Node, name: m.Name}
+		if m.Name != n.VolumeHolders() {
+			if m.Name == n.VolumeOwner || !holderTagged(tags[m.VMID]) {
+				continue
+			}
+			described, err := p.describedAsHolder(ctx, n, m)
+			switch {
+			case err == nil && described:
+			case err != nil && !isMissing(err) && m.Name == "":
+				h.unread = err
+			default:
+				continue
+			}
+		}
+		holders = append(holders, h)
 	}
+	holders = p.withNewHolders(n.Pool, holders)
+	slices.SortFunc(holders, func(a, b holderVM) int { return a.vmid - b.vmid })
+	return holders, nil
+}
+
+// withNewHolders adds the pool's holders created too lately to be listed.
+func (p *Proxmox) withNewHolders(pool string, holders []holderVM) []holderVM {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	recent := p.newHolders[n.Pool][:0]
-	for _, h := range p.newHolders[n.Pool] {
+	recent := p.newHolders[pool][:0]
+	for _, h := range p.newHolders[pool] {
 		listed := slices.ContainsFunc(holders, func(l holderVM) bool { return l.vmid == h.vmid })
 		if !listed && time.Since(h.created) < holderListed {
 			recent = append(recent, h)
@@ -129,10 +167,25 @@ func (p *Proxmox) volumeHolders(ctx context.Context, n Names) ([]holderVM, error
 		}
 	}
 	if p.newHolders != nil {
-		p.newHolders[n.Pool] = recent
+		p.newHolders[pool] = recent
 	}
-	slices.SortFunc(holders, func(a, b holderVM) int { return a.vmid - b.vmid })
-	return holders, nil
+	return holders
+}
+
+// describedAsHolder reports whether a tagged VM's description, which the holder got with its tags,
+// names this cluster.
+func (p *Proxmox) describedAsHolder(ctx context.Context, n Names, m poolMember) (bool, error) {
+	var config map[string]any
+	if err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(m.Node), m.VMID), &config); err != nil {
+		return false, err //nolint:wrapcheck // the callers name the VM
+	}
+	description, ok := config["description"].(string)
+	return ok && strings.Contains(description, holderDescription(n)), nil
+}
+
+// holderDescription is how a holder VM's description starts.
+func holderDescription(n Names) string {
+	return "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool + ","
 }
 
 // holderTagged reports whether tags hold every tag of a holder VM.
@@ -197,8 +250,8 @@ func (p *Proxmox) describeHolder(ctx context.Context, node string, vmid int, n N
 	if tags, changed := withHolderTags(current["tags"]); changed {
 		config["tags"] = tags
 	}
-	description := "Holds copies of the persistent volumes of Kubernetes cluster " + n.Pool +
-		", made for its volume snapshots, restores and clones, as unused disks. It is never started. Deleting it deletes them."
+	description := holderDescription(n) +
+		" made for its volume snapshots, restores and clones, as unused disks. It is never started. Deleting it deletes them."
 	if current["description"] != description {
 		config["description"] = description
 	}
@@ -213,27 +266,31 @@ func (p *Proxmox) describeHolder(ctx context.Context, node string, vmid int, n N
 
 // RemoveEmptyVolumeHolders destroys the cluster's holder VMs that hold no disk, once the cluster no
 // longer takes volume snapshots and no copy is left. A holder that still has a disk stays until the
-// cluster goes: no record says whose it is, and a persistent volume may still use it.
-func (p *Proxmox) RemoveEmptyVolumeHolders(ctx context.Context, n Names) error {
+// cluster goes: no record says whose it is, and a persistent volume may still use it. A holder that
+// cannot be read is skipped, and false says to look again later.
+func (p *Proxmox) RemoveEmptyVolumeHolders(ctx context.Context, n Names) (bool, error) {
 	holders, err := p.volumeHolders(ctx, n)
 	if err != nil {
-		return err
+		return false, err
 	}
+	all := true
 	empty := holders[:0]
 	for _, h := range holders {
 		var config map[string]any
-		err := p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(h.node), h.vmid), &config)
-		if p.vmGone(ctx, h.vmid, err) {
-			continue
+		err := h.unread
+		if err == nil {
+			err = p.Client.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/config", url.PathEscape(h.node), h.vmid), &config)
 		}
-		if err != nil {
-			return fmt.Errorf("reading holder VM %d: %w", h.vmid, err)
-		}
-		if !holdsDisks(config) {
+		switch {
+		case p.vmGone(ctx, h.vmid, err):
+		case err != nil:
+			ctrl.LoggerFrom(ctx).Info("cannot read a holder VM", "vmid", h.vmid, "node", h.node, "error", err.Error())
+			all = false
+		case !holdsDisks(config):
 			empty = append(empty, h)
 		}
 	}
-	return p.destroyVolumeHolders(ctx, empty)
+	return all, p.destroyVolumeHolders(ctx, empty)
 }
 
 // holdsDisks reports whether a VM configuration names any disk, attached or unused.
@@ -260,26 +317,40 @@ func isDiskKey(k string) bool {
 }
 
 // removeVolumeHolders destroys the cluster's holder VMs with the copies they hold, as the cluster
-// goes.
-func (p *Proxmox) removeVolumeHolders(ctx context.Context, n Names) error {
+// goes. unread are those whose configuration could not be read, which stay for now.
+func (p *Proxmox) removeVolumeHolders(ctx context.Context, n Names, unread map[int]error) error {
 	holders, err := p.volumeHolders(ctx, n)
 	if err != nil {
 		return err
+	}
+	for i := range holders {
+		if err := unread[holders[i].vmid]; err != nil {
+			holders[i].unread = err
+		}
 	}
 	return p.destroyVolumeHolders(ctx, holders)
 }
 
 // destroyVolumeHolders destroys holder VMs with their disks, each on its own node, where its disks
-// are.
+// are. One that fails does not keep the others.
 func (p *Proxmox) destroyVolumeHolders(ctx context.Context, holders []holderVM) error {
+	var errs []error
 	for _, h := range holders {
-		err := p.destroyVM(ctx, h.node, h.vmid)
-		if isMissing(err) {
+		err := h.unread
+		if err == nil {
+			err = p.destroyVM(ctx, h.node, h.vmid)
+		}
+		if err == nil || isMissing(err) {
 			continue
 		}
-		if err != nil {
-			return fmt.Errorf("deleting holder VM %d on node %s: %w", h.vmid, h.node, err)
+		cause := fmt.Errorf("deleting holder VM %d on node %s: %w", h.vmid, h.node, err)
+		if h.unread != nil {
+			cause = fmt.Errorf("reading holder VM %d on node %s, start the node or abandon the deletion: %w", h.vmid, h.node, err)
 		}
+		if fix := p.removedNodeFix(ctx, "holder VM", h.node, h.vmid, cause); fix != nil {
+			cause = fix
+		}
+		errs = append(errs, cause)
 	}
-	return nil
+	return errors.Join(errs...)
 }

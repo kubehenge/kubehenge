@@ -2,8 +2,11 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +48,29 @@ var (
 	}
 )
 
+// controllerData is a controller's Secret holding value, as the controller can read it.
+func controllerData(t *testing.T, name, value string) map[string][]byte {
+	t.Helper()
+	data := map[string][]byte{"value": []byte(value)}
+	switch name {
+	case "web-backup-keys":
+		data[provisioner.BackupKeysKeyRepository], data[provisioner.BackupKeysKeyEtcd] = []byte(value), []byte(value)
+		data[provisioner.BackupKeysKeySSEC] = make([]byte, 32)
+	case "web-encryption":
+		data["encryption-config.yaml"] = []byte(value)
+	case "web.ingress-ca":
+		cert := httptest.NewTLSServer(nil)
+		defer cert.Close()
+		key, err := x509.MarshalPKCS8PrivateKey(cert.TLS.Certificates[0].PrivateKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data[corev1.TLSCertKey] = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.TLS.Certificates[0].Certificate[0]})
+		data[corev1.TLSPrivateKeyKey] = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})
+	}
+	return data
+}
+
 func cleanWeb(t *testing.T, h *harness, names []string) {
 	t.Helper()
 	ctx := t.Context()
@@ -58,9 +84,9 @@ func cleanWeb(t *testing.T, h *harness, names []string) {
 	}
 }
 
-func specRequest(t *testing.T, spec string, withoutSecrets bool) string {
+func specRequest(t *testing.T, spec string) string {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"spec": spec, "withoutSecrets": withoutSecrets})
+	raw, err := json.Marshal(map[string]any{"spec": spec})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,6 +125,12 @@ func TestRebuiltClusterGetsTheProvidersSecretsBackForEveryDistribution(t *testin
 					Labels: map[string]string{"cluster.x-k8s.io/cluster-name": "web"},
 					Data:   map[string][]byte{"tls.crt": []byte(distribution + "-crt-" + suffix), "tls.key": []byte(distribution + "-key-" + suffix)},
 				}
+				switch suffix {
+				case "token":
+					s.Data = map[string][]byte{"value": []byte(distribution + "-token")}
+				case "talos":
+					s.Data = map[string][]byte{"bundle": []byte(distribution + "-bundle")}
+				}
 				if err := h.kube.Create(ctx, s.DeepCopy()); err != nil {
 					t.Fatal(err)
 				}
@@ -110,13 +142,14 @@ func TestRebuiltClusterGetsTheProvidersSecretsBackForEveryDistribution(t *testin
 			expect(t, rec, http.StatusOK)
 			spec := rec.Body.String()
 			for _, s := range original {
-				if strings.Contains(spec, string(s.Data["tls.key"])) || strings.Contains(spec, base64.StdEncoding.EncodeToString(s.Data["tls.key"])) {
+				secret := cmp.Or(string(s.Data["tls.key"]), string(s.Data["value"]), string(s.Data["bundle"]))
+				if strings.Contains(spec, secret) || strings.Contains(spec, base64.StdEncoding.EncodeToString([]byte(secret))) {
 					t.Fatalf("the spec holds %s in plain text", s.Name)
 				}
 			}
 
 			cleanWeb(t, h, names)
-			expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false)), http.StatusCreated)
+			expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec)), http.StatusCreated)
 			for name, want := range original {
 				got := &corev1.Secret{}
 				if err := h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, got); err != nil {
@@ -178,9 +211,9 @@ func TestSpecSecretsOpenOfflineWithAnExtraRecipientsKey(t *testing.T) {
 		if openErr != nil {
 			t.Fatalf("the offline key does not open %s: %v", secrets[i].Name, openErr)
 		}
-		var data map[string][]byte
-		if err = json.Unmarshal(plain, &data); err != nil {
-			t.Fatal(err)
+		data, _, openErr := secrets[i].OpenedData("web", plain)
+		if openErr != nil {
+			t.Fatal(openErr)
 		}
 		opened = append(opened, map[string]any{"namespace": secrets[i].Namespace, "name": secrets[i].Name, "data": data})
 	}
@@ -247,6 +280,9 @@ func checkRestored(t *testing.T, h *harness, want map[string]string) {
 	if typed.Type != provisioner.CredentialType || typed.Labels[provisioner.CredentialClusterLabel] != "web" || typed.Annotations[provisioner.CredentialSetBy] != "admin@pve" {
 		t.Errorf("the restored credential lost its type, labels or annotations: %+v", typed.ObjectMeta)
 	}
+	if typed.Labels[provisioner.CreateRequestKey] == "" {
+		t.Error("the restored credential lacks the mark that has its Cluster own it")
+	}
 	for name := range regenerated {
 		if err := h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: name}, &corev1.Secret{}); err == nil {
 			t.Errorf("Secret %s, which the controller makes again, was restored", name)
@@ -272,7 +308,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	}
 	for _, group := range []map[string]string{controllerSecrets, regenerated} {
 		for name, value := range group {
-			if err := h.kube.Create(ctx, &corev1.Secret{Namespace: "default", Name: name, Data: map[string][]byte{"value": []byte(value)}}); err != nil {
+			if err := h.kube.Create(ctx, &corev1.Secret{Namespace: "default", Name: name, Data: controllerData(t, name, value)}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -312,7 +348,7 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 
 	// The same appliance, and so its key, restores every Secret with the cluster.
 	cleanWeb(t, h, names)
-	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false)), http.StatusCreated)
+	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec)), http.StatusCreated)
 	want := map[string]string{
 		"web.backup": "backup-secret-value", "web.gitops": "gitops-token-value", "web.oidc-client": "oidc-secret-value",
 		"web-gitops": "deploy-key-value", "web-backup-keys": "backup-keys-value",
@@ -320,15 +356,20 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	}
 	checkRestored(t, h, want)
 
-	// A Secret of another cluster in a spec is refused, before anything is written.
+	// A Secret of another cluster in a spec is left out and named.
 	cleanWeb(t, h, names)
 	foreign := spec + "---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: other-gitops\n  namespace: default\n"
-	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, foreign, true)), http.StatusUnprocessableEntity)
-	if err := h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: "web-gitops"}, &corev1.Secret{}); err == nil {
-		t.Error("a refused request left Secrets behind")
+	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, foreign))
+	expect(t, rec, http.StatusCreated)
+	if !strings.Contains(rec.Body.String(), "Secret default/other-gitops (does not belong to the cluster)") {
+		t.Errorf("the answer does not name it: %s", rec.Body)
+	}
+	checkRestored(t, h, want)
+	if _, err := readSecret(h, "other-gitops"); err == nil {
+		t.Error("another cluster's Secret was made")
 	}
 
-	// Another appliance's key, and no key at all, refuse and name the Secrets.
+	// Another appliance's key, and no key at all, create the cluster and name the Secrets.
 	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
@@ -341,29 +382,24 @@ func TestSpecSecretsAreSealedStoredAndRestoredWithTheCluster(t *testing.T) {
 	_, _ = w.Write([]byte(`{}`))
 	_ = w.Close()
 	otherKey := sealedValue.ReplaceAllString(spec, provisioner.SealedSecretAnnotation+": "+base64.StdEncoding.EncodeToString(sealed.Bytes()))
-	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, otherKey, false))
-	expect(t, rec, http.StatusUnprocessableEntity)
+	cleanWeb(t, h, names)
+	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, otherKey))
+	expect(t, rec, http.StatusCreated)
 	for name := range want {
 		if !strings.Contains(rec.Body.String(), "Secret default/"+name+" ") {
-			t.Errorf("the refusal does not name %s: %s", name, rec.Body)
+			t.Errorf("the answer does not name %s: %s", name, rec.Body)
 		}
 	}
 	if !strings.Contains(rec.Body.String(), "another recovery key") {
-		t.Errorf("the refusal does not say why: %s", rec.Body)
-	}
-	if err = h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: "web"}, &clusterv1.Cluster{}); err == nil {
-		t.Error("a cluster was created although its Secrets could not be restored")
+		t.Errorf("the answer does not say why: %s", rec.Body)
 	}
 	if err = os.Remove(filepath.Join(a.Dir, "etcd-backup", "spec-recovery.key")); err != nil {
 		t.Fatal(err)
 	}
-	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false))
-	expect(t, rec, http.StatusUnprocessableEntity)
+	cleanWeb(t, h, names)
+	rec = dev.do("POST", "/api/cluster-specs", specRequest(t, spec))
+	expect(t, rec, http.StatusCreated)
 	if !strings.Contains(rec.Body.String(), "Secret default/web-gitops") || !strings.Contains(rec.Body.String(), "no recovery key") {
 		t.Errorf("a missing key is not named: %s", rec.Body)
-	}
-	expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, true)), http.StatusCreated)
-	if err = h.kube.Get(ctx, client.ObjectKey{Namespace: "default", Name: "web-gitops"}, &corev1.Secret{}); err == nil {
-		t.Error("withoutSecrets restored a Secret")
 	}
 }

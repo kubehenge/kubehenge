@@ -603,7 +603,7 @@ func (a *Appliance) forgetRemoved() error {
 	// The state goes last: while it stands, a removal that was cut off can be run again.
 	for _, name := range []string{
 		a.KubeconfigPath(), a.TokenPath(), filepath.Join(a.workdir(), "terraform.tfstate.backup"), a.appliedPath(), a.etcdStartsPath(), a.talosconfigCopyPath(),
-		a.etcdBackupFile("volume.json"), a.etcdBackupFile("volume-status.json"), a.etcdBackupFile(volumeTalosconfig),
+		a.etcdBackupFile("volume.json"), a.etcdBackupFile("volume-status.json"), a.etcdBackupFile(volumeTalosconfig), a.etcdBackupFile(snapshotKeyName),
 		a.removingPath(), filepath.Join(a.workdir(), "terraform.tfstate"),
 	} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {

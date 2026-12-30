@@ -44,6 +44,8 @@ func TestIntegrationInterfaceClusterSecrets(t *testing.T) { //nolint:paralleltes
 	}
 	owned := secret(GitOpsSecretName("one"), nil)
 	owned.OwnerReferences = []metav1.OwnerReference{{APIVersion: clusterv1.GroupVersion.String(), Kind: clusterv1.ClusterKind, Name: "one", UID: "uid-one"}}
+	const hostKey = "git.example.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n"
+	owned.Data[newKnownHostsKey] = []byte(hostKey)
 	keys := secret(BackupKeysSecretName("one"), map[string]string{clusterv1.ClusterNameLabel: "one"})
 	stray := secret("other-gitops", nil)
 	ca := secret("one-ca", map[string]string{clusterv1.ClusterNameLabel: "one"})
@@ -56,6 +58,9 @@ func TestIntegrationInterfaceClusterSecrets(t *testing.T) { //nolint:paralleltes
 
 	if err := RotateDeployKey(ctx, ui, interfaceNamespace, "one"); err != nil {
 		t.Errorf("rotating the deploy key: %v", err)
+	}
+	if err := TrustHostKey(ctx, ui, interfaceNamespace, "one", HostKeyFingerprints([]byte(hostKey))); err != nil {
+		t.Errorf("trusting the host's new key: %v", err)
 	}
 	if err := ui.Delete(ctx, keys); err != nil {
 		t.Errorf("deleting a removed cluster's backup keys: %v", err)

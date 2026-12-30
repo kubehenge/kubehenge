@@ -71,7 +71,7 @@ function elapsedText(seconds: number): string {
 }
 
 // UpgradeScreen replaces the app while the appliance upgrades. It needs no session: it asks the
-// server how far the upgrade is and, once it is over, goes to the sign-in page by reloading.
+// server how far the upgrade is and, once it is over, reloads.
 export function UpgradeScreen({
   from,
   to,
@@ -159,10 +159,10 @@ export function UpgradeScreen({
         {(outcome === "failed" || outcome === "stopped") && <Failure now={now} before={before} />}
         {outcome !== "stopped" && <RunStages label="Upgrade steps" stages={stagesOf(outcome, step)} />}
         {outcome === undefined && <p className="upgrading-time">{elapsedText(seconds)}</p>}
-        {outcome === "upgraded" && <p className="upgrading-time">Opening sign-in</p>}
+        {outcome === "upgraded" && <p className="upgrading-time">Reloading</p>}
         {(outcome === "failed" || outcome === "stopped") && (
           <button type="button" className="primary" onClick={onLeave}>
-            Sign in
+            Reload
           </button>
         )}
       </div>

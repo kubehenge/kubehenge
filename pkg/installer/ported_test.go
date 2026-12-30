@@ -105,6 +105,24 @@ func TestValidateOptions(t *testing.T) {
 	}
 }
 
+// Without --sha256 the checksum comes from the release's file beside the archive.
+func TestReleaseChecksumBesideTheArchive(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	sums := "aaaa  install.sh\r\nbbbb *kubehenge_1.2.3_linux_amd64.tar.gz\r\n"
+	if err := os.WriteFile(filepath.Join(dir, "kubehenge_1.2.3_SHA256SUMS"), []byte(sums), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{Release: filepath.Join(dir, "kubehenge_1.2.3_linux_amd64.tar.gz")}
+	if err := c.Validate(); err != nil || c.ReleaseSHA != "bbbb" {
+		t.Fatalf("got %q, %v", c.ReleaseSHA, err)
+	}
+	c = Config{Release: filepath.Join(dir, "kubehenge_1.2.3")}
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "kubehenge_1.2.3_SHA256SUMS lists no kubehenge_1.2.3") {
+		t.Fatalf("an archive the file does not list: %v", err)
+	}
+}
+
 func TestExistingApplianceTagMatching(t *testing.T) {
 	t.Parallel()
 	cases := map[string]bool{

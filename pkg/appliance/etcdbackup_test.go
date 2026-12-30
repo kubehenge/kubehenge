@@ -27,10 +27,11 @@ type memoryStore struct {
 	mu      sync.Mutex
 	objects map[string][]byte
 	meta    map[string]map[string]string
+	written map[string]time.Time
 }
 
 func newMemoryStore() *memoryStore {
-	return &memoryStore{objects: map[string][]byte{}, meta: map[string]map[string]string{}}
+	return &memoryStore{objects: map[string][]byte{}, meta: map[string]map[string]string{}, written: map[string]time.Time{}}
 }
 
 func (m *memoryStore) Put(_ context.Context, key string, r io.Reader, metadata map[string]string) (int64, error) {
@@ -40,7 +41,7 @@ func (m *memoryStore) Put(_ context.Context, key string, r io.Reader, metadata m
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.objects[key], m.meta[key] = data, metadata
+	m.objects[key], m.meta[key], m.written[key] = data, metadata, time.Now()
 	return int64(len(data)), nil
 }
 
@@ -64,7 +65,7 @@ func (m *memoryStore) Stat(_ context.Context, key string) (provisioner.StoredObj
 	if !ok {
 		return provisioner.StoredObject{}, fmt.Errorf("%s: %w", key, provisioner.ErrNoObject)
 	}
-	return provisioner.StoredObject{Key: key, Size: int64(len(v)), Metadata: m.meta[key]}, nil
+	return provisioner.StoredObject{Key: key, Size: int64(len(v)), Modified: m.written[key], Metadata: m.meta[key]}, nil
 }
 
 func (m *memoryStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
@@ -256,6 +257,8 @@ func TestEtcdBackups(t *testing.T) {
 		t.Fatalf("kept %+v, %v; took %v", list, err, names)
 	}
 
+	requireKeyOutlivesTarget(t, a, &settings, store.objects["kubehenge/management/etcd/"+names[2]])
+
 	// A wrong passphrase starts nothing. The right one restores the checked snapshot.
 	requirePassphrase(t, a)
 	if err := a.RestoreEtcd(ctx, list[1].Name, "wrong passphrase, long enough", ticket()); !errors.Is(err, ErrPassphrase) {
@@ -374,5 +377,33 @@ func TestNextEtcdBackupIgnoresALastSnapshotFromTheFuture(t *testing.T) {
 	}
 	if next := nextEtcdBackup(st, now); !next.Equal(now.Add(6 * time.Hour)) {
 		t.Errorf("next at %s, want %s", next, now.Add(6*time.Hour))
+	}
+}
+
+// Switching the target off keeps the key of the snapshots that remain there.
+func requireKeyOutlivesTarget(t *testing.T, a *Appliance, settings *EtcdBackupSettings, sealed []byte) {
+	t.Helper()
+	requireKeyOpensSnapshot(t, a, sealed)
+	if err := a.StopEtcdBackups(); err != nil {
+		t.Fatal(err)
+	}
+	if !a.EtcdBackups().SnapshotKey {
+		t.Error("no key is offered once the target is switched off")
+	}
+	requireKeyOpensSnapshot(t, a, sealed)
+	if err := a.ConfigureEtcdBackups(t.Context(), settings, "AKID", "secret", passphrase); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The downloaded key opens a stored snapshot without the appliance.
+func requireKeyOpensSnapshot(t *testing.T, a *Appliance, sealed []byte) {
+	t.Helper()
+	key, err := a.SnapshotKey(t.Context(), passphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := provisioner.DecryptEtcdSnapshot(bytes.NewReader(sealed), string(key), io.Discard); err != nil {
+		t.Errorf("opening a snapshot with the downloaded key: %v", err)
 	}
 }

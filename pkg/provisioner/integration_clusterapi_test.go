@@ -440,11 +440,6 @@ var celRules = []celRule{
 		map[string]string{gitopsVariable: `{"enabled":true,"auth":"deployKey","repository":{"url":"ssh://git@git.example.org/team/cluster.git"},` + knownHosts + `}`},
 	},
 	{
-		gitopsVariable, "A repository reached over ssh:// needs its host's keys in knownHosts.",
-		map[string]string{gitopsVariable: `{"enabled":true,"auth":"deployKey","repository":{"url":"ssh://git@git.example.org/team/cluster.git"}}`},
-		map[string]string{gitopsVariable: `{"enabled":true,"auth":"deployKey","repository":{"url":"ssh://git@git.example.org/team/cluster.git"},` + knownHosts + `}`},
-	},
-	{
 		gitopsVariable, "Without a key, the repository is read over https://.",
 		map[string]string{gitopsVariable: `{"enabled":true,"auth":"none","repository":{"url":"ssh://git@git.example.org/team/cluster.git"}}`},
 		map[string]string{gitopsVariable: `{"enabled":true,"auth":"none",` + repository + `}`},

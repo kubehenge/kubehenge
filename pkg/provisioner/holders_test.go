@@ -16,6 +16,8 @@ import (
 	"testing"
 
 	"github.com/luthermonson/go-proxmox"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // fakeHolders stands in for Proxmox VE with a cluster's pool of holder VMs, and the cluster's
@@ -26,6 +28,12 @@ type fakeHolders struct {
 	vms map[int]*fakeVM
 	// unlisted VMs exist but are not in the pool's listing yet.
 	unlisted map[int]bool
+	// offline nodes do not report: their VMs are listed without a name and answer nothing.
+	offline map[string]bool
+	// unreadable VMs answer no read of their configuration.
+	unreadable map[int]bool
+	// members are the nodes the Proxmox VE cluster lists.
+	members []string
 	// forbidden VMs answer 403, gone ones too and are no longer in the cluster's resources.
 	forbidden, gone map[int]bool
 	next            int
@@ -46,6 +54,7 @@ func newFakeHolders(n Names) *fakeHolders {
 	return &fakeHolders{
 		vms:      map[int]*fakeVM{4242: {node: "pve1", name: n.VolumeOwner, config: map[string]any{"unused0": "local:vm-4242-disk-0"}}},
 		unlisted: map[int]bool{},
+		offline:  map[string]bool{},
 		next:     200,
 	}
 }
@@ -70,22 +79,35 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch {
+	case path[0] == "access":
+		reply(nil)
+	case r.URL.Path == "/api2/json"+pve.ClusterMembersPath:
+		members := make([]map[string]any, 0, len(f.members))
+		for _, node := range f.members {
+			members = append(members, map[string]any{"node": node})
+		}
+		reply(members)
 	case path[0] == "pools":
 		var members []map[string]any
 		for vmid, vm := range f.vms {
 			if !f.unlisted[vmid] {
-				members = append(members, map[string]any{"type": "qemu", "vmid": vmid, "name": vm.name, "node": vm.node, "tags": vm.config["tags"]})
+				member := map[string]any{"type": "qemu", "vmid": vmid, "node": vm.node}
+				if !f.offline[vm.node] {
+					member["name"] = vm.name
+				}
+				members = append(members, member)
 			}
 		}
 		reply([]any{map[string]any{"members": members}})
 	case r.URL.Path == "/api2/json/cluster/resources":
-		var list []map[string]any
+		guests := make([]map[string]any, 0, len(f.vms))
 		for vmid, vm := range f.vms {
-			if !f.gone[vmid] {
-				list = append(list, map[string]any{"type": "qemu", "vmid": vmid, "node": vm.node})
+			if f.gone[vmid] {
+				continue
 			}
+			guests = append(guests, map[string]any{"type": "qemu", "vmid": vmid, "node": vm.node, "tags": vm.config["tags"]})
 		}
-		reply(list)
+		reply(guests)
 	case r.URL.Path == "/api2/json/cluster/nextid":
 		reply(strconv.Itoa(f.next))
 	case len(path) == 3 && path[2] == "qemu" && r.Method == http.MethodPost:
@@ -98,39 +120,52 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case len(path) >= 4 && path[2] == "tasks":
 		reply(map[string]any{"status": "stopped", "exitstatus": "OK"})
 	case len(path) >= 4 && path[2] == "qemu":
-		vmid, _ := strconv.Atoi(path[3])
-		if f.forbidden[vmid] || f.gone[vmid] {
+		if vmid, _ := strconv.Atoi(path[3]); f.forbidden[vmid] || f.gone[vmid] {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		vm, ok := f.vms[vmid]
-		if !ok || vm.node != path[1] {
-			http.Error(w, fmt.Sprintf("Configuration file 'nodes/%s/qemu-server/%d.conf' does not exist", path[1], vmid), http.StatusInternalServerError)
-			return
-		}
-		switch {
-		case r.Method == http.MethodDelete && len(path) == 4:
-			f.deleteQueries = append(f.deleteQueries, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
-			if len(f.deleteQueries) <= f.failDeletes {
-				http.Error(w, "storage 'broken' is not online", http.StatusInternalServerError)
-				return
-			}
-			delete(f.vms, vmid)
-			f.deleted = append(f.deleted, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
-			reply("UPID:destroy")
-		case r.Method == http.MethodPut:
-			for k := range body {
-				vm.config[k] = body.Get(k)
-			}
-			if name := body.Get("name"); name != "" {
-				vm.name = name
-			}
-			reply(nil)
-		default:
-			reply(vm.config)
-		}
+		f.serveVM(w, r, path, body, reply)
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+// serveVM answers a call to one VM. The caller holds f.mu.
+func (f *fakeHolders) serveVM(w http.ResponseWriter, r *http.Request, path []string, body url.Values, reply func(any)) {
+	vmid, _ := strconv.Atoi(path[3])
+	vm, ok := f.vms[vmid]
+	if f.offline[path[1]] {
+		http.Error(w, "No route to host", http.StatusBadGateway)
+		return
+	}
+	if r.Method == http.MethodGet && f.unreadable[vmid] {
+		http.Error(w, "got timeout", http.StatusInternalServerError)
+		return
+	}
+	if !ok || vm.node != path[1] {
+		http.Error(w, fmt.Sprintf("Configuration file 'nodes/%s/qemu-server/%d.conf' does not exist", path[1], vmid), http.StatusInternalServerError)
+		return
+	}
+	switch {
+	case r.Method == http.MethodDelete && len(path) == 4:
+		f.deleteQueries = append(f.deleteQueries, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
+		if len(f.deleteQueries) <= f.failDeletes {
+			http.Error(w, "storage 'broken' is not online", http.StatusInternalServerError)
+			return
+		}
+		delete(f.vms, vmid)
+		f.deleted = append(f.deleted, fmt.Sprintf("%d %s", vmid, r.URL.RawQuery))
+		reply("UPID:destroy")
+	case r.Method == http.MethodPut:
+		for k := range body {
+			vm.config[k] = body.Get(k)
+		}
+		if name := body.Get("name"); name != "" {
+			vm.name = name
+		}
+		reply(nil)
+	default:
+		reply(vm.config)
 	}
 }
 
@@ -188,7 +223,7 @@ func TestRemoveEmptyVolumeHoldersLeavesThoseWithDisks(t *testing.T) {
 	f.vms[102].config["scsi0"] = "local:vm-102-disk-0,size=1G"
 	p := holdersProxmox(t, f)
 
-	if err := p.RemoveEmptyVolumeHolders(context.Background(), webNames); err != nil {
+	if _, err := p.RemoveEmptyVolumeHolders(context.Background(), webNames); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.deleted) != 1 || !strings.HasPrefix(f.deleted[0], "100 ") {
@@ -205,9 +240,18 @@ func TestAGoneHolderIsLeftOutButNotAForbiddenOne(t *testing.T) {
 		"room": func(p *Proxmox) error {
 			return p.EnsureVolumeHolders(t.Context(), webNames, []string{"pve1"})
 		},
-		"empty": func(p *Proxmox) error { return p.RemoveEmptyVolumeHolders(t.Context(), webNames) },
+		"empty": func(p *Proxmox) error {
+			all, err := p.RemoveEmptyVolumeHolders(t.Context(), webNames)
+			if err == nil && !all {
+				err = errors.New("a holder was not read")
+			}
+			return err
+		},
 		"storages": func(p *Proxmox) error {
-			_, err := p.usedStorages(t.Context(), webNames, nil, map[int]string{4242: "pve1"})
+			_, unread, err := p.usedStorages(t.Context(), webNames, nil, map[int]string{4242: "pve1"})
+			if err == nil && len(unread) > 0 {
+				err = errors.New("a VM was not read")
+			}
 			return err
 		},
 	}
@@ -224,8 +268,8 @@ func TestAGoneHolderIsLeftOutButNotAForbiddenOne(t *testing.T) {
 			if gone && err != nil {
 				t.Errorf("%s: a gone holder gave %v", name, err)
 			}
-			if !gone && !errors.Is(err, proxmox.ErrNotAuthorized) {
-				t.Errorf("%s: a forbidden holder gave %v, want the refusal", name, err)
+			if !gone && err == nil {
+				t.Errorf("%s: a forbidden holder went unnoticed", name)
 			}
 		}
 	}
@@ -238,7 +282,7 @@ func TestRemoveVolumeHoldersDestroysTheirCopies(t *testing.T) {
 	f.holder(101, "pve2", 0, webNames)
 	p := holdersProxmox(t, f)
 
-	if err := p.removeVolumeHolders(context.Background(), webNames); err != nil {
+	if err := p.removeVolumeHolders(context.Background(), webNames, nil); err != nil {
 		t.Fatal(err)
 	}
 	slices.Sort(f.deleted)
@@ -342,6 +386,8 @@ func TestRenamedHolderIsFoundAndNamedAgain(t *testing.T) {
 	f := newFakeHolders(webNames)
 	f.holder(100, "pve1", 3, webNames)
 	f.vms[100].name = "my-vm"
+	f.vms[100].config["name"] = "my-vm"
+	f.vms[100].config["description"] = holderDescription(webNames) + " made for its volume snapshots."
 	p := holdersProxmox(t, f)
 
 	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err != nil {
@@ -352,5 +398,41 @@ func TestRenamedHolderIsFoundAndNamedAgain(t *testing.T) {
 	}
 	if f.vms[100].name != webNames.VolumeHolders() {
 		t.Errorf("holder 100 is named %q", f.vms[100].name)
+	}
+}
+
+// Proxmox VE sends no name for a VM on a node that does not report, so only its tags tell a holder.
+func TestAHolderOnANodeThatIsDownIsStillAHolder(t *testing.T) {
+	t.Parallel()
+	f := newFakeHolders(webNames)
+	f.holder(100, "pve1", 3, webNames)
+	f.offline["pve1"] = true
+	p := holdersProxmox(t, f)
+
+	if err := p.EnsureVolumeHolders(context.Background(), webNames, []string{"pve1"}); err == nil || len(f.created) != 0 {
+		t.Errorf("err %v, created %v, want no second holder", err, f.created)
+	}
+	if err := p.removeVolumeHolders(context.Background(), webNames, nil); err == nil {
+		t.Error("the cluster's removal left the holder behind")
+	}
+}
+
+func TestATaggedVMThatIsNotTheClustersHolderStays(t *testing.T) {
+	t.Parallel()
+	f := newFakeHolders(webNames)
+	f.holder(100, "pve1", 1, webNames)
+	f.vms[100].name = "my-vm"
+	f.holder(101, "pve1", 1, webNames)
+	f.vms[101].name = "other-copies"
+	f.vms[101].config["name"] = "other-copies"
+	f.vms[101].config["description"] = "Holds copies of the persistent volumes of Kubernetes cluster other, made for it."
+	f.vms[100].config["name"] = "my-vm"
+	p := holdersProxmox(t, f)
+
+	if err := p.removeVolumeHolders(context.Background(), webNames, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.deleted) != 0 {
+		t.Errorf("deleted %v, want neither a hand-tagged VM nor another cluster's holder", f.deleted)
 	}
 }

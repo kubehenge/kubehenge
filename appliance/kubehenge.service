@@ -14,7 +14,8 @@ SupplementaryGroups=systemd-journal
 # --proxmox-insecure, KUBEHENGE_PROXMOX_INSECURE and, with --trusted-proxy,
 # KUBEHENGE_TRUSTED_PROXIES, written by the installer; KUBEHENGE_LOG_LEVEL
 # (debug, info, warn, error) and KUBEHENGE_LOG_DEVELOPMENT=true, added by hand when the journal
-# should say more, which upgrades keep.
+# should say more, and KUBEHENGE_SESSION_IDLE_TIMEOUT and KUBEHENGE_SESSION_MAX_AGE, which
+# upgrades keep.
 EnvironmentFile=/etc/kubehenge/appliance.env
 # A restored backup brings the key volume back empty and owned by root, as backups leave it out.
 ExecStartPre=+/usr/bin/install -d -o kubehenge -g kubehenge -m 0700 /var/lib/kubehenge-keys

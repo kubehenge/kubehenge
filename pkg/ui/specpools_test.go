@@ -105,7 +105,7 @@ func TestCreateFromSpecKeepsThePoolsAndTheControlPlane(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			dev, want, spec := rebuilt(t, h, edit)
-			expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false)), http.StatusCreated)
+			expect(t, dev.do("POST", "/api/cluster-specs", specRequest(t, spec)), http.StatusCreated)
 			got := &clusterv1.Cluster{}
 			if err := h.kube.Get(t.Context(), client.ObjectKeyFromObject(want), got); err != nil {
 				t.Fatal(err)
@@ -149,7 +149,7 @@ func TestCreateFromSpecRefusesAPoolByName(t *testing.T) {
 				twoPools(c)
 				test.edit(c)
 			})
-			rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false))
+			rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec))
 			expect(t, rec, test.status)
 			if !strings.Contains(rec.Body.String(), test.says) {
 				t.Errorf("answer %s, want %q", rec.Body, test.says)

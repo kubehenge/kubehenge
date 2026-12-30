@@ -17,10 +17,10 @@ import {
   type RefObject,
 } from "react";
 
-import { ApiError, api, referenceMark } from "./api";
+import { ApiError, httpUnauthorised, api, referenceMark } from "./api";
 import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
-import { keepCache } from "./poll-cache";
+import { keepCache, timesEmptied } from "./poll-cache";
 import { useStaging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
 import { useWriteSinceMount } from "./writes";
@@ -224,8 +224,8 @@ export function usePoll<T>(
   const [late, setLate] = useState(false);
 
   // take takes an answer as the one shown and keeps it, and tells whether it differs from before.
-  const take = useCallback((d: T | undefined): boolean => {
-    const into = keptRef.current;
+  const take = useCallback((d: T | undefined, keep = true): boolean => {
+    const into = keep ? keptRef.current : undefined;
     if (d !== undefined) {
       into?.cache.set(into.key, d);
     }
@@ -252,11 +252,12 @@ export function usePoll<T>(
   const reload = useCallback(async () => {
     const n = ++asked.current;
     pending.current++;
+    const emptied = timesEmptied();
     try {
       const d = await loadRef.current();
       if (n > shown.current) {
         shown.current = n;
-        if (take(d)) {
+        if (take(d, emptied === timesEmptied())) {
           setData(d);
         }
         setError(undefined);
@@ -265,7 +266,10 @@ export function usePoll<T>(
         setLate(false);
       }
     } catch (err) {
-      if (n > shown.current) {
+      // An ended session is the sign-in dialog's to say: the page behind it stays as it was.
+      if (err instanceof ApiError && err.status === httpUnauthorised) {
+        answered.current = Date.now();
+      } else if (n > shown.current) {
         shown.current = n;
         setError(errorMessage(err));
         setErrorStatus(err instanceof ApiError ? err.status : undefined);
@@ -477,6 +481,73 @@ const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.e
 export const revealed = (el: HTMLElement | null): void => {
   el?.scrollIntoView?.({ block: "nearest" });
 };
+
+/** PassphraseDialog asks for the state passphrase for one action. */
+export function PassphraseDialog({
+  title,
+  hint,
+  action,
+  run,
+  onClose,
+}: {
+  title: string;
+  hint?: string;
+  action: string;
+  run: (passphrase: string) => Promise<void>;
+  onClose: () => void;
+}): JSX.Element {
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const invalid = passphraseShort(passphrase);
+  const submit = async (): Promise<void> => {
+    if (busy || invalid) {
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    try {
+      await run(passphrase);
+      onClose();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      onSubmit={() => {
+        void submit();
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy || invalid}>
+            {action}
+          </button>
+        </>
+      }
+    >
+      {hint !== undefined && <p className="hint">{hint}</p>}
+      <Field label="State passphrase">
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="current-password"
+            value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)}
+          />
+        )}
+      </Field>
+      <ErrorBox message={error} />
+    </Dialog>
+  );
+}
 
 /** Copy puts text on the clipboard. */
 export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
@@ -863,9 +934,30 @@ export function ErrorBox({
   }
   return (
     <div className="error" role="alert" ref={ref} tabIndex={focus ? -1 : undefined}>
-      <ErrorText message={message} />
+      <CountedError key={message} message={message} />
     </div>
   );
+}
+
+const waitPattern = /in (?<seconds>\d+) s\b/u;
+
+/** waitMillis is how long a refusal asks to wait before the next try. */
+export const waitMillis = (message: string): number =>
+  Number(waitPattern.exec(message)?.groups?.["seconds"] ?? 0) * msPerSecond;
+
+// CountedError is ErrorText that counts down the seconds a refusal asks to wait.
+function CountedError({ message }: { message: string }): JSX.Element {
+  const [passed, setPassed] = useState(0);
+  useEffect(() => {
+    const timer = waitPattern.test(message)
+      ? window.setInterval(() => setPassed((p) => p + 1), msPerSecond)
+      : undefined;
+    return () => window.clearInterval(timer);
+  }, [message]);
+  const counted = message.replace(waitPattern, (_, s: string) =>
+    Number(s) > passed ? `in ${Number(s) - passed} s` : "now",
+  );
+  return <ErrorText message={counted} />;
 }
 
 /**

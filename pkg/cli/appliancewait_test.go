@@ -3,6 +3,7 @@ package cli
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -58,6 +59,22 @@ func TestApplianceUpgradeEndingTheLoginIsNoFailure(t *testing.T) {
 	out, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...)
 	if err != nil || !strings.Contains(out, "ended this sign-in") {
 		t.Errorf("upgrade: %v\n%s", err, out)
+	}
+}
+
+// A read the interface refuses for the upgrade under way is the upgrade's own answer.
+func TestApplianceUpgradeSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	// Two polls, each of which asks three times.
+	f.upgradeHolds = 2 * pollTries
+	f.upgradeStatuses = []string{`{"state":"succeeded","from":"0.1.0","to":"0.2.0","time":"2027-03-02T12:00:00Z"}`}
+	out, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...)
+	if err != nil || strings.Count(out, "upgrade: Download the release") != 1 {
+		t.Errorf("upgrade: %v\n%s", err, out)
+	}
+	if applianceUpgradeWait < 24*time.Hour {
+		t.Errorf("the wait gives up on a slow download after %s", applianceUpgradeWait)
 	}
 }
 

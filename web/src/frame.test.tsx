@@ -293,6 +293,8 @@ describe("the cluster header", () => {
     const download = screen.getByRole("group", { name: "Download" });
     expect(within(download).getByRole("button", { name: "Support bundle" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Restore Secrets…" }));
+    expect(screen.getByRole("dialog", { name: "Restore Secrets" })).toBeInTheDocument();
   });
 });
 

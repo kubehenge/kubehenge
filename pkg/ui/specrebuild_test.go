@@ -43,7 +43,7 @@ func TestCreateFromSpecInANewNamespaceRestoresItsSecrets(t *testing.T) {
 	}))
 	admin := h.browser()
 	admin.signIn("admin@pve")
-	rec := admin.do("POST", "/api/cluster-specs", specRequest(t, strings.ReplaceAll(spec, "namespace: default", "namespace: team-c"), false))
+	rec := admin.do("POST", "/api/cluster-specs", specRequest(t, strings.ReplaceAll(spec, "namespace: default", "namespace: team-c")))
 	expect(t, rec, http.StatusCreated)
 	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "team-c", Name: "web-ca"}, &corev1.Secret{}); err != nil {
 		t.Errorf("web-ca: %v, answer %s", err, rec.Body)
@@ -81,9 +81,15 @@ func TestCreateFromSpecCountsTheSecretsOfTheFile(t *testing.T) {
 			return c.Create(ctx, obj, opts...)
 		},
 	}))
-	rec := dev.do("POST", "/api/cluster-specs", specRequest(t, spec, false))
-	expect(t, rec, http.StatusCreated)
-	if strings.Contains(rec.Body.String(), provisioner.BroughtSecretsAnnotation) {
-		t.Errorf("the answer shows the mark: %s", rec.Body)
+	for _, query := range []string{"?dryRun=All", ""} {
+		rec := dev.do("POST", "/api/cluster-specs"+query, specRequest(t, spec))
+		want := http.StatusCreated
+		if query != "" {
+			want = http.StatusOK
+		}
+		expect(t, rec, want)
+		if strings.Contains(rec.Body.String(), provisioner.BroughtSecretsAnnotation) {
+			t.Errorf("the answer shows the mark: %s", rec.Body)
+		}
 	}
 }

@@ -30,6 +30,8 @@ const (
 	day = 24 * time.Hour
 	// scanStart is a line reader's first buffer.
 	scanStart = 64 << 10
+	// detailSettings is the detail that says which settings a change was of.
+	detailSettings = "settings"
 )
 
 // activityEntry is one thing a user did, or tried, through the interface.
@@ -42,6 +44,26 @@ type activityEntry struct {
 	Failed bool `json:"failed,omitempty"`
 	// Details are the line's other attributes, as text.
 	Details map[string]string `json:"details,omitempty"`
+	// Changes are the settings' values kept apart from Details, and More counts those left out.
+	Changes []valueChange `json:"changes,omitempty"`
+	More    int           `json:"more,omitempty"`
+	// Named is the settings without their values, for a reader who may not see those. It is stored
+	// and never sent.
+	Named string `json:"named,omitempty"`
+}
+
+// changedValuesOf is what a change's entry holds and its log line does not.
+type changedValuesOf struct {
+	line    string
+	changes []valueChange
+	more    int
+}
+
+type changedValuesKey struct{}
+
+// withChangedValues hands the activity log a change's values beside the line, not in it.
+func withChangedValues(ctx context.Context, v changedValuesOf) context.Context {
+	return context.WithValue(ctx, changedValuesKey{}, v)
 }
 
 // changeMutex is a mutex whose Unlock tells whoever waits on next that the state it guards may have
@@ -236,6 +258,10 @@ func (h activityHandler) Enabled(ctx context.Context, level slog.Level) bool {
 // Handle implements slog.Handler.
 func (h activityHandler) Handle(ctx context.Context, rec slog.Record) error { //nolint:gocritic // slog.Handler takes the record by value
 	if e := activityEntryOf(&rec, h.attrs); e != nil {
+		if v, ok := ctx.Value(changedValuesKey{}).(changedValuesOf); ok {
+			e.Named, e.Details[detailSettings] = e.Details[detailSettings], v.line
+			e.Changes, e.More = v.changes, v.more
+		}
 		if err := h.log.add(e); err != nil && h.Handler.Enabled(ctx, slog.LevelError) {
 			_ = h.Handler.Handle(ctx, slog.NewRecord(time.Now(), slog.LevelError, "keeping the activity log: "+err.Error(), 0))
 		}

@@ -137,7 +137,7 @@ func (s *Server) HeadlampHandler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Strict-Transport-Security", hsts)
-		if !headlampSameOrigin(r) {
+		if !s.headlampSameOrigin(r) {
 			http.Error(w, "refused: not from Headlamp's pages", http.StatusForbidden)
 			return
 		}
@@ -147,7 +147,7 @@ func (s *Server) HeadlampHandler() http.Handler {
 			}
 			return
 		}
-		sess := s.sessions.lookup(r)
+		sess, _ := s.acting(r)
 		var u user
 		if sess != nil {
 			u = user{session: sess, ticket: s.sessions.signedIn(r.Context(), sess)}
@@ -179,14 +179,30 @@ func (s *Server) HeadlampHandler() http.Handler {
 // held to CORS: a page there could open a pod's exec. Headlamp's frontend cannot send the
 // interface's CSRF token, so the origin the browser reports stands for it. Reads change nothing and
 // pass, links from the interface among them. A WebSocket opens with a GET and is checked.
-func headlampSameOrigin(r *http.Request) bool {
+func (s *Server) headlampSameOrigin(r *http.Request) bool {
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get("Upgrade") == "" {
 		return true
 	}
 	if origin := r.Header.Get("Origin"); origin != "" {
-		return strings.EqualFold(origin, "https://"+r.Host)
+		return strings.EqualFold(origin, "https://"+r.Host) || strings.EqualFold(origin, s.headlampPublicOrigin())
 	}
 	return r.Header.Get("Sec-Fetch-Site") == "same-origin"
+}
+
+const httpsPort = 443
+
+// headlampPublicOrigin is Headlamp's origin at the public address, which a proxy that rewrites Host
+// hides from the request. Empty without one.
+func (s *Server) headlampPublicOrigin() string {
+	public, err := url.Parse(s.PublicAddress())
+	if err != nil || public.Hostname() == "" {
+		return ""
+	}
+	host := net.JoinHostPort(public.Hostname(), strconv.Itoa(s.Headlamp.Port))
+	if s.Headlamp.Port == httpsPort {
+		host = strings.TrimSuffix(host, ":"+strconv.Itoa(httpsPort))
+	}
+	return "https://" + host
 }
 
 func (h *Headlamp) rewrite(pr *httputil.ProxyRequest) {
@@ -375,7 +391,7 @@ func (s *Server) interfaceURL(r *http.Request) string {
 	} else if !hostName.MatchString(host) {
 		host = "localhost"
 	}
-	if p := s.Headlamp.InterfacePort; p != 0 && p != 443 {
+	if p := s.Headlamp.InterfacePort; p != 0 && p != httpsPort {
 		host += ":" + strconv.Itoa(p)
 	}
 	return (&url.URL{Scheme: schemeHTTPS, Host: host, Path: "/"}).String()

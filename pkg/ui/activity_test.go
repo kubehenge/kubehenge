@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -135,8 +136,30 @@ func TestActivityShowsWhoDidWhat(t *testing.T) {
 	expect(t, viewer.do("GET", "/api/activity", ""), http.StatusForbidden)
 	expect(t, admin.do("GET", "/api/activity?days=91", ""), http.StatusBadRequest)
 
+	h.accounts.grants["auditor@pve"] = map[string][]string{"/": {"Sys.Audit"}}
+	h.accounts.passwords["auditor@pve"] = "secret"
+	auditor := h.browser()
+	auditor.signIn("auditor@pve")
+	var logged bytes.Buffer
+	h.server.Log = withActivity(slog.New(slog.NewJSONHandler(&logged, nil)), h.server.activityLog)
+	expect(t, admin.do("PATCH", "/api/clusters/default/one", `{"paused":true}`), http.StatusOK)
+	h.server.Log.InfoContext(withChangedValues(t.Context(), changedValuesOf{line: "proxy a to b", changes: []valueChange{{Is: "s"}}, more: 2}),
+		"changed cluster", "user", "admin@pve", "cluster", "default/gone", detailSettings, "proxy")
+	if out := logged.String(); !strings.Contains(out, `"settings":"paused"`) || strings.Contains(out, "off to on") || strings.Contains(out, "a to b") {
+		t.Errorf("the log = %s", out)
+	}
+	for who, want := range map[*browser][]string{admin: {"proxy a to b 1 2", "paused off to on 0 0"}, auditor: {"proxy 0 0", "paused 0 0"}} {
+		var got []string
+		for _, e := range read(who, "/api/activity").Entries[:2] {
+			got = append(got, fmt.Sprintf("%s %d %d", e.Details[detailSettings], len(e.Changes), e.More))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("entries = %q, want %q", got, want)
+		}
+	}
+
 	one := read(viewer, "/api/clusters/default/one/activity")
-	if len(one.Entries) != 1 || one.Entries[0].Cluster != "default/one" {
+	if len(one.Entries) != 2 || one.Entries[0].Details[detailSettings] != "paused off to on" || one.Entries[0].Cluster != "default/one" {
 		t.Errorf("cluster one's entries = %+v", one.Entries)
 	}
 	if got := messages(one); !slices.Equal(got, []string{"recent"}) {

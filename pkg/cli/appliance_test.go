@@ -75,6 +75,35 @@ type fakeInterface struct {
 	failUpgrades    int
 	// upgradeEndsLogin has the reads of the upgrade after the first answer that the login has ended.
 	upgradeEndsLogin bool
+	// upgradeHolds is how many of those reads the interface refuses for the upgrade under way.
+	upgradeHolds int
+}
+
+func (f *fakeInterface) upgrades(w http.ResponseWriter, _ *http.Request) {
+	f.upgradeReads++
+	if f.upgradeReads > 1 && f.upgradeEndsLogin {
+		answer(w, http.StatusUnauthorized, `{"error":"not signed in"}`)
+		return
+	}
+	if f.upgradeReads > 1 && f.failUpgrades > 0 {
+		f.failUpgrades--
+		answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
+		return
+	}
+	if f.upgradeReads > 1 && f.upgradeHolds > 0 {
+		f.upgradeHolds--
+		w.Header().Set(versionHeader, "0.1.0")
+		answer(w, http.StatusUnauthorized, `{"error":"Kubehenge is upgrading. Try again once it finishes"}`)
+		return
+	}
+	if f.upgradeReads > 1 && len(f.upgradeStatuses) > 0 {
+		answer(w, http.StatusOK, `{"status":`+f.upgradeStatuses[min(f.upgradeReads-2, len(f.upgradeStatuses)-1)]+`}`)
+		return
+	}
+	answer(w, http.StatusOK, `{"appliance":true,"version":"0.1.0","available":["0.2.0"],"status":{"state":"failed","from":"0.1.0","to":"0.2.0",
+			"time":"2027-03-01T12:00:00Z","rolledBack":true,
+			"error":"release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0"},
+			"management":{"possible":true,"failed":"Off: libpve-access-control is too old: pve2 has 9.2.0. Update it to 9.2.1 or newer."}}`)
 }
 
 func newFakeInterface(t *testing.T) *fakeInterface {
@@ -110,26 +139,10 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	mux.HandleFunc("DELETE /api/tokens/{name}", f.signedIn(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(func(w http.ResponseWriter, _ *http.Request) {
-		f.upgradeReads++
-		if f.upgradeReads > 1 && f.upgradeEndsLogin {
-			answer(w, http.StatusUnauthorized, `{"error":"not signed in"}`)
-			return
-		}
-		if f.upgradeReads > 1 && f.failUpgrades > 0 {
-			f.failUpgrades--
-			answer(w, http.StatusBadGateway, `{"error":"bad gateway"}`)
-			return
-		}
-		if f.upgradeReads > 1 && len(f.upgradeStatuses) > 0 {
-			answer(w, http.StatusOK, `{"status":`+f.upgradeStatuses[min(f.upgradeReads-2, len(f.upgradeStatuses)-1)]+`}`)
-			return
-		}
-		answer(w, http.StatusOK, `{"appliance":true,"version":"0.1.0","available":["0.2.0"],"status":{"state":"failed","from":"0.1.0","to":"0.2.0",
-			"time":"2027-03-01T12:00:00Z","rolledBack":true,
-			"error":"release 0.2.0 did not start: the interface did not answer within 2m0s; rolled back to 0.1.0"},
-			"management":{"possible":true,"failed":"Off: libpve-access-control is too old: pve2 has 9.2.0. Update it to 9.2.1 or newer."}}`)
-	}))
+	mux.HandleFunc("GET /api/appliance/upgrades", f.admin(f.upgrades))
+	mux.HandleFunc("GET /api/upgrade", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, http.StatusOK, `{"version":"0.1.0","state":"updating","to":"0.2.0","step":"Download the release"}`)
+	})
 	mux.HandleFunc("GET /api/appliance/reboot-ready", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("node") {
 		case "pve2":
@@ -181,6 +194,11 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		}
 		answer(w, http.StatusAccepted, `{}`)
 	}))
+	for _, path := range []string{"/api/appliance/export", "/api/appliance/etcd-backups/key", "/api/setup/reconnect"} {
+		mux.HandleFunc("POST "+path, f.admin(func(w http.ResponseWriter, _ *http.Request) {
+			answer(w, http.StatusOK, "file")
+		}))
+	}
 	mux.HandleFunc("POST /api/setup/take-over", f.admin(func(w http.ResponseWriter, r *http.Request) {
 		if f.bodies[r.Method+" "+r.URL.Path]["passphrase"] != "right" {
 			answer(w, http.StatusForbidden, `{"error":"wrong passphrase"}`)
@@ -242,8 +260,8 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 			days = "3"
 		}
 		answer(w, http.StatusOK, `{"entries":[{"at":"2027-03-01T12:00:00Z","user":"admin@pve","what":"changed cluster",
-			"cluster":"default/web","details":{"requestId":"ab12"}},{"at":"2027-03-01T11:00:00Z","user":"mallory@pve",
-			"what":"sign-in refused","details":{"address":"10.0.0.9"}},{"at":"2027-03-01T10:00:00Z","user":"bob@pve",
+			"cluster":"default/web","details":{"requestId":"ab12"},"changes":[{"name":"egress proxy no proxy","was":"a\nb","is":"c","cut":true}],"more":30},{"at":"2027-03-01T11:00:00Z","user":"mallory@pve",
+			"what":"sign-in\b refused","details":{"address":"10.0.0.9"}},{"at":"2027-03-01T10:00:00Z","user":"bob@pve",
 			"what":"headlamp sign-in","failed":true}],"days":"`+days+`"}`)
 	}))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/activity", f.signedIn(func(w http.ResponseWriter, r *http.Request) {
@@ -691,6 +709,35 @@ func TestApplianceCancel(t *testing.T) {
 	}
 }
 
+// Export makes and prints a passphrase when given none, the snapshot key is saved to a file, and
+// reconnect sends the state passphrase.
+func TestApplianceRecovery(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	root := NewRoot()
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.SetArgs(f.args("admin@pve", "export", "-f", filepath.Join(dir, "export.age")))
+	err := Execute(context.WithValue(t.Context(), loginFileKey{}, f.loginFile), root)
+	made := fmt.Sprint(f.bodies["POST /api/appliance/export"]["exportPassphrase"])
+	if err != nil || len(made) < appliance.MinPassphrase || strings.Contains(stdout.String(), made) || !strings.HasSuffix(stderr.String(), made+"\n") {
+		t.Errorf("export: %v, sent %q\nstdout %q\nstderr %q", err, made, &stdout, &stderr)
+	}
+	saved := filepath.Join(dir, "key.txt")
+	if _, err = f.run(f.args("admin@pve", "etcd-backups", "key", "-f", saved)...); err != nil {
+		t.Fatal(err)
+	}
+	if raw, readErr := os.ReadFile(saved); readErr != nil || string(raw) != "file" { //nolint:gosec // the test's own temporary file
+		t.Errorf("the key: %q, %v", raw, readErr)
+	}
+	_, err = f.run(f.args("admin@pve", "reconnect", "--passphrase-file", writeTemp(t, "right"))...)
+	if sent := f.bodies["POST /api/setup/reconnect"]; err != nil || sent["passphrase"] != "right" {
+		t.Errorf("reconnect: %v %v", err, sent)
+	}
+}
+
 // state-passphrase requires a new passphrase or keeps the key again with the one required.
 func TestApplianceStatePassphrase(t *testing.T) {
 	t.Parallel()
@@ -772,7 +819,8 @@ func TestApplianceActivity(t *testing.T) {
 	out, err := f.run(f.args("admin@pve", "activity")...)
 	// A table shows the local time as the interface does, and -o json keeps the ISO time.
 	if err != nil || strings.Contains(out, "2027-03-01T") || !strings.Contains(out, " Mar, ") ||
-		!strings.Contains(out, "changed cluster") || !strings.Contains(out, "headlamp sign-in (failed)") {
+		!strings.Contains(out, "changed cluster") || !strings.Contains(out, "headlamp sign-in (failed)") ||
+		!strings.Contains(out, "egress proxy no proxy (cut)\nwas:\n  a\n  b\nis:\n  c\nand 30 more settings\n") || strings.Contains(out, "\b") {
 		t.Errorf("activity: %v\n%q", err, out)
 	}
 	out, err = f.run(f.args("admin@pve", "activity", "-o", "json", "--days", "3")...)

@@ -230,10 +230,25 @@ func (n *Node) ManagementRuns(ctx context.Context) bool {
 	return false
 }
 
-// IDFree reports whether no guest in the cluster has the id.
+// IDFree reports whether Proxmox VE takes the id for a new guest.
 func (n *Node) IDFree(ctx context.Context, id string) bool {
+	return n.IDRefusal(ctx, id) == ""
+}
+
+// IDRefusal is Proxmox VE's reason against the id for a new guest, empty when it takes it.
+func (n *Node) IDRefusal(ctx context.Context, id string) string {
 	_, err := n.run(ctx, "pvesh", "get", "/cluster/nextid", "--vmid", id)
-	return err == nil
+	if err == nil {
+		return ""
+	}
+	if ce, ok := errors.AsType[*CmdError](err); ok {
+		for line := range strings.SplitSeq(ce.Stderr, "\n") {
+			if reason, found := strings.CutPrefix(strings.TrimSpace(line), "vmid: "); found {
+				return reason
+			}
+		}
+	}
+	return err.Error()
 }
 
 // TemplateHeld returns the storage that already holds the container template, if one does.

@@ -133,7 +133,7 @@ func BindFlags(f *pflag.FlagSet, c *Config) {
 	f.StringSliceVar(&c.TrustedProxies, "trusted-proxy", nil, "a reverse proxy in front of the interface, an address or CIDR, repeatable")
 	f.BoolVar(&c.NoTrustedProxy, "no-trusted-proxy", false, "with --upgrade, remove the list of trusted proxies")
 	f.StringVar(&c.Release, "release", "", "install this release archive instead of downloading it")
-	f.StringVar(&c.ReleaseSHA, "sha256", "", "the archive's SHA-256, with --release")
+	f.StringVar(&c.ReleaseSHA, "sha256", "", "the archive's SHA-256, with --release and no checksum file")
 	f.StringVar(&c.Tofu, "tofu", "", "install OpenTofu from this release archive instead of downloading it")
 	pveEntry := f.Bool("pve-entry", false, "add the Proxmox VE interface entry to this node")
 	noPVEEntry := f.Bool("no-pve-entry", false, "do not add the Proxmox VE interface entry")

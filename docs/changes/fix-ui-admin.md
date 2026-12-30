@@ -9,4 +9,4 @@
 - **Ready for reboot** names every cluster a Proxmox VE node would stop.
 - A missing privilege names the role, path and user to grant, and the certificate fix is two commands on the appliance's node.
 - The management verdict turns red with a red fault. Notifications without a target show **Off**.
-- Blocked and inline form buttons look and read alike. A new API token says where to grant it rights.
+- Blocked and inline form buttons look and read alike. An API token with its own rights says where to grant them.

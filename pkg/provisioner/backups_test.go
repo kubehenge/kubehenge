@@ -482,6 +482,20 @@ func TestReconcileHoldsBackupsWhoseKeysWent(t *testing.T) {
 	if _, held := state(); held {
 		t.Error("still held with the keys restored")
 	}
+	if err := kube.Get(ctx, key, restored); err != nil {
+		t.Fatal(err)
+	}
+	restored.Data = nil
+	if err := kube.Update(ctx, restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := state()
+	if cond := meta.FindStatusCondition(got.Status.Conditions, BackupKeysGoneCondition); cond == nil || cond.Reason != "SecretUnreadable" {
+		t.Errorf("emptied keys give the condition %+v", cond)
+	}
 }
 
 // Keys made before the annotation existed are marked when they are read.

@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,9 +40,10 @@ const (
 	interfaceTokenLifetime = 30 * 24 * time.Hour
 	// interfaceTokenRenewAfter is how old a token gets before the interface asks for the next.
 	interfaceTokenRenewAfter = 24 * time.Hour
-	// interfaceTokenCheckEvery is how often the interface looks at its token's age. A renewal that
-	// fails is tried again at the next look.
+	// interfaceTokenCheckEvery is how often the interface looks at its token.
 	interfaceTokenCheckEvery = time.Hour
+	// interfaceTokenRetry is the wait after a look or a renewal that failed.
+	interfaceTokenRetry = time.Minute
 )
 
 // CredentialsExpire is when the first client certificate in the management cluster's admin
@@ -145,23 +147,39 @@ func requestInterfaceToken(ctx context.Context, kube kubernetes.Interface) (stri
 // RenewInterfaceToken keeps the interface's token fresh until ctx ends: once a token is a day old,
 // or halfway through a life the API server held shorter, the interface asks for the next with the
 // token itself, which its role allows for its own ServiceAccount alone. The token file is replaced
-// whole, so client-go never reads half of one. Nothing happens while there is no management cluster.
+// whole, so client-go never reads half of one. A token the cluster refuses is replaced with the
+// admin credential from the state. Nothing happens while there is no management cluster.
 func (a *Appliance) RenewInterfaceToken(ctx context.Context) {
-	t := time.NewTicker(interfaceTokenCheckEvery)
-	defer t.Stop()
+	var token, talos changedError
 	for {
-		if err := a.renewTokenWhenDue(ctx, time.Now(), nil); err != nil {
-			a.Log.Error("renewing the interface's token for the management cluster", "error", err)
+		delay := interfaceTokenCheckEvery
+		err := a.renewTokenWhenDue(ctx, time.Now(), nil)
+		if err != nil {
+			delay = interfaceTokenRetry
 		}
-		if err := a.renewEtcdBackupWhenDue(ctx, time.Now()); err != nil {
-			a.Log.Error("renewing the etcd backups' talosconfig", "error", err)
-		}
+		token.log(ctx, a.Log, "renewing the interface's token for the management cluster", err)
+		talos.log(ctx, a.Log, "renewing the etcd backups' talosconfig", a.renewEtcdBackupWhenDue(ctx, time.Now()))
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-time.After(delay):
 		}
 	}
+}
+
+// changedError logs what a retried step fails with as an error once, and again when it changes.
+type changedError string
+
+func (c *changedError) log(ctx context.Context, log *slog.Logger, msg string, err error) {
+	if err == nil {
+		*c = ""
+		return
+	}
+	level := slog.LevelDebug
+	if got := changedError(err.Error()); got != *c {
+		*c, level = got, slog.LevelError
+	}
+	log.Log(ctx, level, msg, "error", err)
 }
 
 // interfaceClient is a client for the management cluster that acts as the interface, from its
@@ -188,23 +206,61 @@ func (a *Appliance) renewTokenWhenDue(ctx context.Context, now time.Time, kube k
 	if !a.Ready() {
 		return nil
 	}
-	if current, err := os.ReadFile(a.TokenPath()); err == nil && !tokenDue(string(current), now) {
-		return nil
-	}
 	if kube == nil {
 		var err error
 		if kube, err = a.interfaceClient(); err != nil {
 			return err
 		}
 	}
+	if current, err := os.ReadFile(a.TokenPath()); err == nil && !tokenDue(string(current), now) {
+		// The appliance's clock may be wrong, so a refusal renews a token that does not look due.
+		switch err = ReadInterfaceAccount(ctx, kube); {
+		case apierrors.IsUnauthorized(err):
+		case apierrors.IsForbidden(err), apierrors.IsNotFound(err):
+			return nil
+		default:
+			return err
+		}
+	}
 	token, err := requestInterfaceToken(ctx, kube)
 	if apierrors.IsUnauthorized(err) {
-		return fmt.Errorf("%w. The token ran out while the appliance was off. Apply the management cluster again on the Administration page", err)
+		if a.PassphraseNeeded() {
+			return fmt.Errorf("%w. The cluster refused the token. Reconnect on the web interface with the state passphrase", err)
+		}
+		return a.Reconnect(ctx, "")
 	}
 	if err != nil {
 		return err
 	}
 	return WriteFileAtomic(a.TokenPath(), []byte(token))
+}
+
+// Reconnect gets the interface a new token with the admin kubeconfig from the state, for when its
+// own is refused.
+func (a *Appliance) Reconnect(ctx context.Context, passphrase string) error {
+	admin, err := a.Credential(ctx, passphrase, "kubeconfig")
+	if err != nil {
+		return err
+	}
+	kube, err := a.managementClient(admin)
+	if err != nil {
+		return err
+	}
+	token, err := requestInterfaceToken(ctx, kube)
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(a.TokenPath(), []byte(token))
+}
+
+// ReadInterfaceAccount reads the interface's ServiceAccount, the cheapest read that shows whether
+// the management cluster still takes the interface's token.
+func ReadInterfaceAccount(ctx context.Context, kube kubernetes.Interface) error {
+	_, err := kube.CoreV1().ServiceAccounts(interfaceNamespace).Get(ctx, interfaceAccount, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("reading %s/%s: %w", interfaceNamespace, interfaceAccount, err)
+	}
+	return nil
 }
 
 // tokenDue tells whether a token is old enough to be renewed: a day old, or halfway through its

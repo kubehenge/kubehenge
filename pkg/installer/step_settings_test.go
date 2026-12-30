@@ -139,3 +139,19 @@ func TestNoIPv6AddressNamesTheSetting(t *testing.T) {
 		t.Fatalf("want the IPv6 setting named, got %v", err)
 	}
 }
+
+func TestARefusedIDShowsProxmoxVEsReason(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"guest ID 100 was used before", "guest ID 100 is below the lower boundary 500 of the next-id range"} {
+		h := newHarness(t, opts{})
+		h.exec.failWith("pvesh get /cluster/nextid --vmid 100", "400 Parameter verification failed.\nvmid: "+reason+"\n\npvesh get <api_path> [OPTIONS]\n")
+		r := h.runner(h.session(Config{CTID: "100", Storage: "local-lvm", TemplateStorage: "local-lvm", IP: "dhcp"}), nil)
+		err := r.stepCreate(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "Proxmox VE refuses ID 100: "+reason) {
+			t.Errorf("got %v", err)
+		}
+		if !r.noGuest(context.Background(), "100") {
+			t.Errorf("%q: the id is taken to hold a guest", reason)
+		}
+	}
+}

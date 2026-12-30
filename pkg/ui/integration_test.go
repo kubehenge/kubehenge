@@ -11,7 +11,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/rest"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -143,6 +145,62 @@ func checkHandKeptBundles(t *testing.T, b *browser, admin client.Client) {
 	}
 }
 
+// checkSecretPolicy checks what the chart's admission policy lets the interface's account do with a
+// Secret: a user's own type only with its cluster's label, and a key replaced only where it lacks a
+// value.
+func checkSecretPolicy(t *testing.T, h *harness, admin client.Client) {
+	t.Helper()
+	ctx := context.Background()
+	kube := h.server.currentKube()
+	refused := func(what string, err error, want string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want it refused with %q", what, err, want)
+		}
+	}
+	login := func(labels map[string]string) *corev1.Secret {
+		s := &corev1.Secret{
+			Namespace: interfaceNamespace, Name: "registry-login", Labels: labels,
+			Type: corev1.SecretTypeBasicAuth, Data: map[string][]byte{corev1.BasicAuthUsernameKey: []byte("u")},
+		}
+		provisioner.MarkRestored(s, "web")
+		return s
+	}
+	// The API server takes a moment to enforce a policy it has just stored.
+	var err error
+	for range 150 {
+		if err = kube.Create(ctx, login(nil), client.DryRunAll); err != nil {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	refused("a Secret without its cluster's label", err, "the interface")
+	if err := kube.Create(ctx, login(map[string]string{provisioner.ClusterSpecClusterLabel: "web"})); err != nil {
+		t.Errorf("a labelled Secret of a user's own type: %v", err)
+	}
+	for name, ssec := range map[string]int{"whole": 32, "short": 31} {
+		keys := &corev1.Secret{
+			Namespace: interfaceNamespace, Name: name + "-backup-keys",
+			Data: map[string][]byte{
+				provisioner.BackupKeysKeyRepository: []byte("v"), provisioner.BackupKeysKeyEtcd: []byte("v"),
+				provisioner.BackupKeysKeySSEC: make([]byte, ssec),
+			},
+		}
+		if err := admin.Create(ctx, keys); err != nil {
+			t.Fatal(err)
+		}
+		keys.Data[provisioner.BackupKeysKeyRepository] = []byte("other")
+		provisioner.MarkRestored(keys, name)
+		err := kube.Update(ctx, keys)
+		switch {
+		case name == "whole":
+			refused("replacing whole backup keys", err, "only when a value it needs is missing")
+		case err != nil:
+			t.Errorf("replacing a damaged SSE-C key: %v", err)
+		}
+	}
+}
+
 // TestIntegrationInterfaceRequests sends the interface's requests to a real API server as the
 // interface's own account, with Cluster API's admission and Kubehenge's beside it: a cluster of
 // every class is created as the create form sends it and stored with Cluster API's defaults, and
@@ -154,6 +212,7 @@ func TestIntegrationInterfaceRequests(t *testing.T) { //nolint:paralleltest // s
 	ctx := context.Background()
 	b := h.browser()
 	b.signIn("admin@pve")
+	checkSecretPolicy(t, h, admin)
 
 	// The first cluster of a class comes before Cluster API has passed the class.
 	expectRefused(t, b.do("POST", "/api/clusters", createRequestBody("first", "kubehenge-k3s", "v1.36.5+k3s1", 1,

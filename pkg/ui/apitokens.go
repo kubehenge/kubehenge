@@ -82,7 +82,7 @@ func (s *Server) apiTokens(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 // newAPIToken is a request for a token. A missing ExpireDays is a year and 0 is no expiry. A
-// missing PrivSep separates the token's privileges from the user's.
+// missing PrivSep gives the token the user's privileges.
 type newAPIToken struct {
 	Name       string `json:"name"`
 	Comment    string `json:"comment"`
@@ -129,7 +129,7 @@ func (s *Server) createAPIToken(w http.ResponseWriter, r *http.Request, u user) 
 	if req.ExpireDays != nil {
 		days = *req.ExpireDays
 	}
-	privsep := req.PrivSep == nil || *req.PrivSep
+	privsep := req.PrivSep != nil && *req.PrivSep
 	made := createdAPIToken{PrivSep: privsep}
 	var expireSec int64
 	if days > 0 {

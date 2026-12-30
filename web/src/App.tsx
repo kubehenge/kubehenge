@@ -8,12 +8,20 @@ import { RoutePage, routeAt } from "./Pages";
 import { Link, navigate, usePath } from "./router";
 import { Booting, SignIn, SignInDialog } from "./SignIn";
 import type { Session, SetupStatus } from "./types";
-import { dateOnly, DemoNotice, ErrorBoundary, Skeleton, StatePassphrase, errorMessage } from "./ui";
+import { dateOnly, DemoNotice, ErrorBoundary, PassphraseDialog, Skeleton, StatePassphrase, errorMessage } from "./ui";
 
 const mibPerGiB = 1024;
 
 // A setup status that could not be read is asked for again after this long.
 const setupRetry = 5000;
+
+// A sign-out the server did not take is sent again after this long.
+const signOutAgain = 2000;
+
+const httpUnauthorised = 401;
+
+// The server ended the session but could not save that yet, and saves it again itself.
+const signOutUnsaved = "Signed out. A restart could undo it until the appliance's disk has space.";
 
 // Answers from this status on are the server's own failures, which pass.
 const firstServerError = 500;
@@ -30,6 +38,7 @@ export function App(): JSX.Element {
   const [session, setSession] = useState<Session | null>();
   // Set when the session ended while the page was open: the page stays and the sign-in shows over it.
   const [ended, setEnded] = useState(false);
+  const [signedOutNotice, setSignedOutNotice] = useState<string>();
   // Why the session is not read, while the server does not answer, and when it is asked again.
   const [unanswered, setUnanswered] = useState<string>();
   const nextLookup = useRef(0);
@@ -95,6 +104,7 @@ export function App(): JSX.Element {
     return (
       <SignIn
         over={false}
+        notice={signedOutNotice}
         onSignedIn={(s) => {
           setEnded(false);
           setSession(s);
@@ -112,8 +122,9 @@ export function App(): JSX.Element {
         canCreate={session.canCreate}
         canTrust={session.canTrust}
         namespaces={session.namespaces ?? (session.namespace === undefined ? [] : [session.namespace])}
-        onSignOut={() => {
+        onSignOut={(notice) => {
           setEnded(false);
+          setSignedOutNotice(notice);
           setSession(null);
         }}
       />
@@ -164,7 +175,7 @@ function Shell({
   canCreate?: boolean | undefined;
   canTrust?: boolean | undefined;
   namespaces: string[];
-  onSignOut: () => void;
+  onSignOut: (notice?: string) => void;
 }): JSX.Element {
   const path = usePath();
   const [setup, setSetup] = useState<SetupStatus>();
@@ -233,12 +244,27 @@ function Shell({
   const newer = useNewerRelease(canManage && needsSetup === false && !isDemo());
   const settingUp = needsSetup === true;
 
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const signOutRetry = useRef<number>(undefined);
+  // The retry outlives this page, so that a sign-out asked for is not dropped with it.
   const signOut = async (): Promise<void> => {
+    window.clearTimeout(signOutRetry.current);
     try {
       await api.signOut();
-    } finally {
-      onSignOut();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "sign-out-unsaved") {
+        onSignOut(signOutUnsaved);
+        return;
+      }
+      if (!(err instanceof ApiError && err.status === httpUnauthorised)) {
+        setSignOutFailed(true);
+        signOutRetry.current = window.setTimeout(() => {
+          void signOut();
+        }, signOutAgain);
+        return;
+      }
     }
+    onSignOut();
   };
 
   // Whether this user administers the appliance is not known until the setup status is read.
@@ -282,6 +308,11 @@ function Shell({
             Reload
           </button>
         </output>
+      )}
+      {signOutFailed && (
+        <p className="warning" role="alert">
+          Sign-out did not go through. Trying again.
+        </p>
       )}
       {setup && (
         <ApplianceWarnings
@@ -361,7 +392,13 @@ function ApplianceWarnings({
   const ctid = setup.applianceVMID ?? "<container ID>";
   return (
     <>
+      {setup.tokenRefused === true && <TokenWarning onReconnected={onBackupAdded} />}
       {setup.backup === false && !settingUp && <BackupWarning ctid={ctid} onAdded={onBackupAdded} />}
+      {setup.settingWarnings?.map((warning) => (
+        <p key={warning} className="warning" role="alert">
+          {warning}
+        </p>
+      ))}
       {setup.addressMoved && (
         <p className="warning" role="alert">
           Appliance address moved from {setup.addressMoved.from.join(", ")} to{" "}
@@ -389,6 +426,40 @@ function ApplianceWarnings({
           Management cluster credentials {credentials.expired ? "expired" : "expire"} on {dateOnly(credentials.expires)}
           . Apply the settings in <a href="/administration/management">Administration</a> to renew them.
         </p>
+      )}
+    </>
+  );
+}
+
+// TokenWarning says that the management cluster refuses the interface's token, and gets a new one
+// with the state passphrase.
+function TokenWarning({ onReconnected }: { onReconnected: () => void }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const reread = useEffectEvent(onReconnected);
+  useEffect(() => {
+    const timer = window.setInterval(reread, setupRetry);
+    return () => window.clearInterval(timer);
+  }, []);
+  const reconnect = async (passphrase: string): Promise<void> => {
+    await api.reconnectManagement(passphrase);
+    onReconnected();
+  };
+  return (
+    <>
+      <p className="warning" role="alert">
+        The management cluster refuses the appliance's access.{" "}
+        <button type="button" onClick={() => setOpen(true)}>
+          Reconnect…
+        </button>
+      </p>
+      {open && (
+        <PassphraseDialog
+          title="Reconnect"
+          hint="Gets the appliance new access to the management cluster."
+          action="Reconnect"
+          run={reconnect}
+          onClose={() => setOpen(false)}
+        />
       )}
     </>
   );

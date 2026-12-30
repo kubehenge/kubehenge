@@ -67,20 +67,20 @@ func TestManagingOwnAPITokens(t *testing.T) {
 	b := h.browser()
 	b.signIn("dev@pve")
 
-	// A token is private to its user's privileges and lasts a year, unless the request says more.
+	// A token has its user's privileges and lasts a year, unless the request says more.
 	rec := b.do("POST", "/api/tokens", `{"name":"ci","comment":"pipeline"}`)
 	expect(t, rec, http.StatusCreated)
 	var made createdAPIToken
 	if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil {
 		t.Fatal(err)
 	}
-	if made.ID != "dev@pve!ci" || made.Secret != "0f1e2d3c" || !made.PrivSep || made.Expires == nil {
+	if made.ID != "dev@pve!ci" || made.Secret != "0f1e2d3c" || made.PrivSep || made.Expires == nil {
 		t.Fatalf("created = %+v", made)
 	}
 	if left := time.Until(*made.Expires); left < 364*24*time.Hour || left > 366*24*time.Hour {
 		t.Errorf("expires in %v", left)
 	}
-	expect(t, b.do("POST", "/api/tokens", `{"name":"forever","expireDays":0,"privsep":false}`), http.StatusCreated)
+	expect(t, b.do("POST", "/api/tokens", `{"name":"forever","expireDays":0,"privsep":true}`), http.StatusCreated)
 
 	rec = b.do("GET", "/api/tokens", "")
 	expect(t, rec, http.StatusOK)
@@ -91,10 +91,10 @@ func TestManagingOwnAPITokens(t *testing.T) {
 	if v.User != "dev@pve" || v.ReadOnly != "" || len(v.Tokens) != 2 {
 		t.Fatalf("view = %+v", v)
 	}
-	if got := v.Tokens[0]; got.Name != "ci" || got.Comment != "pipeline" || !got.PrivSep || got.Expires == nil {
+	if got := v.Tokens[0]; got.Name != "ci" || got.Comment != "pipeline" || got.PrivSep || got.Expires == nil {
 		t.Errorf("first token = %+v", got)
 	}
-	if got := v.Tokens[1]; got.Name != "forever" || got.PrivSep || got.Expires != nil {
+	if got := v.Tokens[1]; got.Name != "forever" || !got.PrivSep || got.Expires != nil {
 		t.Errorf("second token = %+v", got)
 	}
 	if strings.Contains(rec.Body.String(), "0f1e2d3c") {

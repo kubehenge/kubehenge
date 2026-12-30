@@ -21,15 +21,15 @@ func TestTokenCommands(t *testing.T) {
 	out, err = f.run("token", "create", "ci", "--comment", "pipeline", "--expire-days", "30")
 	sent := f.bodies["POST /api/tokens"]
 	separate, isBool := sent["privsep"].(bool)
-	if err != nil || sent["name"] != "ci" || sent["comment"] != "pipeline" || sent["expireDays"] != float64(30) || !isBool || !separate {
+	if err != nil || sent["name"] != "ci" || sent["comment"] != "pipeline" || sent["expireDays"] != float64(30) || !isBool || separate {
 		t.Errorf("create: %v, sent %v", err, sent)
 	}
 	if want := "KUBEHENGE_PROXMOX_TOKEN='dev@pve!ci=0f1e2d3c' kubehenge login " + f.srv.URL; !strings.Contains(out, want) {
 		t.Errorf("create output lacks %q:\n%s", want, out)
 	}
-	_, err = f.run("token", "create", "all", "--same-privileges")
-	if separate, ok := f.bodies["POST /api/tokens"]["privsep"].(bool); err != nil || !ok || separate {
-		t.Errorf("same privileges: %v, sent %v", err, f.bodies["POST /api/tokens"])
+	_, err = f.run("token", "create", "all", "--same-privileges=false")
+	if separate, ok := f.bodies["POST /api/tokens"]["privsep"].(bool); err != nil || !ok || !separate {
+		t.Errorf("own privileges: %v, sent %v", err, f.bodies["POST /api/tokens"])
 	}
 
 	if out, err = f.run("token", "revoke", "ci"); err != nil || out != "Revoked ci\n" {

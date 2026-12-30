@@ -7,6 +7,7 @@ import { clusterPath, type View } from "./cluster-paths";
 import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
+import { lostSecrets, lostText } from "./RestoreSecrets";
 import { Link, navigate } from "./router";
 import { hasKeptPlan } from "./staging-context";
 import type { Attention, Cluster, FleetHealth, Replicas, RunInfo } from "./types";
@@ -323,6 +324,10 @@ function failure(c: Cluster): Standing | undefined {
       view: "",
       verdict: "Error",
     };
+  }
+  const lost = lostSecrets(c.conditions).length;
+  if (lost > 0) {
+    return { group: "needs", state: "warning", reason: lostText(lost), view: "health", verdict: "Degraded" };
   }
   if (filled(c.stalled)) {
     return {

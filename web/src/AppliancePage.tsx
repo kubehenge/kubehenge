@@ -2,7 +2,7 @@ import type { JSX } from "react";
 
 import { api } from "./api";
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
-import { ExportBox } from "./ManagementRecovery";
+import { ExportBox, SnapshotKey } from "./ManagementRecovery";
 import type { SetupStatus } from "./types";
 import { ReadError, pollIdle, usePoll } from "./ui";
 
@@ -13,12 +13,19 @@ function ApplianceExport(): JSX.Element | null {
     return read.error === undefined ? null : <ReadError read={read} />;
   }
   return (
-    <ExportBox
-      backups={read.data}
-      onChanged={() => {
-        void read.reload();
-      }}
-    />
+    <>
+      <ExportBox
+        backups={read.data}
+        onChanged={() => {
+          void read.reload();
+        }}
+      />
+      {read.data.snapshotKey === true && (
+        <div className="box">
+          <SnapshotKey />
+        </div>
+      )}
+    </>
   );
 }
 

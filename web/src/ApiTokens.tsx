@@ -20,6 +20,7 @@ import {
 // What Proxmox VE accepts of a token's name, and the longest expiry the interface sets.
 const namePattern = /^[A-Za-z][A-Za-z0-9._-]+$/u;
 const maxDays = 3650;
+const dayMs = 86_400_000;
 
 /** The line that signs the kubehenge command in with a token. */
 export const loginLine = (token: CreatedApiToken): string =>
@@ -28,7 +29,7 @@ export const loginLine = (token: CreatedApiToken): string =>
 /** ApiTokens lists the signed-in user's own Proxmox VE API tokens, makes new ones and revokes them. */
 export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Element {
   const read = usePoll(api.apiTokens, pollIdle);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<number>();
   const [made, setMade] = useState<CreatedApiToken>();
   const [revoking, setRevoking] = useState<ApiToken>();
   const Frame = embedded ? Fragment : PageFrame;
@@ -59,7 +60,7 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                             <td>{t.name}</td>
                             <td data-label="Comment">{t.comment ?? ""}</td>
                             <td data-label="Expires">{filled(t.expires) ? dateOnly(t.expires) : "Never"}</td>
-                            <td data-label="Privileges">{t.privsep ? "Separate" : "Same as user"}</td>
+                            <td data-label="Privileges">{t.privsep ? "Own" : "Same as user"}</td>
                             <td className="row-action">
                               <button
                                 type="button"
@@ -87,7 +88,7 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                     type="button"
                     className="primary"
                     disabled={filled(data.readOnly)}
-                    onClick={() => setCreating(true)}
+                    onClick={() => setCreating(Date.now())}
                   >
                     Create token…
                   </button>
@@ -98,11 +99,12 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
           </ReadSection>
         </div>
       </section>
-      {creating && (
+      {creating !== undefined && (
         <CreateDialog
-          onClose={() => setCreating(false)}
+          opened={creating}
+          onClose={() => setCreating(undefined)}
           onMade={(t) => {
-            setCreating(false);
+            setCreating(undefined);
             setMade(t);
             void read.reload();
           }}
@@ -137,14 +139,23 @@ function PageFrame({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (t: CreatedApiToken) => void }): JSX.Element {
+function CreateDialog({
+  opened,
+  onClose,
+  onMade,
+}: {
+  opened: number;
+  onClose: () => void;
+  onMade: (t: CreatedApiToken) => void;
+}): JSX.Element {
   const [name, setName] = useState("");
   const [days, setDays] = useState("365");
   const [comment, setComment] = useState("");
-  const [separate, setSeparate] = useState(true);
+  const [never, setNever] = useState(false);
+  const [separate, setSeparate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const expire = days.trim() === "" ? 0 : typedNumber(days);
+  const expire = never || days.trim() === "" ? 0 : typedNumber(days);
   const problems = {
     name: name !== "" && (name.length < 2 || !namePattern.test(name)) ? "Letters, digits, dots, dashes" : undefined,
     days: Number.isInteger(expire) && expire >= 0 && expire <= maxDays ? undefined : `0 to ${maxDays}`,
@@ -184,22 +195,37 @@ function CreateDialog({ onClose, onMade }: { onClose: () => void; onMade: (t: Cr
       <Field label="Name" error={problems.name}>
         {(id) => <input id={id} value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />}
       </Field>
-      <Field label="Expires in days" hint="Empty for never" error={problems.days}>
-        {(id) => <input id={id} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} />}
+      <Field
+        label="Expires in days"
+        hint={expire > 0 && problems.days === undefined ? `Until ${dateOnly(opened + expire * dayMs)}` : undefined}
+        error={problems.days}
+      >
+        {(id) => (
+          <input id={id} inputMode="numeric" value={days} disabled={never} onChange={(e) => setDays(e.target.value)} />
+        )}
       </Field>
+      <label className="check">
+        <input type="checkbox" checked={never} onChange={(e) => setNever(e.target.checked)} /> Never expires
+      </label>
       <Field label="Comment">
         {(id) => <input id={id} value={comment} onChange={(e) => setComment(e.target.value)} />}
       </Field>
-      <label className="check">
-        <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} /> Separate privileges
-      </label>
+      <fieldset className="choices">
+        <legend>Rights</legend>
+        <label className="check">
+          <input type="radio" name="rights" checked={!separate} onChange={() => setSeparate(false)} /> Same rights as me
+        </label>
+        <label className="check">
+          <input type="radio" name="rights" checked={separate} onChange={() => setSeparate(true)} /> Own rights
+        </label>
+      </fieldset>
       {separate && (
         <p className="muted">
-          Starts with no rights. Grant{" "}
+          None until you{" "}
           <a href={`${docsHome}/clusters#who-may-do-what`} target="_blank" rel="noreferrer">
-            the privileges needed
+            give it some
           </a>{" "}
-          under Datacenter, Permissions.
+          in Proxmox VE
         </p>
       )}
       <ErrorBox message={error} />
@@ -232,7 +258,7 @@ function SecretDialog({ token, onClose }: { token: CreatedApiToken; onClose: () 
       </div>
       {token.privsep && (
         <p>
-          Grant it roles under Datacenter, Permissions, API Token Permissions in Proxmox VE. Grant only what you hold.
+          Give it rights under Datacenter, Permissions, API Token Permissions in Proxmox VE. Give only what you hold.
         </p>
       )}
     </Dialog>

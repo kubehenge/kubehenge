@@ -3,6 +3,7 @@ package provisioner
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ var (
 // keepGitOpsSync reads what the engine reports of the sync Kubehenge started and sets the Cluster's
 // GitOpsNotSyncedCondition, or takes it off. It reports whether the sync is failing but within the
 // grace, so that it is looked at again.
-func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps) (bool, error) {
+func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps, knownHosts string) (bool, error) {
 	gvks := []schema.GroupVersionKind{applicationGVK}
 	if g.engine() == flux {
 		gvks = []schema.GroupVersionKind{fluxGitRepositoryGVK, fluxKustomizationGVK}
@@ -57,6 +58,19 @@ func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Clus
 		}
 	}
 	cond, young := gitOpsNotSynced(objects, r.now())
+	if cond == nil && !young {
+		if err := r.offerHostKeys(ctx, cluster, nil); err != nil {
+			return false, err
+		}
+	} else if g.sshURL() && saysHostKey(objects) {
+		changed, err := r.checkHostKey(ctx, cluster, g, knownHosts)
+		if err != nil {
+			return false, err
+		}
+		if changed != "" {
+			cond, young = &metav1.Condition{Type: GitOpsNotSyncedCondition, Status: metav1.ConditionTrue, Reason: GitOpsSyncFailing, Message: changed}, false
+		}
+	}
 	return young, r.setGitOpsSync(ctx, cluster, cond)
 }
 
@@ -89,6 +103,23 @@ func gitOpsNotSynced(objects []*unstructured.Unstructured, now time.Time) (*meta
 		}
 	}
 	return nil, young
+}
+
+// hostKeyError is how go-git and OpenSSH word a host key they do not take.
+var hostKeyError = regexp.MustCompile(`(?i)host key|knownhosts:|host identification`)
+
+// saysHostKey reports whether a failure of the engine's objects is about the host's key.
+func saysHostKey(objects []*unstructured.Unstructured) bool {
+	for _, o := range objects {
+		conditions, _, _ := unstructured.NestedSlice(o.Object, "status", "conditions")
+		for _, raw := range conditions {
+			entry, ok := raw.(map[string]any)
+			if ok && syncFailing(o, entry) && hostKeyError.MatchString(fmt.Sprint(entry["message"])) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // syncFailing reports whether a condition of the engine's object is a failure.
