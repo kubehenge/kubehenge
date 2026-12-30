@@ -8,6 +8,8 @@
 #   a release's images days before it publishes the release and its chart, so they never move alone.
 # - The AlmaLinux checksum file and its signature the template tests serve, which have to list the
 #   build pkg/templates/almalinux.go names. They come from the folder of that build's minor release.
+# - Sigstore's trusted root, which a kubeadm template's signature check uses where Sigstore cannot
+#   be reached, as Sigstore serves it now. Needs cosign.
 #
 # make release-pins refreshes the Kubernetes and Talos release pins beside this.
 set -eu
@@ -82,3 +84,6 @@ if ! grep -qF "${image}" "${alma}/CHECKSUM"; then
     }
     cp "${work}/CHECKSUM" "${work}/CHECKSUM.asc" "${alma}/"
 fi
+
+pkg/templates/node/sigstore-root.sh pkg/templates/node/sigstore-trusted-root.json ||
+    echo "renovate-refresh: kept the shipped trusted root" >&2

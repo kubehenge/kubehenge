@@ -134,7 +134,7 @@ func TestDemoUsesNoRealClient(t *testing.T) {
 var demoPaths = strings.NewReplacer(
 	"{namespace}", demoNamespace, "{name}", "web", "{node}", "pve1", "{distribution}", "rke2", "{purpose}", "dns",
 	"{machine}", "web-control-plane-"+demoSuffix("web", "control-plane", 0), "{backup}", "before-ingress-change",
-	"{restore}", "none", "{snapshot}", "none", "{podNamespace}", "kube-system",
+	"{restore}", "none", "{snapshot}", "none", "{target}", "offsite", "{podNamespace}", "kube-system",
 	"{pod}", "metrics-server-"+demoSuffix("web", "web-control-plane-"+demoSuffix("web", "control-plane", 0), 0),
 )
 

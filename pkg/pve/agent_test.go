@@ -289,3 +289,35 @@ func TestFileBytesUndoesProxmoxVEsEncoding(t *testing.T) {
 		}
 	}
 }
+
+func TestGuestFileReadCutsToTheLimitItself(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Proxmox VE 9.0 knows file alone for this call, and refuses any other parameter.
+		if q := r.URL.Query(); len(q) != 1 || q.Get("file") != "/var/log/boot.log" {
+			http.Error(w, `{"data":null,"message":"Parameter verification failed."}`, http.StatusBadRequest)
+			return
+		}
+		// "boot é" as Proxmox VE sends it, one character per byte.
+		sent := string([]rune{'b', 'o', 'o', 't', ' ', 0xc3, 0xa9})
+		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"content": sent}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := proxmox.NewClient(srv.URL + "/api2/json")
+	for _, tc := range []struct {
+		limit     int
+		want      string
+		truncated bool
+	}{
+		{limit: 7, want: "boot é"},
+		{limit: 6, want: "boot ", truncated: true},
+		{limit: 4, want: "boot", truncated: true},
+	} {
+		got, truncated, err := GuestFileRead(context.Background(), c, "one", 100, "/var/log/boot.log", tc.limit)
+		if err != nil || got != tc.want || truncated != tc.truncated {
+			t.Errorf("limit %d: %q, truncated %v, error %v", tc.limit, got, truncated, err)
+		}
+	}
+}

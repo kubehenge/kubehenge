@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type JSX } from "react";
 
-import { adminPath, sharedKeyAnchor } from "./admin-views";
+import { adminPath, targetKeyAnchor } from "./admin-views";
 import { ApiError, api } from "./api";
 import { keyWaitText, type Room, type Step } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
@@ -113,9 +113,9 @@ interface Check {
   fix?: JSX.Element;
 }
 
-/** sharedKeyLink opens the page where the key stored for every cluster is set, apart from the wizard. */
-export const sharedKeyLink = (text: string): JSX.Element => (
-  <a href={`${adminPath("backups")}#${sharedKeyAnchor}`} target="_blank" rel="noreferrer">
+/** targetKeyLink opens the page where the targets' keys are set, apart from the wizard. */
+export const targetKeyLink = (text: string): JSX.Element => (
+  <a href={`${adminPath("backups")}#${targetKeyAnchor}`} target="_blank" rel="noreferrer">
     {text}
   </a>
 );

@@ -34,6 +34,7 @@ printf 'runtime-endpoint: unix:///run/containerd/containerd.sock\nimage-endpoint
     > /etc/crictl.yaml
 install -D -m 0755 "${files}/node/images.sh" /usr/libexec/kubehenge/images
 install -D -m 0755 "${files}/node/sigstore-root.sh" /usr/libexec/kubehenge/sigstore-root.sh
+install -D -m 0644 "${files}/node/sigstore-trusted-root.json" /usr/libexec/kubehenge/sigstore-trusted-root.json
 
 # The control plane's static pods read the cluster's keys and kubeconfigs in /etc/kubernetes and
 # keep etcd's data in /var/lib/etcd, which the policy gives types no confined container may touch,

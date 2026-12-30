@@ -33,6 +33,7 @@ import type {
   ManagementBackupRequest,
   ManagementBackups,
   ManagementSettings,
+  TargetKeyChanges,
   ManagementSnapshots,
   NodeDNS,
   NotificationSent,
@@ -421,11 +422,18 @@ const clusterPath = (ns: string, name: string): string =>
 export const etcdSnapshotURL = (ns: string, name: string, snapshot: string): string =>
   `${clusterPath(ns, name)}/etcd-snapshots/${encodeURIComponent(snapshot)}`;
 
-// A cluster's credential, or with no cluster, the one for every cluster.
-const credentialPath = (purpose: string, cluster?: ClusterRef): string =>
-  cluster === undefined
+// A backup target's key, a cluster's credential, or with no cluster, the one for every cluster.
+/** Whose credential it is: a cluster's, a backup target's, or with neither, every cluster's. */
+export type CredentialOwner = ClusterRef | { target: string } | undefined;
+
+const credentialPath = (purpose: string, cluster?: ClusterRef, target?: string): string => {
+  if (target !== undefined) {
+    return `/api/backup-targets/${encodeURIComponent(target)}/key`;
+  }
+  return cluster === undefined
     ? `/api/credentials/${encodeURIComponent(purpose)}`
     : `${clusterPath(cluster.namespace, cluster.name)}/credentials/${encodeURIComponent(purpose)}`;
+};
 
 export interface Api {
   realms: () => Promise<Realm[]>;
@@ -489,7 +497,11 @@ export interface Api {
   abandonDeletion: (cluster: ClusterRef, confirm: string) => Promise<void>;
 
   setupStatus: () => Promise<SetupStatus>;
-  setup: (settings: ManagementSettings, passphrase: string, stamp?: string) => Promise<Job>;
+  setup: (
+    settings: ManagementSettings,
+    passphrase: string,
+    more?: { stamp?: string | undefined; targetKeys?: TargetKeyChanges | undefined },
+  ) => Promise<Job>;
   setupCheck: (settings: ManagementSettings) => Promise<SetupFindings>;
   siteCARoll: (siteCA: string) => Promise<SiteCARoll>;
   /** timeZoneCheck refuses a time zone name the server's time zone database does not know. */
@@ -552,9 +564,9 @@ export interface Api {
   storeCredential: (
     purpose: string,
     change: { values: Record<string, string>; resourceVersion?: string | undefined },
-    cluster?: ClusterRef,
+    owner?: CredentialOwner,
   ) => Promise<StoredCredential>;
-  removeCredential: (purpose: string, cluster?: ClusterRef) => Promise<void>;
+  removeCredential: (purpose: string, cluster?: ClusterRef, target?: string) => Promise<void>;
   /** deployKeyState asks the repository's host whether it takes the cluster's deploy key. */
   deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
   /** rotateDeployKey replaces the cluster's deploy key and returns the new one. */
@@ -748,10 +760,10 @@ export const api: Api = {
     act("POST", `${clusterPath(cluster.namespace, cluster.name)}/abandon-deletion`, { confirm }),
 
   setupStatus: () => request("GET", "/api/setup"),
-  setup: async (settings, passphrase, stamp) =>
+  setup: async (settings, passphrase, { stamp, targetKeys } = {}) =>
     answerOf(
       await send("POST", "/api/setup", {
-        body: { settings, passphrase },
+        body: { settings, passphrase, targetKeys },
         headers: stamp === undefined ? {} : { "X-Kubehenge-Settings": stamp },
       }),
     ),
@@ -809,8 +821,14 @@ export const api: Api = {
     request("POST", `${clusterPath(ns, name)}/machines/${encodeURIComponent(machine)}/boot-log`),
   ingressCA: (ns, name) => download("GET", `${clusterPath(ns, name)}/certificates/ca`),
   storedCredential: (purpose, cluster) => request("GET", credentialPath(purpose, cluster)),
-  storeCredential: (purpose, change, cluster) => request("PUT", credentialPath(purpose, cluster), change),
-  removeCredential: (purpose, cluster) => act("DELETE", credentialPath(purpose, cluster)),
+  storeCredential: (purpose, change, owner) => {
+    const path =
+      owner !== undefined && "target" in owner
+        ? credentialPath(purpose, undefined, owner.target)
+        : credentialPath(purpose, owner);
+    return request("PUT", path, change);
+  },
+  removeCredential: (purpose, cluster, target) => act("DELETE", credentialPath(purpose, cluster, target)),
   deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
   rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
   trustHostKey: (ns, name, fingerprints) =>

@@ -1238,7 +1238,7 @@
                   "type": "boolean"
                 },
                 "existingSecret": {
-                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster. The one for every cluster never goes into a cluster.",
+                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster, or with sharedCredential the target's.",
                   "maxLength": 253,
                   "minLength": 1,
                   "type": "string"
@@ -1267,6 +1267,10 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "sharedCredential": {
+                  "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
+                  "type": "boolean"
+                },
                 "target": {
                   "description": "The administrator's target to back up to, by name.",
                   "maxLength": 63,
@@ -1292,6 +1296,10 @@
                 {
                   "message": "Backups need a target.",
                   "rule": "!self.enabled || has(self.target)"
+                },
+                {
+                  "message": "Use existingSecret or sharedCredential, not both.",
+                  "rule": "!has(self.existingSecret) || !has(self.sharedCredential) || !self.sharedCredential"
                 }
               ]
             }
@@ -1305,11 +1313,11 @@
               "default": {
                 "enabled": true
               },
-              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the one for every cluster; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
+              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the target's; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
               "properties": {
                 "distributionUpload": {
                   "default": false,
-                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, never the one for every cluster, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
+                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, or with backups.sharedCredential the target's, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
                   "type": "boolean"
                 },
                 "enabled": {
@@ -4279,7 +4287,7 @@
                   "type": "boolean"
                 },
                 "existingSecret": {
-                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster. The one for every cluster never goes into a cluster.",
+                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster, or with sharedCredential the target's.",
                   "maxLength": 253,
                   "minLength": 1,
                   "type": "string"
@@ -4308,6 +4316,10 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "sharedCredential": {
+                  "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
+                  "type": "boolean"
+                },
                 "target": {
                   "description": "The administrator's target to back up to, by name.",
                   "maxLength": 63,
@@ -4333,6 +4345,10 @@
                 {
                   "message": "Backups need a target.",
                   "rule": "!self.enabled || has(self.target)"
+                },
+                {
+                  "message": "Use existingSecret or sharedCredential, not both.",
+                  "rule": "!has(self.existingSecret) || !has(self.sharedCredential) || !self.sharedCredential"
                 }
               ]
             }
@@ -4346,11 +4362,11 @@
               "default": {
                 "enabled": true
               },
-              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the one for every cluster; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
+              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the target's; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
               "properties": {
                 "distributionUpload": {
                   "default": false,
-                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, never the one for every cluster, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
+                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, or with backups.sharedCredential the target's, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
                   "type": "boolean"
                 },
                 "enabled": {
@@ -7329,7 +7345,7 @@
                   "type": "boolean"
                 },
                 "existingSecret": {
-                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster. The one for every cluster never goes into a cluster.",
+                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster, or with sharedCredential the target's.",
                   "maxLength": 253,
                   "minLength": 1,
                   "type": "string"
@@ -7358,6 +7374,10 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "sharedCredential": {
+                  "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
+                  "type": "boolean"
+                },
                 "target": {
                   "description": "The administrator's target to back up to, by name.",
                   "maxLength": 63,
@@ -7383,6 +7403,10 @@
                 {
                   "message": "Backups need a target.",
                   "rule": "!self.enabled || has(self.target)"
+                },
+                {
+                  "message": "Use existingSecret or sharedCredential, not both.",
+                  "rule": "!has(self.existingSecret) || !has(self.sharedCredential) || !self.sharedCredential"
                 }
               ]
             }
@@ -7396,11 +7420,11 @@
               "default": {
                 "enabled": true
               },
-              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the one for every cluster; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
+              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the target's; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
               "properties": {
                 "distributionUpload": {
                   "default": false,
-                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, never the one for every cluster, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
+                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, or with backups.sharedCredential the target's, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
                   "type": "boolean"
                 },
                 "enabled": {
@@ -10334,7 +10358,7 @@
                   "type": "boolean"
                 },
                 "existingSecret": {
-                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster. The one for every cluster never goes into a cluster.",
+                  "description": "Secret in the workload cluster's velero namespace with the store's keys as Velero's credentials file, under the key cloud, which never passes through the management cluster; unset, the credential typed into the interface for the cluster, or with sharedCredential the target's.",
                   "maxLength": 253,
                   "minLength": 1,
                   "type": "string"
@@ -10363,6 +10387,10 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "sharedCredential": {
+                  "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
+                  "type": "boolean"
+                },
                 "target": {
                   "description": "The administrator's target to back up to, by name.",
                   "maxLength": 63,
@@ -10388,6 +10416,10 @@
                 {
                   "message": "Backups need a target.",
                   "rule": "!self.enabled || has(self.target)"
+                },
+                {
+                  "message": "Use existingSecret or sharedCredential, not both.",
+                  "rule": "!has(self.existingSecret) || !has(self.sharedCredential) || !self.sharedCredential"
                 }
               ]
             }
@@ -10401,11 +10433,11 @@
               "default": {
                 "enabled": true
               },
-              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the one for every cluster; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
+              "description": "Snapshots of the cluster's etcd, which holds every object of the cluster but its volumes' data, on a schedule. They go to one of the S3 targets an administrator set, beside the cluster's Velero backups in an etcd folder of its own, or without a target to the management cluster's backup volume. Kubehenge's controller takes each snapshot through the cluster's API server with a client certificate it signs for itself, encrypts it with age to a key of the cluster's own in the \u003ccluster\u003e-backup-keys Secret, and stores it, in a target with the credential typed into the interface for the cluster, or else the target's; no key or credential enters the cluster. Restoring one brings back the cluster's objects as they were, for a cluster that lost its etcd quorum or had its objects deleted or damaged.",
               "properties": {
                 "distributionUpload": {
                   "default": false,
-                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, never the one for every cluster, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
+                  "description": "RKE2 and k3s only: have the cluster's servers also take snapshots themselves on the same schedule, read in UTC, and upload them to the target's \u003cdistribution\u003e-etcd folder of the cluster, keeping as many, as etcd holds them and not encrypted by Kubehenge. For it the controller puts the target and the cluster's own access key, or with backups.sharedCredential the target's, into the Secret kubehenge-etcd-s3 in the cluster's kube-system, where whoever may read Secrets there reads the key and with it everything the key reaches in the target. Switching it, or changing the schedule or keep while it is on, replaces the control-plane machines.",
                   "type": "boolean"
                 },
                 "enabled": {

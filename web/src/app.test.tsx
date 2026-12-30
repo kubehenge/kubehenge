@@ -1428,7 +1428,6 @@ describe("create", () => {
     rancherHostname: "",
     rancherRegister: false,
     rancherExists: true,
-    noSharedKey: false,
     taken: [],
     certificates: newForm().certificates,
     namespaceLabels: "",
@@ -1440,6 +1439,9 @@ describe("create", () => {
     upgradeMode: "off",
     siteZone: newForm().siteZone,
     nodeImages: true,
+    mayUseTargetKey: false,
+    useTargetKey: true,
+    targetKeys: undefined,
     upgradeWindow: {},
     backups: false,
     backupFields: {

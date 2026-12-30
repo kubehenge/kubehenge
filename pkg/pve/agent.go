@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -96,7 +95,9 @@ type guestFile struct {
 // VM.GuestAgent.FileRead on the VM for it, and the guest's own policy decides which files the
 // agent may open.
 func GuestFileRead(ctx context.Context, c *proxmox.Client, node string, vmid int64, file string, limit int) (string, bool, error) {
-	query := url.Values{"file": {file}, "count": {strconv.Itoa(limit)}}
+	// Only file is sent: an older Proxmox VE 9 refuses any other parameter, count among them, and
+	// answers with up to 16 MiB of the file.
+	query := url.Values{"file": {file}}
 	var f guestFile
 	if err := c.Get(ctx, fmt.Sprintf("/nodes/%s/qemu/%d/agent/file-read?%s", url.PathEscape(node), vmid, query.Encode()), &f); err != nil {
 		return "", false, fmt.Errorf("reading %s through the guest agent: %w", file, err)
@@ -110,7 +111,15 @@ func GuestFileRead(ctx context.Context, c *proxmox.Client, node string, vmid int
 	case string:
 		truncated = t == "1" || t == "true"
 	}
-	return fileBytes(f.Content), truncated, nil
+	content := fileBytes(f.Content)
+	if len(content) > limit {
+		end := limit
+		for end > 0 && !utf8.RuneStart(content[end]) {
+			end--
+		}
+		content, truncated = content[:end], true
+	}
+	return content, truncated, nil
 }
 
 // fileBytes turns the content Proxmox VE sends back into the file's text. Proxmox VE decodes the

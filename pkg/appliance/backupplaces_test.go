@@ -24,7 +24,7 @@ func TestABucketKeepsItsOwnScheduleBesideTheVolume(t *testing.T) {
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	a, vol, _ := volumeAppliance(t, &now)
 	s := EtcdBackupSettings{Target: "minio", EveryHours: 24, Keep: 2}
-	if err := a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase); err != nil {
+	if err := a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	for range 12 {
@@ -289,7 +289,7 @@ func TestStoppingTheBucketKeepsTheVolumeBackups(t *testing.T) {
 	now := time.Date(2027, 3, 1, 12, 0, 0, 0, time.UTC)
 	a, vol, _ := volumeAppliance(t, &now)
 	s := EtcdBackupSettings{Target: "minio", EveryHours: 24, Keep: 2}
-	if err := a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase); err != nil {
+	if err := a.ConfigureEtcdBackups(ctx, &s, "AKID", "secret", passphrase, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.StopEtcdBackups(); err != nil {

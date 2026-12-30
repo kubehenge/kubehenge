@@ -13,9 +13,9 @@ set -eu
 
 output=${1:?usage: $0 <trusted root file> [<signing config file>]}
 config=${2:-}
-attempts=5
+attempts=${SIGSTORE_ATTEMPTS:-5}
 # Seconds one fetch may take. A server that accepts and never answers would otherwise hold it.
-limit=60
+limit=${SIGSTORE_LIMIT:-60}
 # The errors of Go's HTTP client and of go-tuf's fetcher that a later attempt can cure. A connection
 # closed before any answer is Go's bare EOF at the end of the line.
 network='dial tcp|i/o timeout|connection refused|connection reset|no such host|network is unreachable|TLS handshake timeout|Client\.Timeout|unexpected EOF|: EOF$|proxyconnect|http status code: (429|5[0-9][0-9])'
