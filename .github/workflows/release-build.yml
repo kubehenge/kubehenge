@@ -166,8 +166,10 @@ jobs:
       # workflows, their page and their test, which no lane uses. Its e2e job says
       # whether it passed, as for a pull request: each lane counts by its last try, while a failed
       # earlier try marks the whole run as failed. A run the schedule started qualifies. A run
-      # dispatched by hand qualifies only if it ran the lanes of the newest scheduled run, so a
-      # late nightly cannot hold a release but a partial run cannot pass for one.
+      # dispatched by hand qualifies only if it ran each lane family (a lane's name up to the first
+      # + or comma, as the variants rotate) as often as the newest scheduled run that was not
+      # cancelled, or oftener, so a late nightly cannot hold a release but a partial run cannot pass
+      # for one.
       - name: Nightly run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -176,20 +178,24 @@ jobs:
           fail() { echo "::error::$*"; exit 1; }
           api() { gh api "repos/${GITHUB_REPOSITORY}/$1" --jq "$2"; }
           # A run has more jobs than one page holds.
-          lanes() {
+          families() {
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/$1/jobs?per_page=100" \
-              --jq '.jobs[].name | select(test("^e2e \\(.*\\) / try 1 / "))' | sort | paste -sd, -
+              --jq '.jobs[].name
+                | capture("^e2e \\((?<family>[^+,)]*).*\\) / try 1 / ").family' | sort
           }
           runs=$(api 'actions/workflows/e2e.yml/runs?branch=main&status=completed&per_page=50' \
             '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")
               | "\(.id) \(.event) \(.conclusion) \(.head_sha) \(.html_url)"')
-          scheduled=$(echo "$runs" | awk '$2 == "schedule" { print $1; exit }')
+          scheduled=$(echo "$runs" |
+            awk '$2 == "schedule" && ($3 == "success" || $3 == "failure") { print $1; exit }')
           [ -n "$scheduled" ] || fail "no nightly end-to-end run has finished on main"
-          want=$(lanes "$scheduled")
+          want=$(families "$scheduled")
           [ -n "$want" ] || fail "the newest nightly run ran no end-to-end lane"
+          echo "$want" > "${RUNNER_TEMP}/families"
           found=
           while [ -z "$found" ] && read -r id event conclusion nightly url; do
-            if [ "$event" = schedule ] || [ "$(lanes "$id")" = "$want" ]; then found=1; fi
+            if [ "$event" = schedule ] ||
+              [ -z "$(families "$id" | comm -23 "${RUNNER_TEMP}/families" -)" ]; then found=1; fi
           done <<< "$runs"
           [ -n "$found" ] || fail "no full end-to-end run has finished on main"
           case $conclusion in
