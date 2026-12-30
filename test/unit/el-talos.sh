@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of the Talos disk write (pkg/templates/el/talos.sh): stand-ins for podman, blockdev and
-# chown go first on PATH, and a medium.sh whose medium is a folder, so that it runs as any user with
-# no container runtime, no EL host and no CD. The podman stand-in records its arguments and writes the raw images a case asks for
-# into the directory mounted as /out, and the target disk is a file. Needs nothing but POSIX tools.
-#
-#   test/unit/el-talos.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -50,7 +44,6 @@ fail() {
     printf 'FAIL: %s\n' "$1"
     failures=$((failures + 1))
 }
-# has <what> <file> <text>: whether the file holds the text.
 has() {
     if [ -f "$2" ] && grep -qF -- "$3" "$2"; then
         pass
@@ -58,7 +51,6 @@ has() {
         fail "$1 (wanted $2 to say: $3)"
     fi
 }
-# lacks <what> <file> <text>: whether the file, if there is one, leaves the text out.
 lacks() {
     if [ -f "$2" ] && grep -qF -- "$3" "$2"; then
         fail "$1 (wanted $2 not to say: $3)"
@@ -66,7 +58,6 @@ lacks() {
         pass
     fi
 }
-# expect <what> <wanted> <got>: whether the two are the same.
 expect() {
     if [ "$2" = "$3" ]; then
         pass
@@ -74,14 +65,12 @@ expect() {
         fail "$1 (wanted: $2, got: $3)"
     fi
 }
-# exists <what> <file> and absent <what> <file>: whether the file is there.
 exists() {
     if [ -e "$2" ]; then pass; else fail "$1 (no $2)"; fi
 }
 absent() {
     if [ -e "$2" ]; then fail "$1 ($2 exists)"; else pass; fi
 }
-# same <what> <file> <file>: whether the two files hold the same bytes.
 same() {
     if cmp -s "$2" "$3"; then
         pass
@@ -90,14 +79,11 @@ same() {
     fi
 }
 
-# prepare <name> <target MiB> [privileged]: a bake's directory with the files the build writes, and a
-# target disk of random bytes. It sets case_dir.
 prepare() {
     case_dir=${root}/$1
     mkdir -p "${case_dir}/el"
     case_dir=$(cd "${case_dir}" && pwd)
     cp "${script}" "${case_dir}/el/talos.sh"
-    # The medium is a folder of the case, holding the three images the runner pinned.
     mkdir -p "${case_dir}/medium/images" "${case_dir}/layout"
     : > "${case_dir}/medium/images/00.tar"
     echo "an OCI layout" > "${case_dir}/layout/oci-layout"
@@ -111,14 +97,12 @@ prepare() {
     cp "${case_dir}/target" "${case_dir}/target.orig"
 }
 
-# run_talos <raw sizes in MiB>: runs the script on the prepared case and sets status.
 run_talos() {
     status=0
     CASE=${case_dir} RAW_MIB=$1 PATH="${bin}:${PATH}" sh "${case_dir}/el/talos.sh" "${case_dir}/target" \
         > "${case_dir}/stdout" 2> "${case_dir}/stderr" || status=$?
 }
 
-# Unprivileged: the imager runs as the user Sidero's own run uses, with no privilege and no /dev.
 prepare unprivileged 2
 run_talos 2
 log=${case_dir}/podman.log
@@ -142,7 +126,6 @@ lacks "no /dev" "${log}" "/dev:/dev"
 owner=$(cat "${case_dir}/chown.log" 2> /dev/null || true)
 expect "the output belongs to the imager's user" "65534:65534 ${case_dir}/talos-out" "${owner}"
 
-# Privileged: an imager before v1.13 attaches a loop device.
 prepare privileged 2 privileged
 run_talos 2
 log=${case_dir}/podman.log
@@ -153,7 +136,6 @@ lacks "it runs as the image's root" "${log}" "--user"
 absent "the privileged run changes no owner" "${case_dir}/chown.log"
 has "the privileged run has no network either" "${log}" "--network=none"
 
-# An image larger than the disk is refused before anything is written.
 prepare large 2
 run_talos 3
 expect "an image too large fails" 1 "${status}"
@@ -161,7 +143,6 @@ has "both sizes are named" "${case_dir}/stderr" "the image of $((3 * mib)) bytes
 same "the target is untouched" "${case_dir}/target.orig" "${case_dir}/target"
 absent "a refused image leaves no marker" "${case_dir}/built"
 
-# An image smaller than the disk leaves the rest of it as it was.
 prepare small 3
 head -c $((3 * mib)) /dev/zero | tr '\0' '\377' > "${case_dir}/target"
 head -c $((mib)) /dev/zero | tr '\0' '\377' > "${case_dir}/ff"
@@ -174,7 +155,6 @@ tail -c "${mib}" "${case_dir}/target" > "${case_dir}/tail"
 same "the rest of the disk is as it was" "${case_dir}/ff" "${case_dir}/tail"
 exists "the build leaves its marker" "${case_dir}/built"
 
-# Two outputs: which one to write is not for the script to guess.
 prepare two 4
 run_talos "2 2"
 expect "two images fail" 1 "${status}"

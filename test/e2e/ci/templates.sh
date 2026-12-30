@@ -1,36 +1,11 @@
 #!/bin/sh
-# The VM templates the end-to-end tests need, and the keys the Actions cache keeps the baked ones
-# under. run.sh sources this file.
-#
-#   test/e2e/ci/templates.sh keys <lane>       # key1=<key> and key2=<key>
-#   test/e2e/ci/templates.sh current           # the keys of the pull requests' tests' templates
-#   test/e2e/ci/templates.sh missing <ref>     # those the cache lacks on <ref>, as JSON
-#   test/e2e/ci/templates.sh bake <work directory> <key> <options>...
-#   test/e2e/ci/templates.sh made <work directory> <slot> <options>...
-#
-# keys prints one key for each template of kubeadm, RKE2 or k3s the test makes, in the order run.sh
-# makes them. Talos's templates are baked in the lane that needs them, are kept out of the cache
-# and get none. missing lists, from
-# every test a pull request runs, the templates whose keys the repository's cache lacks on <ref>,
-# for e2e-templates.yml (needs the GitHub CLI with actions: read). bake makes one template on the
-# Proxmox VE up.sh started and backs it up to <work directory>/vz/template-1 for the cache. made
-# restores a test's template in the slot or makes it, as run.sh does, during the test.
-#
-# A key is the template's options and a hash of every input of its bake. Those are the code
-# `kubehenge template create` runs (the Go packages pkg/templates imports from this repository, its
-# command and the modules in go.sum), the release pins, the node OSes offered, Proxmox VE's image
-# and the scripts that start it and make the templates. The mirrors' newest images and packages are
-# no input: the nightly run bakes every template from them afresh.
 set -eu
 
-# templates_of <test>: one line per template the test needs, as `kubehenge template create` takes
-# its options, from ${from}, ${to}, ${node_os}, ${talos_from} and ${talos_to}.
 templates_of() {
     case "$1" in
         rke2*) echo "rke2 ${node_os}" ;;
         k3s*) echo "k3s ${node_os}" ;;
         rancher | cluster-mesh | autoscaler | control-plane-ha | two-nodes) echo k3s ;;
-        # One distribution, drawn from the seed, which the cluster starts on and keeps.
         change-mix)
             # shellcheck source=change-mix-draw.sh
             command -v change_mix_draw > /dev/null || . "$(dirname "$0")/change-mix-draw.sh"
@@ -42,7 +17,6 @@ templates_of() {
                 *) echo "${mix_distribution} ${node_os}" ;;
             esac
             ;;
-        # The test moves its cluster to another node OS than the default.
         node-image-refresh)
             echo k3s
             echo k3s --node-os rocky-10
@@ -51,10 +25,7 @@ templates_of() {
             echo "kubeadm --kubernetes-version ${from} ${node_os}"
             echo "kubeadm --kubernetes-version ${to} ${node_os}"
             ;;
-        # Its add-on parts replace no machine, so they need only the one they start from.
         kubeadm-addons-?) echo "kubeadm --kubernetes-version ${from} ${node_os}" ;;
-        # The release the cluster starts on, and the one its machines boot once the Kubernetes
-        # upgrade replaces them.
         talos*)
             echo "talos --talos-version ${talos_from}"
             echo "talos --talos-version ${talos_to}"
@@ -63,15 +34,12 @@ templates_of() {
     esac
 }
 
-# kubernetes_versions <repository>: sets from, the release workload clusters start on, and to, the
-# management cluster's, which they are upgraded to.
 kubernetes_versions() {
     from=${KUBEHENGE_E2E_FROM:-v1.36.5}
     to=$(sed -n 's/^ *kubernetes *= *"\(v[^"]*\)".*/\1/p' "$1/management-cluster/versions.tf")
     [ -n "${to}" ]
 }
 
-# bake_inputs <repository>: a hash of everything a bake depends on but its options.
 bake_inputs() {
     (
         cd "$1"
@@ -84,24 +52,19 @@ bake_inputs() {
     ) | sha256sum | cut -c1-16
 }
 
-# key_of <options> <inputs>: the cache key of a template.
 key_of() {
     key_name=$(printf '%s' "$1" | sed 's/--[a-z-]* //g; s/ /-/g')
     key_hash=$(printf '%s\n%s\n' "$1" "$2" | sha256sum | cut -c1-16)
     echo "e2e-template-${key_name}-${key_hash}"
 }
 
-# baked <lane>: the options of each template of the lane's tests a bake makes, one per line, each
-# once. A lane is a test or two, as in k3s-etcd,cluster-mesh (scope.sh).
 baked() {
     for baked_test in $(printf '%s' "$1" | tr , ' '); do
         templates_of "${baked_test}"
     done | sed -n '/^talos/!s/ *$//p' | awk '!seen[$0]++'
 }
 
-# The host's CPU: told of a generic one, the guests' kernels run Meltdown's and MDS's mitigations,
-# which under nested virtualisation slow them on Intel runners until a worker loses its API server.
-template() { # distribution [flags]
+template() {
     : "${KUBEHENGE_E2E_NODE:?}"
     # The proxy and authority of a lane behind one (test/e2e/ci/egress.sh) reach the build as a user's
     # environment does, and only the build: the rest of the lane's programs go direct.
@@ -113,21 +76,11 @@ template() { # distribution [flags]
     )
 }
 
-# A baked template the Actions cache kept is restored into the pool from ${work}/vz/template-<n>,
-# the n-th baked template of the test, where `kubehenge template create` then finds it. One baked
-# here whose slot KUBEHENGE_E2E_KEEP_TEMPLATES lists (as in "1 2") is backed up there for the cache.
 pve() { docker exec kubehenge-e2e-pve "$@"; }
-# pve_in: pve with this shell's standard input.
 pve_in() { docker exec -i kubehenge-e2e-pve "$@"; }
 
-# vzdump leaves out every disk set to backup=0, as a template's disks are, so a template is backed
-# up with the option cleared on a copy of its config, and the restore sets it again. These read a
-# VM config on standard input.
-# no_backup_drives: the drives of the config that backups leave out, one per line.
 no_backup_drives() { sed -n '/^\[/q; s/^\([a-z]*[0-9]*\): .*,backup=0\(,.*\)\{0,1\}$/\1/p'; }
-# backed_up: the config with every drive in its backups.
 backed_up() { sed 's/,backup=0//'; }
-# backup_off <drive>...: the config with the drives given left out of backups again.
 backup_off() {
     backup_off_script=
     for backup_off_drive in "$@"; do
@@ -136,12 +89,10 @@ backup_off() {
     sed "${backup_off_script}"
 }
 
-# made <slot> <options>: restores the template or makes it. Slot 0 is never kept.
 made() {
     made_slot=$1
     shift
     made_kept=/var/lib/vz/template-${made_slot}
-    # qmrestore reads the archive's format from vzdump's own file name, so the backup keeps it.
     made_archive=
     if [ "${made_slot}" != 0 ]; then
         for made_file in "${work}/vz/template-${made_slot}"/vzdump-qemu-*.vma.zst; do
@@ -170,13 +121,11 @@ made() {
         *" ${made_slot} "*) ;;
         *) return 0 ;;
     esac
-    # The builder adds the VM's hardware after the ID: "template <tags> is VM 100 (host, SSD, discard)".
     made_id=$(printf '%s\n' "${made_out}" | sed -n 's/^template .* is VM \([0-9][0-9]*\)\( (.*)\)\{0,1\}$/\1/p' | tail -n 1)
     [ -n "${made_id}" ] || {
         echo "no VM ID for template $* to keep" >&2
         return 1
     }
-    # Only a bake that proved the guest agent hands out the boot log is kept.
     printf '%s\n' "${made_out}" | grep -q 'hands out its boot log and cloud-init.s output through the guest agent$' || {
         echo "template $* never showed its boot log, so it is not kept" >&2
         return 1
@@ -256,7 +205,6 @@ if [ "${0##*/}" = templates.sh ]; then
             . "${work}/env"
             cli_out=$(made "${cli_slot}" "$@")
             printf '%s\n' "${cli_out}"
-            # A restored template showed its boot log when it was baked.
             case "${cli_out}" in
                 *"restored from the cache as VM"* | *"hands out its boot log and cloud-init's output through the guest agent"*) ;;
                 *)

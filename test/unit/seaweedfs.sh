@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of seaweedfs_stop, seaweedfs_fatal and seaweedfs_answers in test/e2e/common.sh, with
-# stand-ins for weed: a store stopped is gone before the next one starts, and one that stopped on a
-# fatal error fails the test at once with it.
-#
-#   test/unit/seaweedfs.sh
 set -eu
 
 here=$(dirname "$0")
@@ -13,7 +8,6 @@ trap 'rm -rf "${root}"' EXIT
 . "${here}/../e2e/common.sh"
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -22,11 +16,9 @@ expect() {
         failures=$((failures + 1))
     fi
 }
-# gone <PID>: whether the process is no more.
 gone() {
     if kill -0 "$1" 2> /dev/null; then echo running; else echo gone; fi
 }
-# fatal_of <directory>: seaweedfs_fatal's finding there, or none.
 fatal_of() {
     # shellcheck disable=SC2310 # its failure is the finding, none.
     if fatal=$(seaweedfs_fatal "$1"); then echo "fatal: ${fatal}"; else echo none; fi

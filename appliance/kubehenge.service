@@ -8,19 +8,9 @@ Wants=network-online.target kubehenge-headlamp.socket
 Type=simple
 User=kubehenge
 Group=kubehenge
-# Reads its own journal for clusters' support bundles, the lines that name the cluster.
 SupplementaryGroups=systemd-journal
-# KUBEHENGE_PROXMOX_URL, KUBEHENGE_PUBLIC_URL, KUBEHENGE_APPLIANCE_VMID and, with
-# --proxmox-insecure, KUBEHENGE_PROXMOX_INSECURE and, with --trusted-proxy,
-# KUBEHENGE_TRUSTED_PROXIES, written by the installer; KUBEHENGE_LOG_LEVEL
-# (debug, info, warn, error) and KUBEHENGE_LOG_DEVELOPMENT=true, added by hand when the journal
-# should say more, and KUBEHENGE_SESSION_IDLE_TIMEOUT and KUBEHENGE_SESSION_MAX_AGE, which
-# upgrades keep.
 EnvironmentFile=/etc/kubehenge/appliance.env
-# A restored backup brings the key volume back empty and owned by root, as backups leave it out.
 ExecStartPre=+/usr/bin/install -d -o kubehenge -g kubehenge -m 0700 /var/lib/kubehenge-keys
-# Puts the old release back where a reboot or a kill cut an upgrade off in the middle. Having done
-# so, it fails this start, and the restart below runs on the old release's units.
 ExecStartPre=+/usr/local/bin/kubehenge update --recover --spool /var/lib/kubehenge-update --appliance-dir /var/lib/kubehenge
 ExecStartPre=-+/usr/bin/timeout 60 /bin/sh /usr/local/share/kubehenge/appliance/apt-proxy.sh start
 ExecStart=/usr/local/bin/kubehenge serve \
@@ -37,7 +27,6 @@ ExecStart=/usr/local/bin/kubehenge serve \
     --headlamp-upstream http://127.0.0.1:4466 \
     --headlamp-kubeconfig /var/lib/kubehenge-headlamp/kubeconfig
 Restart=on-failure
-# Headlamp's kubeconfig, which the Headlamp server (another user) reads.
 StateDirectory=kubehenge-headlamp
 StateDirectoryMode=0755
 RestartSec=5s
@@ -53,8 +42,6 @@ CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
 NoNewPrivileges=yes
 UMask=0077
 ProtectSystem=strict
-# Its own state, the key volume beside it, and the one directory where it may ask the updater for
-# an upgrade.
 ReadWritePaths=/var/lib/kubehenge /var/lib/kubehenge-keys /var/lib/kubehenge-update/requests
 ProtectHome=yes
 PrivateTmp=yes
@@ -65,9 +52,6 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-# AF_NETLINK lists its own network interfaces and addresses, which it records for the clusters'
-# firewalls and by which it finds its guest in Proxmox VE. AF_PACKET sends the ARP announcement of
-# an address.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK AF_PACKET
 RestrictNamespaces=yes
 RestrictRealtime=yes

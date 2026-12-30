@@ -1,6 +1,4 @@
 #!/bin/sh
-# Signing in, the notification targets and the set-up page's pickers, each checked on what it did.
-# The appliance lane sources this file once its management cluster runs.
 
 # shellcheck disable=SC2154,SC2016,SC2034 # the lane's variables, jq's, and what the lane's helpers read.
 
@@ -9,26 +7,21 @@ if [ -n "${KUBEHENGE_E2E_EGRESS:-}${KUBEHENGE_E2E_RECREATE:-}${KUBEHENGE_E2E_DEA
     return 0
 fi
 
-# inside <arguments...>: the kubehenge command in the appliance with a login file of its own, its
-# output in $work/cli and whether it succeeded in $cli_ok.
 inside() {
     cli_ok=true
     pct exec "${ctid}" -- env KUBEHENGE_LOGIN_FILE=/root/e2e-login.json kubehenge "$@" \
         > "${work}/cli" 2>&1 < /dev/null || cli_ok=false
 }
 
-# login <arguments...>: inside's login to the appliance's own interface.
 login() {
     inside login https://127.0.0.1 --ca /etc/kubehenge/tls.crt "$@"
 }
 
-# listen <socat address>: runs a listener on the node that files each message it takes.
 listen() {
     socat "$1,bind=${KUBEHENGE_E2E_S3_ADDRESS},reuseaddr,fork" "EXEC:sh ${work}/notify/listen.sh $2 ${work}/notify" &
     notify_pids="${notify_pids} $!"
 }
 
-# listens <port>: whether something on the node listens there.
 listens() {
     ss -Hltn "sport = :$1" | grep -q .
 }
@@ -73,7 +66,6 @@ printf 'HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
 EOF
 listen TCP-LISTEN:18081 webhook
 listen TCP-LISTEN:18082 ntfy
-# Port 465 is TLS from the first byte, with the certificate of the test's own CA.
 listen "OPENSSL-LISTEN:465,cert=${work}/s3/tls.crt,key=${work}/s3/tls.key,verify=0" email
 for port in 18081 18082 465; do
     until_true 10 "a listener on port ${port}" listens "${port}"
@@ -91,7 +83,6 @@ cli "${admin}" notifications set ntfy --url "http://${KUBEHENGE_E2E_S3_ADDRESS}:
 cli_says true "ntfy is set" "setting ntfy"
 cli "${admin}" notifications set email --server "${KUBEHENGE_E2E_S3_ADDRESS}:465" --from e2e@example.com --to to@example.com
 cli_says true "Email is set" "setting email"
-# A paused Deployment never gets a pod: not ready, with nothing for the log scan to find.
 event=kubehenge-e2e-notify
 mapi POST /apis/apps/v1/namespaces/default/deployments "$(jq -n --arg n "${event}" '{apiVersion: "apps/v1",
     kind: "Deployment", metadata: {name: $n}, spec: {replicas: 1, paused: true, selector: {matchLabels: {app: $n}},
@@ -99,7 +90,6 @@ mapi POST /apis/apps/v1/namespaces/default/deployments "$(jq -n --arg n "${event
 cli "${admin}" notifications test
 cli_says true "Kubehenge test" "the test message"
 
-# mail_text: the mails taken, their quoted-printable text decoded.
 mail_text() {
     cat "${work}"/notify/email.* | perl -MMIME::QuotedPrint -0777 -pe '$_ = decode_qp($_)'
 }
@@ -130,13 +120,11 @@ pvesh create /access/users --userid "${totp_user}" --password "${password}" > /d
 head -c 20 /dev/urandom > "${work}/totp"
 totp_hex=$(od -An -tx1 "${work}/totp" | tr -d ' \n')
 
-# totp <steps from now>: the user's code for that 30 second step.
 totp() {
     perl -MDigest::SHA=hmac_sha1 -e '$h = hmac_sha1(pack("Q>", int(time / 30) + $ARGV[1]), pack("H*", $ARGV[0]));
         printf "%06d\n", (unpack("N", substr($h, ord(substr($h, 19)) & 15, 4)) & 0x7fffffff) % 1000000' "${totp_hex}" "$1"
 }
 
-# The step before, so the sign-in's code is a later one than any Proxmox VE has seen.
 pvesh create "/access/tfa/${totp_user}" --type totp --value "$(totp -1)" --description e2e \
     --totp "otpauth://totp/e2e?secret=$(base32 "${work}/totp")&issuer=e2e" > /dev/null
 login --user "${totp_user}" --password-file /root/e2e-password
@@ -176,8 +164,6 @@ body_has "the realms are not Proxmox VE's" --argjson want "${realms}" \
 step "the set-up page's pickers show what Proxmox VE has"
 sign_in "${work}/admin.jar" "${admin}"
 
-# picker <path> <jq filter> <jq filter of pvesh's answer> <pvesh get args...>: the interface's GET
-# of the path holds what Proxmox VE says, each as its filter reads it.
 picker() {
     path=$1 ours=$2 theirs=$3
     shift 3
@@ -208,7 +194,6 @@ body_has "the VM ID range offered is missing or holds a VM's ID" --argjson used 
     '(.range | split("-") | map(tonumber)) as [$from, $to] | all($used[]; . < $from or . > $to)'
 
 step "an event reaches the webhook, ntfy and email, told after it held five minutes"
-# told: whether each target took the event, on its own or among several.
 told() {
     seen="webhook $(find "${work}/notify" -name 'webhook.*' | wc -l), ntfy $(find "${work}/notify" -name 'ntfy.*' | wc -l) messages"
     jq -se --arg t "${event} not ready" 'any((.title == $t and (.text | startswith("0 of 1 replicas ready in default.")))
@@ -217,7 +202,6 @@ told() {
         mail_text | grep -qF -- "${event} not ready"
 }
 until_true 480 "the event at every target" told
-# The targets go first, so that none is told the Deployment has gone.
 for target in webhook ntfy email; do
     cli "${admin}" notifications delete "${target}"
     cli_says true "is deleted" "deleting the ${target} target"

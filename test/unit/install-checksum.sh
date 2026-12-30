@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of how appliance/install.sh takes a local release archive's SHA-256 from the checksum
-# file beside it. It runs the script's own function, so it needs no Proxmox VE.
-#
-#   test/unit/install-checksum.sh
 set -eu
 
 here=$(dirname "$0")
@@ -22,7 +18,6 @@ fail() {
 }
 export KUBEHENGE_VERSION=9.9.9 KUBEHENGE_SHA256=cccc
 failures=0
-# check <what> <expected>
 check() {
     got=$(release_checksum "${archive}" 2>&1) || :
     if [ "${got}" != "$2" ]; then

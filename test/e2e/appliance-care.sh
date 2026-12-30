@@ -1,7 +1,4 @@
 #!/bin/sh
-# The care of an installed appliance: its certificate, templates, recovery key, etcd backups,
-# release pins, export and settings. test/e2e/appliance.sh sources this file once its management
-# cluster runs.
 
 # shellcheck disable=SC2154,SC2016,SC2034 # the lane's variables, jq's, and cli_ca, which cli reads.
 
@@ -25,7 +22,6 @@ else
         pct push "${ctid}" "${work}/${days}.key" "${care}/${days}.key"
     done
     pct push "${ctid}" "${work}/s3/ca.crt" "${care}/ca.crt"
-    # served: the fingerprint of the certificate the interface serves now.
     served() {
         openssl s_client -connect "${ip}:443" < /dev/null 2> /dev/null | openssl x509 -noout -fingerprint -sha256
     }
@@ -47,13 +43,10 @@ else
     cli_says true installer "the login does not trust the installer's certificate again"
 
     step "a VM template listed, and the stored specs still opening with a rotated recovery key"
-    # The stand-in template of the spec step, again: a spec is only admitted with one of its release.
     spec_vmid=$(pvesh get /cluster/nextid --output-format json | jq -r .)
     qm create "${spec_vmid}" --name "kubehenge-talos-${talos}" --pool kubehenge-templates --memory 64 \
         --tags "kubehenge;talos-${talos}" > /dev/null
     qm template "${spec_vmid}" > /dev/null
-    # Proxmox VE reports a new VM's status as unknown until pvestatd's next round, so it is listed late.
-    # vm_template_listed: whether the list's standard output has the VM template.
     vm_template_listed() {
         seen=$(pct exec "${ctid}" -- kubehenge template list 2>&1 < /dev/null) || true
         printf '%s\n' "${seen}" | grep -q "^${spec_vmid} "
@@ -65,8 +58,6 @@ else
     cli "${admin}" spec-key rotate
     cli_says true "the stored specs are re-sealed" "the recovery key was not rotated"
     s3 -o "${work}/spec-after.yaml" "${spec_key}"
-    # opens <spec file> <jq filter> <message>: a dry run of a cluster from the spec, which opens its
-    # Secrets with the appliance's recovery key and names those it cannot.
     opens() {
         body=$(jq -n --rawfile s "$1" '{spec: $s}')
         expect 200 "a dry run from the stored spec" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/cluster-specs?dryRun=All" "${body}"
@@ -83,7 +74,6 @@ else
         printf '%s' "${f#*:}" > "${work}/${f%%:*}"
         pct push "${ctid}" "${work}/${f%%:*}" "${care}/${f%%:*}"
     done
-    # set_up <access key ID> <secret file>: the backups as before, with this key.
     set_up() {
         cli "${admin}" etcd-backups set-up --target e2e --every-hours 6 --keep 2 --access-key-id "$1" \
             --secret-access-key-file "${care}/$2" --passphrase-file /root/e2e-passphrase
@@ -112,7 +102,6 @@ else
     taken=$(sed -n 's/^Taken: //p' "${work}/cli")
 
     step "a k3s release pinned, checked and unpinned"
-    # One the build does not ship a pin for.
     pin=v1.32.5+k3s1
     cli_ok=true
     pct exec "${ctid}" -- kubehenge release pin "${pin}" > "${work}/cli" 2>&1 < /dev/null || cli_ok=false
@@ -135,7 +124,6 @@ else
     cli_says true "Exported to" "the state was not exported"
     cli "${admin}" import "${care}/export.age" --export-passphrase-file "${care}/export"
     cli_says false "has a management cluster already" "an import over a management cluster was not refused"
-    # What makes it a new appliance is moved aside, and put back after.
     pct exec "${ctid}" -- sh -ec 'systemctl stop kubehenge.service
         cd /var/lib/kubehenge
         mkdir e2e-aside
@@ -164,7 +152,6 @@ else
     pct exec "${ctid}" -- kubehenge appliance settings get --output json > "${work}/saved.json"
     jq '.extraClusterNamespaces += ["e2e-settings"]' "${work}/saved.json" > "${work}/edited.json"
     pct push "${ctid}" "${work}/edited.json" "${care}/settings.json"
-    # What a snapshot rollback or an older backup of the appliance holds: an earlier apply's number.
     pct exec "${ctid}" -- sh -c 'echo "{\"generation\":0}" > /var/lib/kubehenge/management/lease.json'
     apply_settings() {
         cli "${admin}" settings apply -f "${care}/settings.json" --passphrase-file /root/e2e-passphrase
@@ -178,7 +165,6 @@ else
     apply_settings
     cli_says true "Applied the settings" "the settings were not applied after the take-over"
     mapi GET /api/v1/namespaces/e2e-settings
-    # namespace_offered: whether the interface offers the namespace the settings added.
     namespace_offered() {
         expect 200 "the session" request "${work}/admin.jar" "${ui}/api/session"
         jq -e '.namespaces | index("e2e-settings")' "${work}/body" > /dev/null

@@ -1,12 +1,4 @@
 #!/bin/sh
-# Serves a Proxmox VE container a memory of its own, for up.sh and second-node.sh:
-#
-#   test/e2e/ci/lxcfs.sh <work directory>
-#
-# Proxmox VE reads a node's memory from /proc/meminfo, which in a container is the runner's. lxcfs,
-# from the same image and run on the runner, serves a container a /proc/meminfo of its cgroup: its
-# limit as the total and the memory its processes use. Its mount reaches the runner through the
-# shared bind of its directory, as <work directory>/lxcfs/proc/meminfo.
 set -eu
 
 work=$(readlink -f "${1:?usage: $0 <work directory>}")

@@ -1,14 +1,9 @@
 #!/bin/sh
-# Unit test of scripts/subjects.sh, which refuses a pull request title over 64 characters or a
-# commit subject over 72. Needs no Proxmox VE.
-#
-#   test/unit/subjects.sh
 set -eu
 
 script=$(dirname "$0")/../../scripts/subjects.sh
 
 passes=0 failures=0
-# expect <what> <wanted status> <kind> <subject>
 expect() {
     status=0
     out=$(printf '%s\n' "$4" | sh "${script}" "$3" 2>&1) || status=$?

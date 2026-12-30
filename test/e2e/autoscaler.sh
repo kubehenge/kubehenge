@@ -1,22 +1,4 @@
 #!/bin/sh
-# End-to-end test of the cluster autoscaler on a Proxmox VE host, against a running management
-# cluster: a one-node k3s cluster with one pool autoscaled from 0 to 2 workers. A pod that waits for
-# room brings a worker up from none, a second brings a second, and with both gone the pool goes back
-# to none; its control plane stays kept for the control plane throughout. Switching autoscaling off
-# leaves nothing of the autoscaler in either cluster and the pool at a fixed number again; nothing
-# of the cluster is left afterwards. It reports the most VMs it saw at once and the autoscaler's
-# memory.
-#
-#   test/e2e/autoscaler.sh
-#
-# KUBECONFIG points at the management cluster. KUBEHENGE_PROXMOX_URL and KUBEHENGE_PROXMOX_TOKEN
-# reach Proxmox VE with rights to inspect everything; KUBEHENGE_PROXMOX_CA is the API's CA if the
-# system does not trust it. Network and storage, as for workload-cluster.sh: KUBEHENGE_E2E_BRIDGE,
-# KUBEHENGE_E2E_PREFIX, KUBEHENGE_E2E_GATEWAY, KUBEHENGE_E2E_DNS, KUBEHENGE_E2E_STORAGE; the
-# cluster's node addresses, four, and virtual IP: KUBEHENGE_E2E_ADDRESSES, KUBEHENGE_E2E_ENDPOINT.
-# KUBEHENGE_E2E_VERSION is the k3s version. KUBEHENGE_E2E_CONTROL_PLANE_CORES and _MEMORY (MiB)
-# size the control plane, by default 3 cores and 5120 MiB, the least of a control plane without
-# workers, which the cluster becomes once autoscaling is off; each worker has 2 cores and 2048 MiB.
 set -eu
 
 : "${KUBECONFIG:?KUBECONFIG must point at the management cluster}"
@@ -47,18 +29,13 @@ pve_get() { curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${KUBEHENG
 json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
 workload() { KUBECONFIG="${work}/web" kubectl "$@"; }
 
-# Where the controller keeps the autoscaler of cluster ${ns}/web, under one name for its account
-# and Deployment: the namespace and name with a hash of the two. The autoscaler identity's token
-# that it mounts is beside them, under that name and the identity's.
 autoscalers=kubehenge-autoscaler
 name="${ns}-web-$(printf '%s/web' "${ns}" | sha256sum | cut -c 1-8)"
 token="${name}-autoscaler"
 min_size=cluster.x-k8s.io/cluster-api-autoscaler-node-group-min-size
 max_size=cluster.x-k8s.io/cluster-api-autoscaler-node-group-max-size
 
-# vms: how many VMs the cluster's Proxmox VE pool holds.
 vms() { pve_get "cluster/resources?type=vm" | jq --arg p "/${ns}." '[.data[] | select(.pool // "" | contains($p))] | length'; }
-# The most VMs at once, counted every 15 seconds from the first worker on.
 watch_vms() {
     peak=0
     while :; do
@@ -75,7 +52,6 @@ watch_vms() {
         sleep 15
     done
 }
-# pool: the pool's MachineDeployment, as JSON.
 pool() { kubectl -n "${ns}" get machinedeployments -l cluster.x-k8s.io/cluster-name=web -o json | jq -c '.items[0]'; }
 pool_asks() { pool | jq -e --argjson n "$1" '.spec.replicas == $n' > /dev/null; }
 workers_ready() {
@@ -170,7 +146,6 @@ step "a pod waiting for room brings a worker up from none"
 watch_vms &
 watcher=$!
 new_namespace workload e2e-autoscaler
-# One per worker: two of them take more memory than a worker of 2048 MiB offers.
 workload -n e2e-autoscaler apply -f - << EOF
 apiVersion: apps/v1
 kind: Deployment

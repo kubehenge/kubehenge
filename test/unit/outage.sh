@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of test/e2e/ci/outage.sh, which tells a test that an outside outage ended, a registry
-# or a download host answering 5xx, from one that failed on its own: only the last "Error:" block of
-# the log, an image pull that timed out and Talos's etcd left Failed on a pull count.
-#
-#   test/unit/outage.sh
 set -eu
 
 here=$(dirname "$0")
@@ -19,7 +14,6 @@ bad() {
 log=$(mktemp)
 trap 'rm -f "${log}"' EXIT
 
-# check <what> <outage|test> <log text>: whether outage.sh reads the log as ended by an outage.
 check() {
     printf '%s\n' "$3" > "${log}"
     code=0
@@ -31,7 +25,6 @@ check() {
     esac
 }
 
-# The lane of the kubeadm test as it ended on 503 from ghcr.io, with the diagnostics that followed.
 chart='Plan: 0 to add, 1 to change, 0 to destroy.
 
 Error: Error locating chart
@@ -86,7 +79,6 @@ Error: expected 3 replicas, got 2"
 check "an outage the test went on from, only a lowercase error after" outage "${chart}
 error: error from server (NotFound): namespaces \"headlamp\" not found"
 
-# etcd as a lane applying the module left it, in OpenTofu's warning.
 etcd='Warning: failed checks
 
 etcd to be healthy: 1 error occurred:

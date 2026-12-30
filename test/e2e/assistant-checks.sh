@@ -1,26 +1,18 @@
 #!/bin/sh
-# AI assistants on the appliance. A key reads and is stopped. The command line connects through the
-# browser sign-in, silences a machine, takes an etcd snapshot and asks to delete the lane's cluster,
-# which the administrator approves. A lane sources this file after common.sh.
 
 # shellcheck disable=SC2154,SC2016 # the lane's variables, and jq's.
 
-# mcp <header> <method> <params JSON>: one JSON-RPC call to /mcp with the header curl's -H takes, the
-# answer in $work/body, its status in $work/status and its headers in $work/headers.
 mcp() {
     message=$(jq -cn --arg m "$2" --argjson p "$3" '{jsonrpc: "2.0", id: 1, method: $m, params: $p}')
     request "${work}/assistant.jar" -D "${work}/headers" -H "$1" -H 'Content-Type: application/json' \
         -H 'Accept: application/json, text/event-stream' -H 'Mcp-Protocol-Version: 2025-11-25' -d "${message}" "${ui}/mcp"
 }
 
-# cli <argument...>: the command line under test on this node, as on a computer that does not trust
-# the appliance's certificate, with its connections in $work/bridge.
 cli() {
     env SSL_CERT_FILE=/dev/null SSL_CERT_DIR="${work}/none" KUBEHENGE_LOGIN_FILE="${work}/bridge/config.json" \
         "${work}/bin/kubehenge" "$@"
 }
 
-# bridge_start and bridge_stop: the MCP server an assistant runs, fed through descriptor 9.
 bridge_start() {
     rm -f "${work}/bridge.in"
     mkfifo "${work}/bridge.in"
@@ -36,7 +28,6 @@ bridge_stop() {
     wait "${bridge_pid}" || fail "kubehenge mcp did not end cleanly"
 }
 
-# bridge <method> <params JSON>: one message through the MCP server, its answer in $work/body.
 bridge() {
     bridge_id=$((bridge_id + 1))
     jq -cn --argjson i "${bridge_id}" --arg m "$1" --argjson p "$2" '{jsonrpc: "2.0", id: $i, method: $m, params: $p}' >&9
@@ -46,28 +37,21 @@ bridge_answered() {
     jq -ce --argjson i "${bridge_id}" 'select(.id == $i)' "${work}/bridge.out" > "${work}/body" 2> /dev/null
 }
 
-# bridge_tool <tool> <arguments JSON>: a tool call through the MCP server.
 bridge_tool() {
     bridge tools/call "$(jq -cn --arg n "$1" --argjson a "$2" '{name: $n, arguments: $a}')"
 }
 
-# served_certificate: the certificate the appliance serves now, as PEM.
 served_certificate() {
     openssl s_client -connect "${ip}:443" < /dev/null 2> /dev/null | openssl x509
 }
 
-# etcd_snapshot_since <time>: whether the store holds a snapshot of the cluster taken since then.
 etcd_snapshot_since() {
     request "${work}/admin.jar" "${ui}${cluster_path}/etcd-snapshots" &&
         jq -e --arg t "$1" 'any(.snapshots[]?; .time >= $t and .storedSize > 0)' "${work}/body" > /dev/null
 }
 
-# assistant_deletes_cluster: an assistant looks after the cluster at $cluster_path, which then goes
-# by its request. It needs management_credentials, signs the administrator in again and sets
-# $admin_csrf.
 assistant_deletes_cluster() {
     step "an assistant is added that does routine work on its own and may hand out the cluster's access"
-    # Connecting one, and approving a deletion, take a sign-in of the last five minutes.
     sign_in "${work}/admin.jar" "${admin}"
     admin_csrf=${csrf}
     expect 200 "what assistants can do" request "${work}/admin.jar" "${ui}/api/assistants/actions"
@@ -76,7 +60,6 @@ assistant_deletes_cluster() {
     ends=$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)
     body=$(jq -n --argjson s "${switches}" --arg e "${ends}" '{name: "e2e", switches: $s, ends: $e}')
     expect 201 "adding an assistant" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/assistants" "${body}"
-    # The key stays in files: neither an argument nor the output holds it.
     jq -r .key "${work}/body" > "${work}/assistant.key"
     grant=$(jq -r .grant.id "${work}/body")
     : > "${work}/body"
@@ -124,7 +107,6 @@ assistant_deletes_cluster() {
     body=$(jq -n --argjson s "${switches}" --arg e "${ends}" '{name: "e2e-bridge", switches: $s, ends: $e, allow: true}')
     expect 200 "allowing the assistant" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/assistants/consent/${consent}" "${body}"
     back=$(jq -r .location "${work}/body")
-    # The browser's way back, to the command line that waits on this node.
     curl -sS --fail --noproxy '*' "${back}" | grep -q 'Kubehenge is connected' || fail "the sign-in did not finish"
     cli mcp connect "${ui}" --client e2e > "${work}/connect" 2>&1 || fail "connect after the sign-in failed"
     grep -q '^Connected' "${work}/connect" || fail "connect does not say it is connected"
@@ -190,14 +172,12 @@ assistant_deletes_cluster() {
     sign_in "${work}/admin.jar" "${admin}"
     admin_csrf=${csrf}
     expect 200 "renewing the certificate" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/appliance/certificate/self-signed" '{}'
-    # A new process makes a new connection, which meets the new certificate.
     bridge_start
     bridge_tool get_request "${get}"
     body_is '.result.isError != true and .result.structuredContent.state == "done"' "the call after the renewal failed"
     body_is 'any(.result.content[]; .text == "The certificate was replaced. The appliance proved it is the same one.")' \
         "the bridge does not say the certificate was replaced"
     bridge_stop
-    # Back to the installer's certificate, which the lane's later requests trust.
     installer_ca=${ca}
     served_certificate > "${work}/renewed.pem"
     ca=${work}/renewed.pem

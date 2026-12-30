@@ -1,13 +1,4 @@
 #!/bin/sh
-# Checks the Cluster API providers the management cluster runs from Kubehenge's own forks (those
-# provider_repositories in management-cluster/versions.tf names under kubehenge/) the way a user
-# checks Kubehenge's own release: each file the module installs the provider from at its tested
-# version has the SHA-256 versions.tf names and the build provenance of the fork's release workflow
-# at that version's tag; its components name the image versions.tf pins; and that image carries the
-# same provenance and a keyless cosign signature of the same workflow. A pin that moves to anything
-# else fails here before it is merged. Needs curl, the GitHub CLI (GH_TOKEN in CI) and cosign.
-#
-#   scripts/verify-providers.sh
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,7 +11,6 @@ fail() {
     exit 1
 }
 
-# block <local>: the lines of the map versions.tf assigns to <local>.
 block() {
     sed -n "/^  $1 = {/,/^  }/p" "${versions}"
 }
@@ -28,7 +18,6 @@ block() {
 forks=$(block provider_repositories | sed -n 's|^ *\([a-z0-9_]*\) *= *"kubehenge/\([^"]*\)".*|\1 \2|p')
 [ -n "${forks}" ] || fail "${versions} names no provider from Kubehenge's forks"
 
-# One trusted root for every cosign and gh verify, so none dials Sigstore's TUF server.
 "${root}/pkg/templates/node/sigstore-root.sh" "${work}/trusted_root.json" || fail "could not fetch Sigstore's trust root"
 
 while read -r component repository; do
@@ -78,9 +67,9 @@ EOF
     cosign verify "ghcr.io/kubehenge/${repository}@${digest}" --trusted-root "${work}/trusted_root.json" \
         --certificate-identity "https://github.com/${workflow}@refs/tags/${version}" \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com > "${work}/cosign.log" 2>&1 || {
-            cat "${work}/cosign.log" >&2
-            fail "${image} carries no cosign signature of ${workflow} at ${version}"
-        }
+        cat "${work}/cosign.log" >&2
+        fail "${image} carries no cosign signature of ${workflow} at ${version}"
+    }
     echo "kubehenge/${repository} ${version}: files, image and signatures verified"
 done << EOF
 ${forks}

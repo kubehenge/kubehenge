@@ -1,13 +1,8 @@
 #!/bin/sh
-# Unit test of the release workflow's permissions: release.yml grants every one that a job of
-# release-build.yml asks for, as GitHub refuses to start the run otherwise.
-#
-#   test/unit/release-permissions.sh
 set -eu
 
 workflows=$(cd "$(dirname "$0")/../../.github/workflows" && pwd)
 
-# permissions <file> [job]: the "<scope> <level>" lines of the file's jobs, or of one job.
 permissions() {
     awk -v only="${2:-}" '
         /^  [a-z-]+:/ { job = $1; sub(":", "", job); inside = 0 }

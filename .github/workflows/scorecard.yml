@@ -1,9 +1,6 @@
 ---
 name: scorecard
 
-# OpenSSF Scorecard: branch protection, pinned dependencies, token permissions and the rest,
-# checked from outside and published, so the result is the same answer anyone can fetch. A change
-# to a ruleset changes the score, so it runs then too.
 on:
   branch_protection_rule:
   push:

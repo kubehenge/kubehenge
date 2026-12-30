@@ -1,13 +1,8 @@
 #!/bin/sh
-# Gives the appliance's apt the proxy saved in Setup, over the installer's in 80kubehenge-proxy, and
-# installs unattended-upgrades once such a proxy is there.
-#
-#   apt-proxy.sh [start|install]
 set -eu
 
 R=${KUBEHENGE_ROOT:-}
 conf=${R}/etc/apt/apt.conf.d/81kubehenge-proxy
-# What it writes lies in the release's directory, so a rollback takes it away.
 share=${R}/usr/local/share/kubehenge/appliance
 out=${share}/apt-proxy.conf
 bundle=${share}/apt-proxy-ca.pem
@@ -28,7 +23,6 @@ value() {
     fi
 }
 
-# The exceptions that are host names, and the hosts apt has sources on that one of them covers.
 direct() {
     hosts=$(cat "${R}/etc/apt/sources.list" "${R}"/etc/apt/sources.list.d/* 2> /dev/null |
         grep -v '^[[:space:]]*#' | grep -oE '://[^/[:space:]]+' |
@@ -59,7 +53,6 @@ if [ "${1:-}" = install ]; then
             printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > "${R}/etc/apt/apt.conf.d/20auto-upgrades"
             exit 0
         fi
-        # Free between the tries, for the installer's own run.
         flock -u 9
         sleep 60
     done
@@ -67,7 +60,6 @@ if [ "${1:-}" = install ]; then
 fi
 
 if [ "${1:-}" = start ]; then
-    # The 0.6.x updater puts only the units it knows in place, and none enables the watch.
     for unit in kubehenge-headlamp-env.path kubehenge-headlamp-env.service; do
         [ -e "${R}/etc/systemd/system/${unit}" ] || install -m 0644 "${share}/${unit}" "${R}/etc/systemd/system/${unit}"
     done
@@ -75,8 +67,6 @@ if [ "${1:-}" = start ]; then
     systemctl enable --quiet --now --no-block kubehenge-headlamp-env.path
 fi
 
-# The interface's user writes this file and root's apt reads the result: nothing that could end
-# the quoted value gets through.
 url=$(value HTTPS_PROXY | sed -e 's|^[Hh][Tt][Tt][Pp]://|http://|' -e 's|^[Hh][Tt][Tt][Pp][Ss]://|https://|')
 usable=
 if printf '%s\n' "${url}" | LC_ALL=C grep -qE '^https?://[^"[:space:][:cntrl:]]+$'; then
@@ -93,7 +83,6 @@ if [ -n "${usable}" ] && [ -n "${authorities}" ] && [ "${url#https://}" != "${ur
     host=${host%%/*}
     host=${host%:*}
     if printf '%s\n' "${host}" | grep -qE "^${name}\$"; then
-        # Read as the interface's user, so a link there gives away nothing of root's.
         extra=$(runuser -u kubehenge -- head -c 1048576 "${R}/var/lib/kubehenge-headlamp/outbound-ca.pem")
         (
             umask 022
@@ -123,7 +112,5 @@ fi
 )
 mv "${out}.new" "${out}"
 ln -sfn "${out}" "${conf}"
-# A unit of its own, so that a proxy saved while it runs is still picked up. It fails while one
-# already runs.
 # shellcheck disable=SC2310 # as above
 installed || systemd-run --quiet --no-block --collect --unit=kubehenge-unattended-upgrades sh "$0" install || true

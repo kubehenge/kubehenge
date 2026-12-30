@@ -1,24 +1,4 @@
 #!/bin/sh
-# End-to-end test of Cilium Cluster Mesh on a Proxmox VE host, against a running management cluster:
-# two one-node k3s clusters that run Cilium, each listing the other, are linked through their
-# clustermesh-apiservers on NodePort 32379 of their virtual IPs; a pod of one reaches a pod of the
-# other by address and through a global service; both back up with Velero to an S3 store the test
-# serves, west reading east's backups, and a namespace with a Secret and a volume backed up in east
-# is restored into west with the volume's data; once one stops listing the other the link goes,
-# and once one leaves the mesh its Cluster Mesh objects go with it; nothing of either is left
-# afterwards.
-#
-#   test/e2e/cluster-mesh.sh
-#
-# KUBECONFIG points at the management cluster. KUBEHENGE_PROXMOX_URL and KUBEHENGE_PROXMOX_TOKEN
-# reach Proxmox VE with rights to inspect everything; KUBEHENGE_PROXMOX_CA is the API's CA if the
-# system does not trust it. Network and storage, as for workload-cluster.sh: KUBEHENGE_E2E_BRIDGE,
-# KUBEHENGE_E2E_PREFIX, KUBEHENGE_E2E_GATEWAY, KUBEHENGE_E2E_DNS, KUBEHENGE_E2E_STORAGE. Each cluster
-# has its own addresses and virtual IP: KUBEHENGE_E2E_EAST_ADDRESSES and _EAST_ENDPOINT,
-# KUBEHENGE_E2E_WEST_ADDRESSES and _WEST_ENDPOINT. KUBEHENGE_E2E_VERSION is the k3s version of both.
-# KUBEHENGE_E2E_CORES and _MEMORY (MiB) size each node, by default the least of a k3s control plane
-# without workers. The backups' store, as for workload-cluster.sh: KUBEHENGE_E2E_BACKUP_TARGET,
-# KUBEHENGE_E2E_BACKUP_CA, KUBEHENGE_E2E_BACKUP_CERT and KUBEHENGE_E2E_BACKUP_KEY (backups.sh).
 set -eu
 
 : "${KUBECONFIG:?KUBECONFIG must point at the management cluster}"
@@ -55,10 +35,6 @@ json_list() { printf '%s' "$1" | jq -R 'split(",")'; }
 east() { KUBECONFIG="${work}/east" kubectl "$@"; }
 west() { KUBECONFIG="${work}/west" kubectl "$@"; }
 
-# cluster <name> <addresses> <endpoint> <pod range> <peer> <backups>: a one-node k3s cluster that
-# runs Cilium in a Cluster Mesh with the peer, backing up as the backups variable says. Applied with
-# kubectl, which gives a cluster no range of its own as the interface does, so each is given one
-# apart from the other's.
 cluster() {
     addresses=$(json_list "$2")
     dns_servers=$(json_list "${KUBEHENGE_E2E_DNS}")
@@ -110,26 +86,21 @@ ${own_registry}
 EOF
 }
 kubeconfig() { kubectl -n "${ns}" get secret "$1-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/$1"; }
-# peer_ready <kubeconfig> <peer>: whether the cluster's Cilium agent is connected to the peer.
 peer_ready() {
     KUBECONFIG="${work}/$1" kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status -o json 2> /dev/null |
         jq -e --arg p "$2" '[.["cluster-mesh"].clusters[]? | select(.name == $p and .ready)] | length == 1' > /dev/null
 }
-# reads_peer <kubeconfig> <peer>: whether the cluster's KVStoreMesh is given the peer to read.
 reads_peer() {
     KUBECONFIG="${work}/$1" kubectl -n kube-system get secret cilium-kvstoremesh -o json |
         jq -e --arg p "$2" '.data // {} | has($p)' > /dev/null
 }
-# The pods: restricted, as the clusters enforce.
-agnhost_pod() { # <kubeconfig> <name> <args...>
+agnhost_pod() {
     agnhost_overrides=$(printf '{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"%s","resources":{"requests":{"cpu":"10m","memory":"16Mi"},"limits":{"memory":"128Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' "$2")
     agnhost_kubeconfig=$1 agnhost_name=$2
     shift 2
     KUBECONFIG="${work}/${agnhost_kubeconfig}" kubectl -n e2e-mesh run "${agnhost_name}" --image="${agnhost}" --labels="app=${agnhost_name}" \
         --override-type=strategic --overrides="${agnhost_overrides}" -- "$@"
 }
-# A global service: Cilium merges the endpoints of the services of its name and namespace in every
-# linked cluster, so west's, without pods of its own, leads to east's server.
 global_service() {
     KUBECONFIG="${work}/$1" kubectl -n e2e-mesh apply -f - << 'EOF'
 apiVersion: v1
@@ -156,8 +127,6 @@ backup_credential west
 step "two k3s clusters that run Cilium, each listing the other, west reading east's backups"
 backups=$(jq -cn --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" '{enabled: true, target: $t}')
 cluster east "${KUBEHENGE_E2E_EAST_ADDRESSES}" "${KUBEHENGE_E2E_EAST_ENDPOINT}" 10.201.0.0/16 west "${backups}"
-# A cluster reading another's backups from the start takes that one's Kopia password with its own
-# keys, so that its Velero reads their volumes' data too; east's keys come first.
 until_true 600 "east's backup keys" sh -c "kubectl -n ${ns} get secret east-backup-keys > /dev/null 2>&1"
 reading_east=$(printf '%s' "${backups}" | jq -c '.readFrom = ["east"]')
 cluster west "${KUBEHENGE_E2E_WEST_ADDRESSES}" "${KUBEHENGE_E2E_WEST_ENDPOINT}" 10.202.0.0/16 east "${reading_east}"
@@ -223,8 +192,6 @@ east -n e2e-backup wait --for=condition=Ready pod/data --timeout=10m
 east -n e2e-backup exec data -- sh -c "printf '%s' '${marker}' > /data/marker"
 back_up_now "${work}/east" east e2e
 until_true 1200 "east's backup completed" velero_phase "${work}/east" backup e2e Completed
-# west's Velero lists the backups in east's folder of the store as it syncs its locations, once a
-# minute.
 # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
 listed() {
     listed_backup=$(as_identity "${work}/west" west-restores -n velero get backup e2e -o json 2> /dev/null) &&
