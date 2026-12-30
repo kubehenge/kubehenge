@@ -439,6 +439,7 @@ func TestEtcdSnapshotterWaitsWhileTheAPIGivesNoAnswer(t *testing.T) {
 		reason string
 	}{
 		"scheduled": {refused, false, EtcdSnapshotWaitingForEtcd},
+		"no member": {errNoEtcdMembers, false, EtcdSnapshotWaitingForEtcd},
 		"asked for": {refused, true, "Failed"},
 		"forbidden": {errors.New("pods is forbidden"), false, "Failed"},
 	} {
@@ -467,6 +468,58 @@ func TestEtcdSnapshotterWaitsWhileTheAPIGivesNoAnswer(t *testing.T) {
 	}
 	if err := error(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}); (&EtcdSnapshotter{}).failure(context.Background(), etcdCluster(`{"enabled":true}`), err).Reason != "Failed" {
 		t.Error("a target that refuses reads as etcd not answering")
+	}
+}
+
+func TestEtcdSnapshotterWaitsForAReadyMemberWhenAsked(t *testing.T) {
+	t.Parallel()
+	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"target":"store"}`)))
+	etcd := &fakeEtcd{err: errNoEtcdMembers}
+	s := f.snapshotter(etcd, etcdNow)
+	recorder := events.NewFakeRecorder(4)
+	s.Events = recorder
+	res := reconcileEtcd(t, s)
+	c := f.cluster()
+	if _, requested := c.Annotations[EtcdSnapshotRequestAnnotation]; !requested || res.RequeueAfter != peerWait {
+		t.Errorf("request kept %v, next look in %s", requested, res.RequeueAfter)
+	}
+	if cond := meta.FindStatusCondition(c.Status.Conditions, EtcdSnapshotCondition); cond != nil || len(recorder.Events) != 0 {
+		t.Errorf("condition %+v, %d events", cond, len(recorder.Events))
+	}
+	etcd.err, etcd.data = nil, etcdData(10<<10)
+	reconcileEtcd(t, s)
+	c = f.cluster()
+	if _, requested := c.Annotations[EtcdSnapshotRequestAnnotation]; requested || !meta.IsStatusConditionTrue(c.Status.Conditions, EtcdSnapshotCondition) {
+		t.Errorf("request kept %v, conditions %+v", requested, c.Status.Conditions)
+	}
+}
+
+func TestEtcdSnapshotterGivesUpOnAReadyMember(t *testing.T) {
+	t.Parallel()
+	for name, request := range map[string]string{
+		"asked too long ago":  `{"at":"2026-10-21T11:54:59Z"}`,
+		"asked in the future": `{"at":"2026-10-21T12:01:01Z"}`,
+		"no time":             `{"by":"root@pam"}`,
+		"unreadable":          "now",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := etcdCluster(`{"enabled":true,"target":"store"}`)
+			metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdSnapshotRequestAnnotation, request)
+			f := newEtcdFixture(t, c)
+			s := f.snapshotter(&fakeEtcd{err: errNoEtcdMembers}, etcdNow)
+			recorder := events.NewFakeRecorder(4)
+			s.Events = recorder
+			res := reconcileEtcd(t, s)
+			got := f.cluster()
+			cond := meta.FindStatusCondition(got.Status.Conditions, EtcdSnapshotCondition)
+			if cond == nil || cond.Reason != "Failed" || !strings.Contains(cond.Message, errNoEtcdMembers.Error()) || len(recorder.Events) != 1 {
+				t.Errorf("condition %+v, %d events", cond, len(recorder.Events))
+			}
+			if _, requested := got.Annotations[EtcdSnapshotRequestAnnotation]; requested || res.RequeueAfter != etcdSnapshotRetry {
+				t.Errorf("request kept %v, next in %s", requested, res.RequeueAfter)
+			}
+		})
 	}
 }
 
