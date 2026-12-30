@@ -123,10 +123,6 @@ func TestRemoveCISLeftoversWaitsForTheControlPlane(t *testing.T) {
 			Spec: clusterv1.MachineSpec{Bootstrap: clusterv1.Bootstrap{ConfigRef: clusterv1.ContractVersionedObjectReference{Name: name}}},
 		}
 	}
-	scheme := runtime.NewScheme()
-	if err := clusterv1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{controlGVK.GroupVersion(), configGVK.GroupVersion()})
 	mapper.Add(controlGVK, meta.RESTScopeNamespace)
 	mapper.Add(configGVK, meta.RESTScopeNamespace)
@@ -142,6 +138,10 @@ func TestRemoveCISLeftoversWaitsForTheControlPlane(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			scheme := runtime.NewScheme()
+			if err := clusterv1.AddToScheme(scheme); err != nil {
+				t.Fatal(err)
+			}
 			objects := []client.Object{object(controlGVK, "web", test.control), machine("a"), machine("b")}
 			for i, profile := range test.configs {
 				objects = append(objects, object(configGVK, []string{"a", "b"}[i], profile))
