@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLine(t *testing.T) {
@@ -17,6 +18,8 @@ func TestLine(t *testing.T) {
 		{`Authorization: Bearer eyJhbGciOi.abc.def`, `Authorization: Bearer [REDACTED]`},
 		{`PVEAPIToken=kubehenge@pve!cluster=0f1e2d3c-aaaa-bbbb-cccc-0123456789ab`, `PVEAPIToken=[REDACTED]`},
 		{`-----BEGIN RSA PRIVATE KEY-----`, Mark},
+		{`proxyconnect to http://user:hunter2@proxy.example.org:3128 failed`, `proxyconnect to http://user:[REDACTED]@proxy.example.org:3128 failed`},
+		{`proxyconnect to https://abc123@proxy.example.org failed`, `proxyconnect to https://[REDACTED]@proxy.example.org failed`},
 		{`machine web-cp-1 is ready`, `machine web-cp-1 is ready`},
 	} {
 		if got := Line(tc.in); got != tc.want {
@@ -275,5 +278,55 @@ func TestSecretsInCommandsAndFilesAreTakenOut(t *testing.T) {
 		if got := Field(c[0], c[1]); got != c[2] {
 			t.Errorf("Field(%q, %q) = %q", c[0], c[1], got)
 		}
+	}
+}
+
+func TestAKeySplitOverWrappedOrPrefixedLines(t *testing.T) {
+	t.Parallel()
+	const body = "MIIEowIBAAKCAQEA0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78L"
+	begin := "-----BEGIN " + "RSA PRIVATE KEY-----"
+	prefixed := func(lines ...string) string {
+		return "t INFO web-0 " + strings.Join(lines, "\nt INFO web-0 ")
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(begin + "\n" + strings.Repeat(body+"\n", 3)))
+	var chunks []string
+	for chunk := range slices.Chunk([]byte(encoded), 60) {
+		chunks = append(chunks, string(chunk))
+	}
+	for name, in := range map[string]string{
+		"marker split":          "-----BEGIN RSA PRIVA\nTE KEY-----\n" + body + "\n" + body,
+		"marker split, prefix":  prefixed("-----BEGIN RSA", "PRIVATE KEY-----", body, body),
+		"dashes split":          begin[:len(begin)-3] + "\n---\n" + body,
+		"blank line, prefix":    prefixed(begin, "Proc-Type: 4,ENCRYPTED", "", body, body),
+		"base64 of key, prefix": prefixed(chunks...),
+	} {
+		if got := Text(in); strings.Contains(got, body[:16]) || strings.Contains(got, encoded[120:180]) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for _, in := range []string{
+		"-----BEGIN CERTIF\nICATE-----\nretrying",
+		"see the --\nPRIVATE KEY docs",
+		"expected -----BEGIN\nand got nothing",
+	} {
+		if got := Text(in); got != in {
+			t.Errorf("Text(%q) = %q", in, got)
+		}
+	}
+	after := prefixed(chunks...) + "\nt INFO web-0 done"
+	if got := Text(after); !strings.HasSuffix(got, "web-0 done") {
+		t.Errorf("the line after a wrapped key: %q", got)
+	}
+}
+
+func TestALongLineOfDashesIsReadInLinearTime(t *testing.T) {
+	t.Parallel()
+	dashes := strings.Repeat("-", 1<<20)
+	start := time.Now()
+	var k Lines
+	k.Add(dashes)
+	k.Add(dashes)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("two lines of 1 MiB took %s", took)
 	}
 }

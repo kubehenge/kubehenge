@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -31,8 +32,11 @@ type alertView struct {
 	Severity  string `json:"severity"`
 	Namespace string `json:"namespace,omitempty"`
 	pod       string
+	message   string
 	Summary   string    `json:"summary,omitempty"`
 	Since     time.Time `json:"since"`
+	// fingerprint is Alertmanager's own name for the alert.
+	fingerprint string
 	// Silenced says Alertmanager holds the alert back under a silence, anyone's.
 	Silenced bool `json:"silenced,omitempty"`
 }
@@ -46,6 +50,7 @@ type alertmanagerAlert struct {
 	Labels      map[string]string `json:"labels"`
 	Annotations map[string]string `json:"annotations"`
 	StartsAt    time.Time         `json:"startsAt"`
+	Fingerprint string            `json:"fingerprint"`
 	Status      alertStatus       `json:"status"`
 }
 
@@ -97,7 +102,7 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 		}
 		summary := cmp.Or(al.Annotations["summary"], al.Annotations["description"], al.Annotations["message"])
 		s.Items = append(s.Items, alertView{
-			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], pod: al.Labels["pod"], Summary: summary, Since: al.StartsAt,
+			Name: al.Labels["alertname"], Title: alertTitle(al.Labels["alertname"]), Severity: severity, Namespace: al.Labels["namespace"], pod: al.Labels["pod"], Summary: summary, Since: al.StartsAt, message: alertMessage(al.Annotations, summary), fingerprint: al.Fingerprint,
 			Silenced: len(al.Status.SilencedBy) > 0,
 		})
 	}
@@ -118,7 +123,8 @@ func alertsSection(wl *workloadRead, a *attention) section[alertView] {
 			what += " in " + v.Namespace
 		}
 		if !a.fold(v) {
-			a.add(v.Severity, sectionAlerts, what, v.Summary, v.Since)
+			a.add(v.Severity, sectionAlerts, what, v.message, v.Since)
+			(*a)[len(*a)-1].Fingerprint = v.fingerprint
 		}
 	}
 	return s
@@ -145,28 +151,71 @@ func (a *attention) fold(v *alertView) bool {
 	return true
 }
 
+// alertMessage is the summary and, on a line of its own, the description, which says more of what is
+// wrong. A closed row shows the first line alone.
+func alertMessage(annotations map[string]string, summary string) string {
+	// kube-prometheus rules end with the cluster's name, which one cluster's own Prometheus leaves empty.
+	said := cmp.Or(annotations["description"], annotations["message"])
+	description := strings.Join(strings.Fields(strings.ReplaceAll(said, " on cluster .", ".")), " ")
+	first := annotations["summary"]
+	switch {
+	case description == "":
+		return summary
+	case first == "" || first == said:
+		return description
+	case !strings.ContainsAny(first[len(first)-1:], ".!?"):
+		first += "."
+	}
+	return first + "\n" + description
+}
+
 // alertTitle writes an alert's CamelCase name as plain words, without the Kube prefix of the
 // kube-prometheus rules: KubePodCrashLooping becomes "Pod crash looping".
 func alertTitle(name string) string {
-	text := camelWords(strings.TrimPrefix(name, "Kube"))
+	rest, kube := strings.CutPrefix(name, "Kube")
+	if initial, _ := utf8.DecodeRuneInString(rest); !kube || !unicode.IsUpper(initial) {
+		rest = name
+	}
+	text := camelWords(rest)
 	if text == "" {
 		return name
 	}
-	return strings.ToUpper(text[:1]) + text[1:]
+	initial, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(initial)) + text[size:]
 }
 
-// camelWords reads a camelCase or CamelCase name as lower-case words.
+// camelWords reads a camelCase or CamelCase name as lower-case words, acronyms kept in capitals.
 func camelWords(name string) string {
+	for _, unit := range []string{"GiB", "MiB"} {
+		if base, ok := strings.CutSuffix(name, unit); ok && base != "" {
+			return camelWords(base) + " in " + unit
+		}
+	}
 	var words []string
+	letters := []rune(name)
 	start := 0
-	for i := 1; i < len(name); i++ {
-		if unicode.IsUpper(rune(name[i])) && !unicode.IsUpper(rune(name[i-1])) {
-			words = append(words, name[start:i])
+	for i := 1; i < len(letters); i++ {
+		if unicode.IsUpper(letters[i]) && (!unicode.IsUpper(letters[i-1]) || startsWord(string(letters[i+1:]))) {
+			words = append(words, string(letters[start:i]))
 			start = i
 		}
 	}
 	if name != "" {
-		words = append(words, name[start:])
+		words = append(words, string(letters[start:]))
 	}
-	return strings.ToLower(strings.Join(words, " "))
+	for i, w := range words {
+		if one := strings.TrimSuffix(w, "s"); len(one) < 2 || one != strings.ToUpper(one) {
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return strings.Join(strings.Fields(strings.Join(words, " ")), " ")
+}
+
+// startsWord tells whether rest, after a capital, makes that capital the start of a word rather than
+// part of an acronym or its plural.
+func startsWord(rest string) bool {
+	if rest == "" || !unicode.IsLower(rune(rest[0])) {
+		return false
+	}
+	return rest[0] != 's' || len(rest) > 1 && unicode.IsLower(rune(rest[1]))
 }

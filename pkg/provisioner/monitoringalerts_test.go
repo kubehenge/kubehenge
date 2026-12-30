@@ -70,7 +70,12 @@ func TestMonitoringSelectsEveryMonitorAndRule(t *testing.T) {
 			t.Errorf("Kubehenge's own extra manifest %s (%v) would be scraped or loaded beside the chart's", name, m)
 		}
 	}
-	for _, key := range []string{"additionalServiceMonitors", "additionalPodMonitors", "additionalScrapeConfigs", "additionalPrometheusRulesMap"} {
+	for name := range lookup[map[string]any](t, values, "additionalPrometheusRulesMap") {
+		if name != overcommitRules {
+			t.Errorf("values add the rules %s", name)
+		}
+	}
+	for _, key := range []string{"additionalServiceMonitors", "additionalPodMonitors", "additionalScrapeConfigs"} {
 		if _, there := values[key]; there {
 			t.Errorf("values set %s", key)
 		}

@@ -20,6 +20,18 @@ const Administration = lazy(async () => {
   const m = await import("./Administration");
   return { default: m.Administration };
 });
+const Assistants = lazy(async () => {
+  const m = await import("./Assistants");
+  return { default: m.Assistants };
+});
+const Consent = lazy(async () => {
+  const m = await import("./Consent");
+  return { default: m.Consent };
+});
+const Approvals = lazy(async () => {
+  const m = await import("./Approvals");
+  return { default: m.Approvals };
+});
 const Setup = lazy(async () => {
   const m = await import("./Setup");
   return { default: m.Setup };
@@ -41,7 +53,7 @@ export type Route =
   | { page: "administration"; view: AdminView; editing: boolean }
   | { page: "cluster"; namespace: string; name: string; view: View }
   | { page: "run"; id: string }
-  | { page: "tokens" };
+  | { page: "tokens" | "assistants" | "consent" | "approvals" };
 
 export interface At {
   route: Route;
@@ -82,6 +94,15 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
   const guess = guessed(path, canManage);
   if (guess !== undefined) {
     return guess;
+  }
+  if (path === "/assistants") {
+    return { route: { page: "assistants" }, title: "Assistants", key: path };
+  }
+  if (path === "/assistants/consent") {
+    return { route: { page: "consent" }, title: "Connect an assistant", key: path };
+  }
+  if (/^\/approvals(?:\/[^/]+)?$/u.test(path)) {
+    return { route: { page: "approvals" }, title: "Approvals", key: path };
   }
   if (path === "/clusters/new") {
     return { route: { page: "create" }, title: "Create cluster", key: path };
@@ -199,6 +220,15 @@ export function RoutePage({
     }
     case "tokens": {
       return <ApiTokens />;
+    }
+    case "assistants": {
+      return <Assistants />;
+    }
+    case "consent": {
+      return <Consent />;
+    }
+    case "approvals": {
+      return <Approvals />;
     }
     case "none": {
       break;

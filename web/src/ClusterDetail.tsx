@@ -4,6 +4,8 @@ import { ClusterActivity } from "./Activity";
 import { AddonChangesWaiting, AddonConflict } from "./AddonChanges";
 import { AddPoolDialog } from "./AddPool";
 import { api } from "./api";
+import { ReadOnlyMark } from "./AssistantAccess";
+import type { MarkedCluster } from "./assistants-api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
 import { GateButton, Reason, Submit, headerActions, ownBlock, reasonOf } from "./blocked";
@@ -21,10 +23,20 @@ import {
 import { ClusterActions } from "./ClusterActions";
 import { OptionDialog, Options, backupsRows, type OptionAction, type OptionRow } from "./ClusterOptions";
 import { upgradePolicy } from "./ClusterUpgrades";
+import { clusterDeleted } from "./consequences";
 import { Deleting } from "./Deletion";
 import { EtcdSizeView } from "./EtcdSize";
 import { EtcdSnapshotsDialog, EtcdSnapshotsView, etcdSnapshotsOf, etcdSnapshotsRows } from "./EtcdSnapshots";
-import { ClusterStatus, PodsNote, faultsOf, fleetKey, noConnection, rollingOut, useFleet } from "./fleet";
+import {
+  ClusterStatus,
+  PendingDeletions,
+  PodsNote,
+  faultsOf,
+  fleetKey,
+  noConnection,
+  rollingOut,
+  useFleet,
+} from "./fleet";
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
@@ -389,6 +401,15 @@ function useListed(namespace: string, name: string): { listed: Cluster | undefin
   };
 }
 
+function Marks({ cluster }: { cluster: MarkedCluster }): JSX.Element {
+  return (
+    <>
+      {cluster.paused === true && <Status state="warning" text="Paused" />}{" "}
+      {cluster.assistantsReadOnly === true && <Status state="idle" text="Read only for assistants" />}
+    </>
+  );
+}
+
 export function ClusterDetail({
   namespace,
   name,
@@ -510,6 +531,7 @@ export function ClusterDetail({
   }
   const unread = error !== undefined;
   const can = c.allowed.change && !c.deleting && !unread;
+  const marked: MarkedCluster = c;
   const why = whyNot(c, unread);
   // The header's own view adds what the versions read says, so that Upgrade is off before it opens.
   const shown: Cluster = upgradeBlock === undefined ? c : { ...c, blocked: { ...c.blocked, upgrade: upgradeBlock } };
@@ -533,10 +555,10 @@ export function ClusterDetail({
           <div className="page-title">
             <h2>
               <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
-              <ClusterStatus cluster={c} unread={unread} />{" "}
-              {c.paused === true && <Status state="warning" text="Paused" />}
+              <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
             </h2>
             <Facts cluster={c} />
+            <PendingDeletions cluster={`${c.namespace}/${c.name}`} />
             <PodsNote cluster={c} />
             {c.silenced !== undefined && (
               <SilenceLine
@@ -973,6 +995,10 @@ function Summary({
             </dd>
           </>
         )}
+        <dt>Assistants</dt>
+        <dd>
+          <ReadOnlyMark cluster={c} can={can} onChanged={onChanged} />
+        </dd>
         {c.talos && <TalosRows talos={c.talos} />}
         {c.workerPools.some((p) => p.autoscaling) && (
           <>
@@ -1337,7 +1363,7 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
         </>
       }
     >
-      <p>Deletes its machines and persistent volumes, and removes it from Rancher. This can&apos;t be undone.</p>
+      <p>{clusterDeleted(c)}</p>
       {kept.length > 0 && <p>{`${kept.join(" and ")} stay in the target.`}</p>}
       {onVolume && (
         <label className="check">

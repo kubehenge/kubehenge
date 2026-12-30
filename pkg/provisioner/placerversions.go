@@ -259,9 +259,9 @@ func (p *Proxmox) cachedBridgeMTU(ctx context.Context, known map[string]int, nod
 		return m
 	}
 	m := defaultBridgeMTU
-	if mtu, vnet, listed := p.listedBridge(ctx, node, bridge); listed {
-		m = mtu
-		if z, ok := p.vnetMTU(ctx, bridge); vnet && ok {
+	if b, listed := p.listedBridge(ctx, node, bridge); listed {
+		m = b.mtu
+		if z, ok := p.vnetMTU(ctx, bridge); b.vnet && ok {
 			m = z
 		}
 	}

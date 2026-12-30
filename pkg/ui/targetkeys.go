@@ -90,7 +90,7 @@ func (s *Server) targetKeyStates(ctx context.Context) map[string]targetKeyState 
 				state.Old = append(state.Old, name)
 			}
 			if have := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition); have != nil &&
-				have.Status == metav1.ConditionFalse && have.Reason == "Failed" {
+				have.Status == metav1.ConditionFalse && have.Reason == stateFailed {
 				state.Failing = append(state.Failing, name)
 			}
 		}

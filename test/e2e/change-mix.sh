@@ -383,7 +383,7 @@ for change in ${changes}; do
     limit=$(change_mix_timeout "${change}")
     settle "${change}" "${limit}"
     check "${change}"
-    # CIS hardening cannot be switched off again.
+    # Undoing CIS hardening would replace every node again.
     [ "${change}" = cis-on ] || undone="${change} ${undone}"
 done
 for change in ${undone}; do
@@ -399,6 +399,7 @@ scan_get_management() { kubectl get --raw "$1"; }
 scan_get_workload() { wl get --raw "$1"; }
 scan_cluster management scan_get_management
 scan_cluster workload scan_get_workload
+scan_text interface "${work}/interface.log"
 scan_report "$(basename "$0" .sh)"
 
 step "delete the cluster"

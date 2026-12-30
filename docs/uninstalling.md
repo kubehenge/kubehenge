@@ -32,6 +32,7 @@ On the Administration page, **Remove Kubehenge** takes the word `remove`, and th
 - switches automatic upgrades of the management cluster off ([upgrading.md](upgrading.md#automatically-after-kubehenge)). It deletes what the appliance kept for them and the user `kubehenge-upgrader@pve` with its token.
 - destroys the management cluster with OpenTofu, with every Proxmox VE object its module made ([below](#what-the-module-made)). It lifts the protection of the management VMs first.
 - switches the [backups of its etcd](install-settings.md#back-up-the-management-clusters-etcd) off and deletes the access key and talosconfig the appliance kept for them. The snapshots stay in the target.
+- removes every [AI assistant](assistants.md) and deletes its API token, once the cluster is destroyed. A token your rights do not let you delete stays, and the page names it. Delete it in Proxmox VE under **Datacenter**, **Permissions**, **API Tokens**.
 - keeps the backup volume: the VM `kubehenge-backups`, tagged `backups`, with its one disk. It is protected and sits in no pool. Tick **Delete the backup volume** in the **Remove Kubehenge** dialog, and the removal lifts its protection and deletes it too, with the appliance's copy.
 
 A removal that stopped part way can be run again. When the management cluster no longer answers, the removal goes on if Proxmox VE holds none of its VMs (the pool `kubehenge-management`). Otherwise it names the VMs and refuses. Start them, or remove them in Proxmox VE after `qm set <vmid> --protection 0` on each.
@@ -113,7 +114,7 @@ Use this for a lost state passphrase, or to set up again from nothing. A lost ap
      - `kubehenge-etcd-restore@pve` (etcd restores)
      - `kubehenge-upgrader@pve` (automatic upgrades of the management cluster)
    - the groups `kubehenge-clusters`, `kubehenge-tokens` and, where HA rule labels were on, `kubehenge-clusters-audit`.
-   - the roles named `kubehenge-…`, and the four upgrader roles `KubehengeUpgraderAudit`, `KubehengeUpgrader`, `KubehengeUpgraderImages` and `KubehengeUpgraderTokens`, which are case-sensitive and so missed by a search for `kubehenge-`.
+   - the roles named `kubehenge-…`, and the five upgrader roles `KubehengeUpgraderAudit`, `KubehengeUpgrader`, `KubehengeUpgraderImages`, `KubehengeUpgraderTokens` and `KubehengeUpgraderStartOrder`, which are case-sensitive and so missed by a search for `kubehenge-`.
    - the Talos disk images, `kubehenge-kubehenge-<node>-talos-<version>-<id>-nocloud-amd64.qcow2` (the second `kubehenge` is the management cluster's name), on the Talos image storage of each node that ran the management cluster.
 3. [Remove the appliance](#remove-the-appliance) and install it again.
 

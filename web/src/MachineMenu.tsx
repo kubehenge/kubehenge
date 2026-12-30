@@ -2,6 +2,7 @@ import { useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
 import { blockOf, GateButton, Reason } from "./blocked";
+import { controlPlaneReplaced, machineForgotten, machineRemoved, rebootText, workerReplaced } from "./consequences";
 import { poolLabel } from "./pool-machine";
 import { SilenceItems } from "./silence";
 import type { Block, Cluster, Machine } from "./types";
@@ -50,26 +51,16 @@ const asks: Record<string, (ns: string, name: string, machine: string) => Promis
 // askText says what the action does to the machine, before it is confirmed.
 function askText(verb: string, c: Cluster, m: Machine): string {
   if (verb === "Replace") {
-    return m.role === "control-plane"
-      ? "Deletes the VM and its disks, then adds a new control-plane node. Waits while etcd would lose its majority."
-      : "Drains the node, deletes the VM and its disks, then adds a new worker.";
+    return m.role === "control-plane" ? controlPlaneReplaced : workerReplaced;
   }
   if (verb === "Delete") {
-    return `Drains the node and deletes the VM and its disks. Pool ${poolLabel(m.pool ?? "", c.workerPools)} shrinks by one.`;
+    return `${machineRemoved} Pool ${poolLabel(m.pool ?? "", c.workerPools)} shrinks by one.`;
   }
   if (verb === "Reboot") {
     const only = m.role === "control-plane" && c.controlPlane.desired === 1;
     return only ? `${rebootText(c)} The API stops until it is back.` : rebootText(c);
   }
-  return "Forgets the machine, not its VM. Delete the VM in Proxmox VE yourself if it remains.";
-}
-
-/** rebootText says what a reboot does, and warns while the cluster is changing under it. */
-export function rebootText(c: Cluster): string {
-  const moving = blockOf(c.blocked, "scale") !== undefined && !c.deleting;
-  return moving
-    ? "Shuts the VM down and starts it again. Its pods stop, and the change under way may stall."
-    : "Shuts the VM down and starts it again. Its pods stop until the node is back.";
+  return machineForgotten;
 }
 
 // rowBlocks is what keeps a machine's Replace and Delete off, said once each in the menu itself so

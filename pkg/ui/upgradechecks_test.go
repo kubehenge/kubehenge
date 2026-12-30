@@ -209,7 +209,7 @@ func TestUpgradeChecksNameRemovedAPIsAndThinWebhooks(t *testing.T) {
 	if len(v.RemovedAPIs) != 1 || v.RemovedAPIs[0].API != "flowcontrol.apiserver.k8s.io/v1beta3 flowschemas" || v.RemovedAPIs[0].RemovedIn != "1.38" {
 		t.Errorf("removed APIs %+v", v.RemovedAPIs)
 	}
-	if len(v.Webhooks) != 1 || v.Webhooks[0].Name != "policy-guard" || v.Webhooks[0].Why != "has 1 ready endpoint" || len(v.Unchecked) != 0 {
+	if len(v.Webhooks) != 1 || v.Webhooks[0].Name != "policy-guard" || v.Webhooks[0].Why != "has one ready copy" || len(v.Unchecked) != 0 {
 		t.Errorf("webhooks %+v, unchecked %v", v.Webhooks, v.Unchecked)
 	}
 	if len(v.Lines) != 2 || !strings.HasPrefix(v.Lines[0], "Removed APIs still in use: flowcontrol.apiserver.k8s.io/v1beta3 flowschemas (removed in 1.38)") {
@@ -344,4 +344,25 @@ func TestUpgradeChecksNeedToSeeTheCluster(t *testing.T) {
 	b := h.browser()
 	b.signIn("nobody@pve")
 	expect(t, b.do("GET", "/api/clusters/default/one/upgrade-checks?version=v1.33.1", ""), http.StatusNotFound)
+}
+
+func TestUpgradeChecksFindASkippedMinorAndAPause(t *testing.T) {
+	t.Parallel()
+	h, _ := healthHarness(t)
+	b := h.browser()
+	b.signIn("dev@pve")
+	if v := readUpgradeChecks(t, b, "v1.39.0"); len(v.Blockers) != 1 || !strings.Contains(v.Blockers[0], "one minor version at a time") {
+		t.Errorf("blockers %q", v.Blockers)
+	}
+	c := &clusterv1.Cluster{}
+	if err := h.kube.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "one"}, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Spec.Paused = new(true)
+	if err := h.kube.Update(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if v := readUpgradeChecks(t, b, "v1.39.0"); len(v.Blockers) != 2 {
+		t.Errorf("blockers %q", v.Blockers)
+	}
 }

@@ -581,7 +581,7 @@ run "controller_and_clusters_are_least_privilege" {
         { image = "registry.k8s.io/*", keyless = { issuer = "https://accounts.google.com", subjectRegex = "^(krel-trust|promoter-summaries)@k8s-releng-prod\\.iam\\.gserviceaccount\\.com$" } },
       ] }
       watch     = { stallMinutes = 20 }
-      interface = { extraNamespaces = [], offerHARules = false, headlampSignIn = false, headlampActions = false, apiAuditLog = false }
+      interface = { extraNamespaces = [], offerHARules = false, headlampSignIn = true, headlampActions = true, apiAuditLog = false }
       clusters  = { storages = ["local-lvm", "ceph"], bridges = ["vmbr0", "vmbr1"], bridgePaths = ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/localnetwork/vmbr1"] }
       proxmox = {
         url              = "https://pve.example.org:8006"
@@ -594,7 +594,7 @@ run "controller_and_clusters_are_least_privilege" {
         clusterGroup     = "kubehenge-clusters"
         clusterRole      = "kubehenge-cluster-vms"
         ha               = false
-        etcdRestore      = false
+        etcdRestore      = true
         bootLogs         = true
         sysAuditGroup    = "kubehenge-clusters-audit"
       }
@@ -705,16 +705,6 @@ run "controller_and_clusters_are_least_privilege" {
       !contains(keys(yamldecode(helm_release.cluster_api_providers.values[0]).secrets), "kubehenge-proxmox-ha")
     )
     error_message = "no HA token unless Proxmox VE HA is asked for"
-  }
-
-  assert {
-    condition = (
-      length(proxmox_acl.etcd_restore) == 0 && length(proxmox_user_token.etcd_restore) == 0 &&
-      !contains([for s in helm_release.cluster_api_providers.set_sensitive : s.name], "secrets.kubehenge-proxmox-restore.data.token") &&
-      !contains(keys(yamldecode(helm_release.cluster_api_providers.values[0]).secrets), "kubehenge-proxmox-restore") &&
-      !yamldecode(helm_release.kubehenge.values[0]).proxmox.etcdRestore
-    )
-    error_message = "no restore token unless restores through the guest agent are asked for"
   }
 }
 
@@ -876,6 +866,24 @@ run "etcd_restore" {
   assert {
     condition     = contains(output.proxmox_objects.users, "kubehenge-etcd-restore@pve") && contains(output.proxmox_objects.roles, "kubehenge-etcd-restore")
     error_message = "a destroy is checked for the restore user and role too"
+  }
+}
+
+run "etcd_restore_off" {
+  command = plan
+
+  variables {
+    etcd_restore = false
+  }
+
+  assert {
+    condition = (
+      length(proxmox_acl.etcd_restore) == 0 && length(proxmox_user_token.etcd_restore) == 0 &&
+      !contains([for s in helm_release.cluster_api_providers.set_sensitive : s.name], "secrets.kubehenge-proxmox-restore.data.token") &&
+      !contains(keys(yamldecode(helm_release.cluster_api_providers.values[0]).secrets), "kubehenge-proxmox-restore") &&
+      !yamldecode(helm_release.kubehenge.values[0]).proxmox.etcdRestore
+    )
+    error_message = "no restore token once restores through the guest agent are switched off"
   }
 }
 
@@ -1051,6 +1059,19 @@ run "vnets_are_granted_in_their_zones" {
   }
 
   assert {
+    condition = toset([for k in keys(proxmox_acl.provisioner) : k if strcontains(k, "/sdn/")]) == toset([
+      "/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network",
+      "/sdn/zones/evpn1/web kubehenge-cluster-api-network",
+      "/sdn/zones/vlanz/corp kubehenge-cluster-api-network",
+      "/sdn/zones/evpn1/web kubehenge-provisioner-network",
+      "/sdn/zones/vlanz/corp kubehenge-provisioner-network",
+      "/sdn/zones/evpn1 kubehenge-provisioner-network",
+      "/sdn/zones/vlanz kubehenge-provisioner-network",
+    ]) && proxmox_virtual_environment_role.provisioner_network[0].privileges == toset(["SDN.Audit"])
+    error_message = "the controller audits each workload VNet and its zone, and no node bridge"
+  }
+
+  assert {
     condition = (
       yamldecode(helm_release.kubehenge.values[0]).clusters.bridges == ["vmbr0", "web", "corp"] &&
       yamldecode(helm_release.kubehenge.values[0]).clusters.bridgePaths == ["/sdn/zones/localnetwork/vmbr0", "/sdn/zones/evpn1/web", "/sdn/zones/vlanz/corp"]
@@ -1105,7 +1126,7 @@ run "extra_cluster_namespaces" {
 
   assert {
     condition = (
-      yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = ["team-a", "team-b"], offerHARules = false, headlampSignIn = false, headlampActions = false, apiAuditLog = false } &&
+      yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = ["team-a", "team-b"], offerHARules = false, headlampSignIn = true, headlampActions = true, apiAuditLog = false } &&
       toset(keys(proxmox_acl.provisioner)) == toset([
         "/ kubehenge-audit",
         "/nodes kubehenge-audit",
@@ -1460,28 +1481,28 @@ run "cluster_oidc" {
   }
 }
 
-run "headlamp_sign_in" {
+run "headlamp_sign_in_off" {
   command = plan
 
   variables {
-    headlamp_sign_in = true
-  }
-
-  assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = [], offerHARules = false, headlampSignIn = true, headlampActions = false, apiAuditLog = false }
-    error_message = "the chart must be told to have the shared Headlamp sign people in, its namespaces left as they are"
-  }
-}
-
-run "headlamp_actions" {
-  command = plan
-
-  variables {
-    headlamp_actions = true
+    headlamp_sign_in = false
   }
 
   assert {
     condition     = yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = [], offerHARules = false, headlampSignIn = false, headlampActions = true, apiAuditLog = false }
+    error_message = "the chart must be told to have the shared Headlamp sign people in, its namespaces left as they are"
+  }
+}
+
+run "headlamp_actions_off" {
+  command = plan
+
+  variables {
+    headlamp_actions = false
+  }
+
+  assert {
+    condition     = yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = [], offerHARules = false, headlampSignIn = true, headlampActions = false, apiAuditLog = false }
     error_message = "the chart must be told to have the shared Headlamp offer its actions, nothing else of the interface changed"
   }
 }
@@ -1494,7 +1515,7 @@ run "api_audit_log" {
   }
 
   assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = [], offerHARules = false, headlampSignIn = false, headlampActions = false, apiAuditLog = true }
+    condition     = yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = [], offerHARules = false, headlampSignIn = true, headlampActions = true, apiAuditLog = true }
     error_message = "the chart must be told the API server's audit log is there to read, nothing else of the interface changed"
   }
 
@@ -1599,6 +1620,7 @@ run "backup_targets" {
     backup_targets = [
       { name = "s3", endpoint = "https://s3.example:8333", bucket = "kubehenge", prefix = "site-a", ca_certificate = "-----BEGIN CERTIFICATE-----\n", checksums = false },
       { name = "aws", bucket = "backups", region = "eu-central-2" },
+      { name = "lan", endpoint = "http://192.0.2.10:8333", bucket = "kubehenge", no_sse_c = true, allow_http = true },
     ]
   }
 
@@ -1606,6 +1628,7 @@ run "backup_targets" {
     condition = yamldecode(helm_release.kubehenge.values[0]).backupTargets == [
       { name = "s3", endpoint = "https://s3.example:8333", bucket = "kubehenge", prefix = "site-a", caCertificate = "-----BEGIN CERTIFICATE-----\n", checksums = false },
       { name = "aws", bucket = "backups", region = "eu-central-2", checksums = true },
+      { name = "lan", endpoint = "http://192.0.2.10:8333", bucket = "kubehenge", checksums = true, noSSEC = true, allowHTTP = true },
     ]
     error_message = "the targets must reach the chart's backupTargets in its own names, checksums on unless switched off"
   }

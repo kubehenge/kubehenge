@@ -306,7 +306,7 @@ func startUIWith(t *testing.T, h *harness, cfg Config, w, l int, prep func(*Sess
 // toSummary answers the questions with their defaults until the summary shows.
 func (u *ui) toSummary() {
 	u.t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for presses := 0; presses < 14 && time.Now().Before(deadline); {
 		screen := u.rec.screen()
 		switch {

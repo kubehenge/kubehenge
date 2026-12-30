@@ -143,7 +143,7 @@ func printItems(out io.Writer, heading string, items []healthItem) {
 	for _, a := range items {
 		_, _ = fmt.Fprintf(out, "  %s  %s\n", a.Severity, a.What)
 		if a.Message != "" {
-			_, _ = fmt.Fprintf(out, "    %s\n", a.Message)
+			_, _ = fmt.Fprintf(out, "    %s\n", strings.ReplaceAll(a.Message, "\n", "\n    "))
 		}
 		if a.Command != "" {
 			_, _ = fmt.Fprintf(out, "    run: %s\n", a.Command)

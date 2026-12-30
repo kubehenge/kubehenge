@@ -215,6 +215,21 @@ func TestTokenRenewalRetriesEveryMinute(t *testing.T) {
 	})
 }
 
+func TestTokenRenewalCutShortByAStopIsNoError(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	a := &Appliance{Dir: t.TempDir(), Log: slog.New(slog.NewTextHandler(&log, nil))}
+	if err := WriteFileAtomic(a.KubeconfigPath(), []byte("not a kubeconfig")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	a.RenewInterfaceToken(ctx)
+	if log.Len() != 0 {
+		t.Errorf("a stop during the renewal is logged:\n%s", log.String())
+	}
+}
+
 func TestTokenDue(t *testing.T) {
 	t.Parallel()
 	issued := time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC)

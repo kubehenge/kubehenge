@@ -43,10 +43,19 @@ type storageView struct {
 }
 
 func (s *Server) storages(w http.ResponseWriter, r *http.Request, u user) {
-	storages, err := s.Accounts.Storages(r.Context(), u.ticket)
+	views, err := s.userStorages(r.Context(), u)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, views)
+}
+
+// userStorages are the storages the user sees, each marked usable or not.
+func (s *Server) userStorages(ctx context.Context, u user) ([]storageView, error) {
+	storages, err := s.Accounts.Storages(ctx, u.ticket)
+	if err != nil {
+		return nil, fmt.Errorf("listing the storages: %w", err)
 	}
 	var paths []string
 	for i := range storages {
@@ -54,10 +63,9 @@ func (s *Server) storages(w http.ResponseWriter, r *http.Request, u user) {
 			paths = append(paths, p)
 		}
 	}
-	asked, err := s.privilegesOn(r.Context(), u, paths)
+	asked, err := s.privilegesOn(ctx, u, paths)
 	if err != nil {
-		s.proxmoxError(w, r, err)
-		return
+		return nil, err
 	}
 	views := make([]storageView, 0, len(storages))
 	for i := range storages {
@@ -66,7 +74,7 @@ func (s *Server) storages(w http.ResponseWriter, r *http.Request, u user) {
 		usable := privs.Has(privStorage) && slices.Contains(st.Content, "images")
 		views = append(views, storageView{Storage: st, Usable: usable})
 	}
-	writeJSON(w, http.StatusOK, views)
+	return views, nil
 }
 
 func (s *Server) nodes(w http.ResponseWriter, r *http.Request, u user) {
@@ -187,13 +195,21 @@ func (s *Server) offeredRules(ctx context.Context, u user) ([]pve.HARule, bool, 
 // placesClusters tells whether the user may choose where a cluster's VMs go: VM.Allocate on the
 // workload pool, to create one, or on a cluster's pool beneath it, to change that one.
 func (s *Server) placesClusters(ctx context.Context, u user) (bool, error) {
+	return s.holdsInPool(ctx, u, privChange)
+}
+
+// holdsInPool tells whether the user holds one of wanted on the workload pool or a pool beneath it.
+func (s *Server) holdsInPool(ctx context.Context, u user, wanted ...string) (bool, error) {
+	holds := func(privs pve.Privileges) bool {
+		return slices.ContainsFunc(wanted, func(p string) bool { return privs.Has(p) })
+	}
 	all, err := s.Accounts.AllPrivileges(ctx, u.ticket)
 	if err != nil {
 		return false, fmt.Errorf("reading the user's privileges: %w", err)
 	}
 	pool := s.workloadPoolPath()
 	for path, privs := range all {
-		if (path == pool || strings.HasPrefix(path, pool+"/")) && privs.Has(privChange) {
+		if (path == pool || strings.HasPrefix(path, pool+"/")) && holds(privs) {
 			return true, nil
 		}
 	}
@@ -202,7 +218,7 @@ func (s *Server) placesClusters(ctx context.Context, u user) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("reading the user's privileges on %s: %w", pool, err)
 	}
-	return privs.Has(privChange), nil
+	return holds(privs), nil
 }
 
 type bridgeView struct {
@@ -234,23 +250,31 @@ func (s *Server) nodeTimeZone(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 func (s *Server) bridges(w http.ResponseWriter, r *http.Request, u user) {
-	bridges, err := s.Accounts.Bridges(r.Context(), u.ticket, r.PathValue("node"))
+	views, err := s.userBridges(r.Context(), u, r.PathValue("node"))
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, views)
+}
+
+// userBridges are a node's bridges as the user sees them, each marked usable or not.
+func (s *Server) userBridges(ctx context.Context, u user, node string) ([]bridgeView, error) {
+	bridges, err := s.Accounts.Bridges(ctx, u.ticket, node)
+	if err != nil {
+		return nil, fmt.Errorf("listing the bridges of %s: %w", node, err)
 	}
 	paths := make([]string, len(bridges))
 	for i := range bridges {
 		paths[i] = bridgePath(bridges[i].InZone(), bridges[i].Bridge, "")
 	}
-	asked, err := s.privilegesOn(r.Context(), u, paths)
+	asked, err := s.privilegesOn(ctx, u, paths)
 	if err != nil {
-		s.proxmoxError(w, r, err)
-		return
+		return nil, err
 	}
 	views := make([]bridgeView, 0, len(bridges))
 	for i := range bridges {
 		views = append(views, bridgeView{Bridge: bridges[i], Usable: asked[i].Has(privBridge)})
 	}
-	writeJSON(w, http.StatusOK, views)
+	return views, nil
 }

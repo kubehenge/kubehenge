@@ -190,9 +190,6 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 		if changes {
 			return ErrNeedsAdministrator
 		}
-		if err = refuseNewNodeVMs(shown); err != nil {
-			return err
-		}
 	}
 	if shown, err = a.accessFirst(ctx, j, env, shown, args...); err != nil {
 		return err

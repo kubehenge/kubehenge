@@ -7,11 +7,15 @@ import { clusterPath, type View } from "./cluster-paths";
 import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
+import { useSend } from "./proof";
+import { delayedWords } from "./request-words";
+import { listRequests, refuseRequest, toDecide, type AssistantRequest } from "./requests-api";
 import { lostSecrets, lostText } from "./RestoreSecrets";
 import { Link, navigate } from "./router";
 import { hasKeptPlan } from "./staging-context";
 import type { Attention, Cluster, FleetHealth, Replicas, RunInfo } from "./types";
 import {
+  ErrorBox,
   ReadError,
   age,
   scheduleTime,
@@ -20,6 +24,7 @@ import {
   distributionName,
   filled,
   pollIdle,
+  pollRunning,
   settled,
   shortVersion,
   usePoll,
@@ -47,6 +52,11 @@ export interface Fleet {
   healthRead: ReadOf;
   /** The same for the runs. */
   runsRead: ReadOf;
+  /** What assistants have asked to change that the user may see, newest first. Undefined until read. */
+  requests: AssistantRequest[] | undefined;
+  requestsRead: ReadOf;
+  /** showRequest puts a request as a call just returned it into the list. */
+  showRequest: (q: AssistantRequest) => void;
   /** Whether the clusters shown may no longer hold, as usePoll tells. */
   stale: boolean;
   /** Whether what is shown is what this tab kept from before a refresh, not yet read again. */
@@ -99,6 +109,7 @@ const noFleet =
   (): Promise<T | undefined> =>
     Promise.resolve(cache.get(""));
 const noRuns = (): Promise<undefined> => Promise.resolve(undefined);
+const noRequests = (): Promise<undefined> => Promise.resolve(undefined);
 
 /**
  * FleetProvider reads the fleet for everything inside it, once `reads` is on. It stays in place
@@ -145,6 +156,22 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
   } = usePoll<RunInfo[] | undefined>(reads ? api.runs : noRuns, (list) =>
     list?.some((r) => r.state === "running" || r.state === "stalled") === true ? pollChanging : pollIdle,
   );
+  const {
+    data: requests,
+    error: requestsError,
+    stale: requestsStale,
+    next: nextRequests,
+    reload: reloadRequests,
+    put: putRequests,
+  } = usePoll<AssistantRequest[] | undefined>(reads ? listRequests : noRequests, (list) =>
+    list?.some((q) => q.state === "acting" || q.state === "delayed") === true ? pollRunning : pollIdle,
+  );
+  const showRequest = useCallback(
+    (q: AssistantRequest) => {
+      putRequests((list) => list?.map((x) => (x.id === q.id ? q : x)));
+    },
+    [putRequests],
+  );
   useClusterChanges(() => {
     void reload();
     void reloadRuns();
@@ -157,8 +184,9 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       void reload();
       void reloadHealth();
       void reloadRuns();
+      void reloadRequests();
     }
-  }, [reads, reload, reloadHealth, reloadRuns]);
+  }, [reads, reload, reloadHealth, reloadRuns, reloadRequests]);
   // Not read again at once: the server's view of the clusters may not have the change yet, and the
   // list polls often while a cluster is not settled anyway.
   const show = useCallback(
@@ -182,6 +210,9 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
         reload: reloadHealth,
       },
       runsRead: { error: runsError, stale: runsStale, next: nextRuns, reload: reloadRuns },
+      requests,
+      requestsRead: { error: requestsError, stale: requestsStale, next: nextRequests, reload: reloadRequests },
+      showRequest,
       stale,
       kept: kept.clusters || kept.health,
       reload,
@@ -202,6 +233,12 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       runsStale,
       nextRuns,
       reloadRuns,
+      requests,
+      requestsError,
+      requestsStale,
+      nextRequests,
+      reloadRequests,
+      showRequest,
       stale,
       kept,
       reload,
@@ -825,5 +862,82 @@ export function FleetRail({
           );
         })}
     </nav>
+  );
+}
+
+/** ApprovalsLink is the way to the Approvals page, with how many requests wait. */
+export function ApprovalsLink({ path }: { path: string }): JSX.Element {
+  const waiting = useFleet()?.requests?.filter((q) => toDecide(q)).length ?? 0;
+  return (
+    <Link to="/approvals" current={path === "/approvals" || path.startsWith("/approvals/")}>
+      Approvals
+      {waiting > 0 && (
+        <>
+          {" "}
+          <span className="count">{waiting}</span>
+          <span className="visually-hidden"> waiting</span>
+        </>
+      )}
+    </Link>
+  );
+}
+
+const tick = 1000;
+const minute = 60;
+
+/** Countdown is how long a delayed change can still be cancelled. */
+export function Countdown({ at, words }: { at: string; words: string }): JSX.Element {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), tick);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Date.parse(at) - now;
+  const seconds = Math.floor(left / tick);
+  const clock = `${Math.floor(seconds / minute)}:${String(seconds % minute).padStart(2, "0")}`;
+  return <span>{left > 0 ? `${words} ${clock} unless you cancel` : "Due now"}</span>;
+}
+
+/**
+ * PendingDeletions is each assistant's deletion that is counting down, of one cluster or of all, with
+ * the button that cancels it. Naming the cluster is for a page that shows several.
+ */
+export function PendingDeletions({ cluster, named = false }: { cluster?: string; named?: boolean }): JSX.Element {
+  const fleet = useFleet();
+  const label = useClusterLabel();
+  const { busy, error, send } = useSend();
+  const [said, setSaid] = useState<string>();
+  const nameOf = (ref: string): string => {
+    const [namespace = "", name = ""] = ref.split("/");
+    return label({ namespace, name });
+  };
+  const counting = (fleet?.requests ?? []).filter(
+    (q) =>
+      q.state === "delayed" &&
+      q.action === "delete_cluster" &&
+      (cluster === undefined || q.clusters?.includes(cluster) === true),
+  );
+  const namesOf = (q: AssistantRequest): string => (q.clusters ?? []).map((ref) => nameOf(ref)).join(", ");
+  const cancel = (q: AssistantRequest): void => {
+    void send(async () => {
+      const after = await refuseRequest(q.id, { confirm: "", note: "" });
+      setSaid(named ? `Deletion of ${namesOf(q)} cancelled` : "Deletion cancelled");
+      fleet?.showRequest(after);
+      void fleet?.requestsRead.reload();
+    });
+  };
+  return (
+    <>
+      {counting.map((q) => (
+        <div key={q.id} className="warning">
+          <Countdown at={q.runsAt ?? ""} words={named ? `${namesOf(q)} will be deleted in` : delayedWords(q)[2]} />{" "}
+          <button type="button" disabled={busy} onClick={() => cancel(q)}>
+            {delayedWords(q)[1]}
+          </button>
+        </div>
+      ))}
+      {said !== undefined && <output className="muted">{said}</output>}
+      <ErrorBox message={error} />
+    </>
   );
 }

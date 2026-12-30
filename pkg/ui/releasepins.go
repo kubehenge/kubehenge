@@ -149,6 +149,15 @@ func (s *Server) digests(w http.ResponseWriter, r *http.Request, version string)
 	return provisioner.ReleasePin{}, false
 }
 
+// pinAsShown refuses digests that are not the ones the release has.
+func pinAsShown(w http.ResponseWriter, req *releasePinRequest, pin *provisioner.ReleasePin) bool {
+	if pin.File != req.File || pin.Script != req.Script {
+		writeError(w, http.StatusConflict, req.Version+" changed since it was read. Check it again")
+		return false
+	}
+	return true
+}
+
 // addPin saves a pin once the release still has the digests the administrator was shown.
 func (s *Server) addPin(w http.ResponseWriter, r *http.Request, u user) {
 	store, ok := s.pinsReady(w, r, u)
@@ -163,8 +172,7 @@ func (s *Server) addPin(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
-	if pin.File != req.File || pin.Script != req.Script {
-		writeError(w, http.StatusConflict, req.Version+" changed since it was read. Check it again")
+	if !pinAsShown(w, &req, &pin) {
 		return
 	}
 	err := store.Add(r.Context(), req.Version, pin, u.ticket.Username, s.now())
@@ -180,22 +188,28 @@ func (s *Server) addPin(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusCreated, releasePinView{Version: req.Version, File: pin.File, Script: pin.Script, By: u.ticket.Username})
 }
 
+// pinRemoval answers what removing a pin gave, or would give.
+func (s *Server) pinRemoval(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case errors.Is(err, provisioner.ErrPinInUse):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, provisioner.ErrNoPin):
+		writeError(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		s.kubeError(w, r, err)
+	default:
+		return true
+	}
+	return false
+}
+
 func (s *Server) removePin(w http.ResponseWriter, r *http.Request, u user) {
 	store, ok := s.pinsReady(w, r, u)
 	if !ok {
 		return
 	}
 	version := r.PathValue("version")
-	err := store.Remove(r.Context(), version)
-	switch {
-	case errors.Is(err, provisioner.ErrPinInUse):
-		writeError(w, http.StatusConflict, err.Error())
-		return
-	case errors.Is(err, provisioner.ErrNoPin):
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	case err != nil:
-		s.kubeError(w, r, err)
+	if !s.pinRemoval(w, r, store.Remove(r.Context(), version)) {
 		return
 	}
 	s.Log.InfoContext(r.Context(), "removed a release pin", "user", u.ticket.Username, "version", version)

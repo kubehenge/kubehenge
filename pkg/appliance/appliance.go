@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -26,6 +25,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/kubehenge/kubehenge/pkg/atomicfile"
 	"github.com/kubehenge/kubehenge/pkg/backupstore"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -399,7 +399,7 @@ const (
 // does not own but its pools still hold, the templates, has to go before the pools can. gone is
 // called once the management cluster is gone. backups says whether the backup volume stays, out of
 // OpenTofu's state, or goes too.
-func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *pve.Ticket, before func(ctx context.Context, j *Job) error, gone func()) error {
+func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *pve.Ticket, before func(ctx context.Context, j *Job) error, gone func(context.Context, *Job)) error {
 	if _, err := os.Stat(filepath.Join(a.workdir(), "terraform.tfstate")); err != nil {
 		return errors.New("there is no management cluster to remove")
 	}
@@ -414,7 +414,7 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 	return a.start(ticket, "remove", func(ctx context.Context, j *Job) error {
 		env, err := a.removalEnv(ctx, j, passphrase, ticket)
 		if errors.Is(err, errAlreadyDestroyed) {
-			return clearDestroyed(j, forget, gone)
+			return clearDestroyed(ctx, j, forget, gone)
 		}
 		if err != nil {
 			return err
@@ -438,7 +438,7 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 		if err := forget(); err != nil {
 			return err
 		}
-		gone()
+		gone(ctx, j)
 		return nil
 	})
 }
@@ -503,7 +503,7 @@ func (a *Appliance) LoadLast() {
 		if v.State == StateRunning {
 			v.State, v.Error = StateFailed, errCutOff
 		}
-		*slot = &Job{User: v.User, Automatic: v.Automatic, Kind: v.Kind, Started: v.Started, Finished: v.Finished, State: v.State, Error: v.Error, Stale: v.Stale, Request: v.Request, log: v.Log}
+		*slot = &Job{User: v.User, Automatic: v.Automatic, Kind: v.Kind, Started: v.Started, Finished: v.Finished, State: v.State, Error: v.Error, Stale: v.Stale, Request: v.Request, LeftBehind: v.LeftBehind, log: v.Log}
 	}
 }
 
@@ -576,12 +576,12 @@ func (a *Appliance) removalUnfinished() bool {
 }
 
 // clearDestroyed ends a removal whose destroy ended before it was cut off.
-func clearDestroyed(j *Job, forget func() error, gone func()) error {
+func clearDestroyed(ctx context.Context, j *Job, forget func() error, gone func(context.Context, *Job)) error {
 	j.Add("The management cluster is destroyed already. Clearing what is left of it")
 	if err := forget(); err != nil {
 		return err
 	}
-	gone()
+	gone(ctx, j)
 	return nil
 }
 
@@ -628,7 +628,7 @@ func (a *Appliance) forgetRemoved() error {
 	for _, name := range []string{
 		a.KubeconfigPath(), a.TokenPath(), filepath.Join(a.workdir(), "terraform.tfstate.backup"), a.appliedPath(), a.etcdStartsPath(), a.talosconfigCopyPath(),
 		a.etcdBackupFile("volume.json"), a.etcdBackupFile("volume-status.json"), a.etcdBackupFile(volumeTalosconfig), a.etcdBackupFile(snapshotKeyName),
-		a.removingPath(), filepath.Join(a.workdir(), "terraform.tfstate"),
+		a.removingPath(), a.remakingPath(), filepath.Join(a.workdir(), "terraform.tfstate"),
 	} {
 		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("clearing the removed cluster's state: %w", err)
@@ -793,7 +793,7 @@ func (a *Appliance) startChecked(slot **Job, by runner, what string, request any
 		// The record is on disk before the outcome shows, so a restart right after still has it.
 		// From then on an upgrade may restart the service, and a new job may start once the
 		// outcome shows.
-		a.saveLog(slot, &JobView{User: j.User, Automatic: j.Automatic, Kind: what, Started: j.Started, Finished: time.Now(), State: state, Error: errText, Stale: stale, Request: j.Request, Log: j.Log()})
+		a.saveLog(slot, &JobView{User: j.User, Automatic: j.Automatic, Kind: what, Started: j.Started, Finished: time.Now(), State: state, Error: errText, Stale: stale, Request: j.Request, LeftBehind: j.left(), Log: j.Log()})
 		unlock()
 		j.mu.Lock()
 		j.Finished, j.State, j.Error, j.Stale = time.Now(), state, errText, stale
@@ -829,39 +829,10 @@ func (a *Appliance) saveLog(slot **Job, v *JobView) {
 	}
 }
 
+var writeAtomicFrom = atomicfile.Write
+
 // WriteFileAtomic replaces a file so that a crash, or a backup snapshot taken at any moment,
 // sees either the old content or the new.
 func WriteFileAtomic(path string, data []byte) error {
 	return writeAtomicFrom(path, bytes.NewReader(data), privateFile)
-}
-
-// writeAtomicFrom is WriteFileAtomic for content read from r, which it never holds whole, with the
-// given mode.
-func writeAtomicFrom(path string, r io.Reader, mode os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	err = tmp.Chmod(mode)
-	if err == nil {
-		_, err = io.Copy(tmp, r)
-	}
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err != nil {
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if d, err := os.Open(filepath.Dir(path)); err == nil {
-		_ = d.Sync()
-		_ = d.Close()
-	}
-	return nil
 }

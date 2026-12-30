@@ -196,13 +196,16 @@ func TestBridgeMTUOfAVNetIsItsZones(t *testing.T) {
 		mtu   int
 		ok    bool
 		want  map[int]bool // interface MTU to whether it is refused
+		under string       // the MTU of the node's other interface
 	}{
-		{"vxlan with no MTU", `[{"zone":"z","type":"vxlan"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},
-		{"evpn with no MTU", `[{"zone":"z","type":"evpn"}]`, 1450, true, map[int]bool{1500: true, 1450: false}},
-		{"vxlan with its own MTU", `[{"zone":"z","type":"vxlan","mtu":"1400"}]`, 1400, true, map[int]bool{1450: true, 1400: false}},
-		{"simple with no MTU", `[{"zone":"z","type":"simple"}]`, 0, false, map[int]bool{9000: false}},
-		{"vlan with no MTU", `[{"zone":"z","type":"vlan"}]`, 0, false, map[int]bool{9000: false}},
-		{"unreadable SDN config", "", 0, false, map[int]bool{9000: false}},
+		{"vxlan with no MTU", `[{"zone":"z","type":"vxlan"}]`, 1450, true, map[int]bool{1500: true, 1450: false}, "1500"},
+		{"evpn with no MTU", `[{"zone":"z","type":"evpn"}]`, 1450, true, map[int]bool{1500: true, 1450: false}, "1500"},
+		{"vxlan with its own MTU", `[{"zone":"z","type":"vxlan","mtu":"1400"}]`, 1400, true, map[int]bool{1450: true, 1400: false}, "1500"},
+		{"simple with no MTU", `[{"zone":"z","type":"simple"}]`, 0, false, map[int]bool{9000: false}, "1500"},
+		{"vlan with no MTU", `[{"zone":"z","type":"vlan"}]`, 0, false, map[int]bool{9000: false}, "1500"},
+		{"unreadable SDN config", "", 0, false, map[int]bool{9000: false}, "1500"},
+		{"vxlan with no MTU on a jumbo underlay", `[{"zone":"z","type":"vxlan"}]`, 8950, true, map[int]bool{9000: true, 8950: false}, "9000"},
+		{"vxlan with its own MTU on a jumbo underlay", `[{"zone":"z","type":"vxlan","mtu":1400}]`, 1400, true, map[int]bool{8950: true}, "9000"},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var body string
@@ -210,10 +213,13 @@ func TestBridgeMTUOfAVNetIsItsZones(t *testing.T) {
 			case "/api2/json/nodes":
 				body = `[{"node":"pve1","status":"online"}]`
 			case "/api2/json/nodes/pve1/network":
-				body = `[{"iface":"vnet1","type":"vnet"}]`
+				body = `[{"iface":"vnet1","type":"vnet"},{"iface":"eno1","type":"eth","mtu":"` + tc.under + `"}]`
 			case "/api2/json/cluster/sdn/vnets":
 				body = `[{"vnet":"vnet1","zone":"z"}]`
 			case "/api2/json/cluster/sdn/zones":
+				if r.URL.Query().Get("running") != "1" {
+					t.Errorf("%s: read the saved zones, want the applied ones", tc.name)
+				}
 				if tc.zones == "" {
 					http.Error(w, "permission denied", http.StatusForbidden)
 					return

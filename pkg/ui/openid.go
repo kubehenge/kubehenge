@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,6 +20,24 @@ const openIDCookie = "__Host-kubehenge-openid"
 
 // openIDStateLifetime is how long the browser has to come back from the identity provider.
 const openIDStateLifetime = 10 * time.Minute
+
+const openIDReturnCookie = "__Host-kubehenge-openid-return"
+
+// returnPaths are the only places a sign-in returns to besides "/": anything more open would be an
+// open redirect.
+var returnPaths = regexp.MustCompile(`^/(assistants|approvals(/[A-Za-z0-9_-]+)?|assistants/consent\?request=[A-Z2-7]{26})$`)
+
+func returnPath(to string) string {
+	if returnPaths.MatchString(to) {
+		return to
+	}
+	return "/"
+}
+
+// openIDBinding is a cookie of one OpenID sign-in. A negative maxAge clears it.
+func openIDBinding(name, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+}
 
 // noPublicURL is why an OpenID sign-in cannot start or finish without the public address.
 const noPublicURL = "OpenID sign-in needs the public address. An administrator sets it with --public-url"
@@ -60,9 +79,10 @@ func (s *Server) atPublicURL(w http.ResponseWriter, r *http.Request) bool {
 
 // openIDStart sends the browser to the identity provider of an OpenID realm.
 func (s *Server) openIDStart(w http.ResponseWriter, r *http.Request) {
+	to := returnPath(r.URL.Query().Get("return"))
 	redirect, ok := s.redirectURL()
 	if !ok {
-		openIDFailed(w, r, noPublicURL)
+		openIDFailed(w, r, to, noPublicURL)
 		return
 	}
 	if s.atPublicURL(w, r) {
@@ -71,7 +91,7 @@ func (s *Server) openIDStart(w http.ResponseWriter, r *http.Request) {
 	realm := r.URL.Query().Get("realm")
 	realms, err := s.Accounts.Realms(r.Context())
 	if err != nil {
-		openIDFailed(w, r, "Proxmox VE did not answer")
+		openIDFailed(w, r, to, "Proxmox VE did not answer")
 		return
 	}
 	known := false
@@ -79,13 +99,13 @@ func (s *Server) openIDStart(w http.ResponseWriter, r *http.Request) {
 		known = known || (rm.Realm == realm && rm.Type == "openid")
 	}
 	if !known {
-		openIDFailed(w, r, "no OpenID realm "+realm)
+		openIDFailed(w, r, to, "no OpenID realm "+realm)
 		return
 	}
 	authURL, err := s.Accounts.OpenIDAuthURL(r.Context(), realm, redirect)
 	if err != nil {
 		s.Log.ErrorContext(r.Context(), "openid auth-url", "realm", realm, "error", err)
-		openIDFailed(w, r, "Proxmox VE could not start the sign-in")
+		openIDFailed(w, r, to, "Proxmox VE could not start the sign-in")
 		return
 	}
 	u, err := url.Parse(authURL)
@@ -94,13 +114,12 @@ func (s *Server) openIDStart(w http.ResponseWriter, r *http.Request) {
 		state = u.Query().Get("state")
 	}
 	if state == "" {
-		openIDFailed(w, r, "the identity provider's address carries no state")
+		openIDFailed(w, r, to, "the identity provider's address carries no state")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: openIDCookie, Value: stateDigest(state), Path: "/", MaxAge: int(openIDStateLifetime.Seconds()),
-		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-	})
+	maxAge := int(openIDStateLifetime.Seconds())
+	http.SetCookie(w, openIDBinding(openIDCookie, stateDigest(state), maxAge))
+	http.SetCookie(w, openIDBinding(openIDReturnCookie, to, maxAge))
 	http.Redirect(w, r, authURL, http.StatusSeeOther) //nolint:gosec // Proxmox VE's answer for a configured realm, not the request's
 }
 
@@ -110,42 +129,48 @@ func (s *Server) openIDCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	code, state := q.Get("code"), q.Get("state")
 	cookie, err := r.Cookie(openIDCookie)
-	http.SetCookie(w, &http.Cookie{Name: openIDCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, openIDBinding(openIDCookie, "", -1))
+	to := "/"
+	if c, cerr := r.Cookie(openIDReturnCookie); cerr == nil {
+		to = returnPath(c.Value)
+	}
+	http.SetCookie(w, openIDBinding(openIDReturnCookie, "", -1))
 	const elsewhere = "this sign-in was started elsewhere. Sign in again"
 	if err != nil || state == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(stateDigest(state))) != 1 {
-		openIDFailed(w, r, elsewhere)
+		openIDFailed(w, r, to, elsewhere)
 		return
 	}
 	// A refusal comes back without a code.
 	if q.Get("error") != "" {
-		openIDFailed(w, r, "the identity provider refused: "+q.Get("error"))
+		openIDFailed(w, r, to, "the identity provider refused: "+q.Get("error"))
 		return
 	}
 	if code == "" {
-		openIDFailed(w, r, elsewhere)
+		openIDFailed(w, r, to, elsewhere)
 		return
 	}
 	redirect, ok := s.redirectURL()
 	if !ok {
-		openIDFailed(w, r, noPublicURL)
+		openIDFailed(w, r, to, noPublicURL)
 		return
 	}
 	done, wait := s.limiter.reserve(count{key: "address:" + clientAddress(r), allowed: addressFailuresAllowed})
 	if wait > 0 {
-		openIDFailed(w, r, tooManyMessage(signInsFailed, wait))
+		openIDFailed(w, r, to, tooManyMessage(signInsFailed, wait))
 		return
 	}
 	ticket, err := s.Accounts.OpenIDLogin(r.Context(), code, state, redirect)
 	done(errors.Is(err, pve.ErrAuthentication), err == nil)
 	if err != nil {
 		s.Log.InfoContext(r.Context(), "openid sign-in refused", "address", clientAddress(r), "error", err)
-		openIDFailed(w, r, "sign-in through the identity provider failed")
+		openIDFailed(w, r, to, "sign-in through the identity provider failed")
 		return
 	}
 	s.sessions.end(w, r)
 	s.sessions.start(w, ticket, nil, false)
+	s.sweepSoon(r.Context(), ticket)
 	s.Log.InfoContext(r.Context(), "signed in", "user", ticket.Username, "address", clientAddress(r), "via", "openid")
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // to is returnPath's, a path of the interface
 }
 
 // stateDigest stands for the state in the cookie: Proxmox VE's state holds characters a cookie
@@ -155,6 +180,11 @@ func stateDigest(state string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func openIDFailed(w http.ResponseWriter, r *http.Request, message string) {
-	http.Redirect(w, r, "/?"+url.Values{"signin-error": {message}}.Encode(), http.StatusSeeOther)
+// openIDFailed takes to from returnPath only.
+func openIDFailed(w http.ResponseWriter, r *http.Request, to, message string) {
+	separator := "?"
+	if strings.Contains(to, "?") {
+		separator = "&"
+	}
+	http.Redirect(w, r, to+separator+url.Values{"signin-error": {message}}.Encode(), http.StatusSeeOther) //nolint:gosec // to is returnPath's, a path of the interface
 }

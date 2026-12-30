@@ -12,7 +12,7 @@ const targetBucket = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/u;
 const targetRegion = /^[a-z0-9-]{1,64}$/u;
 const targetPrefix = /^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(?:\/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$/u;
 const maxPrefix = 256;
-const targetEndpoint = /^https:\/\/[^/?#@]+(?:\/[^?#]*)?$/u;
+const targetEndpoint = /^https?:\/\/[^/?#@]+(?:\/[^?#]*)?$/u;
 const maxEndpoint = 2048;
 
 type TargetField = "name" | "endpoint" | "bucket" | "region" | "prefix" | "caCertificate";
@@ -20,17 +20,21 @@ type TargetFieldProblems = Partial<Record<TargetField, string>>;
 
 const fieldOrder: TargetField[] = ["name", "endpoint", "bucket", "region", "prefix", "caCertificate"];
 
-function endpointProblem(endpoint: string): string | undefined {
+const isHTTP = (endpoint: string | undefined): boolean => endpoint?.startsWith("http://") === true;
+
+function endpointProblem(endpoint: string, allowHTTP: boolean): string | undefined {
   let url: URL | undefined;
   try {
     url = new URL(endpoint);
   } catch {
     url = undefined;
   }
+  if (isHTTP(endpoint) && !allowHTTP) {
+    return "enter an https:// URL, or tick Allow http.";
+  }
   return endpoint.length > maxEndpoint ||
     !targetEndpoint.test(endpoint) ||
     !url ||
-    url.protocol !== "https:" ||
     url.search ||
     url.hash ||
     url.username ||
@@ -50,7 +54,7 @@ function fieldProblemsOf(targets: BackupTarget[]): TargetFieldProblems[] {
       p.name = "this name is already used.";
     }
     seen.add(t.name);
-    const endpoint = filled(t.endpoint) ? endpointProblem(t.endpoint) : undefined;
+    const endpoint = filled(t.endpoint) ? endpointProblem(t.endpoint, t.allowHTTP === true) : undefined;
     if (endpoint !== undefined) {
       p.endpoint = endpoint;
     }
@@ -98,6 +102,12 @@ export function cleanTargets(targets: BackupTarget[]): BackupTarget[] {
     }
     if (t.noChecksums === true) {
       out.noChecksums = true;
+    }
+    if (t.noSSEC === true) {
+      out.noSSEC = true;
+    }
+    if (t.allowHTTP === true) {
+      out.allowHTTP = true;
     }
     return out;
   });
@@ -367,7 +377,7 @@ export function BackupTargets({
               />
             )}
           </Field>
-          <Field label="Endpoint" hint="An https:// URL, or empty for AWS S3" error={error("endpoint")}>
+          <Field label="Endpoint" hint="A URL, or empty for AWS S3" error={error("endpoint")}>
             {(id) => (
               <input
                 id={id}
@@ -436,6 +446,29 @@ export function BackupTargets({
             Send checksums
           </label>
           <p className="hint">Switch off if the store refuses checksums.</p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.noSSEC === true || isHTTP(draft.endpoint)}
+              disabled={isHTTP(draft.endpoint)}
+              onChange={(e) => update({ noSSEC: e.target.checked })}
+            />{" "}
+            No SSE-C
+          </label>
+          <p className="hint">
+            {isHTTP(draft.endpoint)
+              ? "On with http, so bucket readers get objects and passwords."
+              : "Bucket readers get objects and passwords, so strongly advised against."}
+          </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.allowHTTP === true}
+              onChange={(e) => update({ allowHTTP: e.target.checked })}
+            />{" "}
+            Allow http
+          </label>
+          <p className="hint">The network sees keys and objects, so strongly advised against.</p>
           <div className="actions">
             <button type="button" onClick={close}>
               Cancel

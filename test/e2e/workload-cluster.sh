@@ -21,8 +21,9 @@
 # newer Talos release with every add-on on, switch backups, certificates and GitOps off, take an
 # etcd snapshot into the same store, read it back and restore etcd from it through the guest agent
 # (on Talos through the Talos API), on RKE2 and k3s have the servers upload a snapshot of their
-# own there and switch that off, switch the load balancer off, scale its workers up and down,
-# upgrade it by one minor version (for RKE2 and k3s with the first new server's join refused at
+# own there and switch that off, switch the load balancer off, add a registry mirror,
+# scale its workers up and down, upgrade it by one minor version (on kubeadm by the automatic
+# upgrade in its maintenance window, for RKE2 and k3s with the first new server's join refused at
 # first), replace a node that dies, delete it, and check that nothing of it is left on Proxmox VE.
 #
 #   test/e2e/workload-cluster.sh <ClusterClass> <version> <upgrade version>
@@ -54,6 +55,12 @@
 # like their IPv4 counterparts. With IPv6 first, the machine running this test reaches that network.
 # With -fips after the release (rocky-10-fips, RKE2 on canal alone) the nodes run in FIPS mode, and
 # the test checks each one's kernel, policy and RKE2's BoringCrypto binaries.
+# KUBEHENGE_E2E_UNSEEN_BRIDGE names a bridge that does not exist: the test adds it to a node without
+# applying it, checks that the controller's token is not shown it and that a cluster naming it is
+# refused, and reverts it.
+# KUBEHENGE_E2E_NTP_BLOCK is a command that drops the nodes' time server traffic and
+# KUBEHENGE_E2E_NTP_UNBLOCK one that lets it through again: the dead worker's replacement boots and
+# joins in between.
 # KUBEHENGE_E2E_CIS=false creates the cluster without CIS hardening, the class's default, and leaves
 # the benchmark out; by default the cluster is hardened and its nodes checked against it.
 # KUBEHENGE_E2E_CNI chooses the CNI (required by kubeadm). KUBEHENGE_E2E_PODS and
@@ -157,6 +164,8 @@ work=$(mktemp -d)
 make -s -C "$(dirname "$0")/../.." build > /dev/null
 kubehenge="$(dirname "$0")/../../dist/kubehenge"
 distribution=$(echo "${class}" | sed 's/^kubehenge-//')
+hardening_off=false
+[ "${distribution}" != rke2 ] || hardening_off=${cis}
 # The add-ons this run switches on, by their keys in the class's kubehenge.dev/addon-memory; argocd
 # stands for GitOps, Flux and then Argo CD. Logs read Loki through monitoring's Grafana, and the
 # certificates step serves Headlamp and Grafana, so those four share a group. docs/testing.md gives
@@ -186,6 +195,11 @@ case ${part} in
     machines) restores_etcd=false replaces_machines=true ;;
     *) restores_etcd=true replaces_machines=false ;;
 esac
+# The k3s machines part also takes its cluster's whole life through the command.
+by_command=false
+if [ "${part}" = machines ] && [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
+    by_command=true
+fi
 # on <add-on>: whether this run switches the add-on on.
 on() {
     case " ${addons} " in
@@ -265,6 +279,11 @@ cleanup() {
     [ -z "${health_pid}" ] || kill "${health_pid}" 2> /dev/null || true
     # shellcheck disable=SC2310 # each removal is tried, whatever happened to those before it
     remove_ha_rule || true
+    # shellcheck disable=SC2310 # as above.
+    remove_overcommit || true
+    # shellcheck disable=SC2310 # as above.
+    remove_unseen_bridge || true
+    [ -z "${ntp_blocked:-}" ] || sh -c "${KUBEHENGE_E2E_NTP_UNBLOCK:-}" || true
     # shellcheck disable=SC2310 # best effort: a failed restore must not hide the run's own status.
     [ -z "${datacenter_before:-}" ] || datacenter_firewall "${datacenter_before}" 2> /dev/null || true
     [ "${status}" -eq 0 ] || seaweedfs_errors "${work}"
@@ -288,7 +307,23 @@ pve_post() {
     shift
     pve -X POST "$@" "${KUBEHENGE_PROXMOX_URL}/api2/json/${api_path}" > /dev/null
 }
-pve_delete() { pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null; }
+# Proxmox VE answers 500 without starting the task when another one ends at that moment, hence the retries.
+pve_delete() { pve --retry 3 --retry-delay 2 -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/$1" > /dev/null; }
+# vm_protection <0|1>: sets the protection flag of the VM ${vmid} on ${node}, as its owner would in
+# Proxmox VE.
+vm_protection() { pve -X PUT -d "protection=$1" "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/config" > /dev/null; }
+# remove_unseen_bridge: reverts the node's unapplied network change.
+remove_unseen_bridge() {
+    [ -n "${unseen_bridge_node:-}" ] || return 0
+    pve_delete "nodes/${unseen_bridge_node}/network"
+    unseen_bridge_node=
+}
+# remove_overcommit: removes the stopped guest that gives the node's memory out a second time.
+remove_overcommit() {
+    [ -n "${overcommit_vmid:-}" ] || return 0
+    pve_delete "nodes/${overcommit_node}/qemu/${overcommit_vmid}?purge=1"
+    overcommit_vmid=''
+}
 # datacenter_firewall <0|1>: switches Proxmox VE's datacenter firewall, keeping in datacenter_before
 # the state before the first switch, which cleanup puts back.
 datacenter_before=
@@ -333,12 +368,15 @@ guest() {
 }
 # on_machines "<Machine names>" <command>: runs the command on those Machines' VMs.
 on_machines() {
+    machines_status=0
     for m in $1; do
         pm=$(kubectl -n "${ns}" get machine "${m}" -o jsonpath='{.spec.infrastructureRef.name}')
         pm_node=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.status.proxmoxNode}')
         pm_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${pm}" -o jsonpath='{.spec.virtualMachineID}')
-        guest "${pm_node}" "${pm_vmid}" "$2"
+        # shellcheck disable=SC2310 # guest returns each failure itself.
+        guest "${pm_node}" "${pm_vmid}" "$2" || machines_status=1
     done
+    return "${machines_status}"
 }
 # worker_calm: whether each worker's CPU pressure over the last 10 seconds is under 10%.
 worker_calm() {
@@ -488,6 +526,22 @@ cluster_network() {
     fi
 }
 
+# serve_interface: the interface as the appliance runs it, on the interface's own account, and the
+# CLI acting through it as the test's Proxmox VE API token.
+serve_interface() {
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
+        -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${work}/interface.crt" 2> /dev/null
+    KUBECONFIG=${creator_config} "${kubehenge}" serve --listen 127.0.0.1:18443 \
+        --tls-cert "${work}/interface.crt" --tls-key "${work}/interface.key" > "${work}/interface.log" 2>&1 &
+    interface_pid=$!
+    export KUBEHENGE_LOGIN_FILE="${work}/login.json"
+    until_true 60 "kubehenge login to the interface, with the token" logged_in
+}
+logged_in() { "${kubehenge}" login https://127.0.0.1:18443 --ca "${work}/interface.crt" > /dev/null; }
+kh_all() { "${kubehenge}" cluster "$@"; }
+# -n goes last: only the commands that find one cluster by its name take it, never list.
+kh() { kh_all "$@" -n "${ns}"; }
+
 step "create ${ns}/${name} from ${class} at ${version}"
 # creator: kubectl as whoever creates the cluster, the interface's account in one of its namespaces.
 if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
@@ -495,7 +549,7 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
         jq -e --arg n "${ns}" 'index($n) > 0' > /dev/null || fail "the interface is not given namespace ${ns}"
     kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d > "${work}/management-ca.crt"
     management_server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
-    interface_token=$(kubectl -n kubehenge-system create token kubehenge-interface --duration=2h)
+    interface_token=$(kubectl -n kubehenge-system create token kubehenge-interface --duration=4h)
     creator_config="${work}/interface.kubeconfig"
     kubectl --kubeconfig "${creator_config}" config set-cluster management --server="${management_server}" \
         --certificate-authority="${work}/management-ca.crt" --embed-certs > /dev/null
@@ -701,7 +755,38 @@ ${release_mirror}
       - name: upgrades
         value: {mode: "off", nodeImages: false}
 EOF
-creator create -f "${work}/cluster.yaml"
+if [ -n "${KUBEHENGE_E2E_UNSEEN_BRIDGE:-}" ]; then
+    unseen=${KUBEHENGE_E2E_UNSEEN_BRIDGE}
+    step "bridge ${unseen}, which the controller's token may not see, is not offered to it, and a cluster naming it is refused"
+    unseen_bridge_node=$(pve_get nodes | jq -r '[.data[] | select(.status == "online") | .node][0]')
+    pve_post "nodes/${unseen_bridge_node}/network" --data-urlencode "iface=${unseen}" --data-urlencode type=bridge
+    # shellcheck disable=SC2310 # its failure is the message.
+    pve_get "nodes/${unseen_bridge_node}/network?type=any_bridge" | jq -e --arg b "${unseen}" 'any(.data[]; .iface == $b)' > /dev/null ||
+        fail "the administrator is not shown bridge ${unseen} on ${unseen_bridge_node}"
+    controller=$(controller_token)
+    # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
+    offered=$(curl -sS --fail ${curl_ca} -H "Authorization: PVEAPIToken=${controller}" \
+        "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${unseen_bridge_node}/network?type=any_bridge" | jq -c '[.data[].iface]')
+    printf '%s' "${offered}" | jq -e --arg own "${KUBEHENGE_E2E_BRIDGE}" --arg b "${unseen}" 'index($own) != null and index($b) == null' > /dev/null ||
+        fail "the controller's token is offered the bridges ${offered}, not ${KUBEHENGE_E2E_BRIDGE} without ${unseen}"
+    webhook_retried creator create --dry-run=server -f "${work}/cluster.yaml" > /dev/null
+    sed "s/^\( *bridge: \)${KUBEHENGE_E2E_BRIDGE}\$/\1${unseen}/" "${work}/cluster.yaml" > "${work}/unseen.yaml"
+    # shellcheck disable=SC2310 # the refusal is what is looked for.
+    if refusal=$(webhook_retried creator create --dry-run=server -f "${work}/unseen.yaml" 2>&1); then
+        fail "a cluster on bridge ${unseen}, which the controller's token may not see, is accepted"
+    fi
+    case ${refusal} in
+        *"value.bridge: Unsupported value: "*"${unseen}"*"supported values: \"${KUBEHENGE_E2E_BRIDGE}\""*) ;;
+        *) fail "the refusal of bridge ${unseen} does not name it and ${KUBEHENGE_E2E_BRIDGE}: ${refusal}" ;;
+    esac
+    remove_unseen_bridge
+fi
+if [ "${by_command}" = true ]; then
+    serve_interface
+    kh_all create --from "${work}/cluster.yaml" --no-wait
+else
+    creator create -f "${work}/cluster.yaml"
+fi
 # capmox does not come back to a machine whose VM failed to provision, so the wait ends there rather
 # than at its timeout.
 available_or_failed() {
@@ -712,7 +797,17 @@ available_or_failed() {
     fi
     kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=1s > /dev/null 2>&1
 }
-until_true 1200 "cluster ${name} available" available_or_failed
+if [ "${by_command}" = true ]; then
+    # shellcheck disable=SC2310 # the command's status is what is checked.
+    if ! kh wait "${name}" --for ready --timeout 20m; then
+        kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o yaml >&2
+        fail "kubehenge cluster wait did not see ${name} ready"
+    fi
+    kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=1s > /dev/null ||
+        fail "kubehenge cluster wait said ${name} is ready, and it is not available"
+else
+    until_true 1200 "cluster ${name} available" available_or_failed
+fi
 if [ "${distribution}" != k3s ]; then
     # The default surge puts a fifth VM beside the rolling control plane, which fits the runner only
     # with k3s's small workers.
@@ -725,6 +820,20 @@ case ${distribution} in
     rke2) check_release_mirror "${ns}" "${name}" rke2controlplanes ;;
     *) ;;
 esac
+if [ "${by_command}" = true ]; then
+    # shellcheck disable=SC2329 # until_true calls it.
+    healthy() {
+        health_status=0
+        # shellcheck disable=SC2310 # polled; the command's status is the answer.
+        kh health "${name}" > "${work}/health.txt" 2>&1 || health_status=$?
+        # until_true's timeout names what the command said.
+        seen=$(cat "${work}/health.txt")
+        return "${health_status}"
+    }
+    until_true 600 "kubehenge cluster health calling ${name} healthy" healthy
+    # shellcheck disable=SC2310 # the command's status is what is checked.
+    wl wait --for=condition=Ready nodes --all --timeout=1s > /dev/null || fail "${name} is called healthy with a node not ready"
+fi
 
 # A CRD without the field makes the API server drop it, and capmox then picks any ISO storage, which
 # the CI host's single one hides. The module's bootstrap storage is KUBEHENGE_E2E_BOOTSTRAP_STORAGE, local by default.
@@ -887,6 +996,23 @@ if [ "${distribution}" = talos ]; then
         release=$(talos_release "${address}") || fail "the Talos API of ${address} does not answer with the talosconfig"
         [ "${release}" = "${talos_from}" ] || fail "the Talos API of ${address} reports '${release}', not ${talos_from}"
     done
+    step "every node has the hypervisor's clock as /dev/ptp0, the last of its time sources"
+    # talos_synced <address>: whether the node at the address says its clock is synced.
+    talos_synced() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(talos_api "$1" get timestatuses.v1alpha1.talos.dev -o json) || return 1
+        printf '%s' "${seen}" | jq -e '.spec.synced' > /dev/null
+    }
+    for address in $(talos_addresses); do
+        # shellcheck disable=SC2310 # a node without the device fails the step.
+        clock=$(talos_api "${address}" read /sys/class/ptp/ptp0/clock_name) || fail "${address} has no /dev/ptp0"
+        [ "${clock}" = "KVM virtual PTP" ] || fail "/dev/ptp0 on ${address} is '${clock}', not the hypervisor's clock"
+        # shellcheck disable=SC2310 # a failed read fails the step.
+        sources=$(talos_api "${address}" get timeserverstatuses.net.talos.dev -o json) || fail "${address} does not list its time sources"
+        printf '%s' "${sources}" | jq -e '.spec.timeServers[-1] == "/dev/ptp0"' > /dev/null ||
+            fail "${address} does not keep /dev/ptp0 as its last time source: ${sources}"
+        until_true 60 "${address}'s clock synced" talos_synced "${address}"
+    done
     datacenter_firewall "${datacenter_before}"
 fi
 
@@ -967,11 +1093,11 @@ if [ -n "${KUBEHENGE_E2E_MANAGEMENT_DIR:-}" ]; then
     check_providers_upgraded ${behind_names_lane}
     step "the cluster is reconciled after the management cluster's upgrade"
     until_true 300 "KubehengeReady True" cluster_condition KubehengeReady True Reconciled
-    until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
     step "the cluster's machines rolled out to the upgraded providers' templates, and stable"
     # The upgraded Cluster API computes the machine templates afresh and rotates those that differ,
     # which replaces the machines one at a time. Later steps need the nodes that stay.
     until_true 1500 "nothing rolling out, every machine up to date and Ready for ${roll_stable}s" cluster_rolled
+    until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
     echo "rolled out: ${seen}"
 fi
 
@@ -1728,8 +1854,8 @@ EOF
     if [ "${shared}" = 0 ]; then
         zone=$(printf '%s' "${volume}" | cut -d/ -f2)
         until_true 120 "${zone} recorded as holding a volume" volume_node_is "${zone}"
-        without=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
-            jq -r '.status.conditions[]? | select(.type == "VolumesWithoutWorker") | .message')
+        recorded=$(kubectl -n "${ns}" get "cluster/${name}" -o json)
+        without=$(printf '%s' "${recorded}" | jq -r '.status.conditions[]? | select(.type == "VolumesWithoutWorker") | .message')
         [ -z "${without}" ] || fail "the volume's node has no worker: ${without}"
     fi
     owned_volumes=$(owned "${pv_storage}")
@@ -1832,7 +1958,8 @@ if [ "${KUBEHENGE_E2E_VOLUME_SNAPSHOTS:-}" = 1 ]; then
         vms=$(holder_vms) || return 1
         for vm in $(printf '%s' "${vms}" | jq -r '.[] | "\(.node)/\(.vmid)"'); do
             # shellcheck disable=SC2310 # a failed read fails the caller.
-            pve_get "nodes/${vm%/*}/qemu/${vm#*/}/config" | jq -r '.data | to_entries[] | select(.key | test("^(unused|scsi)[0-9]+$")) | .value | split(",")[0]' ||
+            config=$(pve_get "nodes/${vm%/*}/qemu/${vm#*/}/config") || return 1
+            printf '%s' "${config}" | jq -r '.data | to_entries[] | select(.key | test("^(unused|scsi)[0-9]+$")) | .value | split(",")[0]' ||
                 return 1
         done
     }
@@ -2112,7 +2239,15 @@ measured "memory with the CNI alone" pod_memory "${work}/workload"
 # after it then runs on a restored cluster.
 if [ "${restores_etcd}" = true ]; then
     step "an S3 store for the backups and etcd snapshots"
-    s3_store "${class_json}"
+    if [ "${part}" = etcd ]; then
+        s3_store "${class_json}" -H 'x-amz-bucket-object-lock-enabled: true'
+        # Object lock turns versioning on. S3 takes a lock's configuration only with its Content-MD5.
+        lock='<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled><Rule><DefaultRetention><Mode>COMPLIANCE</Mode><Days>1</Days></DefaultRetention></Rule></ObjectLockConfiguration>'
+        s3 -X PUT -H "Content-MD5: $(printf '%s' "${lock}" | openssl md5 -binary | base64)" --data-binary "${lock}" \
+            "${s3_endpoint}/${bucket}?object-lock="
+    else
+        s3_store "${class_json}"
+    fi
     # Where the cluster's backups go in the bucket.
     prefix=$(target_folder "${name}" velero)
     backup_credential "${name}"
@@ -2267,6 +2402,42 @@ if [ "${restores_etcd}" = true ]; then
         }
         until_true 900 "every control plane a member of the restored etcd" etcd_rejoined
     fi
+
+    if [ "${part}" = etcd ]; then
+        step "etcd snapshots: the oldest pruned in a bucket whose object lock keeps it"
+        now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        webhook_retried kubectl -n "${ns}" annotate cluster "${name}" --overwrite \
+            "kubehenge.dev/etcd-snapshot-requested={\"by\":\"e2e\",\"at\":\"${now}\"}"
+        until_true 900 "a third etcd snapshot taken" snapshot_taken
+        cluster_json=$(kubectl -n "${ns}" get cluster "${name}" -o json)
+        third_name=$(printf '%s' "${cluster_json}" | jq -r '.metadata.annotations["kubehenge.dev/etcd-snapshot"] | fromjson | .name')
+        printf '%s' "${cluster_json}" |
+            jq -e '.status.conditions[] | select(.type == "EtcdSnapshotSucceeded") | .message | contains("Deleting the oldest failed") | not' > /dev/null ||
+            fail "pruning the locked bucket was reported as failed: ${cluster_json}"
+        keys=$(s3 "${s3_endpoint}/${bucket}?list-type=2&max-keys=1000&prefix=${etcd_prefix}/" | grep -o '<Key>[^<]*</Key>' | sed 's/<[^>]*>//g' | sort)
+        expected_keys=$(printf '%s/%s\n' "${etcd_prefix}" "${third_name}" "${etcd_prefix}" "${third_name}.json" \
+            "${etcd_prefix}" "${before_name}" "${etcd_prefix}" "${before_name}.json" | sort)
+        [ "${keys}" = "${expected_keys}" ] || fail "the store's etcd snapshots are not the newest two: ${keys}"
+        # The pruned snapshot is only hidden behind a delete marker: its version reads back and stays.
+        s3 -o "${work}/versions.xml" "${s3_endpoint}/${bucket}?prefix=${etcd_prefix}/${snapshot_name}&versions="
+        version=$(python3 -I -c 'import sys, xml.etree.ElementTree as ET
+found = {}
+for e in ET.parse(sys.argv[1]).getroot():
+    f = {c.tag.split("}")[-1]: c.text for c in e}
+    if f.get("Key") == sys.argv[2]:
+        found[e.tag.split("}")[-1]] = f.get("VersionId")
+print(found["Version"] if "DeleteMarker" in found else "")' "${work}/versions.xml" "${etcd_prefix}/${snapshot_name}")
+        [ -n "${version}" ] || fail "the pruned snapshot has no delete marker: $(cat "${work}/versions.xml")"
+        pruned="${s3_endpoint}/${bucket}/${etcd_prefix}/${snapshot_name}?versionId=${version}"
+        s3 -o "${work}/pruned.db.age" "${pruned}"
+        cmp -s "${work}/snapshot.db.age" "${work}/pruned.db.age" || fail "the pruned snapshot's version is not the one restored"
+        # shellcheck disable=SC2310 # the refusal is what is checked.
+        status=$(s3 -o /dev/null -w '%{http_code}' -X DELETE "${pruned}" || true)
+        [ "${status}" = 403 ] || fail "the store answered ${status} to deleting a locked version"
+    fi
+
+    # shellcheck disable=SC2310 # on only matches a word, nothing in it can fail.
+    if on backups; then . "$(dirname "$0")/command-backups.sh"; fi
 
     step "etcd snapshots: one taken onto the management cluster's backup volume"
     set_variable etcdSnapshots "{\"enabled\":true,\"keep\":2,\"schedule\":\"${etcd_schedule}\"}"
@@ -3158,6 +3329,29 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         on_volume=$(wl -n e2e-backup exec fresh -- ls -A /data)
         printf '%s\n' "${on_volume}" | grep -qx marker && fail "the volume's data came back with a restore without it"
         wl delete namespace e2e-backup --wait --timeout=5m
+
+        step "the target set to No SSE-C: new backups readable without a key, the older ones still restored"
+        class_targets=$(printf '%s' "${class_json}" | jq -r '.metadata.annotations["kubehenge.dev/backup-targets"]')
+        # offer_targets <JSON> <location>: the class offers the targets, and Velero's schedule backs up
+        # to the location.
+        offer_targets() {
+            jq -n --arg t "$1" '{metadata: {annotations: {"kubehenge.dev/backup-targets": $t}}}' > "${work}/targets.json"
+            kubectl -n kubehenge-system patch clusterclass "${class}" --type=merge --patch-file "${work}/targets.json"
+            kubectl -n "${ns}" annotate cluster "${name}" --overwrite "e2e/targets=$2"
+            until_true 600 "backups going to location $2" sh -c \
+                "[ \"\$(KUBECONFIG='${work}/workload' kubectl -n velero get schedule velero-scheduled -o jsonpath='{.spec.template.storageLocation}')\" = $2 ]"
+            until_true 300 "Velero reaches location $2" velero_location_available "${work}/workload" "$2"
+        }
+        plain_targets=$(printf '%s' "${class_targets}" | jq -c --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" 'map(if .name == $t then .noSSEC = true else . end)')
+        offer_targets "${plain_targets}" plain
+        back_up_now "${work}/workload" "${name}" e2e-plain
+        until_true 1200 "the backup without SSE-C completed" velero_phase "${work}/workload" backup e2e-plain Completed
+        plain_folder=$(target_folder "${name}" velero-plain)
+        s3 -o /dev/null "${s3_endpoint}/${bucket}/${plain_folder}/backups/e2e-plain/e2e-plain.tar.gz"
+        restore_e2e e2e-older '{"includedNamespaces":["e2e-backup-also"]}'
+        wl -n e2e-backup-also get configmap e2e > /dev/null
+        wl delete namespace e2e-backup-also --wait --timeout=5m
+        offer_targets "${class_targets}" default
 
         step "backups of another cluster read, where they may be"
         backups_on=$(jq -cn --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" '{enabled: true, target: $t}')
@@ -4130,6 +4324,64 @@ if [ -n "${addons}" ]; then
     fi
 fi
 
+behind_proxy=false
+case ${KUBEHENGE_E2E_EGRESS:-} in proxy*) behind_proxy=true ;; *) ;; esac
+# change_site_settings: adds a registry mirror to the running cluster, and behind a proxy an
+# exception to it, as a user does. Every node is replaced, and a pod pulls through the new mirror.
+change_site_settings() {
+    [ -n "${KUBEHENGE_E2E_REGISTRY:-}" ] || return 0
+    step "a registry mirror added to the running cluster"
+    # The CSI proxy's image, which the registry holds, asked for under a host that does not exist.
+    mirrored=$(wl -n kube-system get pods -o json |
+        jq -r '[.items[].spec.initContainers[]? | select(.name == "kubehenge-csi-proxy") | .image][0] // empty | sub("^[^/]*"; "mirror.e2e.invalid")')
+    [ -n "${mirrored}" ] || fail "no kubehenge-csi-proxy image to pull through the mirror"
+    site_machines() { kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o json; }
+    site_before=$(site_machines | jq -r '[.items[].metadata.name] | join(" ")')
+    site_count=$(printf '%s' "${site_before}" | wc -w)
+    # Paused, so that both settings roll the nodes once.
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p '{"spec":{"paused":true}}'
+    set_variable registryMirrors "$(jq -cn --arg e "http://${KUBEHENGE_E2E_REGISTRY}" \
+        '[{registry: "ghcr.io", endpoints: [$e]}, {registry: "mirror.e2e.invalid", endpoints: [$e]}]')"
+    if [ "${behind_proxy}" = true ]; then
+        set_variable egressProxy '{"noProxy":["added.e2e.invalid"]}'
+    fi
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p '{"spec":{"paused":false}}'
+    site_replaced() {
+        # shellcheck disable=SC2310 # polled with set -e off, so a failed read is only a retry.
+        machines=$(site_machines) || return 1
+        printf '%s' "${machines}" | jq -e --arg old " ${site_before} " --argjson n "${site_count}" '(.items | length) == $n and
+            all(.items[]; .metadata.name as $m | .metadata.deletionTimestamp == null and .status.phase == "Running" and
+                ($old | contains(" " + $m + " ") | not))' > /dev/null
+    }
+    until_true 2700 "every machine replaced for the new mirror" site_replaced
+    if [ "${distribution}" = talos ]; then
+        until_true 2700 "every node on Talos ${talos_to}" talos_upgraded
+    fi
+    kubectl -n "${ns}" wait --for=condition=RollingOut=False "cluster/${name}" --timeout=20m
+    kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
+    site_ready() {
+        wl get nodes -o json | jq -e --argjson n "${site_count}" '(.items | length) == $n and
+            all(.items[]; any(.status.conditions[]; .type == "Ready" and .status == "True"))' > /dev/null
+    }
+    until_true 900 "every new node ready" site_ready
+    new_namespace wl e2e-mirror
+    wl -n e2e-mirror run pulled --image="${mirrored}" --restart=Never --override-type=strategic \
+        --overrides='{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"pulled","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+    image_pulled() {
+        wl -n e2e-mirror get pod pulled -o json | jq -e '(.status.containerStatuses[0].imageID // "") != ""' > /dev/null
+    }
+    until_true 300 "a new pod's image pulled through the new mirror" image_pulled
+    wl delete namespace e2e-mirror --wait=false
+    # Talos's nodes have no guest agent shell to look with.
+    if [ "${behind_proxy}" = true ] && [ "${distribution}" != talos ]; then
+        for site_machine in $(site_machines | jq -r '.items[].metadata.name'); do
+            # shellcheck disable=SC2310 # a failed command is what the test fails on.
+            on_machines "${site_machine}" 'grep -rqs added.e2e.invalid /etc' ||
+                fail "${site_machine} lacks the new proxy exception"
+        done
+    fi
+}
+
 if [ "${replaces_machines}" = true ]; then
     step "the load balancer switched off"
     servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
@@ -4164,6 +4416,8 @@ if [ "${replaces_machines}" = true ]; then
     fi
     wl delete namespace e2e-lb --wait --timeout=5m
 
+    change_site_settings
+
     # A worker being removed still holds its VM's memory, so the count includes Machines being deleted:
     # the next step's second control plane must not boot beside it.
     workers_ready() {
@@ -4174,22 +4428,29 @@ if [ "${replaces_machines}" = true ]; then
             -p "[{\"op\":\"replace\",\"path\":\"/spec/topology/workers/machineDeployments/0/replicas\",\"value\":$1}]"
         workers_ready "$1"
     }
+    # The cluster's placement sets schedulerHints.memoryAdjustment to 0, so a guest that is stopped
+    # holds no memory back, however much it is configured with.
+    overcommit_node=$(pve_get nodes | jq -r '[.data[] | select(.status == "online") | .node][0]')
+    node_mib=$(pve_get nodes | jq -r --arg n "${overcommit_node}" '.data[] | select(.node == $n) | .maxmem / 1048576 | floor')
+    overcommit_vmid=$(pve_get cluster/nextid | jq -r .data)
+    pve_post "nodes/${overcommit_node}/qemu" --data-urlencode "vmid=${overcommit_vmid}" --data-urlencode name=e2e-overcommit \
+        --data-urlencode "memory=$((node_mib + 1024))"
+    overcommit_listed() { pve_get "nodes/${overcommit_node}/qemu/${overcommit_vmid}/status/current" > /dev/null 2>&1; }
+    until_true 120 "guest ${overcommit_vmid}" overcommit_listed
+    second_worker_placed() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name},cluster.x-k8s.io/deployment-name" -o json |
+            jq -c '[.items[] | {name: .metadata.name, node: .status.proxmoxNode, why: [.status.conditions[]? | select(.status != "True") | .message]}]') || return 1
+        printf '%s' "${seen}" | jq -e '[.[] | select(.node)] | length == 2' > /dev/null
+    }
+    placed="a second worker's VM, with a node's memory given out more than once (memoryAdjustment is 0)"
+
     if [ -n "${creator_config:-}" ]; then
         # The interface as the appliance runs it, on the interface's own account, and the CLI acting
         # through it as the test's Proxmox VE API token: every machine action of a cluster's
         # Machines tab, as kubectl-free automation would take it.
         step "the interface and kubehenge cluster, as a Proxmox VE API token"
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
-            -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${work}/interface.crt" 2> /dev/null
-        KUBECONFIG=${creator_config} "${kubehenge}" serve --listen 127.0.0.1:18443 \
-            --tls-cert "${work}/interface.crt" --tls-key "${work}/interface.key" > "${work}/interface.log" 2>&1 &
-        interface_pid=$!
-        export KUBEHENGE_LOGIN_FILE="${work}/login.json"
-        logged_in() { "${kubehenge}" login https://127.0.0.1:18443 --ca "${work}/interface.crt" > /dev/null; }
-        until_true 60 "kubehenge login to the interface, with the token" logged_in
-        kh_all() { "${kubehenge}" cluster "$@"; }
-        # -n goes last: only the commands that find one cluster by its name take it, never list.
-        kh() { kh_all "$@" -n "${ns}"; }
+        [ -n "${interface_pid}" ] || serve_interface
         listed() { kh_all list -o json | jq -e --arg ns "${ns}" --arg n "${name}" 'any(.[]; .namespace == $ns and .name == $n)' > /dev/null; }
         until_true 120 "the interface listing ${ns}/${name} to the token" listed
         kh kubeconfig "${name}" > "${work}/cli.kubeconfig"
@@ -4198,6 +4459,8 @@ if [ "${replaces_machines}" = true ]; then
         step "scale workers to 2 with kubehenge cluster scale"
         restart_baseline
         kh scale "${name}" --workers md-0=2 > /dev/null
+        until_true 600 "${placed}" second_worker_placed
+        remove_overcommit
         workers_ready 2
         machine=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
         worker_node=$(kubectl -n "${ns}" get machine "${machine}" -o jsonpath='{.status.nodeRef.name}')
@@ -4254,8 +4517,12 @@ if [ "${replaces_machines}" = true ]; then
             curl -sS --fail-with-body --cacert "${work}/interface.crt" -H "Authorization: PVEAPIToken=${token}" "https://127.0.0.1:18443$1"
         }
         KUBEHENGE_E2E_APPLIANCE_PAGES=false interface_checks
-        kill "${interface_pid}" 2> /dev/null || true
-        interface_pid=
+        . "$(dirname "$0")/command-cluster.sh"
+        # The command goes on to upgrade and delete the cluster.
+        if [ "${by_command}" = false ]; then
+            kill "${interface_pid}" 2> /dev/null || true
+            interface_pid=
+        fi
     else
         step "scale workers to 2"
         # The second worker's boot and image pulls take the host's CPUs from the first. Its probes time
@@ -4273,7 +4540,11 @@ if [ "${replaces_machines}" = true ]; then
         done
         vm_cpuunits set
         restart_baseline
-        workers 2
+        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+            -p '[{"op":"replace","path":"/spec/topology/workers/machineDeployments/0/replicas","value":2}]'
+        until_true 600 "${placed}" second_worker_placed
+        remove_overcommit
+        workers_ready 2
         step "scale workers back to 1"
         workers 1
     fi
@@ -4298,12 +4569,122 @@ if [ "${replaces_machines}" = true ]; then
         talos_last=$(talos_annotation talos-upgraded)
     fi
     old_servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
-    # The cluster has one control plane, so kubectl hears from the admission webhook what the
-    # interface's plan says before the same change.
-    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}" 2> "${work}/upgrade-warnings"
+    # The old nodes' pods may not be evicted, so only the drain timeout lets the upgrade remove them.
+    old_worker=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
+    drain_path=/spec/topology/workers/machineDeployments/0/deletion
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+        -p "[{\"op\":\"add\",\"path\":\"${drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
+    drain_bounded() {
+        seen=$(kubectl -n "${ns}" get machine "$1" -o jsonpath='{.spec.deletion.nodeDrainTimeoutSeconds}') || return 1
+        [ "${seen}" = 60 ]
+    }
+    until_true 120 "${old_worker} given a drain timeout of 60 s" drain_bounded "${old_worker}"
+    # The only control plane's drain is held the same way.
+    server_drain_path=/spec/topology/controlPlane/deletion
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+        -p "[{\"op\":\"add\",\"path\":\"${server_drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
+    until_true 120 "${old_servers} given a drain timeout of 60 s" drain_bounded "${old_servers}"
+    new_namespace wl e2e-drain
+    agnhost_deployment e2e-drain held pause
+    # One pod on each node, the control plane too, and neither may be evicted.
+    wl -n e2e-drain patch deployment held -p '{"spec":{"replicas":2,"strategy":{"rollingUpdate":{"maxSurge":0,"maxUnavailable":1}},"template":{"spec":{
+        "tolerations":[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists"}],
+        "affinity":{"podAntiAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"labelSelector":{"matchLabels":{"app":"held"}},"topologyKey":"kubernetes.io/hostname"}]}}}}}}'
+    wl -n e2e-drain rollout status deployment/held --timeout=5m
+    wl -n e2e-drain create poddisruptionbudget held --selector=app=held --min-available=2
+    if [ "${by_command}" = true ]; then
+        # A webhook that fails closed with no backend, for the upgrade's checks to find. Its rules
+        # name an API nothing serves, so no request reaches it.
+        wl -n e2e-drain apply -f - << EOF
+apiVersion: v1
+kind: Service
+metadata: {name: e2e-risky}
+spec:
+  selector: {app: e2e-risky}
+  ports: [{port: 443}]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata: {name: e2e-risky}
+webhooks:
+  - name: risky.e2e.kubehenge.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    clientConfig: {service: {namespace: e2e-drain, name: e2e-risky}}
+    rules: [{apiGroups: [e2e.kubehenge.dev], apiVersions: [v1], operations: [CREATE], resources: [things]}]
+EOF
+        # shellcheck disable=SC2310 # the refusal is what is checked.
+        if refusal=$(kh upgrade "${name}" --version "${upgrade}" 2>&1 < /dev/null); then
+            fail "the upgrade went past its checks without --yes: ${refusal}"
+        fi
+        case ${refusal} in
+            *"may stall: e2e-drain/e2e-risky"*"add --yes"*) ;;
+            *) fail "the upgrade was refused for another reason: ${refusal}" ;;
+        esac
+        asked=$(kubectl -n "${ns}" get "cluster/${name}" -o jsonpath='{.spec.topology.version}')
+        [ "${asked}" = "${version}" ] || fail "the refused upgrade left the cluster asking for ${asked}"
+        kh accept-upgrade "${name}" --version "${upgrade}"
+        accepted=$(annotation "cluster/${name}" kubehenge.dev/acknowledged-upgrade-findings)
+        case ${accepted} in
+            *e2e-risky*) ;;
+            *) fail "the cluster does not say the webhook was accepted: ${accepted}" ;;
+        esac
+        webhook_retried kh upgrade "${name}" --version "${upgrade}" --yes --no-wait 2> "${work}/upgrade-warnings"
+        wl -n e2e-drain delete validatingwebhookconfiguration/e2e-risky service/e2e-risky
+    else
+        # The cluster has one control plane, so kubectl hears from the admission webhook what the
+        # interface's plan says before the same change. kubeadm's version is only tried on, as the
+        # controller sets it below.
+        try_on=none
+        [ "${distribution}" != kubeadm ] || try_on=server
+        upgrade_patch="{\"spec\":{\"topology\":{\"version\":\"${upgrade}\"}}}"
+        # RKE2's upgrade switches CIS hardening off too, so that one roll shows both.
+        if [ "${hardening_off}" = true ]; then
+            wl -n default create secret generic e2e-hardened --from-literal=key=kept
+            upgrade_patch=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -c --arg v "${upgrade}" \
+                '{spec: {topology: {version: $v, variables: (.spec.topology.variables | map(if .name == "cis" then .value = false else . end))}}}')
+        fi
+        webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --dry-run="${try_on}" --type=merge -p "${upgrade_patch}" 2> "${work}/upgrade-warnings"
+    fi
     cat "${work}/upgrade-warnings" >&2
+    [ "${hardening_off}" = false ] || grep -q "CIS hardening off" "${work}/upgrade-warnings" ||
+        fail "no warning that CIS hardening is switched off"
     grep -q "Replaces the only control plane" "${work}/upgrade-warnings" ||
-        fail "kubectl was not warned that the upgrade replaces the cluster's only control plane"
+        fail "no warning that the upgrade replaces the cluster's only control plane"
+    # Kubehenge's kubeadm releases are the templates built, so the channel's target is ${upgrade}.
+    if [ "${distribution}" = kubeadm ] && [ "${by_command}" != true ]; then
+        # set_window <hours from now>: minor upgrades in a window of two hours, in a zone twelve
+        # hours ahead of UTC, so that a zone read wrongly opens and closes it the wrong way round.
+        set_window() {
+            hour=$(date -u +%H)
+            start=$(printf '%02d:00' $(((${hour#0} + $1) % 24)))
+            vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
+                jq -c --arg s "${start}" '[.spec.topology.variables[] | select(.name != "upgrades")] +
+                    [{name: "upgrades", value: {mode: "minor", nodeImages: false, window: {start: $s, durationMinutes: 120, timeZone: "Etc/GMT-12"}}}]')
+            webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
+        }
+        step "no automatic upgrade outside the maintenance window"
+        set_window 0
+        until_true 600 "the cluster reconciled with its window" sh -c "kubectl -n ${ns} get cluster/${name} -o json | jq -e '.status.observedGeneration == .metadata.generation' >/dev/null"
+        until_true 600 "MachinesStalled False, settled" cluster_condition MachinesStalled False Settled
+        # The controller looks at a cluster as soon as its upgrades change or it settles.
+        sleep 60
+        kubectl -n "${ns}" get "cluster/${name}" -o json | jq -e --arg v "${version}" \
+            '.spec.topology.version == $v and (.metadata.annotations | has("kubehenge.dev/auto-upgraded") | not)' > /dev/null ||
+            fail "the cluster was upgraded outside its maintenance window"
+        step "the controller upgrades to ${upgrade} by itself once the window opens"
+        set_window 12
+        upgraded_by_itself() {
+            seen=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -r '"\(.spec.topology.version), \(.metadata.annotations["kubehenge.dev/auto-upgraded"] // "no automatic upgrade") \([.status.conditions[]? | select(.type == "AutoUpgradeSkipped") | .message] | join(" "))"') || return 1
+            case ${seen} in
+                "${upgrade}, ${version} to ${upgrade} at "*) ;;
+                *) return 1 ;;
+            esac
+        }
+        until_true 600 "an automatic upgrade to ${upgrade}, recorded on the cluster" upgraded_by_itself
+        echo "${seen}"
+    fi
     roll_stalled() {
         kubectl -n "${ns}" get "cluster/${name}" -o json |
             jq -e --arg r "$1" '.status.conditions // [] | any(.type == "ControlPlaneRollStalled" and .status == "True" and .reason == $r)' > /dev/null
@@ -4339,7 +4720,7 @@ if [ "${replaces_machines}" = true ]; then
             cloud_init_ended() {
                 # shellcheck disable=SC2310 # polled until cloud-init has ended; a failed attempt is tried again.
                 state=$(guest "${joining_node}" "${joining_vmid}" 'cloud-init status 2>&1 || true' 2> /dev/null | sed -n 's/^status: //p') || return 1
-                [ -n "${state}" ] && [ "${state}" != running ]
+                [ -n "${state}" ] && [ "${state}" != running ] && [ "${state}" != 'not started' ]
             }
             until_true 900 "a new control-plane machine" found_joining
             until_true 900 "${joining}'s address" found_address
@@ -4361,10 +4742,47 @@ if [ "${replaces_machines}" = true ]; then
         # A failed kubeadm join is not retried, so kubeadm's upgrade runs without the refused join.
         *) ;;
     esac
+    drain_held() {
+        seen=$(kubectl -n "${ns}" get machine "$1" -o json |
+            jq -r '.status.conditions[]? | select(.type == "Deleting") | .message') || return 1
+        printf '%s' "${seen}" | grep -q 'e2e-drain/held-.*disruption budget'
+    }
+    until_true 2400 "the drain of control plane ${old_servers} held by the pod disruption budget" drain_held "${old_servers}"
+    # On Talos the worker's drain runs beside the control plane's, so both are watched at once.
+    worker_held=
+    servers_removed() {
+        # shellcheck disable=SC2310 # polled; a drain not held yet is a no.
+        if [ -z "${worker_held}" ] && drain_held "${old_worker}"; then
+            worker_held=true
+        fi
+        absent kubectl -n "${ns}" get machine "${old_servers}"
+    }
+    until_true 600 "control plane ${old_servers} removed once its drain timeout passed" servers_removed
+    [ -n "${worker_held}" ] ||
+        until_true 2400 "the drain of ${old_worker} held by the pod disruption budget" drain_held "${old_worker}"
+    until_true 600 "${old_worker} removed once its drain timeout passed" absent kubectl -n "${ns}" get machine "${old_worker}"
     kubelet=${upgrade%%+*}
     until_true 3600 "every node on ${kubelet}" sh -c "KUBECONFIG=${work}/workload kubectl get nodes -o json | jq -e --arg v '${kubelet}' '(.items | length == 2) and (.items | all(.status.nodeInfo.kubeletVersion | startswith(\$v))) and (.items | all(any(.status.conditions[]; .type == \"Ready\" and .status == \"True\")))' >/dev/null"
-    kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
+    if [ "${by_command}" = true ]; then
+        kh wait "${name}" --for upgraded --timeout 20m
+    else
+        kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
+    fi
     wl get nodes -o wide
+    wl delete namespace e2e-drain --wait --timeout=15m
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
+        -p "[{\"op\":\"remove\",\"path\":\"${drain_path}\"},{\"op\":\"remove\",\"path\":\"${server_drain_path}\"}]"
+    # The VMs the upgrade made are in the cluster's pool, as the first ones were.
+    pool_holds_machines() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        machine_vms=$(kubectl -n "${ns}" get proxmoxmachines -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
+            jq -c --argjson o "${owner}" '[.items[].spec.virtualMachineID, $o] | sort') || return 1
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        pool_vms=$(pve_get "pools?poolid=${pool_uri}" | jq -c '[.data[0].members[] | select(.type == "qemu") | .vmid] | sort') || return 1
+        seen="pool ${pool_vms}, machines and volume owner ${machine_vms}"
+        [ "${pool_vms}" = "${machine_vms}" ]
+    }
+    until_true 300 "pool ${pool} holding the VMs the upgrade made, and no other but the volume owner" pool_holds_machines
     case ${class} in
         kubehenge-rke2 | kubehenge-k3s)
             roll_resumed() {
@@ -4385,6 +4803,34 @@ if [ "${replaces_machines}" = true ]; then
         talos_now=$(talos_annotation talos-upgraded)
         [ "${talos_now}" = "${talos_last}" ] || fail "a machine the upgrade made was upgraded in place: ${talos_now}"
     fi
+    if [ "${hardening_off}" = true ]; then
+        step "CIS hardening off: what RKE2's profile wrote is gone, and Secrets still read"
+        profile_gone() {
+            # shellcheck disable=SC2310 # polled; a failed read is a no.
+            policies=$(wl get networkpolicies -A -o json) && namespaces=$(wl get namespaces -o json) || return 1
+            seen=$(printf '%s%s' "${policies}" "${namespaces}" |
+                jq -r '.items[] | select(.metadata.name == "rke2-flannel-host-networking" or (.metadata.annotations // {} | keys | any(startswith("np.rke2.io")))) | "\(.kind) \(.metadata.name)"') || return 1
+            [ -z "${seen}" ]
+        }
+        # The controller looks again every ten minutes once the last hardened server has gone.
+        until_true 900 "no network policy or namespace of RKE2's CIS profile left" profile_gone
+        new_namespace wl e2e-dns
+        agnhost_pod e2e-dns client pause
+        wl -n e2e-dns wait --for=condition=Ready pod/client --timeout=5m
+        cluster_dns_answers() {
+            # shellcheck disable=SC2310 # polled; a failed query is a no.
+            seen=$(wl -n e2e-dns exec client -- dig +short kubernetes.default.svc.cluster.local 2>&1) &&
+                printf '%s' "${seen}" | grep -q '^[0-9]'
+        }
+        until_true 120 "a pod of its own namespace resolving a name through cluster DNS" cluster_dns_answers
+        wl delete namespace e2e-dns --wait=false
+        for account_ns in kube-system kube-public default kube-node-lease; do
+            mounts=$(wl -n "${account_ns}" get serviceaccount default -o jsonpath='{.automountServiceAccountToken}')
+            [ "${mounts}" != false ] || fail "the default ServiceAccount of ${account_ns} still mounts no token"
+        done
+        kept=$(wl -n default get secret e2e-hardened -o jsonpath='{.data.key}' | base64 -d)
+        [ "${kept}" = kept ] || fail "a Secret stored under CIS hardening reads '${kept}'"
+    fi
     # The new control-plane nodes have to carry the authentication configuration too.
     check_sign_in
     # The distribution's own Gateway API chart takes over what its Traefik CRD chart shipped before
@@ -4403,6 +4849,17 @@ fi
 # Talos is its own OS, with no shell for the guest agent to run the check in; its nodes' release is
 # checked through the Talos API above.
 if [ "${distribution}" != talos ]; then
+    step "every node's chrony uses the hypervisor's clock as a source"
+    # A configured server of a lower stratum is preferred, so the host's clock need only be usable
+    # ('?' or 'x' in the second column is not), beside whichever source chrony selected.
+    # shellcheck disable=SC2016 # the node's shell expands it.
+    clock_check='sources=$(chronyc -n sources) && printf "%s\n" "${sources}" | grep -Eq "^#[*+-] KVM " &&
+        printf "%s\n" "${sources}" | grep -q "^.[*] " || { printf "%s\n" "${sources}"; exit 1; }'
+    chrony_uses_host_clock() { seen=$(on_machines "$1" "${clock_check}"); }
+    for m in $(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o jsonpath='{.items[*].metadata.name}'); do
+        until_true 120 "chrony on ${m} synced, with the hypervisor's clock usable" chrony_uses_host_clock "${m}"
+    done
+
     step "every node runs ${node_os} with SELinux enforcing, and nothing it ran was denied"
     # After the restore and the add-ons or the upgrade, so that a denial any of them met shows here.
     case ${node_os} in
@@ -4483,6 +4940,19 @@ if [ "${replaces_machines}" = true ]; then
     webhook_retried kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/skip-remediation- > /dev/null
     until_true 600 "worker ${worker} ready again" sh -c "kubectl -n ${ns} get machine ${worker} -o json | jq -e '.status.conditions // [] | any(.type == \"Ready\" and .status == \"True\")' >/dev/null"
 
+    step "a worker VM renamed in Proxmox VE gets its name back"
+    vm_name() { pve_get "nodes/${node}/qemu/${vmid}/config" | jq -r '.data.name'; }
+    own_name=$(vm_name)
+    pve -X PUT -d name=e2e-renamed "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/config" > /dev/null
+    renamed_back() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(vm_name) || return 1
+        [ "${seen}" = "${own_name}" ] && kubectl -n "${ns}" get events -o json | jq -e --arg n "${name}" --arg v "VM ${vmid} " \
+            'any(.items[]; .reason == "VMRenamedBack" and .involvedObject.name == $n and (.message | startswith($v)))' > /dev/null
+    }
+    until_true 90 "VM ${vmid} named ${own_name} again, with a VMRenamedBack event" renamed_back
+    kubectl -n "${ns}" get machine "${worker}" > /dev/null || fail "the rename replaced ${worker}"
+
     case ${class} in
         kubehenge-rke2 | kubehenge-k3s)
             step "a worker whose certificates run out within 60 days is replaced"
@@ -4547,15 +5017,48 @@ EOF
     infra=$(kubectl -n "${ns}" get machine "${machine}" -o jsonpath='{.spec.infrastructureRef.name}')
     vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
     node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
+    persistent_volume
+    # Proxmox VE refuses to remove a drive from a protected VM, so the flag goes on after the volume.
+    vm_protection 1
+    if [ -n "${KUBEHENGE_E2E_NTP_BLOCK:-}" ]; then
+        : "${KUBEHENGE_E2E_NTP_UNBLOCK:?}"
+        sh -c "${KUBEHENGE_E2E_NTP_BLOCK}"
+        ntp_blocked=1
+    fi
     printf 'stopping VM %s (%s) on %s\n' "${vmid}" "${machine}" "${node}"
-    pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+    pve --retry 3 --retry-delay 2 -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     vm_stopped_held() {
         kubectl -n "${ns}" get "cluster/${name}" -o json |
             jq -e '.status.conditions // [] | any(.type == "RemediationHeld" and .status == "True" and .reason == "VMStopped")' > /dev/null
     }
     until_true 300 "the Cluster holds the stopped VM's replacement" vm_stopped_held
-    until_true 1200 "machine ${machine} replaced once the hold ends" absent kubectl -n "${ns}" get machine "${machine}"
+    # The protected VM is not destroyed: its machine says why, and goes once the flag is cleared.
+    says_protected() {
+        # shellcheck disable=SC2310 # polled; a failed read is a no.
+        seen=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o json |
+            jq -c '[.status.conditions[]? | select(.type == "VirtualMachineProvisioned") | {reason, message}]') || return 1
+        printf '%s' "${seen}" | jq -e --arg c "qm set ${vmid} --protection 0" 'any(.[]; .reason == "DeletionFailed" and (.message | contains("protection flag") and contains($c)))' > /dev/null
+    }
+    until_true 1200 "ProxmoxMachine ${infra} saying VM ${vmid} is not deleted for its protection flag" says_protected
+    # shellcheck disable=SC2310 # its failure is the message.
+    pve_get "nodes/${node}/qemu/${vmid}/status/current" > /dev/null || fail "protected VM ${vmid} was destroyed"
+    vm_protection 0
+    until_true 600 "machine ${machine} removed once the protection flag is cleared" absent kubectl -n "${ns}" get machine "${machine}"
     workers 1
+
+    if [ -n "${ntp_blocked:-}" ]; then
+        step "the replacement joined with no time server answering, its clock set from the hypervisor's"
+        replacement=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
+        # A time server's line starts with ^, and its Reach, the fifth column, stays 0 while none answers.
+        # shellcheck disable=SC2016 # the node's shell expands it.
+        unanswered_check='sources=$(chronyc -n sources) && printf "%s\n" "${sources}" |
+            awk "/^\^/ { servers++; if (\$5 != 0) answered++ } /^#[*] KVM / { host = 1 } END { exit !(servers && !answered && host) }" ||
+            { printf "%s\n" "${sources}"; exit 1; }'
+        clock_from_host() { seen=$(on_machines "${replacement}" "${unanswered_check}"); }
+        until_true 60 "${replacement} on the hypervisor's clock, with every time server unanswered" clock_from_host
+        sh -c "${KUBEHENGE_E2E_NTP_UNBLOCK}"
+        ntp_blocked=
+    fi
 
     step "a worker the management cluster forgot keeps its address"
     # The state a restore leaves: the VM runs, and no object of the management cluster names it.
@@ -4604,11 +5107,16 @@ EOF
     }
     until_true 600 "the replacement worker has an address" replacement_address
     [ "${new_address}" != "${forgotten}" ] || fail "the replacement worker has the forgotten VM's address, ${forgotten}"
-    pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+    pve --retry 3 --retry-delay 2 -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
     until_true 120 "VM ${vmid} stopped" sh -c "curl -sS --fail ${curl_ca} -H 'Authorization: PVEAPIToken=${KUBEHENGE_PROXMOX_TOKEN}' '${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/current' | jq -e '.data.status == \"stopped\"' > /dev/null"
-    pve -X DELETE "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1" > /dev/null
+    pve_delete "nodes/${node}/qemu/${vmid}?purge=1&destroy-unreferenced-disks=1"
     wl delete node "${worker}" --ignore-not-found > /dev/null
-    until_true 120 "the hold on ${forgotten} gone" sh -c "! kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name | grep -q ."
+    until_true 120 "the hold on ${forgotten} gone" sh -c "held=\$(kubectl -n ${ns} get ipaddresses.ipam.cluster.x-k8s.io -l kubehenge.dev/held-for-vm=${vmid} -o name) && [ -z \"\$held\" ]"
+fi
+
+# The one workload lane behind a proxy runs an add-on part, which replaces no machine otherwise.
+if [ "${replaces_machines}" = false ] && [ "${behind_proxy}" = true ]; then
+    change_site_settings
 fi
 
 step "the logs and events of both clusters hold nothing a healthy run does not"
@@ -4616,6 +5124,7 @@ scan_get_management() { kubectl get --raw "$1"; }
 scan_get_workload() { wl get --raw "$1"; }
 scan_cluster management scan_get_management
 scan_cluster workload scan_get_workload
+scan_text interface "${work}/interface.log"
 scan_report "$(basename "$0" .sh)"
 
 step "delete, held up by a worker, reported stalled and abandoned"
@@ -4635,8 +5144,13 @@ case "${refusal}" in
     *kubehenge.dev/allow-deletion*) ;;
     *) fail "the unannotated delete failed for another reason: ${refusal}" ;;
 esac
-webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
-creator -n "${ns}" delete "cluster/${name}" --wait=false
+if [ "${by_command}" = true ]; then
+    # The interface lifts the deletion guard itself.
+    webhook_retried kh delete "${name}" --yes --no-wait
+else
+    webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
+    creator -n "${ns}" delete "cluster/${name}" --wait=false
+fi
 # deletion_holds: the deletion's status names the held Machine and the test's finalizer.
 deletion_holds() {
     kubectl -n "${ns}" get "cluster/${name}" -o json | jq -e --arg m "${worker}" --arg h "${hold}" \
@@ -4654,7 +5168,13 @@ if webhook_retried kubectl -n "${ns}" annotate "cluster/${name}" "kubehenge.dev/
     fail "the abandonment was taken with another cluster's name"
 fi
 webhook_retried kubectl -n "${ns}" annotate "cluster/${name}" "kubehenge.dev/abandon-deletion=${name}" > /dev/null
-kubectl -n "${ns}" wait --for=delete "cluster/${name}" --timeout=15m
+if [ "${by_command}" = true ]; then
+    kh wait "${name}" --for deleted --timeout 15m
+    # shellcheck disable=SC2310 # absent's answer is what is checked.
+    absent kubectl -n "${ns}" get cluster "${name}" || fail "kubehenge cluster wait said ${name} is gone, and it is there"
+else
+    kubectl -n "${ns}" wait --for=delete "cluster/${name}" --timeout=15m
+fi
 # Every VM could still be deleted within the grace, so nothing is left behind; the checks below
 # hold the abandoned deletion to that.
 abandoned=$(kubectl -n "${ns}" get events -o json)
@@ -4714,7 +5234,8 @@ if [ -n "${KUBEHENGE_E2E_NAMESPACE:-}" ]; then
 fi
 
 # Another test may be using the class on the same management cluster.
-if kubectl get clusters --all-namespaces -o json | jq -e --arg c "${class}" '[.items[] | select(.spec.topology.classRef.name == $c)] | length == 0' > /dev/null; then
+clusters=$(kubectl get clusters --all-namespaces -o json)
+if printf '%s' "${clusters}" | jq -e --arg c "${class}" '[.items[] | select(.spec.topology.classRef.name == $c)] | length == 0' > /dev/null; then
     step "${class}'s providers stop with its last cluster"
     until_true 300 "${class}'s providers idle" providers_idle "${class}"
 fi

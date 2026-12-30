@@ -19,7 +19,7 @@ func (o *applianceOptions) targetKeyCommand() *cobra.Command {
 		Use:   "target-key",
 		Short: "Set or delete the key of a backup target",
 		Long: `Set or delete the key of a backup target. Etcd snapshots and the management cluster's etcd backups
-take it where they have none of their own, and so do clusters that record backups.sharedCredential.`,
+use it when they have no key of their own. Clusters with backups.sharedCredential use it too.`,
 	}
 	var files []string
 	set := &cobra.Command{

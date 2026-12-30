@@ -493,6 +493,17 @@ func TestEachSignOfAnUnsettledClusterHoldsAnUpgradeBack(t *testing.T) {
 	}
 }
 
+func TestSettledHoldsWhileControlPlaneMachinesAreNotUpToDate(t *testing.T) {
+	t.Parallel()
+	for status, want := range map[metav1.ConditionStatus]bool{metav1.ConditionFalse: false, metav1.ConditionTrue: true, metav1.ConditionUnknown: true} {
+		c := settledCluster("c", "v1.36.2+k3s1", nil)
+		c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{Type: clusterv1.ClusterControlPlaneMachinesUpToDateCondition, Status: status})
+		if got := settled(c); got != want {
+			t.Errorf("%s: settled = %v, want %v", status, got, want)
+		}
+	}
+}
+
 // A paused cluster starts no automatic upgrade and says in its status that it is Paused.
 func TestPausedClusterStartsNoUpgradeAndSaysSo(t *testing.T) {
 	t.Parallel()

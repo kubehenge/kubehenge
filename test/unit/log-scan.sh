@@ -65,6 +65,9 @@ kubehenge_pods=$(printf '%s' "${pods}" | sed 's/"namespace":"ns"/"namespace":"ku
 outside_pods=${pods}
 pods=${kubehenge_pods}
 run "Kubehenge's own error" fail
+log='2026-01-01T00:00:00Z {"time":"2026-01-01T00:00:00Z","level":"ERROR","msg":"lost"}'
+run "the slog error of a Kubehenge pod" fail
+log='2026-01-01T00:00:00Z E0101 00:00:00.000000 1 main.go:1] "GRPC error" err="zone must be provided"'
 pods=$(printf '%s' "${outside_pods}" | jq '.items[0].status.containerStatuses[0].name = "kubehenge-csi-proxy"')
 run "the error of Kubehenge's container in an outside pod" fail
 pods=${outside_pods}
@@ -121,7 +124,7 @@ pods=$(printf '%s' "${pods}" | jq '.items[0].status.reason = "Error" | .items[0]
 run "a pod failed for another reason" fail
 run "its reason in the allow-list" pass 'lane.sh | m:* | notready: pod .* is Failed and not Ready: Error | on purpose'
 pods='{"items":[{"metadata":{"namespace":"kubehenge-system","name":"kubehenge-controller-abcde-fghij","ownerReferences":[{"kind":"ReplicaSet","name":"kubehenge-controller-abcde"}]},
-  "status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"controller","restartCount":0}]}}]}'
+  "status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}],"containerStatuses":[{"name":"controller","restartCount":0,"state":{"running":{}}}]}}]}'
 prefix=management
 log=ok
 run "the management cluster's controller with a log" pass
@@ -129,6 +132,10 @@ log=
 run "the management cluster's controller with an empty log" fail
 prefix=m
 run "another cluster's empty log" pass
+prefix=management
+pods=$(printf '%s' "${pods}" | jq '.items[0].status.phase = "Succeeded" | .items[0].status.containerStatuses[0].state = {"terminated":{"exitCode":0}}')
+run "an ended controller's empty log" pass
+prefix=m
 # The mode: warn lists the findings and passes, and an unset switch fails.
 log='2026-01-01T00:00:00Z panic: boom'
 work=$(mktemp -d -p "${base}")
@@ -151,6 +158,50 @@ grep -q 'panic: boom' "${work}/summary" || fail "warn mode left the finding out 
     # shellcheck disable=SC2310
     scan_report lane.sh
 ) > /dev/null 2>&1 && fail "an unset switch passed a finding"
+# The slog lines of Kubehenge's own programs, in the interface's log and the appliance's journal.
+# text &lt;what&gt; &lt;expected: pass|fail&gt; &lt;lane&gt; &lt;interface|appliance&gt; &lt;line&gt;, against the real allow-list.
+text() {
+    work=$(mktemp -d -p "${base}")
+    printf '%s\n' "$5" > "${work}/log"
+    result=$( (
+        KUBEHENGE_E2E_LOG_ALLOW=${here}/../e2e/log-allow.txt KUBEHENGE_E2E_LOG_SCAN=fail
+        export KUBEHENGE_E2E_LOG_ALLOW KUBEHENGE_E2E_LOG_SCAN
+        # shellcheck disable=SC2329 # scan_journal calls it, and the file stands in for the container's journal.
+        pct() { cat "${work}/log"; }
+        # shellcheck disable=SC2310 # the subshell's status is the result.
+        if [ "$4" = appliance ]; then scan_journal 900; else scan_text "$4" "${work}/log"; fi
+        # shellcheck disable=SC2310
+        scan_report "$3"
+    ) 2>&1) && got=pass || got=fail
+    if [ "${got}" = "$2" ]; then
+        passes=$((passes + 1))
+    else
+        printf 'FAIL: %s should %s, said: %s\n' "$1" "$2" "${result}"
+        failures=$((failures + 1))
+    fi
+}
+slog='{"time":"2026-01-01T00:00:00.1Z","level":"ERROR","msg":"apply failed","error":"boom","requestId":"a1"}'
+journal="2026-01-01T00:00:00+00:00 host kubehenge[12]: ${slog}"
+text "an error in the interface's log" fail lane interface "${slog}"
+text "an error in the appliance's journal" fail appliance appliance "${journal}"
+text "an information line in the journal" pass appliance appliance "$(printf '%s' "${journal}" | sed 's/ERROR/INFO/')"
+unreachable=$(printf '%s' "${journal}" | sed 's/apply failed/headlamp'"'"'s actions/; s/boom/dial tcp 192.0.2.1:6443: connect: connection refused/')
+text "the API away while the lane takes it away" pass appliance appliance "${unreachable}"
+text "the API away in a lane that does not" fail management-cluster-upgrade appliance "${unreachable}"
+# One finding for lines that differ in time, process and request alone, first seen at the earliest.
+work=$(mktemp -d -p "${base}")
+printf '%s\n' "${slog}" > "${work}/log"
+printf '%s\n' "${slog}" | sed 's/00\.1Z/02.5Z/; s/"a1"/"b2"/' >> "${work}/log"
+printf '# none\n' > "${work}/allow"
+(
+    KUBEHENGE_E2E_LOG_ALLOW=${work}/allow KUBEHENGE_E2E_LOG_SCAN=warn
+    export KUBEHENGE_E2E_LOG_ALLOW KUBEHENGE_E2E_LOG_SCAN
+    # shellcheck disable=SC2310
+    scan_text interface "${work}/log"
+    # shellcheck disable=SC2310
+    scan_report lane
+) > "${work}/out" 2>&1 || fail "scanning the interface's log failed"
+grep -q '^FINDING: interface | log | .*| x2 | first 2026-01-01T00:00:00.1Z$' "${work}/out" || fail "the same error twice is not one finding: $(cat "${work}/out")"
 mkdir -p "${base}/in/e2e-log-scan-a" "${base}/in/e2e-log-scan-b"
 printf 'm:ns/app/c\tlog\tLost connection\t1\t\n' | tee "${base}/in/e2e-log-scan-a/log-scan.reported" "${base}/in/e2e-log-scan-a/log-scan-lane.reported" > "${base}/in/e2e-log-scan-b/log-scan.reported"
 reported=$("${here}/../e2e/ci/reported.sh" "${base}/in" | cut -f1 | tr '\n' ' ')

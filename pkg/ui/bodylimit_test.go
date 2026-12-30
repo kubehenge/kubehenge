@@ -18,6 +18,7 @@ func TestLargeSettingsAndSpecsAreRead(t *testing.T) {
 	}{
 		{dev, "POST", "/api/clusters"},
 		{dev, "POST", "/api/cluster-specs"},
+		{dev, "POST", "/api/clusters/default/one/secrets"},
 		{dev, "PATCH", "/api/clusters/default/one"},
 		{dev, "POST", "/api/clusters/default/one/plan"},
 		{admin, "POST", "/api/setup"},

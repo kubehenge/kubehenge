@@ -473,9 +473,9 @@ export interface Problem {
 // plain drops the backticks that mark a command in the server's text, for a line that cannot show code.
 const plain = (text: string | undefined): string => (text ?? "").replaceAll("`", "");
 
-// firstSentence is a cause up to its first full stop, so a line never ends mid-sentence. The rest
+// firstSentence is a cause up to its first full stop or line break, so a line never ends mid-sentence. The rest
 // stays in the steps.
-const firstSentence = (text: string): string => /^.*?[.!?](?=\s+[A-Z0-9]|$)/su.exec(text)?.[0] ?? text;
+const firstSentence = (text: string): string => /^.*?(?:[.!?](?=\s+[A-Z0-9]|$)|(?=\n))/su.exec(text)?.[0] ?? text;
 
 /** revealed is a ref for a form that opens low on a page: it scrolls so that the form shows whole. */
 export const revealed = (el: HTMLElement | null): void => {
@@ -550,15 +550,27 @@ export function PassphraseDialog({
 }
 
 /** Copy puts text on the clipboard. */
-export function Copy({ text, label }: { text: string; label: string }): JSX.Element {
+export function Copy({
+  text,
+  label,
+  className,
+  onCopied,
+}: {
+  text: string;
+  label: string;
+  className?: string;
+  onCopied?: () => void;
+}): JSX.Element {
   const [copied, setCopied] = useState(false);
   const copy = async (): Promise<void> => {
     await navigator.clipboard.writeText(text);
     setCopied(true);
+    onCopied?.();
   };
   return (
     <button
       type="button"
+      className={className}
       onClick={() => {
         void copy();
       }}

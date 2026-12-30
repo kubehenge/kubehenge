@@ -22,7 +22,7 @@ const test = flow.extend({
   },
 });
 
-test.use({ colorScheme: "light" });
+test.use({ colorScheme: "light", demoOf: "layout" });
 
 // A release as long as a real one, which the demo's own short names never are.
 const installed = "0.5.10";
@@ -34,7 +34,7 @@ const upgrades = {
   available: [older, newest],
   checked: "2026-10-13T08:55:00Z",
   steps,
-  settings: { policy: "minor", hour: 3, timeZone: "Europe/Zurich" },
+  settings: { policy: "patch", hour: 3, timeZone: "Europe/Zurich" },
   management: { possible: true, on: true, by: "root@pam", since: "2026-10-01T08:00:00Z", user: "kubehenge@pve" },
 };
 const longError =
@@ -211,6 +211,15 @@ for (const [label, path] of [
       await inspect(page, [at(page, `administration ${label}`, path)], width),
       "what overlaps or is cut off",
     ).toEqual([]);
+  });
+}
+
+for (const [label, path] of [
+  ["assistants", "/assistants"],
+  ["approvals", "/approvals"],
+] as const) {
+  layout(`layout of ${label}`, async (page, width) => {
+    expect(await inspect(page, [at(page, label, path)], width), "what overlaps or is cut off").toEqual([]);
   });
 }
 

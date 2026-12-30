@@ -75,7 +75,7 @@ func applyAutoscaling(ctx context.Context, kube client.Reader, c *clusterv1.Clus
 			}
 		}
 		if pool == nil {
-			return "the cluster has no worker pool " + name, nil
+			return noPool(c, name), nil
 		}
 		was := autoscalingOf(pool.Metadata.Annotations)
 		if a == nil && was == nil {

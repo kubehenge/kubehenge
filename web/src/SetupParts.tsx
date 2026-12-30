@@ -159,6 +159,7 @@ export function SwitchRow({
   about,
   info,
   hint,
+  disabled,
   children,
 }: {
   checked: boolean;
@@ -167,6 +168,7 @@ export function SwitchRow({
   about?: string;
   info?: ReactNode;
   hint?: string;
+  disabled?: boolean;
   children?: ReactNode;
 }): JSX.Element {
   const hintId = useId();
@@ -176,6 +178,7 @@ export function SwitchRow({
         <input
           type="checkbox"
           checked={checked}
+          disabled={disabled}
           aria-describedby={hint === undefined ? undefined : hintId}
           onChange={(e) => onChange(e.target.checked)}
         />{" "}

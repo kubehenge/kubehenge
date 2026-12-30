@@ -17,9 +17,9 @@
 # Left out of the catalogue: a node image refresh, which needs a second node template and has its own
 # lane (node-image-refresh); a Kubernetes patch upgrade, since the releases the lanes pin hold no
 # newer patch of the cluster's minor, and the upgrade lanes move the minor; the control plane's size
-# (control-plane-ha); and CIS hardening switched off, which Kubehenge refuses.
+# (control-plane-ha); and CIS hardening switched off, which RKE2's upgrade does (workload-cluster.sh).
 
-# The changes, in the order the draw numbers them. cis-on replaces every node and cannot be undone.
+# The changes, in the order the draw numbers them. cis-on replaces every node, so it is not undone.
 change_mix_all='cis-on addon-headlamp addon-monitoring firewall-off workers-up pool-add'
 
 # change_mix_applies <change> <distribution>

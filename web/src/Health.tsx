@@ -535,7 +535,8 @@ function faultProblem(
   ].some((x) => x !== undefined);
   return {
     direct: resumeButton(a, step),
-    key: `${a.section}/${a.what}/${a.message ?? ""}`,
+    // An alert's description holds figures that change between reads, which would close an opened row.
+    key: `${a.section}/${a.what}/${(a.section === "alerts" ? (a.fingerprint ?? a.since) : a.message) ?? ""}`,
     severity: a.severity,
     title: a.what,
     detail: filled(a.message) ? withoutInstall(localDates(a.message)) : undefined,

@@ -181,6 +181,34 @@ done
 on pve2 pvesh set /nodes/pve2/firewall/options --nftables 1 --enable 0
 on pve pvesm add dir shared --path /var/lib/vz/shared --shared 1 --content images,import,iso,snippets
 
+# An SDN VNet that pve lacks, its zone on pve2 alone (two-nodes.sh).
+if [ -n "${KUBEHENGE_E2E_VNET:-}" ]; then
+    # Applying the SDN configuration reloads each node's network from its interfaces file, which would
+    # take the VMs' segment off the bridges and give pve2 the gateway's address again.
+    port=$(on pve ls /sys/class/net/vmbr0/brif)
+    on pve sed -i "s/bridge-ports none/bridge-ports ${port}/" /etc/network/interfaces
+    port=$(on pve2 ls /sys/class/net/vmbr0/brif)
+    printf '%s\n' 'auto vmbr0' 'iface vmbr0 inet manual' '    hwaddress 02:00:ac:14:63:02' "    bridge-ports ${port}" \
+        '    bridge-stp off' '    bridge-fd 0' 'source /etc/network/interfaces.d/*' |
+        docker exec -i kubehenge-e2e-pve2 tee /etc/network/interfaces > /dev/null
+    on pve pvesh create /cluster/sdn/zones --zone khzone --type simple --nodes pve2
+    on pve pvesh create /cluster/sdn/vnets --vnet "${KUBEHENGE_E2E_VNET}" --zone khzone
+    on pve pvesh set /cluster/sdn
+    deadline=$(($(date +%s) + 120))
+    # shellcheck disable=SC2310 # polled; no bridge is the reload still running.
+    until on pve2 test -e "/sys/class/net/${KUBEHENGE_E2E_VNET}"; do
+        now=$(date +%s)
+        if [ "${now}" -ge "${deadline}" ]; then
+            echo "pve2 has no bridge ${KUBEHENGE_E2E_VNET} 2 minutes after the SDN configuration was applied" >&2
+            exit 1
+        fi
+        sleep 2
+    done
+    cat >> "${work}/env" << EOF
+export TF_VAR_workload_bridges='["vmbr0","khzone/${KUBEHENGE_E2E_VNET}"]'
+EOF
+fi
+
 cat >> "${work}/env" << EOF
 export KUBEHENGE_E2E_NODES=pve,pve2 KUBEHENGE_E2E_SHARED_STORAGE=shared
 EOF

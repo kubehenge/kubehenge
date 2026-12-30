@@ -257,10 +257,24 @@ describe("sign-in", () => {
     );
     // One click away beside the password form, and not among the password realms.
     const sso = await screen.findByRole("link", { name: "Continue with Company SSO" });
-    expect(sso).toHaveAttribute("href", "/api/openid/start?realm=sso");
+    expect(sso).toHaveAttribute("href", "/api/openid/start?realm=sso&return=%2F");
     expect(screen.getByLabelText("Realm")).toHaveValue("pve");
     expect(screen.queryByRole("option", { name: /sso/u })).not.toBeInTheDocument();
     expect(screen.getByLabelText("User name")).toHaveFocus();
+  });
+
+  it("returns an OpenID sign-in to the waiting request and drops only the failure", async () => {
+    window.history.replaceState(null, "", "/assistants/consent?request=ABC&signin-error=refused");
+    fakeServer({
+      "GET /api/session": () => ({ status: 401 }),
+      "GET /api/realms": () => ({ body: [{ realm: "sso", type: "openid" }] }),
+    });
+    render(<App />);
+    await expect(screen.findByRole("link", { name: "Continue with sso" })).resolves.toHaveAttribute(
+      "href",
+      "/api/openid/start?realm=sso&return=%2Fassistants%2Fconsent%3Frequest%3DABC",
+    );
+    expect(window.location.pathname + window.location.search).toBe("/assistants/consent?request=ABC");
   });
 
   it("offers the identity provider last signed in with first", async () => {
@@ -639,6 +653,7 @@ describe("clusters", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete cluster web" });
     const confirm = within(dialog).getByRole("button", { name: "Delete cluster" });
     expect(confirm).toBeDisabled();
+    expect(dialog).not.toHaveTextContent("Rancher");
     expect(within(dialog).getByLabelText("Confirm name")).toHaveAccessibleDescription("Type web.");
     await user.type(within(dialog).getByLabelText("Confirm name"), "web");
     await user.click(confirm);
@@ -650,7 +665,11 @@ describe("clusters", () => {
 
   it("deletes the etcd snapshots on the backup volume only when asked", async () => {
     window.history.replaceState(null, "", "/clusters/default/web");
-    const onVolume: Cluster = { ...web, variables: { ...web.variables, etcdSnapshots: { enabled: true } } };
+    const onVolume: Cluster = {
+      ...web,
+      conditions: [{ type: "RancherRegistered", status: "True", since: web.created }],
+      variables: { ...web.variables, etcdSnapshots: { enabled: true } },
+    };
     const calls = fakeServer({
       ...signedIn,
       "GET /api/clusters/default/web": () => ({ body: onVolume }),
@@ -662,6 +681,7 @@ describe("clusters", () => {
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete cluster web" });
     expect(within(dialog).queryByText(/etcd snapshots stay/u)).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent("and removes it from Rancher.");
     const drop = within(dialog).getByRole("checkbox", { name: "Delete etcd snapshots" });
     expect(drop).not.toBeChecked();
     await user.click(drop);
@@ -763,9 +783,7 @@ describe("clusters", () => {
       "GET /api/clusters/default/web/upgrade-checks?version=v1.33.13%2Brke2r3": () => ({
         body: {
           removedAPIs: [{ api: "flowcontrol.apiserver.k8s.io/v1beta3 flowschemas", removedIn: "1.32" }],
-          webhooks: [
-            { kind: "validating", name: "policy-guard", service: "guard/policy", why: "has 1 ready endpoint" },
-          ],
+          webhooks: [{ kind: "validating", name: "policy-guard", service: "guard/policy", why: "has one ready copy" }],
           unchecked: [],
           lines: [],
         },
@@ -784,7 +802,7 @@ describe("clusters", () => {
     expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();
     expect(dialog.getByText(/Add a second replica/u)).not.toBeVisible();
     expect(dialog.getByText("flowcontrol.apiserver.k8s.io/v1beta3 flowschemas, removed in 1.32")).toBeInTheDocument();
-    expect(dialog.getByText("policy-guard: Service guard/policy has 1 ready endpoint")).toBeInTheDocument();
+    expect(dialog.getByText("policy-guard: Service guard/policy has one ready copy")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
     await applyStaged(user);
     await waitFor(() =>

@@ -14,8 +14,10 @@ import {
 } from "react";
 
 import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
+import { SetupUpgrades } from "./ApplianceUpgrades";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
+import { settingsApplied } from "./consequences";
 import { useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
@@ -182,6 +184,7 @@ export interface SetupForm {
   offerHARules: boolean;
   backupTargets: BackupTarget[];
   etcdRestore: boolean;
+  restoreLeftOff: boolean;
   // The weekly build of the node OS VM templates.
   refresh: boolean;
   refreshWeekday: string;
@@ -425,8 +428,8 @@ export function settings(f: SetupForm): ManagementSettings {
   if (f.backupTargets.length > 0) {
     s.backupTargets = cleanTargets(f.backupTargets);
   }
-  if (f.etcdRestore) {
-    s.etcdRestore = true;
+  if (!f.etcdRestore && !f.restoreLeftOff) {
+    s.etcdRestore = false;
   }
   s.templateRefresh = refreshSettings(f);
   if (!f.clusterSysAudit) {
@@ -441,11 +444,11 @@ export function settings(f: SetupForm): ManagementSettings {
   if (f.extraClusterNamespaces.length > 0) {
     s.extraClusterNamespaces = f.extraClusterNamespaces;
   }
-  if (f.headlampSignIn) {
-    s.headlampSignIn = true;
+  if (!f.headlampSignIn) {
+    s.headlampSignIn = false;
   }
-  if (f.headlampActions) {
-    s.headlampActions = true;
+  if (!f.headlampActions) {
+    s.headlampActions = false;
   }
   return s;
 }
@@ -539,8 +542,19 @@ const proxyFields = (
   proxyCA: saved.proxy?.caBundle ?? "",
 });
 
+// The server keeps a switch that a save leaves out, so one switched back on is named.
+export function switchedBackOn(f: SetupForm, saved: ManagementSettings | undefined): ManagementSettings {
+  const sent = settings(f);
+  for (const name of ["etcdRestore", "headlampSignIn", "headlampActions"] as const) {
+    if (saved?.[name] === false && f[name]) {
+      sent[name] = true;
+    }
+  }
+  return sent;
+}
+
 /** formOf fills the form from saved settings, or with nothing chosen yet. */
-export function formOf(saved: ManagementSettings = unsaved): SetupForm {
+export function formOf(saved: ManagementSettings = unsaved, restoreLeftOff = false): SetupForm {
   return {
     nodes: saved.nodes,
     imageDatastore: saved.imageDatastore,
@@ -568,14 +582,15 @@ export function formOf(saved: ManagementSettings = unsaved): SetupForm {
     proxmoxHA: saved.proxmoxHA === true,
     offerHARules: saved.offerHARules === true,
     backupTargets: saved.backupTargets ?? [],
-    etcdRestore: saved.etcdRestore === true,
+    etcdRestore: !restoreLeftOff && saved.etcdRestore !== false,
+    restoreLeftOff,
     ...refreshFields(saved.templateRefresh),
     clusterSysAudit: saved.clusterSysAudit !== false,
     nodeBootLogs: saved.nodeBootLogs !== false,
     apiAuditLog: saved.apiAuditLog !== false,
     extraClusterNamespaces: saved.extraClusterNamespaces ?? [],
-    headlampSignIn: saved.headlampSignIn === true,
-    headlampActions: saved.headlampActions === true,
+    headlampSignIn: saved.headlampSignIn !== false,
+    headlampActions: saved.headlampActions !== false,
     passphrase: "",
   };
 }
@@ -1486,9 +1501,14 @@ function LastRun({
         </p>
       )}
       {job.state === "succeeded" && job.kind === "remove" && (
-        <p className="muted">
-          Management cluster removed {when} by {job.user}
-        </p>
+        <>
+          <p className="muted">
+            Management cluster removed {when} by {job.user}
+          </p>
+          {(job.leftBehind ?? []).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </>
       )}
       {job.state === "failed" && job.stale && (
         <div className="error" role="alert">
@@ -1537,8 +1557,8 @@ function optInRows(s: ManagementSettings): [string, string][] {
 
 function headlampRows(s: ManagementSettings): [string, string][] {
   return [
-    ["Headlamp sign-in", onOff(s.headlampSignIn === true, "On, as cluster-admin")],
-    ["Headlamp actions", onOff(s.headlampActions === true)],
+    ["Headlamp sign-in", onOff(s.headlampSignIn !== false, "On, as cluster-admin")],
+    ["Headlamp actions", onOff(s.headlampActions !== false)],
   ];
 }
 
@@ -1568,8 +1588,16 @@ function networkRows(s: ManagementSettings): [string, string][] {
 
 const noneOr = (items: string[] | undefined): string => (items && items.length > 0 ? items.join(", ") : "None");
 
+// reviewed are the settings as the review shows them, which names what an apply leaves off.
+const reviewed = (f: SetupForm): ManagementSettings =>
+  f.restoreLeftOff ? { ...settings(f), etcdRestore: false } : settings(f);
+
 /** summaryGroups are the saved settings under the setup form's own groups, each setting shown. */
-function summaryGroups(s: ManagementSettings, applied: string | undefined): [string, [string, ReactNode][]][] {
+function summaryGroups(
+  s: ManagementSettings,
+  applied: string | undefined,
+  restores?: string,
+): [string, [string, ReactNode][]][] {
   // The groups of the setup form, so that a saved setting is found where it is changed.
   const groups: [string, [string, ReactNode][]][] = [
     ["Placement", placementRows(s)],
@@ -1611,7 +1639,7 @@ function summaryGroups(s: ManagementSettings, applied: string | undefined): [str
             ? s.backupTargets.map((t) => targetSummary(t)).join(", ")
             : "None",
         ],
-        ["etcd restores", s.etcdRestore === true ? "Guest agent" : "By hand"],
+        ["etcd restores", restores ?? (s.etcdRestore === false ? "By hand" : "Guest agent")],
       ],
     ],
   ];
@@ -1827,6 +1855,14 @@ function ReviewSettings({
   );
 }
 
+// restoresOff says why etcd restores do not run although the settings do not switch them off.
+function restoresOff(status: SetupStatus): string | undefined {
+  if (status.etcdRestoreLeftOff === true) {
+    return "By hand, needs VM.GuestAgent.Unrestricted on /";
+  }
+  return status.etcdRestoreOff === true ? "By hand, on with the next apply" : undefined;
+}
+
 function ManagedSummary({
   status,
   settings: s,
@@ -1841,7 +1877,7 @@ function ManagedSummary({
   const [applying, setApplying] = useState(false);
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
-  const groups = summaryGroups(s, undefined);
+  const groups = summaryGroups(s, undefined, restoresOff(status));
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
   const nodeWhy = cut.length === 0 ? undefined : silentNodes(cut);
   const againWhy = applyWhy ?? nodeWhy;
@@ -2299,6 +2335,7 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
   return (
     <SwitchRow
       checked={form.etcdRestore}
+      disabled={form.restoreLeftOff}
       onChange={(on) => {
         if (on) {
           onAsk();
@@ -2307,7 +2344,7 @@ function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { 
         }
       }}
       label="Restore through guest agent"
-      hint="Grants a root shell in every cluster VM."
+      hint={form.restoreLeftOff ? "Needs VM.GuestAgent.Unrestricted on /." : "Grants a root shell in every cluster VM."}
     />
   );
 }
@@ -2579,7 +2616,7 @@ function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
   return (
     <Field
       label="Proxy password"
-      info="With an outside OIDC issuer or audit webhook on kubeadm or Talos, anyone viewing kube-system pods reads it."
+      info="Clusters using this proxy get it. With outside sign-in or an audit webhook on kubeadm or Talos, system pod viewers can read it."
     >
       {(id) => (
         <div className="secret-state">
@@ -3033,7 +3070,7 @@ function SetupWizard({
   const [chosenCount, setChosenCount] = useState<number | undefined>(() => savedNodeCount(status.settings));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [form, setForm] = useState<SetupForm>(() => formOf(status.settings));
+  const [form, setForm] = useState<SetupForm>(() => formOf(status.settings, status.etcdRestoreLeftOff));
   // The stamp of the settings the form was filled from, which stays as the status is read again.
   const stamp = useRef(status.settingsStamp);
   // The first run goes step by step. The Administration page shows every step at once.
@@ -3192,7 +3229,7 @@ function SetupWizard({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(settings(effective), form.passphrase, { stamp: stamp.current });
+      await api.setup(switchedBackOn(effective, status.settings), form.passphrase, { stamp: stamp.current });
       discard.finish();
       setForm((f) => ({ ...f, passphrase: "" }));
       onStarted();
@@ -3266,7 +3303,7 @@ function SetupWizard({
     },
     sharedNodes: sharedNodesOf(findings),
     nodeFaults: nodeFaultsOf(stepped, findings),
-    review: settings(effective),
+    review: reviewed(effective),
     siteRoots: findings?.missingRoots ?? [],
     sitePlaces: status.siteCAPlaces,
     handleAdvanced: setAdvancedOpen,
@@ -3370,7 +3407,7 @@ function SetupWizard({
           }
         >
           <BusyClusters names={status.busyClusters} />
-          <p>Applies the settings and brings the management cluster to them. Clusters keep running.</p>
+          <p>{settingsApplied}</p>
           <p className="muted">Takes 10 to 20 minutes.</p>
         </Dialog>
       )}
@@ -4337,6 +4374,9 @@ function setupFields({
               />
               {more.sameHost && form.backupTargets.length === 0 && <SameHostWarning />}
             </WizardGroup>
+            <WizardGroup title="Automatic upgrades" id="automatic-upgrades">
+              <SetupUpgrades />
+            </WizardGroup>
             <WizardGroup title="Identity providers" id="identity-providers">
               <OIDCProviders
                 initial={form.clusterOIDC}
@@ -4346,11 +4386,11 @@ function setupFields({
             </WizardGroup>
           </>
         )}
-        <SetupAdvanced title="Headlamp" note="Sign-in, actions" open={form.headlampSignIn || form.headlampActions}>
+        <SetupAdvanced title="Headlamp" note="Sign-in, actions" open={!form.headlampSignIn || !form.headlampActions}>
           <HeadlampChoice form={form} set={set} />
           <HeadlampActionsChoice form={form} set={set} />
         </SetupAdvanced>
-        <SetupAdvanced title="Restore" note="Etcd restore" open={form.etcdRestore}>
+        <SetupAdvanced title="Restore" note="Etcd restore" open={!form.etcdRestore}>
           <EtcdRestoreChoice form={form} set={set} onAsk={more.handleAskRestore} />
         </SetupAdvanced>
       </>

@@ -503,7 +503,7 @@ variable "cluster_oidc" {
 }
 
 variable "backup_targets" {
-  description = "S3 stores workload clusters back up to with Velero, when they switch backups on: each cluster writes under <prefix>/<namespace>.<cluster>/velero in the bucket, with keys of its own, its objects encrypted with a key of its own (SSE-C). endpoint is the store's https:// URL, null for AWS S3 itself; ca_certificate the PEM CA of its certificate when the system's do not cover it; checksums false for a store that refuses the checksums the AWS SDK sends."
+  description = "S3 stores workload clusters back up to with Velero, when they switch backups on: each cluster writes under <prefix>/<namespace>.<cluster>/velero in the bucket, with keys of its own, its objects encrypted with a key of its own (SSE-C). no_sse_c true writes them without it, for a store that cannot, and then readers of the bucket can read the cluster's objects, passwords included. endpoint is the store's https:// URL, null for AWS S3 itself, or with allow_http true an http:// one, over which storage keys and cluster objects can be read on the network and nothing is written with SSE-C. Both are strongly advised against. ca_certificate the PEM CA of its certificate when the system's do not cover it; checksums false for a store that refuses the checksums the AWS SDK sends."
   type = list(object({
     name           = string
     endpoint       = optional(string)
@@ -512,15 +512,17 @@ variable "backup_targets" {
     prefix         = optional(string)
     ca_certificate = optional(string)
     checksums      = optional(bool, true)
+    no_sse_c       = optional(bool, false)
+    allow_http     = optional(bool, false)
   }))
   default  = []
   nullable = false
 
   validation {
     condition = length(var.backup_targets) <= 16 && length(distinct([for t in var.backup_targets : t.name])) == length(var.backup_targets) && alltrue([
-      for t in var.backup_targets : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", t.name)) && t.bucket != "" && (t.endpoint == null || (can(regex("^https://[^/?#@]+(/[^?#]*)?$", coalesce(t.endpoint, "-"))) && length(coalesce(t.endpoint, "-")) <= 2048)) && (t.prefix == null || can(regex("^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$", coalesce(t.prefix, "-"))))
+      for t in var.backup_targets : can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", t.name)) && t.bucket != "" && (t.endpoint == null || (can(regex(t.allow_http ? "^https?://[^/?#@]+(/[^?#]*)?$" : "^https://[^/?#@]+(/[^?#]*)?$", coalesce(t.endpoint, "-"))) && length(coalesce(t.endpoint, "-")) <= 2048)) && (t.prefix == null || can(regex("^[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*(/[A-Za-z0-9!_*'()-][A-Za-z0-9!_.*'()-]*)*$", coalesce(t.prefix, "-"))))
     ])
-    error_message = "At most 16 targets, each with its own name of lower-case letters, digits and dashes, a bucket, an https:// endpoint without query, fragment or user, or none, and a prefix of folders that do not start with a dot."
+    error_message = "At most 16 targets, each with its own name of lower-case letters, digits and dashes, a bucket, an https:// endpoint, or http:// with allow_http, without query, fragment or user, or none, and a prefix of folders that do not start with a dot."
   }
 }
 
@@ -622,21 +624,21 @@ variable "extra_cluster_namespaces" {
 variable "etcd_restore" {
   description = "Have Kubehenge's controller restore clusters' etcd from their snapshots itself, running the restore on the control-plane VMs through their guest agents. The controller gets an API token of its own for it, with VM.Audit and VM.GuestAgent.Unrestricted on the workload pool, which amounts to a root shell in every cluster's VMs. Without it, the interface shows the steps to restore by hand."
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
 }
 
 variable "headlamp_sign_in" {
   description = "Have the appliance's shared Headlamp sign those who may download a cluster's admin kubeconfig (Sys.Modify on its pool) in as cluster-admin, with a token made for their session that never reaches the browser. Kubehenge's controller then keeps, in every cluster of clusters and extra_cluster_namespaces, an identity bound to cluster-admin and one that may only make its tokens, whose own token it keeps beside the Cluster for the interface: whoever reads Secrets there, as the interface does, can act as cluster-admin in those clusters, as the admin kubeconfigs beside them already let them. Set back to false, the controller removes both, which ends every token made."
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
 }
 
 variable "headlamp_actions" {
   description = "Have the appliance's shared Headlamp offer the Helm app catalog and the Prometheus charts it ships with: Helm releases listed, installed from repositories, upgraded, rolled back and uninstalled with each user's own credentials in the cluster. Only those who may set the appliance up add or remove a repository, since one list serves every user and cluster. Port forwards stay with Headlamp's desktop app, and node drain is offered either way."
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
 }
 

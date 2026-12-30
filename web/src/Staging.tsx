@@ -253,6 +253,9 @@ function planWarnings(warnings: string[], checks: Check[]): string[] {
   if (checks.some((ch) => ch.what === "Pods")) {
     said.push("Running pods were not checked");
   }
+  if (checks.some((ch) => ch.what === "CIS hardening")) {
+    said.push("CIS hardening off:");
+  }
   return warnings.filter((w) => !said.some((start) => w.startsWith(start)));
 }
 

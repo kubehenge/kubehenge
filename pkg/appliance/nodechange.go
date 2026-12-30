@@ -279,6 +279,9 @@ type stateAttributes struct {
 	NodeName string `json:"node_name"`
 	VMID     int    `json:"vm_id"`
 	Name     string `json:"name"`
+	// Image and KubernetesVersion are a talos_machine's and the talos_cluster's.
+	Image             string `json:"image"`
+	KubernetesVersion string `json:"kubernetes_version"`
 }
 
 type stateInstance struct {

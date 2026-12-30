@@ -51,7 +51,7 @@ For more in the journal, add `KUBEHENGE_LOG_LEVEL=debug` to `/etc/kubehenge/appl
   Healthy: Kubehenge 0.5.7 answers on 127.0.0.1:443
   ```
 
-  A failure names the cause and one step, such as `not healthy: the interface at 127.0.0.1:443 did not answer within 2 min: ...`. `--quiet` prints nothing, for scripts, and `-o json` or `-o yaml` prints the verdict as one document. The exit status is 0 only when the interface is healthy.
+  A failure names the cause and one step, such as `not healthy: the interface at 127.0.0.1:443 did not answer within 2m0s: ...`. `--quiet` prints nothing, for scripts, and `-o json` or `-o yaml` prints the verdict as one document. The exit status is 0 only when the interface is healthy.
 - **For a monitor.** `https://<appliance>/healthz` answers `ok` without a sign-in.
 
 ### The management cluster
@@ -312,7 +312,7 @@ A run needs these:
 
 #### A provider version was lowered
 
-A version lowered through `version_overrides` is refused ("Downgrade is not supported"). Setting it back does not repair the provider object by itself. To repair it:
+A version lowered by a minor release or more through `version_overrides` is refused ("Downgrade is not supported"). Setting it back does not repair the provider object by itself. To repair it:
 
 1. Set its `spec.version` back with `kubectl patch`.
 2. Delete its cache Secret in its namespace (`<type>-<name>-<version>-cache`, such as `bootstrap-k3s-v0.4.0-cache`). The operator then installs it again and renews its conditions.
@@ -515,10 +515,6 @@ A label or taint set on a node by hand goes when the node is replaced. That happ
 
 A label in `kubernetes.io` or `k8s.io` is refused with `The kubelet refuses to set labels in kubernetes.io and k8s.io`. Use another domain, or `node.kubernetes.io/` or `kubelet.kubernetes.io/`.
 
-### CIS hardening cannot be switched off
-
-The class refuses `cis` from true to false with `CIS hardening cannot be switched off once it is on`. Pod Security Admission, seccomp and RKE2's network policies stay until the cluster is rebuilt. Pods that the `restricted` level refuses start only in a namespace labelled for a lower level ([clusters.md](clusters.md#add-ons)).
-
 ### Node customisation is refused
 
 The webhook refuses `nodeCustomisation` with one message per problem, and kubectl, the interface and the CLI show it.
@@ -543,7 +539,7 @@ The cluster's conditions say it is waiting for its Proxmox VE pool, user and tok
 When creating one failed, the message reads `Proxmox VE objects:` followed by the error, also in a `ProxmoxObjectsFailed` Warning Event and under Health. Often a privilege is missing from the controller's token after Proxmox VE objects were changed by hand. Applying the management cluster again puts the module's users, roles and ACLs back.
 
 - **"pool … already exists with … guest(s) that Kubehenge did not create"** means a pool of the cluster's name holds other VMs. Choose another cluster name, or move those VMs out of the pool.
-- **"the datacenter option user-tag-access refuses …" or "registered-tags lists …"** means the controller's token may not tag the volume owner VM. Allow `kubehenge`, `volumes` and `volume-copies` in the datacenter's **User Tag Access** and **Registered Tags** options.
+- **"the datacenter option user-tag-access refuses …" or "registered-tags lists …"** means the controller's token may not tag the volume owner VM. Allow `kubehenge`, `volumes` and `volume-copies` in the datacenter's **User Tag Access** list, and remove any of them from **Registered Tags**.
 
 #### Placement refused
 
@@ -551,7 +547,7 @@ A Proxmox VE node that shows online but does not answer forwarded calls is left 
 
 A cluster is refused when none of the nodes it may use has its storage or bridge, or can clone its template. The message names the storage, bridge or template and the fix. A storage outside the management cluster's `workload_datastores` is refused too, because the clusters' tokens hold no rights there.
 
-A VNet counts as present on the nodes where its zone is applied. Where Kubehenge's token cannot see the zone, it counts the VNet as present on every node. A message saying "VNet … is saved but not applied" says it is in Proxmox VE's SDN configuration only. Apply the SDN configuration under Datacenter, SDN in Proxmox VE, then try again.
+A VNet counts as present on the nodes that list it among their bridges and on those where its zone is applied. A message saying "VNet … is saved but not applied" says it is in Proxmox VE's SDN configuration only. Apply the SDN configuration under Datacenter, SDN in Proxmox VE, then try again.
 
 #### A node is online but not reachable
 
@@ -1196,7 +1192,7 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.metadata.annotations.ku
 | Machine … Drain not completed | A PodDisruptionBudget, or a pod that does not stop, holds up the eviction. The drain timeout ends the wait after 60 minutes by default ([upgrading.md](upgrading.md#what-holds-an-upgrade-back)). With 0 it never ends. Delete the pod, set a timeout, or abandon the deletion. |
 | Machine … Waiting for Node volumes to be detached | The volume detach timeout bounds this the same way, 10 minutes by default. |
 | ProxmoxMachine … (a VM on an offline node) | capmox cannot delete the VM. Bring the node back. |
-| ProxmoxMachine … "protection flag set" | The VM has Proxmox VE's protection flag, which stops anyone destroying it. Kubehenge never clears an administrator's lock. Run `qm set <vmid> --protection 0` on the node. The deletion carries on within seconds. |
+| ProxmoxMachine … "protection flag set" | The VM has Proxmox VE's protection flag, which stops anyone destroying it. Kubehenge never clears an administrator's lock. Run `qm set <vmid> --protection 0` on the node. The deletion carries on within seconds. A volume cannot be detached from a protected node VM either, so its pod does not start elsewhere until the protection is off. |
 | ProxmoxMachine … "named …, not …" | A VM of another name holds the machine's VM ID and nothing proves it is not the machine's own. Rename it to the name given, or remove the ProxmoxMachine's finalizer if the machine's VM is gone. |
 | Cluster … removing the Proxmox VE objects, with an offline node | An offline node carries a storage the cluster used. The reason names the node and the storage. Its volumes are deleted once the node is online. Nodes and storages the cluster never used do not block. |
 | Cluster … removing the Proxmox VE objects, "removed from the Proxmox VE cluster" | The volume owner VM was on a node taken out with `pvecm delnode`. Run the `mv` command the reason gives on a live node, which moves the VM's configuration there. That needs its disks on shared storage. Otherwise abandon the deletion. |

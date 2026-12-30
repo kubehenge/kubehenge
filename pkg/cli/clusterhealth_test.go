@@ -44,7 +44,7 @@ func clusterHealthServer(t *testing.T, cluster, health, runs string) string {
 func TestClusterHealthSaysWhyAClusterIsUnwell(t *testing.T) {
 	t.Parallel()
 	url := healthServer(t,
-		`{"verdict":"degraded","workload":"Its API does not answer.","attention":[{"severity":"error","what":"Add-on ingress failed","message":"timed out waiting for the condition","command":"kubehenge cluster addon apply web"}],
+		`{"verdict":"degraded","workload":"Its API does not answer.","attention":[{"severity":"error","what":"Add-on ingress failed","message":"timed out waiting for the condition\nthe pod is pending","command":"kubehenge cluster addon apply web"}],
 		"events":{"items":[{"type":"Warning","reason":"MachinesStalled","object":"Machine/web-cp-0","message":"no address","last":"2026-12-11T10:00:00Z"},{"type":"Normal","reason":"Scaled","object":"x","message":"fine","last":"2026-12-11T10:01:00Z"}]}}`,
 		`[{"namespace":"clusters","cluster":"web","what":"Upgrade to v1.37.2","state":"failed","error":"control plane did not roll"},
 		{"namespace":"clusters","cluster":"other","what":"Scale","state":"failed","error":"another cluster's"},
@@ -54,7 +54,7 @@ func TestClusterHealthSaysWhyAClusterIsUnwell(t *testing.T) {
 		t.Fatalf("err = %v, want exit status 2", err)
 	}
 	wants := []string{
-		"Health of web: Degraded", "Its API does not answer.", "error  Add-on ingress failed", "timed out waiting",
+		"Health of web: Degraded", "Its API does not answer.", "error  Add-on ingress failed", "timed out waiting", "\n    the pod is pending",
 		"run: kubehenge cluster addon apply web", "Upgrade to v1.37.2 (failed)", "control plane did not roll",
 		"MachinesStalled Machine/web-cp-0: no address",
 	}

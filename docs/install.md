@@ -46,7 +46,7 @@ Take every static address and virtual IP from outside your DHCP server's pool. Y
 
 - **The management cluster** needs one free address per node (one, or three or five for high availability) and one for its Kubernetes API's virtual IP. All are in one subnet on one bridge, with a gateway and DNS servers.
   - Its VMs can run on several Proxmox VE nodes. Each of those needs that bridge, in the same layer-2 network.
-  - The bridge can be an SDN VNet. Cluster API's token ([what it may do](architecture.md#what-cluster-apis-token-may-do)) gets `SDN.Use` (its network role) on `/sdn/zones/<zone>/<vnet>`, or on `/sdn/zones/localnetwork/<bridge>` for a node's bridge.
+  - The bridge can be an SDN VNet. Cluster API's token ([what it may do](architecture.md#what-cluster-apis-token-may-do)) gets `SDN.Use` through its network role on `/sdn/zones/<zone>/<vnet>`, or on `/sdn/zones/localnetwork/<bridge>` for a node's bridge. For a VNet chosen for clusters, the controller's token also gets `SDN.Audit` on the VNet and its zone, to read them.
   - The appliance reaches its nodes on ports 50000 (Talos API) and 6443 (Kubernetes API).
   - Kubehenge sets no Proxmox VE firewall on these VMs. You can switch it on for a VM and its network card, and later applies keep it. Accept all traffic between the nodes and the virtual IP, and those two ports from the appliance and from wherever you run `kubectl`. A replaced VM needs it set again.
 
@@ -142,7 +142,7 @@ An address is checked against the node's neighbour table, then with an ARP probe
 
 - `install.sh` carries the version of its release and the checksums of the release archive and the OpenTofu release.
 - It needs 1 GiB free in `/tmp` (or `TMPDIR`) for the unpacked release.
-- The downloaded archive is kept in `~/.cache/kubehenge` (or `KUBEHENGE_CACHE_DIR`) and used again while it matches its checksum.
+- The downloaded archive is kept in `~/.cache/kubehenge` and used again while it matches its checksum. `XDG_CACHE_HOME` or `KUBEHENGE_CACHE_DIR` moves it.
 - The installer inside the archive carries the container template's checksum and checks every download before it is used.
 - Once Proxmox's mirror drops that template, the installer takes the one Proxmox's signed template index lists, with the checksum the index gives.
 
@@ -180,7 +180,7 @@ To check the script itself before running it, see [Verifying a release](releasin
 | `--proxmox-insecure` | off | Nothing checks the Proxmox VE API's certificate. That covers OpenTofu, Cluster API, Kubehenge's controller, the template builds and every cluster's cloud controller manager and CSI plugin. The Administration page shows that it is on. Not with `--proxmox-ca`. |
 | `--trusted-proxy <address or CIDR>` | none | A reverse proxy in front of the interface, repeatable and also comma-separated ([details](architecture.md#behind-a-reverse-proxy)). It writes `KUBEHENGE_TRUSTED_PROXIES` into `/etc/kubehenge/appliance.env`. With `--upgrade` it replaces the list. |
 | `--no-trusted-proxy` | | With `--upgrade`, removes the list of trusted proxies. |
-| `--release <file>` | the published release the script names | Installs a release archive from a file instead, checked against `--sha256 <hex>`, or else the release's `SHA256SUMS` file beside it. An archive of the script's own release is checked against the checksum in `install.sh`. The file beside the archive catches a damaged download and is no proof of origin ([Verifying a release](releasing.md#verifying-a-release)). OpenTofu is still downloaded unless `--tofu` names it. |
+| `--release <file>` | the published release the script names | Installs a release archive from a file instead, checked against `--sha256 <hex>`, or else the release's `kubehenge_<version>_SHA256SUMS` file beside it. An archive of the script's own release is checked against the checksum in `install.sh`. The file beside the archive catches a damaged download and is no proof of origin ([Verifying a release](releasing.md#verifying-a-release)). OpenTofu is still downloaded unless `--tofu` names it. |
 | `--tofu <file>` | the published OpenTofu release | Installs OpenTofu from a release archive (`tofu_<version>_linux_amd64.tar.gz`) instead of downloading it. It is checked against the checksum in `install.sh`, so the version must be the one the script names. Together with `--release` and a template on a storage, the node needs no internet access. |
 | `--plain` | off | Runs as without a terminal. |
 | `--yes` | off | Skips the summary confirmation and accepts an address outside the network's subnet. |
@@ -323,7 +323,7 @@ Proxmox VE checks the privileges of every call the run makes. Anyone without the
 
 The run acts with your own Proxmox VE session, with no administrator token created. The interface renews your ticket and hands it to OpenTofu through its environment only, never storing it. A ticket lasts two hours, and the run has to finish within them.
 
-The one exception is automatic upgrades of the management cluster, off by default. With them on, the appliance keeps an API token of a user of its own, with narrow roles and never Administrator ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
+The one exception is automatic upgrades of the management cluster, on unless switched off. With them on, the appliance keeps an API token of a user of its own, with narrow roles and never Administrator ([upgrading.md](upgrading.md#automatically-after-kubehenge)).
 
 #### Administration
 
@@ -396,11 +396,11 @@ They also bring the warnings about the [backup](install-settings.md#back-up-the-
 
 | Field | What it is |
 | --- | --- |
-| Sign in as cluster-admin | Headlamp sign-in. Off by default, recommended. When on, the shared Headlamp opens each cluster signed in as cluster-admin for those who may download its admin kubeconfig ([clusters.md](clusters.md#open-a-cluster-in-headlamp)). Read [the details](install-settings.md#headlamp-sign-in) first. |
-| Helm and Prometheus charts | Headlamp actions. Off by default. When on, the shared Headlamp offers the Helm app catalogue and the Prometheus charts it ships with. Both act with each user's own credentials in the cluster ([clusters.md](clusters.md#open-a-cluster-in-headlamp), [details](install-settings.md#headlamp-actions)). |
+| Sign in as cluster-admin | Headlamp sign-in. On by default. The shared Headlamp opens each cluster signed in as cluster-admin for those who may download its admin kubeconfig ([clusters.md](clusters.md#open-a-cluster-in-headlamp)). Read [the details](install-settings.md#headlamp-sign-in) first. |
+| Helm and Prometheus charts | Headlamp actions. On by default. The shared Headlamp offers the Helm app catalogue and the Prometheus charts it ships with. Both act with each user's own credentials in the cluster ([clusters.md](clusters.md#open-a-cluster-in-headlamp), [details](install-settings.md#headlamp-actions)). |
 | Identity providers | OpenID Connect providers every new cluster trusts unless it names its own ([clusters.md](clusters.md#signing-in-with-openid-connect)). A change applies to clusters created afterwards. |
 | Backup targets | S3 stores for the clusters' Velero backups and etcd snapshots, for clusters that switch either on ([details](install-settings.md#backup-targets)). A changed target reaches the clusters that back up to it within ten minutes. One taken away leaves their Velero as it is. |
-| Restore through guest agent | etcd restores. Off by default. The interface then shows the steps to restore a cluster's etcd by hand. When on, Kubehenge restores it itself through the VMs' guest agents ([details](install-settings.md#etcd-restores)). |
+| Restore through guest agent | etcd restores. On by default. Kubehenge restores a cluster's etcd itself through the VMs' guest agents. Off, the interface shows the steps to restore it by hand ([details](install-settings.md#etcd-restores)). |
 
 The setup asks for no passphrase. The appliance makes the [key](#the-states-key) that encrypts the management cluster's state.
 
@@ -449,7 +449,7 @@ If it fails, the page shows the error and the log, with the settings still fille
 
 ### After setup
 
-Back up the [appliance](install-settings.md#back-up-the-appliance) and the [management cluster's etcd](install-settings.md#back-up-the-management-clusters-etcd), and set up [notifications](install-settings.md#notifications). Patch nodes with [`ready-for-reboot`](upgrading.md#patching-proxmox-ve-nodes).
+Back up the [appliance](install-settings.md#back-up-the-appliance) and the [management cluster's etcd](install-settings.md#back-up-the-management-clusters-etcd), and set up [notifications](install-settings.md#notifications). Patch nodes with [`ready-for-reboot`](upgrading.md#patching-proxmox-ve-nodes). To let an AI assistant work with your clusters, see [assistants.md](assistants.md).
 
 ## Create the VM templates
 

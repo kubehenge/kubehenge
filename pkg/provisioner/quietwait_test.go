@@ -59,6 +59,8 @@ func TestNotThereYet(t *testing.T) {
 		{"i/o timeout text", errors.New("Get \"https://10.0.0.20:6443/api\": dial tcp 10.0.0.20:6443: i/o timeout"), true},
 		{"connection cut", errors.New("Get \"https://10.0.0.20:6443/api\": read tcp 10.0.0.9:51000->10.0.0.20:6443: read: connection reset by peer"), true},
 		{"closed", errors.New("Get \"https://10.0.0.20:6443/api\": EOF"), true},
+		{"connection dropped", errors.New("failed to get server groups: Get \"https://10.0.0.20:6443/api?timeout=30s\": http2: client connection force closed via ClientConn.Close"), true},
+		{"connection lost", errors.New("Get \"https://10.0.0.20:6443/api\": http2: client connection lost"), true},
 		{"etcd elects", errors.New("etcdserver: leader changed"), true},
 		{"webhook without endpoints", apierrors.NewInternalError(errors.New("failed calling webhook \"x.example.com\": no endpoints available for service \"webhook\"")), true},
 		{"webhook refuses", apierrors.NewInternalError(errors.New("failed calling webhook \"x.example.com\": Post \"https://webhook:443/\": dial tcp 10.1.0.1:443: connect: connection refused")), true},

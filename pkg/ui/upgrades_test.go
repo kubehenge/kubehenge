@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,30 @@ func TestUpgradeStatusOfAnotherRelease(t *testing.T) {
 	}
 }
 
+// The default keeps machines, and a saved choice stays, but minor releases now wait for a click.
+func TestUpgradeSettingsDefault(t *testing.T) {
+	t.Parallel()
+	up := &Upgrades{SettingsPath: filepath.Join(t.TempDir(), "upgrades.json")}
+	for _, c := range []struct {
+		saved string
+		want  release.Policy
+	}{
+		{"", release.PolicyKeepMachines},
+		{`{"policy":"off"}`, release.PolicyOff},
+		{`{"policy":"patch"}`, release.PolicyPatch},
+		{`{"policy":"minor"}`, release.PolicyPatch},
+	} {
+		if c.saved != "" {
+			if err := os.WriteFile(up.SettingsPath, []byte(c.saved), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if st, err := up.settings(); err != nil || st.Policy != c.want {
+			t.Errorf("settings of %q = %+v, %v, want %s", c.saved, st, err, c.want)
+		}
+	}
+}
+
 // A save replaces the file, so a reader never sees half of it: an older name for the same file
 // keeps the content it had.
 func TestUpgradeSettingsAreWrittenByReplacingTheFile(t *testing.T) {
@@ -96,11 +121,11 @@ func TestUpgradeSettingsAreWrittenByReplacingTheFile(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":5,"timeZone":"UTC"}`), http.StatusOK)
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"keep-machines","hour":5,"timeZone":"UTC"}`), http.StatusOK)
 	if kept, err := os.ReadFile(other); err != nil || string(kept) != old { //nolint:gosec // a path the test made
 		t.Fatalf("the file was written in place: %q, %v", kept, err)
 	}
-	if st, err := up.settings(); err != nil || st.Policy != release.PolicyMinor || st.Hour != 5 {
+	if st, err := up.settings(); err != nil || st.Policy != release.PolicyKeepMachines || st.Hour != 5 {
 		t.Fatalf("settings = %+v, %v", st, err)
 	}
 	left, err := filepath.Glob(filepath.Join(filepath.Dir(up.SettingsPath), ".*"))
@@ -143,24 +168,31 @@ func TestApplianceUpgrades(t *testing.T) {
 	rec := a.do("GET", "/api/appliance/upgrades", "")
 	expect(t, rec, http.StatusOK)
 	var v upgradesView
-	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || !v.Appliance || strings.Join(v.Available, ",") != "0.1.4,0.2.0,0.3.0" || v.Settings.Policy != release.PolicyOff {
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || !v.Appliance || strings.Join(v.Available, ",") != "0.1.4,0.2.0,0.3.0" || v.Settings.Policy != release.PolicyKeepMachines || v.Rebuilds != "0.1.4" {
 		t.Fatalf("view = %s", rec.Body)
 	}
 	if !v.Checked.Equal(h.clock) || len(v.Steps) != len(appliance.UpdateSteps) {
 		t.Fatalf("the view says it checked at %v with steps %v, want %v", v.Checked, v.Steps, h.clock)
 	}
 
+	var found notifyFound
+	h.server.findHeldRelease(t.Context(), &found)
+	if len(found.problems) != 1 || !strings.Contains(found.problems[0].Title, "0.1.4") || !strings.Contains(found.problems[0].Text, "may rebuild") {
+		t.Fatalf("the waiting release was not noticed: %+v", found.problems)
+	}
+
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.1.0"}`), http.StatusUnprocessableEntity)
 	expect(t, a.do("POST", "/api/appliance/upgrades", `{"version":"0.9.0"}`), http.StatusUnprocessableEntity)
 
 	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"major","hour":3}`), http.StatusUnprocessableEntity)
-	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":24}`), http.StatusUnprocessableEntity)
-	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":4,"timeZone":"Mars/Olympus"}`), http.StatusUnprocessableEntity)
-	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":4,"timeZone":"Local"}`), http.StatusUnprocessableEntity)
-	if rec := a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":4}`); !strings.Contains(rec.Body.String(), `"timeZone":"UTC"`) {
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":3}`), http.StatusUnprocessableEntity)
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"patch","hour":24}`), http.StatusUnprocessableEntity)
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"patch","hour":4,"timeZone":"Mars/Olympus"}`), http.StatusUnprocessableEntity)
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"patch","hour":4,"timeZone":"Local"}`), http.StatusUnprocessableEntity)
+	if rec := a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"patch","hour":4}`); !strings.Contains(rec.Body.String(), `"timeZone":"UTC"`) {
 		t.Fatalf("settings = %s", rec.Body)
 	}
-	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"minor","hour":4,"timeZone":"Europe/Berlin"}`), http.StatusOK)
+	expect(t, a.do("PUT", "/api/appliance/upgrades/settings", `{"policy":"patch","hour":4,"timeZone":"Europe/Berlin"}`), http.StatusOK)
 
 	d := h.browser()
 	d.signIn("dev@pve")
@@ -375,11 +407,41 @@ func TestSetupWithEtcdRestoresNeedsTheGuestAgent(t *testing.T) {
 	setUp := func(settings string) *httptest.ResponseRecorder {
 		return a.do("POST", "/api/setup", `{"settings":`+settings+`,"passphrase":"correct horse battery staple"}`)
 	}
+	held := h.accounts.grants["admin@pve"]["/"]
+	withoutRestoreRight(h)
+	// Past the rights check, the request is refused for its empty settings.
+	expect(t, setUp(`{}`), http.StatusUnprocessableEntity)
 	expect(t, setUp(`{"etcdRestore":true}`), http.StatusForbidden)
+	expect(t, setUp(`{"etcdRestore":false}`), http.StatusUnprocessableEntity)
+
+	for file, content := range map[string]string{"applied.json": `{"etcdRestore":true}`, "settings.json": `{"etcdRestore":true}`} {
+		h.server.Appliance = &appliance.Appliance{Dir: t.TempDir()}
+		writeManagement(t, h.server.Appliance, file, content)
+		expect(t, setUp(`{}`), http.StatusForbidden)
+	}
+
 	h.accounts.mu.Lock()
-	h.accounts.grants["admin@pve"]["/"] = append(h.accounts.grants["admin@pve"]["/"], "VM.GuestAgent.Unrestricted")
+	h.accounts.grants["admin@pve"]["/"] = held
 	h.accounts.mu.Unlock()
 	expect(t, setUp(`{"etcdRestore":true}`), http.StatusUnprocessableEntity)
+}
+
+func withoutRestoreRight(h *harness) {
+	h.accounts.mu.Lock()
+	defer h.accounts.mu.Unlock()
+	held := slices.Clone(h.accounts.grants["admin@pve"]["/"])
+	h.accounts.grants["admin@pve"]["/"] = slices.DeleteFunc(held, func(p string) bool { return p == restorePrivilege })
+}
+
+func writeManagement(t *testing.T, a *appliance.Appliance, file, content string) {
+	t.Helper()
+	dir := filepath.Join(a.Dir, "management")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Switching Proxmox VE HA on grants Kubehenge's token Sys.Console on /, and switching it off removes
@@ -666,6 +728,9 @@ func TestAutomaticUpgradeIsDueOnceADayAtItsHour(t *testing.T) {
 	h := newHarness(t)
 	up := withUpgrades(t, h)
 	h.clock = time.Date(2026, 10, 14, 4, 0, 0, 0, time.UTC)
+	if err := os.WriteFile(up.SettingsPath, []byte(`{"policy":"off","hour":4}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok := up.due(false); ok {
 		t.Fatal("due with the policy off")
 	}
@@ -703,6 +768,9 @@ func TestAutomaticUpgradeSleepsUntilItsHour(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	up := withUpgrades(t, h)
+	if err := os.WriteFile(up.SettingsPath, []byte(`{"policy":"off","hour":3,"timeZone":"UTC"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, on := up.untilHour(h.clock, false); on {
 		t.Fatal("waiting for an hour with the policy off")
 	}

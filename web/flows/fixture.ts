@@ -36,7 +36,9 @@ const firstErrorStatus = 400;
 
 const pathOf = (r: Request): string => new URL(r.url()).pathname;
 
-export const test = base.extend<{ problems: Problems }, { origin: string }>({
+export const test = base.extend<{ problems: Problems }, { origin: string; demoOf: string }>({
+  // Another value gives a file its own Playwright worker, and so its own demo, for what it changes there.
+  demoOf: ["shared", { option: true, scope: "worker" }],
   origin: [
     // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixtures a function takes from its first parameter.
     async ({}, use) => {

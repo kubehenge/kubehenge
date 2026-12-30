@@ -174,8 +174,8 @@ image kubectl "registry.k8s.io/kubectl:${KUBECTL}" /bin/kubectl
 
 # The end-to-end tests reach Talos nodes through their API with it.
 # renovate: datasource=github-release-attachments depName=siderolabs/talos
-TALOSCTL=v1.14.8
-TALOSCTL_SHA256=cb13f4841d9c41763bf5e95a8a069bfac5d5e914bb99d4d0f3d53ce3b63a7ece
+TALOSCTL=v1.14.9
+TALOSCTL_SHA256=08a909d44f01b9e808734cef4d06c8968b98c4518af2a26f98bcbd21c7e112f8
 release talosctl siderolabs/talos "${TALOSCTL}" talosctl-linux-amd64 "${TALOSCTL_SHA256}"
 
 # renovate: datasource=github-release-attachments depName=rhysd/actionlint
@@ -231,6 +231,13 @@ release cosign sigstore/cosign "${COSIGN}" cosign-linux-amd64 "${COSIGN_SHA256}"
 SYFT=v1.58.0
 SYFT_SHA256=8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
 release syft anchore/syft "${SYFT}" "syft_${SYFT#v}_linux_amd64.tar.gz" "${SYFT_SHA256}" syft
+
+# The release publishes its MCP Registry entry with it.
+# renovate: datasource=github-release-attachments depName=modelcontextprotocol/registry
+MCP_PUBLISHER=v1.8.45
+MCP_PUBLISHER_SHA256=bc5788bfe84a5766eaed844a17116c12dc4ea1e90d840fa2fa723f7561d05a83
+release mcp-publisher modelcontextprotocol/registry "${MCP_PUBLISHER}" mcp-publisher_linux_amd64.tar.gz \
+    "${MCP_PUBLISHER_SHA256}" mcp-publisher
 
 # The end-to-end lanes behind TLS inspection and a proxy run it (test/e2e/ci/egress.sh).
 lock mitmproxy mitmdump

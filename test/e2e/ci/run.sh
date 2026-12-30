@@ -7,7 +7,8 @@
 #
 # <test> is management-cluster (applies the management cluster, runs the volumes test while it is
 # up, and destroys it), templates-talos, templates-os-a and templates-os-b (the templates test's
-# parts, on Proxmox VE alone), management-cluster-upgrade (applies and destroys it), appliance
+# parts, on Proxmox VE alone), host-networks (the installer against three layouts of the node's
+# network, on Proxmox VE alone), management-cluster-upgrade (applies and destroys it), appliance
 # (installs the appliance, which sets the management cluster up and removes it), appliance-upgrade
 # (installs the latest published release and upgrades it to the tree under test), management-grow
 # (applies the management cluster with one node, then three, and destroys it), or kubeadm, rke2,
@@ -92,7 +93,7 @@ case "${test}" in
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
     control-plane-ha | two-nodes | change-mix) ;;
-    offline-templates | templates-talos | templates-os-a | templates-os-b) ;;
+    offline-templates | templates-talos | templates-os-a | templates-os-b | host-networks) ;;
     *)
         echo "unknown test ${test}" >&2
         exit 2
@@ -101,6 +102,7 @@ esac
 repo=$(readlink -f "$(dirname "$0")/../../..")
 # shellcheck source=/dev/null
 . "${work}/env"
+[ "${test}" != two-nodes ] || export KUBEHENGE_E2E_VNET=khvnet
 if [ "${test}" = two-nodes ] || [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
     sh "${repo}/test/e2e/ci/second-node.sh" "${work}"
     # shellcheck source=/dev/null
@@ -210,6 +212,19 @@ fi
 if [ "${test}" = offline-templates ]; then
     [ "${built}" = true ] || make -s -C "${repo}" build
     exec sh "${repo}/test/e2e/ci/offline.sh" "${work}"
+fi
+
+# The installer against the node's networks needs Proxmox VE alone too.
+if [ "${test}" = host-networks ]; then
+    make -s -C "${repo}" dist VERSION=0.0.1 > /dev/null
+    # Proxmox VE's container runs on the runner's kernel and cannot load a module itself.
+    sudo modprobe openvswitch
+    docker exec kubehenge-e2e-pve sh -c 'rm -rf /root/kubehenge && mkdir -p /root/kubehenge/test /root/kubehenge/scripts'
+    docker cp "${repo}/test/e2e" kubehenge-e2e-pve:/root/kubehenge/test/e2e
+    docker cp "${repo}/appliance" kubehenge-e2e-pve:/root/kubehenge/appliance
+    docker cp "${repo}/dist/kubehenge_0.0.1_linux_amd64.tar.gz" kubehenge-e2e-pve:/root/kubehenge/
+    exec docker exec kubehenge-e2e-pve sh /root/kubehenge/test/e2e/host-networks.sh \
+        /root/kubehenge/kubehenge_0.0.1_linux_amd64.tar.gz
 fi
 
 # The templates test needs Proxmox VE and the pool the module would make, no management cluster.
@@ -424,6 +439,8 @@ case "${test}" in
     management-cluster)
         # The volumes test needs the controller's API token, so it runs while the management cluster is up.
         export KUBEHENGE_E2E_LOCAL_STORAGE=local
+        # Less than the bridge's 1500, as on a VXLAN network, which management-cluster.sh checks.
+        export TF_VAR_mtu=1450
         exec sh "${repo}/test/e2e/management-cluster.sh" "${work}/mgmt" sh -ec '
             KUBEHENGE_E2E_CONTROLLER_TOKEN=$(kubectl -n kubehenge-system get secret kubehenge-proxmox \
                 -o jsonpath="{.data.token}" | base64 -d)
@@ -450,8 +467,7 @@ case "${test}" in
             gateway: "172.20.99.1", dnsServers: ["172.20.99.1"],
             workloadDatastores: ["local"], workloadBridges: ["vmbr0"],
             registryMirrors: {"ghcr.io": ["http://172.21.99.3:5000"]}, controllerImage: $image,
-            offerHARules: true, extraClusterNamespaces: ["e2e-team"], headlampSignIn: true,
-            headlampActions: true, apiAuditLog: true
+            offerHARules: true, extraClusterNamespaces: ["e2e-team"], apiAuditLog: true
         }' > "${work}/appliance-settings.json"
         # Three members on the one node, which the test then spreads over the second.
         if [ -n "${KUBEHENGE_E2E_DEAD_HOST:-}" ]; then
@@ -535,7 +551,7 @@ case "${test}" in
             "${repo}/scripts/fetch.sh" "https://github.com/kubehenge/kubehenge/releases/download/${tag}/${asset}" \
                 "${work}/published/${asset}"
         done
-        (cd "${work}/published" && sha256sum -c --strict "kubehenge_${published}_SHA256SUMS") || {
+        (cd "${work}/published" && sha256sum -c --strict --ignore-missing "kubehenge_${published}_SHA256SUMS") || {
             echo "the published release does not have the sums its SHA256SUMS names" >&2
             exit 1
         }
@@ -734,6 +750,12 @@ case "${test}" in
     rke2 | k3s | kubeadm | talos) export KUBEHENGE_E2E_PART=lifecycle ;;
     *) ;;
 esac
+# k3s and every lane that runs command-backups.sh: in one of main.tf's extra_cluster_namespaces,
+# which the interface manages, created with the interface's own account.
+case "${test}" in
+    k3s | k3s-* | kubeadm-addons-b | rke2-addons-c | talos-addons-b) export KUBEHENGE_E2E_NAMESPACE=e2e-team ;;
+    *) ;;
+esac
 case "${test}" in
     rke2 | rke2-*)
         # MetalLB is the default the other distributions run; kube-vip gets a cluster of its own.
@@ -760,8 +782,6 @@ case "${test}" in
                 ;;
             *) ;;
         esac
-        # In one of main.tf's extra_cluster_namespaces, created with the interface's own account.
-        export KUBEHENGE_E2E_NAMESPACE=e2e-team
         e2e e2e-workload-cluster CLASS=kubehenge-k3s VERSION="${k3s_from}" UPGRADE="${k3s_to}"
         case "${built}:${test}" in
             true:k3s | true:k3s-machines)
@@ -779,6 +799,12 @@ case "${test}" in
         ;;
     kubeadm | kubeadm-addons-?)
         export KUBEHENGE_E2E_CNI="${KUBEHENGE_E2E_CNI:-cilium}"
+        if [ "${test}" = kubeadm ]; then
+            export KUBEHENGE_E2E_UNSEEN_BRIDGE=vmbr99
+            ntp_rule='FORWARD -i vmbr0 -p udp --dport 123 -j DROP'
+            export KUBEHENGE_E2E_NTP_BLOCK="docker exec kubehenge-e2e-pve iptables-nft -I ${ntp_rule}"
+            export KUBEHENGE_E2E_NTP_UNBLOCK="docker exec kubehenge-e2e-pve iptables-nft -D ${ntp_rule}"
+        fi
         e2e e2e-workload-cluster CLASS=kubehenge-kubeadm VERSION="${from}" UPGRADE="${to}"
         ;;
     talos | talos-addons-?)

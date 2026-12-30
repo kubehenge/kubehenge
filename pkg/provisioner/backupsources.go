@@ -33,6 +33,8 @@ const (
 	maxBackupSources = 10
 	// sourceLocationPrefix begins the name of the location of another cluster's backups.
 	sourceLocationPrefix = "cluster-"
+	// plainSourceLocationPrefix begins that of its backups without SSE-C.
+	plainSourceLocationPrefix = "plain-cluster-"
 	// sourceSSECPrefix begins the name of the Secret with another cluster's SSE-C key.
 	sourceSSECPrefix = veleroSSECSecret + "-"
 )
@@ -43,7 +45,9 @@ func SourceLocation(source string) string { return sourceLocationPrefix + source
 // backupSource is a cluster whose backups another reads.
 type backupSource struct {
 	name string
-	sseC []byte
+	// sseC is nil where the cluster never wrote with a key, plain true where it wrote without one.
+	sseC  []byte
+	plain bool
 	// volumeData tells whether the reading cluster's Velero can read the volumes' data too.
 	volumeData bool
 }
@@ -171,7 +175,12 @@ func (r *Reconciler) backupSources(ctx context.Context, cluster *clusterv1.Clust
 			continue
 		}
 		shared := own != nil && subtle.ConstantTimeCompare(own.Data[BackupKeysKeyRepository], keys.Data[BackupKeysKeyRepository]) == 1
-		out = append(out, backupSource{name: name, sseC: keys.Data[BackupKeysKeySSEC], volumeData: shared})
+		used := usedModes(keys)
+		s := backupSource{name: name, volumeData: shared, plain: slices.Contains(used, modePlain)}
+		if len(used) == 0 || slices.Contains(used, modeSSEC) {
+			s.sseC = keys.Data[BackupKeysKeySSEC]
+		}
+		out = append(out, s)
 	}
 	return out, nil
 }
@@ -213,7 +222,8 @@ func removeOldSources(ctx context.Context, workload client.Client, sources []bac
 	for i := range backups.Items {
 		o := &backups.Items[i]
 		location, _, _ := unstructured.NestedString(o.Object, "spec", "storageLocation")
-		if name, ok := strings.CutPrefix(location, sourceLocationPrefix); ok && !wanted[name] {
+		name, ok := strings.CutPrefix(strings.TrimPrefix(location, veleroPlainLocation+"-"), sourceLocationPrefix)
+		if ok && !wanted[name] {
 			if err := client.IgnoreNotFound(workload.Delete(ctx, o)); err != nil {
 				return fmt.Errorf("deleting backup %s: %w", o.GetName(), err)
 			}

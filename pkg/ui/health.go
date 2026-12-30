@@ -118,6 +118,8 @@ type attentionView struct {
 	What    string    `json:"what"`
 	Message string    `json:"message,omitempty"`
 	Since   time.Time `json:"since,omitzero"`
+	// Fingerprint is Alertmanager's name for the alert an item is about.
+	Fingerprint string `json:"fingerprint,omitempty"`
 	// Pod names the pod an item is about, for its links.
 	Pod *podRef `json:"pod,omitempty"`
 	// Machine names the Cluster API machine an item is about, which its own view acts on.
@@ -136,6 +138,7 @@ type attentionView struct {
 type podRef struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	Node      string `json:"node,omitempty"`
 }
 
 type nodeView struct {

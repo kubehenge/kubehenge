@@ -81,6 +81,14 @@ resource "proxmox_virtual_environment_role" "cluster_api_network" {
   privileges = ["SDN.Use"]
 }
 
+resource "proxmox_virtual_environment_role" "provisioner_network" {
+  count = length(local.workload_vnets) > 0 ? 1 : 0
+
+  role_id = "${var.cluster_name}-provisioner-network"
+  # SDN.Audit: read a workload VNet and its zone, which Proxmox VE leaves out of its lists without it.
+  privileges = ["SDN.Audit"]
+}
+
 resource "proxmox_virtual_environment_user" "cluster_api" {
   user_id = "${var.cluster_name}-cluster-api@pve"
   comment = "Cluster API in Kubehenge management cluster ${var.cluster_name}; signs in with its API token only"
@@ -105,6 +113,7 @@ locals {
     name = p[length(p) - 1]
     acl  = "/sdn/zones/${length(p) == 2 ? p[0] : "localnetwork"}/${p[length(p) - 1]}"
   } }
+  workload_vnets = [for b in var.workload_bridges : local.bridges[b] if local.bridges[b].zone != "localnetwork"]
 }
 
 locals {
@@ -319,6 +328,8 @@ locals {
     # Writing the firewall flag of an interface, which Proxmox VE allows only with SDN.Use on its bridge
     # or VNet, a tagged one too, as for Cluster API's own writes.
     [for b in var.workload_bridges : { path = local.bridges[b].acl, role = proxmox_virtual_environment_role.cluster_api_network.role_id, propagate = true }],
+    [for v in local.workload_vnets : { path = v.acl, role = proxmox_virtual_environment_role.provisioner_network[0].role_id, propagate = false }],
+    [for z in distinct([for v in local.workload_vnets : v.zone]) : { path = "/sdn/zones/${z}", role = proxmox_virtual_environment_role.provisioner_network[0].role_id, propagate = false }],
     # Finding and deleting a removed cluster's volumes on storages local to nodes other than its
     # volume owner VM's, which destroying that VM does not reach.
     [for s in var.workload_datastores : { path = "/storage/${s}", role = proxmox_virtual_environment_role.cluster_storage.role_id, propagate = false }],

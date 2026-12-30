@@ -78,8 +78,8 @@ func controlPlaneVM(name, node string) *unstructured.Unstructured {
 	return pm
 }
 
-// machineOf is the Machine of a ProxmoxMachine of web, with conditions.
-func machineOf(pm *unstructured.Unstructured, conditions ...metav1.Condition) *clusterv1.Machine {
+// machineFor is the Machine of a ProxmoxMachine of web, with conditions.
+func machineFor(pm *unstructured.Unstructured, conditions ...metav1.Condition) *clusterv1.Machine {
 	m := &clusterv1.Machine{Namespace: "team-a", Name: pm.GetName(), Labels: map[string]string{clusterv1.ClusterNameLabel: "web"}}
 	m.Spec.ClusterName = "web"
 	m.Spec.InfrastructureRef.Name = pm.GetName()
@@ -688,11 +688,11 @@ func TestWorkerPlacementPassesOverWorkersOnTheirWayOut(t *testing.T) {
 		objs []client.Object
 		want []string
 	}{
-		{"another pool's worker out of date", []client.Object{other, machineOf(other, testCondition(clusterv1.MachineUpToDateCondition, metav1.ConditionFalse))}, []string{"pve2"}},
-		{"another pool's worker up to date", []client.Object{other, machineOf(other, testCondition(clusterv1.MachineUpToDateCondition, metav1.ConditionTrue))}, nil},
-		{"a worker marked for remediation", []client.Object{same, machineOf(same, testCondition(clusterv1.MachineOwnerRemediatedCondition, metav1.ConditionFalse))}, []string{"pve2"}},
+		{"another pool's worker out of date", []client.Object{other, machineFor(other, testCondition(clusterv1.MachineUpToDateCondition, metav1.ConditionFalse))}, []string{"pve2"}},
+		{"another pool's worker up to date", []client.Object{other, machineFor(other, testCondition(clusterv1.MachineUpToDateCondition, metav1.ConditionTrue))}, nil},
+		{"a worker marked for remediation", []client.Object{same, machineFor(same, testCondition(clusterv1.MachineOwnerRemediatedCondition, metav1.ConditionFalse))}, []string{"pve2"}},
 		{"a worker whose ProxmoxMachine is being deleted", []client.Object{deleting(same.DeepCopy())}, []string{"pve2"}},
-		{"a worker whose Machine is being deleted", []client.Object{same, deleting(machineOf(same))}, []string{"pve2"}},
+		{"a worker whose Machine is being deleted", []client.Object{same, deleting(machineFor(same))}, []string{"pve2"}},
 	}
 	for _, tc := range cases {
 		if got := placeWorker(t, web, created, tc.objs...); !slices.Equal(got, tc.want) {
@@ -721,12 +721,12 @@ func TestNoWorkerAdviceFollowsTheWebhookWhileWorkersLeave(t *testing.T) {
 		// named is the machine the advice names, and node where its replacement goes.
 		named, node string
 	}{
-		{"another pool's worker out of date on the top node", []client.Object{other, machineOf(other, outdated), spare, machineOf(spare)}, waits, "", ""},
-		{"a worker marked for remediation on the top node", []client.Object{top, machineOf(top, remediated), spare, machineOf(spare)}, waits, "", ""},
+		{"another pool's worker out of date on the top node", []client.Object{other, machineFor(other, outdated), spare, machineFor(spare)}, waits, "", ""},
+		{"a worker marked for remediation on the top node", []client.Object{top, machineFor(top, remediated), spare, machineFor(spare)}, waits, "", ""},
 		{
 			"a worker marked for remediation on a node without volumes",
 			[]client.Object{
-				worker("web-a", "ms-1", "pve1"), spare, machineOf(spare, remediated), worker("web-c", "ms-1", "pve3"),
+				worker("web-a", "ms-1", "pve1"), spare, machineFor(spare, remediated), worker("web-c", "ms-1", "pve3"),
 			},
 			"Volume db/data-2 is on node pve2, which has no worker. Delete machine web-c on node pve3, and its replacement goes to pve2.",
 			"web-c", "pve2",
@@ -748,7 +748,7 @@ func TestNoWorkerAdviceFollowsTheWebhookWhileWorkersLeave(t *testing.T) {
 			if name == "" {
 				name, node = "web-b", "pve1"
 			}
-			gone = append(gone, deleting(machineOf(worker(name, "ms-1", ""))))
+			gone = append(gone, deleting(machineFor(worker(name, "ms-1", ""))))
 			gone = slices.DeleteFunc(gone, func(o client.Object) bool {
 				_, isMachine := o.(*clusterv1.Machine)
 				return isMachine && o.GetName() == name && o.GetDeletionTimestamp().IsZero()
@@ -849,7 +849,7 @@ func TestWorkerPlacementSendsAControlPlaneSuccessorToItsVolumes(t *testing.T) {
 	outdated := testCondition(clusterv1.MachineUpToDateCondition, metav1.ConditionFalse)
 	old := controlPlaneVM("web-cp-old", "pve2")
 	other := controlPlaneVM("web-cp-b", "pve1")
-	objs := []client.Object{old, machineOf(old, outdated), other}
+	objs := []client.Object{old, machineFor(old, outdated), other}
 	if got := placeWorker(t, noWorkerCluster(t, "pve2,pve1"), newControlPlane(), objs...); !slices.Equal(got, []string{"pve2"}) {
 		t.Errorf("the successor is kept to %v, want pve2, which holds the most volumes", got)
 	}

@@ -111,6 +111,9 @@ const notifyEtcdBackupsKey = "management/etcd-backups"
 // notifyUpgradeWaitKey is the problem that the automatic management-cluster upgrade waits for busy clusters.
 const notifyUpgradeWaitKey = "management/upgrade-waiting"
 
+// notifyUpgradeRebuildsKey is the problem that a release waits for a click as it rebuilds machines.
+const notifyUpgradeRebuildsKey = "management/upgrade-rebuilds"
+
 // notifyCertificateKey is the problem that the interface gave up getting its certificate from ACME.
 const notifyCertificateKey = "management/certificate"
 
@@ -163,6 +166,8 @@ type notifier struct {
 	state   notifyState
 	loaded  bool
 	targets []notify.Target
+	looked  bool
+	held    []notify.Notice
 }
 
 // notifyTargetsAt reads the targets' credentials in the interface's first namespace.
@@ -216,7 +221,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 		n.state = s.loadNotifyState()
 		n.loaded = true
 	}
-	targets := n.targets
+	targets, looked := n.targets, n.looked
 	n.mu.Unlock()
 	kube := s.currentKube()
 	found := notifyFound{read: map[string]bool{}}
@@ -231,13 +236,16 @@ func (s *Server) notifyOnce(ctx context.Context) {
 				s.Log.Warn("a notification target is not usable", "error", err)
 			}
 			if len(errs) == 0 || len(read) > 0 {
-				targets = read
+				targets, looked = read, true
 			}
 		}
 	}
 	n.mu.Lock()
-	n.targets = targets
+	n.targets, n.looked = targets, looked
 	if len(targets) == 0 {
+		if looked {
+			n.held = nil
+		}
 		n.state.Since = time.Time{}
 		n.mu.Unlock()
 		return
@@ -249,6 +257,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	s.findEtcdCredentials(&found)
 	s.findCertificate(&found)
 	s.findUpgradeWait(&found)
+	s.findHeldRelease(ctx, &found)
 	if kube != nil && namespaces != nil {
 		s.findClusters(ctx, kube, namespaces, &found)
 	}
@@ -377,6 +386,10 @@ func (s *Server) send(ctx context.Context, n *notifier, tell []notify.Notice) {
 		kinds[i] = t.Kind()
 		byKind[t.Kind()] = t
 	}
+	for i := range n.held {
+		n.state.enqueue(n.held[i:i+1], kinds, now)
+	}
+	n.held = nil
 	n.state.enqueue(tell, kinds, now)
 	queue := slices.Clone(n.state.Queue)
 	waiting := map[string]bool{}
@@ -526,6 +539,25 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyExportKey, Severity: notify.Warning, Title: "Export the appliance's state",
 			Text: "The appliance's settings changed since the last export. A new appliance cannot restore without it.", Link: link,
+		})
+	}
+}
+
+// findHeldRelease adds the problem that a patch release waits because it rebuilds machines.
+func (s *Server) findHeldRelease(ctx context.Context, found *notifyFound) {
+	up := s.Upgrades
+	if up == nil {
+		return
+	}
+	settings, err := up.settings()
+	ix, _ := up.index(ctx, time.Hour)
+	if err != nil || ix == nil {
+		return
+	}
+	if v := up.held(ix, settings); v != "" {
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyUpgradeRebuildsKey, Severity: notify.Warning, Title: "Kubehenge " + v + " is waiting",
+			Text: "Upgrading to " + v + " may rebuild cluster machines, so it waits. Upgrade in Administration when that suits you.", Link: s.notifyLink("/administration"),
 		})
 	}
 }
@@ -863,20 +895,28 @@ func (s *Server) notifications(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// testNotifications sends a notice to every target stored, and answers with how each went.
-func (s *Server) testNotifications(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) testTargets(w http.ResponseWriter, r *http.Request, u user) ([]notify.Target, []error, bool) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
-		return
+		return nil, nil, false
 	}
 	targets, errs := notifyTargetsAt(r.Context(), u.kube, u.namespaces[0], s.NotifyClient)
+	if len(targets) == 0 && len(errs) == 0 {
+		writeError(w, http.StatusConflict, "no notification target is set")
+		return nil, nil, false
+	}
+	return targets, errs, true
+}
+
+// testNotifications sends a notice to every target stored, and answers with how each went.
+func (s *Server) testNotifications(w http.ResponseWriter, r *http.Request, u user) {
+	targets, errs, ok := s.testTargets(w, r, u)
+	if !ok {
+		return
+	}
 	out := []notificationView{}
 	for _, err := range errs {
 		kind, _, _ := strings.Cut(err.Error(), ":")
 		out = append(out, notificationView{Kind: kind, Error: err.Error()})
-	}
-	if len(targets) == 0 && len(errs) == 0 {
-		writeError(w, http.StatusConflict, "no notification target is set")
-		return
 	}
 	now := s.now()
 	msg := notify.Notice{Key: "test", Severity: notify.Info, Title: "Kubehenge test", Text: "Sent by " + u.ticket.Username + ".", Link: s.notifyLink("/administration/notifications"), At: now}

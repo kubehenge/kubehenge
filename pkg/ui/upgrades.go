@@ -72,9 +72,8 @@ const (
 	stateIdle = "idle"
 )
 
-// settings reads the policy. A missing file is the default, which is off. A file that does not
-// parse gives the default too, with the error for the caller to show, so the policy is never off
-// unseen.
+// settings reads the policy. A missing file is the default. A file that does not parse gives off,
+// with the error for the caller to show, so the policy is never off unseen.
 func (u *Upgrades) settings() (UpgradeSettings, error) {
 	s := defaultUpgradeSettings()
 	raw, err := os.ReadFile(u.SettingsPath)
@@ -82,13 +81,19 @@ func (u *Upgrades) settings() (UpgradeSettings, error) {
 		return s, nil //nolint:nilerr // no file is a policy nobody has set
 	}
 	if err = json.Unmarshal(raw, &s); err != nil {
-		return defaultUpgradeSettings(), fmt.Errorf("the saved upgrade settings cannot be read, so automatic upgrades are off until they are saved again: %w", err)
+		off := defaultUpgradeSettings()
+		off.Policy = release.PolicyOff
+		return off, fmt.Errorf("the saved upgrade settings cannot be read, so automatic upgrades are off until they are saved again: %w", err)
+	}
+	// An earlier release's choice of minor releases, which now wait for a click.
+	if s.Policy == "minor" {
+		s.Policy = release.PolicyPatch
 	}
 	return s, nil
 }
 
 func defaultUpgradeSettings() UpgradeSettings {
-	return UpgradeSettings{Policy: release.PolicyOff, Hour: defaultUpgradeHour, TimeZone: "UTC"}
+	return UpgradeSettings{Policy: release.PolicyKeepMachines, Hour: defaultUpgradeHour, TimeZone: "UTC"}
 }
 
 // location is the settings' time zone, UTC when it no longer loads.
@@ -116,6 +121,17 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 	return ix, ""
 }
 
+// held is the patch release the policy leaves for a person because it rebuilds machines, or empty.
+func (u *Upgrades) held(ix *release.Index, st UpgradeSettings) string {
+	if st.Policy != release.PolicyKeepMachines {
+		return ""
+	}
+	if r := ix.Held(u.Current); r != nil {
+		return r.Version
+	}
+	return ""
+}
+
 type upgradesView struct {
 	// Appliance is false where nothing upgrades Kubehenge, and then the rest is empty.
 	Appliance bool     `json:"appliance"`
@@ -131,6 +147,8 @@ type upgradesView struct {
 	// SettingsError is why the saved settings could not be read, when they could not.
 	SettingsError string                  `json:"settingsError,omitempty"`
 	Status        *appliance.UpdateStatus `json:"status,omitempty"`
+	// Rebuilds is the patch release that waits for a click because it rebuilds cluster machines.
+	Rebuilds string `json:"rebuilds,omitempty"`
 	// Management is whether the management cluster follows the appliance's upgrades on its own.
 	Management *managementAutomatic `json:"management,omitempty"`
 }
@@ -169,6 +187,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	v.Error = errText
 	if ix != nil {
 		v.Warning = ix.Warning(up.Now())
+		v.Rebuilds = up.held(ix, settings)
 	}
 	up.mu.Lock()
 	v.Checked = up.checked
@@ -197,32 +216,42 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	writeJSON(w, http.StatusOK, v)
 }
 
-func (s *Server) upgrade(w http.ResponseWriter, r *http.Request, u user) {
+func (s *Server) upgradable(w http.ResponseWriter, r *http.Request, u user, version string) (*Upgrades, bool) {
 	up := s.Upgrades
 	if up == nil {
-		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance.")
-		return
-	}
-	var req struct {
-		Version string `json:"version"`
-	}
-	if !readJSON(w, r, &req) {
-		return
+		writeError(w, http.StatusNotFound, noUpgrades)
+		return nil, false
 	}
 	if !s.require(w, r, u, "/", setupPrivileges...) {
-		return
+		return nil, false
 	}
 	if s.applying() {
 		writeError(w, http.StatusConflict, "the management cluster is being applied. Upgrade once it finishes")
-		return
+		return nil, false
 	}
 	ix, errText := up.index(r.Context(), 0)
 	if ix == nil {
 		writeError(w, http.StatusBadGateway, "the release index: "+errText)
+		return nil, false
+	}
+	if _, err := ix.Find(up.Current, version); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return nil, false
+	}
+	return up, true
+}
+
+const noUpgrades = "Kubehenge upgrades itself only on the appliance."
+
+func (s *Server) upgrade(w http.ResponseWriter, r *http.Request, u user) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if s.Upgrades != nil && !readJSON(w, r, &req) {
 		return
 	}
-	if _, err := ix.Find(up.Current, req.Version); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+	up, ok := s.upgradable(w, r, u, req.Version)
+	if !ok {
 		return
 	}
 	up.ask(req.Version)
@@ -305,25 +334,20 @@ func (s *Server) upgrading() bool {
 	return s.upgradeNow().State == appliance.StateUpdating
 }
 
-func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user) {
-	up := s.Upgrades
-	if up == nil {
-		writeError(w, http.StatusNotFound, "Kubehenge upgrades itself only on the appliance.")
-		return
-	}
-	var req UpgradeSettings
-	if !readJSON(w, r, &req) {
-		return
+func (s *Server) upgradeSettingsAllowed(w http.ResponseWriter, r *http.Request, u user, req *UpgradeSettings) bool {
+	if s.Upgrades == nil {
+		writeError(w, http.StatusNotFound, noUpgrades)
+		return false
 	}
 	switch req.Policy {
-	case release.PolicyOff, release.PolicyPatch, release.PolicyMinor:
+	case release.PolicyOff, release.PolicyKeepMachines, release.PolicyPatch:
 	default:
-		writeError(w, http.StatusUnprocessableEntity, "policy: off, patch or minor")
-		return
+		writeError(w, http.StatusUnprocessableEntity, "policy: off, keep-machines or patch")
+		return false
 	}
 	if req.Hour < 0 || req.Hour > 23 {
 		writeError(w, http.StatusUnprocessableEntity, "hour: 0 to 23")
-		return
+		return false
 	}
 	if req.TimeZone == "" {
 		req.TimeZone = "UTC"
@@ -331,9 +355,18 @@ func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user)
 	// Local names the appliance's clock, which is what the setting exists to avoid.
 	if _, err := time.LoadLocation(req.TimeZone); err != nil || req.TimeZone == "Local" {
 		writeError(w, http.StatusUnprocessableEntity, "timeZone: an IANA time zone, such as Europe/Berlin")
+		return false
+	}
+	return s.require(w, r, u, "/", setupPrivileges...)
+}
+
+func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user) {
+	up := s.Upgrades
+	var req UpgradeSettings
+	if up != nil && !readJSON(w, r, &req) {
 		return
 	}
-	if !s.require(w, r, u, "/", setupPrivileges...) {
+	if !s.upgradeSettingsAllowed(w, r, u, &req) {
 		return
 	}
 	raw, err := json.Marshal(req)

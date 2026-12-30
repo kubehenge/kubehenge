@@ -156,7 +156,14 @@ func (u *Updater) Run(ctx context.Context) error {
 		return u.refuse(errors.New("an earlier upgrade was cut off in the middle. It is undone once the management cluster run ends. Ask again then"))
 	}
 	if exists(filepath.Join(u.aside(), shellPendingFile)) {
-		return u.refuse(errShellCutOff)
+		err = u.shellUpgrade()
+		// An automatic request is dropped, as install.sh may well be succeeding.
+		if errors.Is(err, errShellRunning) && req.Version == "" {
+			return nil
+		}
+		if err != nil {
+			return u.refuse(err)
+		}
 	}
 	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
 	// record of the upgrade that happened.
@@ -261,9 +268,9 @@ func (u *Updater) take() (UpdateRequest, bool, error) {
 	}
 	switch {
 	case req.Version != "" && req.Policy == "":
-	case req.Version == "" && (req.Policy == release.PolicyPatch || req.Policy == release.PolicyMinor):
+	case req.Version == "" && (req.Policy == release.PolicyKeepMachines || req.Policy == release.PolicyPatch):
 	default:
-		return UpdateRequest{}, false, errors.New("upgrade request: a version or a policy of patch or minor")
+		return UpdateRequest{}, false, errors.New("upgrade request: a version or a policy of keep-machines or patch")
 	}
 	return req, true, nil
 }
@@ -479,6 +486,24 @@ const pendingFile = "pending.json"
 const shellPendingFile = "shell-pending"
 
 var errShellCutOff = errors.New("an upgrade by install.sh was cut off in the middle. Run install.sh --upgrade again, which undoes it first")
+
+var errShellRunning = errors.New("install.sh is upgrading the appliance now. Ask again once it has finished")
+
+// shellUpgrade tells what install.sh's marker means. Its upgrade holds the job lock while at work.
+func (u *Updater) shellUpgrade() error {
+	unlock, err := LockJobs(u.ApplianceDir)
+	if errors.Is(err, ErrBusy) {
+		return errShellRunning
+	}
+	if err != nil {
+		return err
+	}
+	unlock()
+	if exists(filepath.Join(u.aside(), shellPendingFile)) {
+		return errShellCutOff
+	}
+	return nil
+}
 
 // pendingSwap is what pendingFile records.
 type pendingSwap struct {

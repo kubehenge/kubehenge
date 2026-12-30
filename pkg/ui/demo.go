@@ -63,8 +63,8 @@ var errDemo = errors.New("the demo changes nothing")
 
 // SetUpDemo makes s the demo: the interface over a sample fleet held in memory. Every client the
 // handlers use is a fake, so nothing reaches a Proxmox VE host, a management cluster or a workload
-// cluster, and changes are refused, except those of the interface's certificate, which stay in
-// memory. clock is the demo's time, which its sample data is dated
+// cluster, and changes are refused, except those of the interface's certificate and of
+// assistants, which stay in memory. clock is the demo's time, which its sample data is dated
 // against. The appliance it sets up keeps its settings in a folder that cleanup removes.
 func SetUpDemo(ctx context.Context, s *Server, clock func() time.Time) (func(), error) {
 	return demoFrom(ctx, s, clock, demoFleetJSON)
@@ -86,7 +86,11 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 		running.Wait()
 		_ = os.RemoveAll(dir)
 	}
-	if err := fillDemo(s, clock, dir, raw); err != nil {
+	err = fillDemo(s, clock, dir, raw)
+	if err == nil {
+		err = s.fillDemoAssistants(ctx, dir)
+	}
+	if err != nil {
 		cleanup()
 		return nil, err
 	}
@@ -96,10 +100,15 @@ func demoFrom(ctx context.Context, s *Server, clock func() time.Time, raw []byte
 	running.Go(func() {
 		tick := time.NewTicker(demoEtcdLook)
 		defer tick.Stop()
+		runs := time.NewTicker(demoRunTakes)
+		defer runs.Stop()
+		snapshots := map[string]demoAsked{}
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-runs.C:
+				_ = finishDemoSnapshots(ctx, s.Kube, s.Volume, clock(), snapshots)
 			case <-tick.C:
 				_ = refreshEtcdHealth(ctx, s.Kube, clock())
 			}
@@ -140,7 +149,7 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 	s.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) {
 		return nil, errors.New("the demo has no backup target")
 	}
-	s.Volume = demoVolume{}
+	s.Volume = &demoVolume{}
 	s.NewKube = func([]byte) (client.Client, error) { return nil, errDemo }
 	s.NewClientset = nil
 	s.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) {
@@ -246,8 +255,8 @@ type demoState struct {
 	session *session
 }
 
-// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change.
-// Reads that are sent as POSTs pass: free addresses, a change's plan and a dry run of a creation.
+// demoGuard marks every answer as the demo's, signs in whoever opens it, and refuses every change but
+// an assistant's. Reads that are sent as POSTs pass: free addresses, a proposal, a change's plan and a dry run of a creation.
 func (s *Server) demoGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(demoHeader, "1")
@@ -259,12 +268,18 @@ func (s *Server) demoGuard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || demoRead(r) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || demoRead(r) || demoAssistantRoute(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		writeError(w, http.StatusForbidden, "the demo changes nothing. Install Kubehenge to manage clusters")
 	})
+}
+
+// demoAssistantRoute tells whether a request is an assistant's or is about assistants.
+func demoAssistantRoute(p string) bool {
+	return p == "/mcp" || p == "/api/assistants" || strings.HasPrefix(p, "/oauth/") || strings.HasPrefix(p, "/api/assistants/") ||
+		strings.HasPrefix(p, "/api/clusters/") && strings.HasSuffix(p, "/assistants")
 }
 
 // demoRead tells whether a request that is not a GET only reads.
@@ -276,7 +291,7 @@ func demoRead(r *http.Request) bool {
 	case r.Method != http.MethodPost:
 		return false
 	case p == "/api/release-pins/check", p == "/api/setup/time-zone", p == "/api/setup/site-ca-roll",
-		p == "/api/setup/check":
+		p == "/api/setup/check", p == "/api/clusters/proposal":
 		return true
 	case p == "/api/clusters":
 		return r.URL.Query().Get("dryRun") == "All"
@@ -377,37 +392,53 @@ func demoChannelList(suffix string) string {
 	return string(raw)
 }
 
-// demoVolume is the demo's backup volume: awake and empty, as a new management cluster's is, so the
-// Backups view lists no removed clusters. It takes nothing, as the rest of the demo.
-type demoVolume struct{}
+// demoVolume is the demo's backup volume: awake, and holding only the snapshots the demo took.
+type demoVolume struct{ objects sync.Map }
 
 // demoVolumeSize is the demo volume's size, the storage chart's default of 20 GB.
 const demoVolumeSize = 20 << 30
 
-func (demoVolume) Open(context.Context, string) (provisioner.VolumeStore, error) { //nolint:ireturn // BackupVolume's own signature
-	return demoVolume{}, nil
+func (v *demoVolume) Open(context.Context, string) (provisioner.VolumeStore, error) { //nolint:ireturn // BackupVolume's own signature
+	return v, nil
 }
 
-func (demoVolume) Done(context.Context, string) error { return nil }
+func (*demoVolume) Done(context.Context, string) error { return nil }
 
-func (demoVolume) Room(context.Context) (int64, int64, error) {
+func (*demoVolume) Room(context.Context) (int64, int64, error) {
 	return demoVolumeSize, demoVolumeSize, nil
 }
 
-func (demoVolume) List(context.Context, string) ([]provisioner.StoredObject, error) { return nil, nil }
-
-func (demoVolume) Put(context.Context, string, io.Reader, map[string]string) (int64, error) {
-	return 0, errDemo
+func (v *demoVolume) List(_ context.Context, prefix string) ([]provisioner.StoredObject, error) {
+	var out []provisioner.StoredObject
+	v.objects.Range(func(_, value any) bool {
+		if o, ok := value.(provisioner.StoredObject); ok && strings.HasPrefix(o.Key, prefix) {
+			out = append(out, o)
+		}
+		return true
+	})
+	return out, nil
 }
 
-func (demoVolume) Stat(context.Context, string) (provisioner.StoredObject, error) {
-	return provisioner.StoredObject{}, errDemo
+// Put keeps the object's name and facts, not its content.
+func (v *demoVolume) Put(_ context.Context, key string, _ io.Reader, metadata map[string]string) (int64, error) {
+	v.objects.Store(key, provisioner.StoredObject{Key: key, Metadata: metadata})
+	return 0, nil
 }
 
-func (demoVolume) Get(context.Context, string) (io.ReadCloser, error) { return nil, errDemo }
+func (v *demoVolume) Stat(_ context.Context, key string) (provisioner.StoredObject, error) {
+	value, _ := v.objects.Load(key)
+	if o, ok := value.(provisioner.StoredObject); ok {
+		return o, nil
+	}
+	return provisioner.StoredObject{}, provisioner.ErrNoObject
+}
 
-func (demoVolume) Remove(context.Context, string) error { return errDemo }
+func (*demoVolume) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, provisioner.ErrNoObject
+}
 
-func (demoVolume) PresignGet(context.Context, string, time.Duration) (string, error) {
+func (*demoVolume) Remove(context.Context, string) error { return errDemo }
+
+func (*demoVolume) PresignGet(context.Context, string, time.Duration) (string, error) {
 	return "", errDemo
 }

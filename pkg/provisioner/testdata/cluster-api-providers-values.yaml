@@ -459,6 +459,9 @@ secrets:
         MIIB
         -----END CERTIFICATE-----
     namespace: kubehenge-system
+  kubehenge-proxmox-restore:
+    data: {}
+    namespace: kubehenge-system
   kubehenge-template-builder:
     data: {}
     namespace: kubehenge-system

@@ -100,12 +100,13 @@ func (o *applianceOptions) notificationTargetsCommand() *cobra.Command {
 
 func (o *applianceOptions) notificationSetCommand() *cobra.Command {
 	var url, server, from, to, username, tokenFile, passwordFile string
+	var unencrypted bool
 	cmd := &cobra.Command{
 		Use:   "set TARGET",
 		Short: "Set a notification target: webhook, ntfy or email",
 		Long: `Set or replace a notification target as a whole. A webhook takes --url. ntfy takes --url and
-optionally --token-file. Email takes --server, --from and --to, and optionally --username and
---password-file. The interface checks the values.`,
+optionally --token-file. Email takes --server, --from and --to, and optionally --username,
+--password-file and --unencrypted. The interface checks the values.`,
 		Args: targetArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			purpose, err := targetPurpose(args[0])
@@ -122,6 +123,9 @@ optionally --token-file. Email takes --server, --from and --to, and optionally -
 					return err
 				}
 				values[key] = string(trimNewline(raw))
+			}
+			if unencrypted {
+				values["unencrypted"] = "true"
 			}
 			maps.DeleteFunc(values, func(_, v string) bool { return v == "" })
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
@@ -140,6 +144,8 @@ optionally --token-file. Email takes --server, --from and --to, and optionally -
 	f.StringVar(&to, "to", "", "the recipient's address")
 	f.StringVar(&username, "username", "", "the mail server's user name")
 	f.StringVar(&passwordFile, "password-file", "", "file holding the mail server's password")
+	f.BoolVar(&unencrypted, "unencrypted", false,
+		"send without encryption where the server offers none. Strongly discouraged: password and mail can be read on the network")
 	return cmd
 }
 

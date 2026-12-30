@@ -40,7 +40,7 @@ One Terraform/OpenTofu apply creates Kubehenge's management cluster on Proxmox V
   - The cluster's token can then read the Proxmox VE cluster's own configuration (firewall rules, backup jobs, HA, the corosync configuration). It sees nothing of its guests, storages or nodes.
 - **`node_boot_logs`**, on by default, gives the controller's token `VM.GuestAgent.FileRead` and `VM.GuestAgent.Audit` on the workload pool.
   - With it the controller reads the boot logs of kubeadm, RKE2 and k3s nodes through their guest agents. It reads only the files the node's agent policy opens ([install settings](../docs/install-settings.md#nodes-boot-logs)).
-- **`etcd_restore`** adds a user and API token for etcd restores.
+- **`etcd_restore`**, on by default, adds a user and API token for etcd restores.
   - It holds `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool, which together amount to a root shell in every cluster's VMs.
   - Only a short-lived Job holds it, for each step of a restore an authorised user asked for on the cluster's control-plane VMs ([clusters](../docs/clusters.md#restore-etcd)).
 
@@ -115,7 +115,7 @@ The versions of Talos, Kubernetes and every provider are pinned together in `ver
 
 `version_overrides` holds a component back below the tested set. `provider_images` runs a provider's controller from another image, keyed `"<kind>/<name>"` (`"InfrastructureProvider/proxmox"`), such as a registry mirror or a build with a fix its release lacks. The provider's manifests still come from its version.
 
-capmox at its tested release runs Kubehenge's reproducible build of that release with nine fixes (`capmox_build` in `versions.tf`, [releasing.md](../docs/releasing.md)).
+capmox at its tested release runs Kubehenge's reproducible build of that release with ten fixes (`capmox_build` in `versions.tf`, [releasing.md](../docs/releasing.md)).
 
 ## Remove
 

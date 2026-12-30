@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"bufio"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -34,6 +33,8 @@ type veleroLogView struct {
 	Lines []string `json:"lines"`
 	// More tells that the log has lines before these.
 	More bool `json:"more,omitempty"`
+	// Searched is how many lines a search that found none read.
+	Searched *int `json:"searched,omitempty"`
 }
 
 // showBackupLog answers with the end of a finished backup's log.
@@ -62,6 +63,11 @@ func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, k
 		writeError(w, http.StatusConflict, "the interface reads no backups of this cluster")
 		return
 	}
+	q, err := logSearchOf(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), veleroTimeout)
 	defer cancel()
 	v, ok := s.openVelero(ctx, w, r, u, c, provisioner.IdentityBackups)
@@ -81,6 +87,10 @@ func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, k
 		writeError(w, http.StatusConflict, "the log comes once it has finished")
 		return
 	}
+	if s.demo != nil {
+		writeJSON(w, http.StatusOK, veleroLogView{Lines: demoVeleroLog(name)})
+		return
+	}
 	of, err := restoredFrom(ctx, v, c, backup)
 	if err != nil {
 		s.veleroError(w, r, c, err)
@@ -91,7 +101,7 @@ func (s *Server) showVeleroLog(w http.ResponseWriter, r *http.Request, u user, k
 		s.veleroError(w, r, c, err)
 		return
 	}
-	s.writeVeleroLog(ctx, w, u, c, name, of, link)
+	s.writeVeleroLog(ctx, w, u, c, name, of, link, q)
 }
 
 // veleroRunOf is the backup a backup or restore is of, and its phase.
@@ -114,7 +124,7 @@ func veleroRunOf(ctx context.Context, v dynamic.Interface, kind, name string) (s
 
 // writeVeleroLog answers with the end of the log behind Velero's link, read from the folder of the
 // cluster of in the target.
-func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string) {
+func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u user, c *clusterv1.Cluster, name, of, link string, q logSearch) {
 	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace, CredentialNamespace: s.Namespace}
 	body, err := targets.VeleroDownload(ctx, c, of, link)
 	if err != nil {
@@ -127,7 +137,7 @@ func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u us
 		return
 	}
 	defer func() { _ = body.Close() }()
-	v, err := veleroLogOf(body, veleroLogLines)
+	v, err := veleroLogOf(body, veleroLogLines, q)
 	if err != nil {
 		s.Log.InfoContext(ctx, "reading a Velero log", "cluster", c.Namespace+"/"+c.Name, "of", name, "error", err)
 		writeError(w, http.StatusBadGateway, "the log in the target could not be read")
@@ -136,25 +146,26 @@ func (s *Server) writeVeleroLog(ctx context.Context, w http.ResponseWriter, u us
 	writeJSON(w, http.StatusOK, v)
 }
 
-// veleroLogOf is the last n lines of a gzipped log.
-func veleroLogOf(r io.Reader, n int) (veleroLogView, error) {
+// veleroLogOf is the last n lines of a gzipped log, or those a search keeps.
+func veleroLogOf(r io.Reader, n int, q logSearch) (veleroLogView, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
 		return veleroLogView{}, fmt.Errorf("reading the log: %w", err)
 	}
-	lines := bufio.NewScanner(io.LimitReader(zr, maxVeleroLog))
-	lines.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), maxVeleroLogLine)
+	if q.asked() {
+		return q.lines(zr, n)
+	}
 	ring := make([]string, 0, n)
 	seen := 0
-	for lines.Scan() {
+	err = eachLine(io.LimitReader(zr, maxVeleroLog), maxVeleroLogLine, func(line string) {
 		if len(ring) < n {
-			ring = append(ring, lines.Text())
+			ring = append(ring, line)
 		} else {
-			ring[seen%n] = lines.Text()
+			ring[seen%n] = line
 		}
 		seen++
-	}
-	if err := lines.Err(); err != nil {
+	})
+	if err != nil {
 		return veleroLogView{}, fmt.Errorf("reading the log: %w", err)
 	}
 	if seen > n {
@@ -162,4 +173,13 @@ func veleroLogOf(r io.Reader, n int) (veleroLogView, error) {
 		ring = slices.Concat(ring[at:], ring[:at])
 	}
 	return veleroLogView{Lines: ring, More: seen > n}, nil
+}
+
+// demoVeleroLog stands in for the log Velero leaves in the target, which the demo has none of.
+func demoVeleroLog(name string) []string {
+	return []string{
+		`level=info msg="Setting up backup store" backup=velero/` + name,
+		`level=info msg="Processing items" backup=velero/` + name,
+		`level=info msg="Backup completed" backup=velero/` + name,
+	}
 }

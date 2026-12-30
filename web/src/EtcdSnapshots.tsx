@@ -13,6 +13,7 @@ import {
 } from "./Backups";
 import { GateButton, Reason, Submit, reasonOf } from "./blocked";
 import type { OptionRow } from "./ClusterOptions";
+import { apiDown, controlPlanesButOne, etcdRestored, etcdWiped } from "./consequences";
 import { RemovedSnapshots } from "./RemovedSnapshots";
 import type {
   Cluster,
@@ -513,7 +514,7 @@ export function EtcdSnapshotsView({
             </GateButton>
           )}
         </div>
-        <p className="muted">Restores the cluster's state, not its volumes.</p>
+        <p className="muted">{etcdRestored}</p>
         {v.enabled && <Reason block={snapshotWhy === undefined ? undefined : { why: snapshotWhy }} />}
         <SnapshotsSummary cluster={c} view={v} unread={error !== undefined} can={can} onEdit={onEdit} />
         {v.restore !== undefined && <RestoreState restore={v.restore} snapshots={v.snapshots} />}
@@ -794,10 +795,7 @@ export function EtcdRestoreDialog({
         <>
           <p>Snapshots etcd first, so another restore undoes it.</p>
           <p>
-            {c.distribution === "talos"
-              ? "Wipes etcd and reboots every control-plane node."
-              : "Replaces all control-plane nodes but one."}{" "}
-            The API is down until the first one is back.
+            {c.distribution === "talos" ? etcdWiped : controlPlanesButOne} {apiDown}
           </p>
           <Field label="Confirm name" hint={`Type ${c.name}.`}>
             {(id) => <input id={id} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />}

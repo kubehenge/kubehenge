@@ -31,6 +31,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
+	"github.com/kubehenge/kubehenge/pkg/oauth"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
@@ -121,6 +123,12 @@ type Removals interface {
 	StopVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
 	RebootVM(ctx context.Context, t *pve.Ticket, node string, vmid int) error
 	ReleaseHA(ctx context.Context, t *pve.Ticket, prefix string) error
+}
+
+// ownRoutes is the interface's mux for the requests it sends itself.
+type ownRoutes struct {
+	once sync.Once
+	mux  *http.ServeMux
 }
 
 // Server serves the interface and its API.
@@ -244,6 +252,8 @@ type Server struct {
 	// activityLog keeps what each user did: the lines logged with a user, and the API server's
 	// changes when it writes them.
 	activityLog *activityLog
+	// assistantLog keeps what assistants read and asked.
+	assistantLog *activityLog
 
 	// prepared guards the set-up Run and the handlers each do on first use, in whichever order the
 	// caller starts them.
@@ -272,6 +282,7 @@ type Server struct {
 	workloads     workloadConns
 	changes       changes
 	notifier      notifier
+	inner         ownRoutes
 
 	// auditWake wakes the audit follower between its ticks. auditFollower is the one it runs.
 	auditWake     chan struct{}
@@ -283,6 +294,17 @@ type Server struct {
 	clock func() time.Time
 	// demo is set by SetUpDemo: the answers say so and changes are refused.
 	demo *demoState
+	// grants and oauth are nil without the appliance's key volume.
+	grants *assist.Store
+	oauth  *oauth.Server
+	// changing lets one assistant's change run at a time.
+	changing sync.Mutex
+	// approvers is who approved each request that a busy cluster holds back.
+	approvers sync.Map
+	// minted is each new API token until it is answered to its approver.
+	minted sync.Map
+	// making holds a new grant's Proxmox VE token back from the sweep until the grant holds it.
+	making sync.Mutex
 }
 
 const (
@@ -312,6 +334,8 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Go(func() { s.storeClusterSpecs(ctx) })
 	wg.Go(func() { s.notifyLoop(ctx) })
 	wg.Go(func() { s.renewCertificateLoop(ctx) })
+	wg.Go(func() { s.tidyAssistants(ctx) })
+	wg.Go(func() { s.brakeLoop(ctx) })
 	if s.Headlamp != nil {
 		wg.Go(func() { s.syncHeadlamp(ctx, headlampSyncEvery) })
 	}
@@ -320,10 +344,27 @@ func (s *Server) Run(ctx context.Context) {
 	wg.Wait()
 }
 
+// router is where the routes are registered: an http.ServeMux, or a test's record of them.
+type router interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
 // Handler returns the interface's routes.
 func (s *Server) Handler() http.Handler {
 	s.init()
 	mux := http.NewServeMux()
+	s.routes(mux)
+	// Outside the routes, so that no session, cookie or CSRF token reaches it.
+	if s.grants != nil {
+		mux.Handle("/mcp", s.mcpHandler())
+	}
+	if s.demo != nil {
+		return withRequestID(s.withClientAddress(securityHeaders(s.demoGuard(mux))))
+	}
+	return withRequestID(s.withClientAddress(securityHeaders(mux)))
+}
+
+func (s *Server) routes(mux router) {
 	// The appliance's updater asks it whether the interface serves on the software it installed.
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /api/upgrade", s.upgradeState)
@@ -360,10 +401,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/runs", s.managed(s.runs))
 	mux.HandleFunc("GET /api/activity", s.managed(s.activity))
 	mux.HandleFunc("GET /api/events", s.managed(s.changeStream))
-	mux.HandleFunc("POST /api/clusters", s.managed(s.createCluster))
-	mux.HandleFunc("POST /api/cluster-specs", s.managed(s.createFromSpec))
-	mux.HandleFunc("POST /api/namespaces/{namespace}", s.managed(s.newNamespace))
+	s.createRoutes(mux)
 	s.clusterRoutes(mux)
+	s.assistantRoutes(mux)
 	mux.HandleFunc("GET /api/removed-etcd-snapshots/{namespace}", s.managed(s.removedEtcdSnapshots))
 	mux.HandleFunc("DELETE /api/removed-etcd-snapshots/{namespace}/{name}", s.managed(s.deleteRemovedEtcdSnapshots))
 	s.applianceCredentialRoutes(mux)
@@ -375,10 +415,6 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.HandleFunc("/", s.assets)
-	if s.demo != nil {
-		return withRequestID(s.withClientAddress(securityHeaders(s.demoGuard(mux))))
-	}
-	return withRequestID(s.withClientAddress(securityHeaders(mux)))
 }
 
 // healthz tells a monitor that the interface answers, unauthenticated. It says nothing more, so it
@@ -390,7 +426,7 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 // applianceCredentialRoutes are the credentials no one cluster owns.
-func (s *Server) applianceCredentialRoutes(mux *http.ServeMux) {
+func (s *Server) applianceCredentialRoutes(mux router) {
 	mux.HandleFunc("GET /api/credentials/{purpose}", s.managed(s.applianceCredential))
 	mux.HandleFunc("PUT /api/credentials/{purpose}", s.managed(s.storeApplianceCredential))
 	mux.HandleFunc("DELETE /api/credentials/{purpose}", s.managed(s.removeApplianceCredential))
@@ -399,14 +435,14 @@ func (s *Server) applianceCredentialRoutes(mux *http.ServeMux) {
 }
 
 // setupAdviceRoutes are the setup form's questions, which change nothing.
-func (s *Server) setupAdviceRoutes(mux *http.ServeMux) {
+func (s *Server) setupAdviceRoutes(mux router) {
 	mux.HandleFunc("POST /api/setup/site-ca-roll", s.signedIn(s.siteCARollPreview))
 	mux.HandleFunc("POST /api/setup/time-zone", s.signedIn(s.timeZoneCheck))
 	mux.HandleFunc("GET /api/setup/vm-id-range", s.signedIn(s.vmIDRangeSuggestion))
 }
 
 // applianceRoutes are the routes of the appliance, its management cluster and its templates.
-func (s *Server) applianceRoutes(mux *http.ServeMux) {
+func (s *Server) applianceRoutes(mux router) {
 	mux.HandleFunc("GET /api/setup", s.signedIn(s.setupStatus))
 	mux.HandleFunc("POST /api/setup", s.signedIn(s.setup))
 	mux.HandleFunc("POST /api/setup/check", s.signedIn(s.setupCheck))
@@ -452,8 +488,16 @@ func (s *Server) applianceRoutes(mux *http.ServeMux) {
 	s.templateRoutes(mux)
 }
 
+// createRoutes are the routes a new cluster is made with.
+func (s *Server) createRoutes(mux router) {
+	mux.HandleFunc(routeCreateCluster, s.managed(s.createCluster))
+	mux.HandleFunc("POST /api/clusters/proposal", s.managed(s.proposeCluster))
+	mux.HandleFunc(routeCreateFromSpec, s.managed(s.createFromSpec))
+	mux.HandleFunc("POST /api/namespaces/{namespace}", s.managed(s.newNamespace))
+}
+
 // templateRoutes are the routes of the templates and release pins.
-func (s *Server) templateRoutes(mux *http.ServeMux) {
+func (s *Server) templateRoutes(mux router) {
 	mux.HandleFunc("GET /api/templates", s.signedIn(s.listTemplates))
 	mux.HandleFunc("POST /api/templates", s.signedIn(s.createTemplate))
 	mux.HandleFunc("DELETE /api/templates/{vmid}", s.signedIn(s.deleteTemplate))
@@ -468,7 +512,7 @@ func (s *Server) templateRoutes(mux *http.ServeMux) {
 }
 
 // etcdRoutes are the routes of a cluster's etcd snapshots, restores and defragmentation.
-func (s *Server) etcdRoutes(mux *http.ServeMux) {
+func (s *Server) etcdRoutes(mux router) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.etcdSnapshots))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-snapshots", s.managed(s.takeEtcdSnapshot))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/etcd-defrag", s.managed(s.defragEtcd))
@@ -478,7 +522,7 @@ func (s *Server) etcdRoutes(mux *http.ServeMux) {
 }
 
 // silenceRoutes are the routes of alert silences.
-func (s *Server) silenceRoutes(mux *http.ServeMux) {
+func (s *Server) silenceRoutes(mux router) {
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/silence", s.managed(s.silenceCluster))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/silence", s.managed(s.unsilenceCluster))
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/machines/{machine}/silence", s.managed(s.silenceMachine))
@@ -486,7 +530,7 @@ func (s *Server) silenceRoutes(mux *http.ServeMux) {
 }
 
 // backupRoutes are the routes of one cluster's backups and restores.
-func (s *Server) backupRoutes(mux *http.ServeMux) {
+func (s *Server) backupRoutes(mux router) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/backups", s.managed(s.clusterBackups))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/backups", s.managed(s.backUp))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/backups/{backup}", s.managed(s.deleteBackup))
@@ -498,14 +542,14 @@ func (s *Server) backupRoutes(mux *http.ServeMux) {
 }
 
 // gitOpsRoutes are the routes of a cluster's GitOps.
-func (s *Server) gitOpsRoutes(mux *http.ServeMux) {
+func (s *Server) gitOpsRoutes(mux router) {
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}/gitops/key", s.managed(s.deployKey))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/rotate-key", s.managed(s.rotateDeployKey))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/gitops/trust-host-key", s.managed(s.trustHostKey))
 }
 
 // clusterRoutes are the routes of one cluster.
-func (s *Server) clusterRoutes(mux *http.ServeMux) {
+func (s *Server) clusterRoutes(mux router) {
 	s.gitOpsRoutes(mux)
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/problem", s.managed(s.clusterProblem))
 	mux.HandleFunc("GET /api/clusters/{namespace}/{name}", s.managed(s.getCluster))
@@ -561,7 +605,8 @@ func (s *Server) init() {
 		if s.Appliance != nil {
 			dir = s.Appliance.Dir
 		}
-		s.activityLog = newActivityLog(dir)
+		s.activityLog = newActivityLog(dir, activityFile)
+		s.assistantLog = newActivityLog(dir, assistantsFile)
 		s.Log = withActivity(withRequestIDs(s.Log), s.activityLog)
 		var store sessionStore
 		if s.Appliance != nil && s.Appliance.KeyDir != "" {
@@ -569,6 +614,7 @@ func (s *Server) init() {
 		}
 		s.sessions = newSessions(s.Accounts, s.SessionMaxAge, s.CLISessionMaxAge, store, s.Log)
 		s.sessions.idle = s.SessionIdleTimeout
+		s.openAssistants()
 	})
 }
 
@@ -752,6 +798,11 @@ type user struct {
 	// namespaces are those the interface creates and changes clusters in, for handlers behind
 	// managed.
 	namespaces managedNamespaces
+	// approved marks the run of a request a person approved, whichever way they signed in.
+	approved bool
+	// ownKeys marks an assistant that may not change trusted settings, so a proposal to it takes no
+	// stored key.
+	ownKeys bool
 }
 
 // versionHeader carries the running release on answers to signed-in users.
@@ -779,6 +830,15 @@ func (s *Server) managed(next func(http.ResponseWriter, *http.Request, user)) ht
 // but a read.
 func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, user)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// The server's own request has no session, so it starts and finishes nothing as a page's does.
+		if own, ok := r.Context().Value(callerKey{}).(caller); ok {
+			if s.upgrading() {
+				writeError(w, http.StatusConflict, "Kubehenge is upgrading")
+				return
+			}
+			s.running(next, w, r, own.user)
+			return
+		}
 		if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), tokenPrefix); ok {
 			if ticket := s.tokenUser(w, r, token); ticket != nil {
 				w.Header().Set(versionHeader, release.Version)
@@ -999,7 +1059,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // writeError answers with the API's own message, and the request's id for the user to quote.
 func writeError(w http.ResponseWriter, status int, message string) {
-	answer := map[string]string{"error": message}
+	answer := map[string]string{severityError: message}
 	if id := w.Header().Get(requestIDHeader); id != "" {
 		answer["requestId"] = id
 	}

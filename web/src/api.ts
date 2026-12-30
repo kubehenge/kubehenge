@@ -12,6 +12,7 @@ import type {
   Cluster,
   ClusterBackups,
   ClusterClass,
+  ClusterProposal,
   ClusterHealth,
   ClusterRef,
   RemovedCluster,
@@ -199,11 +200,14 @@ async function fetchAnswer(path: string, init: RequestInit): Promise<Response> {
 // asks again only once the read before has answered.
 const readDeadline = 30_000;
 
-// deadline is a signal that aborts a request once it has run for readDeadline, or once cancel does.
-function deadline(cancel?: AbortSignal): { signal: AbortSignal; clear: () => void } {
+// A read with ?wait=true is one the server holds for up to 45 seconds.
+const waitDeadline = 60_000;
+
+// deadline is a signal that aborts a request once it has run for long, or once cancel does.
+function deadline(long = readDeadline, cancel?: AbortSignal): { signal: AbortSignal; clear: () => void } {
   const ctl = new AbortController();
   cancel?.addEventListener("abort", () => ctl.abort(), { once: true });
-  const t = setTimeout(() => ctl.abort(), readDeadline);
+  const t = setTimeout(() => ctl.abort(), long);
   return { signal: ctl.signal, clear: () => clearTimeout(t) };
 }
 
@@ -330,7 +334,7 @@ async function sendOnce(
 
 // request makes a call whose answer is JSON of type T. The server is the release this frontend came
 // with (noteRelease tells when it no longer is), so its answers have the types it declares.
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (method === "GET") {
     return read<T>(path);
   }
@@ -339,7 +343,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 // read is a GET, which gives up after readDeadline or once cancel does.
 async function read<T>(path: string, cancel?: AbortSignal): Promise<T> {
-  const d = deadline(cancel);
+  const d = deadline(path.endsWith("?wait=true") ? waitDeadline : readDeadline, cancel);
   try {
     return await answerOf<T>(await send("GET", path, { signal: d.signal }));
   } catch (err) {
@@ -449,6 +453,14 @@ export interface Api {
   create: (req: CreateRequest) => Promise<Cluster>;
   /** checkCreate has the API server check a cluster without creating it, and gives it as YAML to apply. */
   checkCreate: (req: CreateRequest) => Promise<CreateCheck>;
+  /** proposeCluster asks for a new cluster's defaults. It writes nothing. */
+  proposeCluster: (req: {
+    name: string;
+    distribution: string;
+    bridge: string;
+    namespace: string;
+    nodeOS?: string | undefined;
+  }) => Promise<ClusterProposal>;
   /** checkNamespace asks whether clusters may go to a new namespace of this name, which it does not make. */
   checkNamespace: (name: string) => Promise<unknown>;
   /** makeNamespace has the controller make a new namespace for clusters, and waits for it. */
@@ -722,10 +734,15 @@ export const api: Api = {
   cluster: (ns, name, cancel) => read(clusterPath(ns, name), cancel),
   create: (req) => request("POST", "/api/clusters", req),
   checkCreate: (req) => request("POST", "/api/clusters?dryRun=All", req),
+  proposeCluster: (req) => request("POST", "/api/clusters/proposal", req),
   checkNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}?dryRun=All`),
   makeNamespace: (name) => request("POST", `/api/namespaces/${encodeURIComponent(name)}`),
   change: (c, req) =>
-    requestAgainst("PATCH", clusterPath(c.namespace, c.name), { body: req, generation: c.generation }),
+    requestAgainst("PATCH", clusterPath(c.namespace, c.name), {
+      // Switching CIS hardening off takes the cluster's name, which the plan's tick has confirmed.
+      body: req.variables?.["cis"] === false ? { ...req, confirm: c.name } : req,
+      generation: c.generation,
+    }),
   plan: (c, req) =>
     requestAgainst("POST", `${clusterPath(c.namespace, c.name)}/plan`, { body: req, generation: c.generation }),
   remove: (ns, name, { confirm, deleteEtcdSnapshots }) =>

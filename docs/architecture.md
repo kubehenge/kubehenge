@@ -225,7 +225,7 @@ Kubehenge's controller writes each cluster VM's Proxmox VE firewall, with its ow
 - **Set back.** An edit of a complete VM's firewall is set back, with a `FirewallSetBack` event on the Cluster.
 - **When it cannot write.** After a minute the Machine gets `FirewallNotWritten` with Proxmox VE's answer, and the Cluster one warning per cause. The next full write clears it.
 - **A change reaches running nodes.** The firewall variable and `securityGroups` change no machine template, so no node is replaced.
-- **Rights.** `VM.Config.Network` on the workload pool, and `SDN.Use` on each workload bridge or VNet through the `cluster-api-network` role.
+- **Rights.** `VM.Config.Network` on the workload pool, and `SDN.Use` on each workload bridge or VNet through the `<name>-cluster-api-network` role.
 
 ### Deleting volumes
 
@@ -333,7 +333,7 @@ So the ClusterClasses leave the nodes to an external patch the controller serves
 
 The same patch has RKE2 and k3s nodes install their release from files they check, in place of their bootstrap providers' online install. That install runs whatever install script and release a tag names on the day a node boots. Neither project signs its releases or images. Kubehenge therefore carries the SHA-256s of each release's checksum file and install script (`pkg/provisioner/releasepins.txt`). `make release-pins` writes the file from the newest five minor versions' releases.
 
-A release the build does not pin is pinned on first use. As the API server admits a new cluster or a version change, the controller reads the release's checksum file and install script, from the release mirror when one is set. It stores their digests in the ConfigMap of the administrators' pins, and every later step uses those. A dry run stores nothing. The release is read beside Proxmox VE. A release that cannot be read within 2.5 seconds, or whose files are not what they should be, is refused with the reason. A slow read goes on, so trying again finds it done. The same holds for a pin that cannot be stored.
+A release the build does not pin is pinned on first use. When the API server admits a new cluster or a version change, the controller reads the release's checksum file and install script, from the release mirror when one is set. It stores their digests in the ConfigMap of the administrators' pins, and every later step uses those. A dry run stores nothing. The read runs alongside the reads from Proxmox VE. A release that cannot be read within 2.5 seconds, or whose files are not what they should be, is refused with the reason. A slow read goes on, so trying again finds it done. A pin that cannot be stored is refused the same way.
 
 A stored pin wins over one in the build, so a later Kubehenge that ships other checksums for the release replaces no node. The interface marks such a pin.
 
@@ -483,7 +483,7 @@ Add-ons are Helm charts installed per cluster by the Cluster API Add-on Provider
 | Headlamp | Kubernetes web UI per cluster |
 | Monitoring | Prometheus, Alertmanager and Grafana per cluster, with kube-prometheus-stack's dashboards and alerts |
 | Logs | Loki per cluster, fed by Grafana Alloy on every node or through the Kubernetes API, read in monitoring's Grafana |
-| Backups | Velero backs up each cluster's resources and volumes to an S3 store an administrator set, encrypted with the cluster's own keys. It also restores them |
+| Backups | Velero backs up each cluster's resources and volumes to an S3 store an administrator set, encrypted with the cluster's own keys, the resources only while SSE-C is on. It also restores them |
 | etcd snapshots | the cluster's etcd taken by Kubehenge's controller into the same stores, encrypted with the cluster's own key. It is restored on the control-plane nodes |
 | Pod security | a Pod Security Standard level enforced by Pod Security Admission, by Kyverno's policies, or both |
 | CIS hardening | the rest of the CIS Kubernetes Benchmark, beyond the baseline every cluster gets, with RKE2's own CIS profile |
@@ -599,10 +599,10 @@ What is left out of a backup:
 Kubehenge's controller makes the cluster's keys once, when backups or etcd snapshots are first switched on. It keeps them beside the Cluster in the Secret `<cluster>-backup-keys` and records on the Cluster, with the annotation `kubehenge.dev/backup-keys-made`, that they exist. A deleted Secret holds the cluster, with the condition `BackupKeysGone`, until it is restored. Keep it with the backups. The Secret holds:
 
 - An age identity its etcd snapshots are encrypted to (below).
-- A 32-byte SSE-C key, sent with every request, with which the store encrypts every object Velero writes.
+- A 32-byte SSE-C key, sent with every request, with which the store encrypts every object Velero writes, unless SSE-C is off (below).
 - The password of the cluster's Kopia repository, which encrypts the volumes' data before it leaves the node.
 
-The keys never reach the store, so nobody with access to the bucket reads a cluster's backups. They are never changed. Deleting the Secret makes the backups unreadable for good. The Cluster does not own the Secret, so a cluster made again under the same name reads the backups of the one before.
+A target can switch SSE-C off (`noSSEC`), or take an `http://` endpoint (`allowHTTP`), which implies it. Velero then writes to a location of its own, `plain`, under `velero-plain`, and the annotation `kubehenge.dev/backup-modes` on the keys Secret keeps the other location while it holds backups. The keys never reach the store, so with SSE-C nobody with access to the bucket reads a cluster's backups. They are never changed. Deleting the Secret makes the backups unreadable for good. The Cluster does not own the Secret, so a cluster made again under the same name reads the backups of the one before.
 
 Before the chart installs, the controller writes the keys and the store's access key into the workload cluster's `velero` namespace, never into values.
 
@@ -610,7 +610,7 @@ Before the chart installs, the controller writes the keys and the store's access
 
 Velero signs in to the store with the cluster's own credential, typed into the interface, or with `sharedCredential` the target's. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.
 
-A backup target's key, in the Secret `kubehenge-backup-target-<target>` in the interface's namespace, reaches every cluster's folder. The controller takes the etcd snapshots of clusters without a key of their own with it. It goes into a cluster only where `backups.sharedCredential` records it, which the webhook holds to those who may get the Secret. Its admins can then reach the other clusters' backups. The appliance keeps a copy for the management cluster's backups, and replaces it only with a newer one.
+A backup target's key, in the Secret `kubehenge-backup-target-<target>` in the interface's namespace, reaches every cluster's folder. The controller takes the etcd snapshots of clusters without a key of their own with it. It goes into a cluster only where `backups.sharedCredential` is set, which the webhook allows only to those who may get the Secret. Its admins can then reach the other clusters' backups. The appliance keeps a copy for the management cluster's backups, and replaces it only with a newer one.
 
 #### Velero's rights
 
@@ -631,7 +631,7 @@ Neither reads a Secret. The interface fetches a restore's results from the link 
 
 #### Reading other clusters' backups
 
-The controller adds a read-only backup location `cluster-<name>` for each cluster the `readFrom` field names. It points at that cluster's prefix in the same target.
+The controller adds a read-only backup location `cluster-<name>`, `plain-cluster-<name>` for backups without SSE-C, for each cluster the `readFrom` field names. It points at that cluster's prefix in the same target.
 
 - Its SSE-C key goes in the `velero` namespace. The controller marks on the location whether the two clusters share a Kopia repository password, which Velero keeps one of for all its locations.
 - A cluster whose keys are made while it reads another's takes that cluster's password, so it restores the volumes' data too. For any other source, the interface asks only for the resources.
@@ -658,7 +658,7 @@ etcd's snapshot stream goes straight into an S3 multipart upload in parts of 8 M
 - etcd ends the stream with the SHA-256 of what it sent, which the controller checks before keeping the object. One cut off is deleted.
 - A JSON object beside it (`<snapshot>.json`) holds the database's SHA-256 and size, the Kubernetes version, the distribution and the etcd revision, read just before the snapshot. The snapshot itself is never rewritten.
 - One snapshot runs at a time across clusters, each up to 10 minutes after the scheduled time.
-- A failure is retried after 15 minutes, with a `Warning` event and the reason in the condition `EtcdSnapshotSucceeded`. The first scheduled snapshot to find the cluster's API or the backup volume not answering gets no event, and the condition reads `WaitingForEtcd` or `WaitingForVolume`. If the retry gets no answer either, it fails like any other.
+- A failure is retried after 15 minutes, with a `Warning` event and the reason in the condition `EtcdSnapshotSucceeded`. The first scheduled snapshot to find the cluster's API or the backup volume not answering, or no etcd member ready, gets no event, and the condition reads `WaitingForEtcd` or `WaitingForVolume`. If the retry finds the same, it fails like any other. A snapshot asked for waits up to 5 minutes for a ready member.
 - After each snapshot, all but the newest `keep` are deleted, each with its JSON object.
 
 #### Restoring
@@ -676,7 +676,7 @@ Each step runs as a root script through the QEMU guest agent, in a Job ([tokens]
 
 - The controller stores the snapshot encrypted again for `openssl enc -aes-256-ctr -pbkdf2`, with a one-off random password.
 - For RKE2 and k3s, whose restore keeps the revision, it first moves the revision on in a checked copy (etcdutl's `--bump-revision 1000000000 --mark-compacted`).
-- The node fetches it from a presigned link valid for under an hour, with the target's CA. It checks the SHA-256 and deletes the copy.
+- The node fetches it from a presigned link valid for an hour, with the target's CA. It checks the SHA-256 and deletes the copy.
 - The restore ends once the API server answers on the cluster's address, not only on the restored node.
 - Every step is safe to rerun, so no restart leaves one half-run.
 - A restore that fails before etcd's database was swapped starts every control plane as it was. One that fails after finishes the restore.
@@ -811,10 +811,10 @@ Without them the controller reads the host's keys on first use, one of each type
 
 #### The engines' web interfaces
 
-**Argo CD's interface** signs in through the cluster's first OIDC provider, as its client or `signIn.clientID`.
+**Argo CD's interface** signs in through the cluster's first OIDC provider, as its client or `signIn.clientID`. Without a provider it signs in its local `admin`, with the password Argo CD generates into the Secret `argocd-initial-admin-secret` in `argocd`.
 
 - The client is a public one with PKCE. With `signIn.clientSecret` it is confidential, its secret the `oidc-client` credential or the owner's own Secret.
-- Its local admin and web terminal are off, and Dex and notifications are not installed. Only the provider's groups in `admins` have rights in it.
+- Its web terminal is off, and Dex and notifications are not installed. With a provider the local admin is off too, and of the provider's users only those in the `admins` groups have rights.
 - `hostname` serves it through the cluster's ingress controller. Without one, `kubectl -n argocd port-forward svc/argocd-server 8080:80` reaches it.
 
 **Flux's web interface** (`ui: true`) is the Flux Operator's, off by default. At `hostname` it shows every Flux object and the workloads they deployed, which those signed in may reconcile, suspend and resume.
@@ -869,7 +869,7 @@ Every cluster gets the part of the [CIS Kubernetes Benchmark](https://www.cisecu
 
 ### CIS hardening
 
-CIS hardening (`cis: true`), which can be switched on after creation and never off, adds what costs workloads something:
+CIS hardening (`cis: true`), which can be switched on and off after creation, adds what costs workloads something:
 
 - Pod Security Admission enforces `restricted`, whatever `podSecurity` says. The exempt namespaces stay exempt.
 - Every container that sets no seccomp profile of its own runs under the container runtime's default.
@@ -878,6 +878,8 @@ CIS hardening (`cis: true`), which can be switched on after creation and never o
   - etcd runs as a user of its own.
   - The pods in `kube-system`, `kube-public` and `default` take connections only from their own namespace, DNS and a few of RKE2's own services aside.
   - With monitoring on, Kubehenge's controller lets Prometheus through to CoreDNS's metrics.
+
+Switching it off replaces every node too. Secrets encryption, the audit log and etcd's settings are the same either way. RKE2 leaves the network policies of its CIS profile and the restriction on the `default` ServiceAccounts behind, so Kubehenge's controller removes what the profile wrote, and its own CoreDNS policy.
 
 #### Benchmark checks
 
@@ -1222,6 +1224,15 @@ The management cluster's API server audits with the workload clusters' policy (`
 - Nodes, the control plane's own users and the service accounts in the module's namespaces are left out. The interface's own changes are in its own record.
 - For this it may list pods and read their logs in `kube-system`.
 
+### AI assistants
+
+The interface serves AI assistants over MCP at `/mcp`, on the same listener as its pages. [assistants.md](assistants.md) is the user's guide.
+
+- **Endpoint.** Stateless Streamable HTTP. It checks `Host` and `Origin` against the appliance's names. A tool is a fixed method, path and body, served in process by the handlers the interface uses.
+- **Grants.** A key or a browser sign-in points at one grant: the person, a Proxmox VE API token of theirs, the switches and an optional end date. Neither works anywhere but `/mcp`. Browser sign-in is a small OAuth 2.1 server in the interface, offered under an `https` public address with no path.
+- **Store.** Grants and requests are in one sealed file, its key beside it, so a backup holds both. Only hashes of keys and tokens are kept. A counter in the management cluster catches an older file. The grants stay, open requests are cancelled, so no approved change runs twice, and the Assistants page says to check the list.
+- **Queue.** A change that needs approval, or that loses something and waits 15 minutes, is kept as a request with its preview. The whole check runs again at the moment of acting. A different effect is shown for approval again. An approved change runs with the approver's rights, an allowed or delayed one with the grant's.
+
 ### Headlamp in the appliance
 
 One Headlamp serves the clusters of the interface's namespaces on port 8443, behind the interface's sign-in.
@@ -1252,7 +1263,7 @@ A cluster's own `drain-node` route passes. Helm and the plugins Headlamp ships s
 
 #### Signed in for kubeconfig holders
 
-The module's `headlamp_sign_in` (the chart's `interface.headlampSignIn`) is off by default. With it on, the gate signs in as cluster-admin those who hold `Sys.Modify` on a cluster's pool, who may download its admin kubeconfig anyway.
+The module's `headlamp_sign_in` is on by default and sets the chart's `interface.headlampSignIn`, which is `false` on its own. With it on, the gate signs in as cluster-admin those who hold `Sys.Modify` on a cluster's pool, who may download its admin kubeconfig anyway.
 
 Kubehenge's controller keeps two ServiceAccounts in the `kube-system` of each cluster in the interface's namespaces:
 
@@ -1273,7 +1284,7 @@ Headlamp's log out of a cluster (`/encoded-clusters/<cluster>/clear-token`) also
 
 #### Headlamp's actions
 
-The module's `headlamp_actions` (the chart's `interface.headlampActions`) is off by default. The interface reads it from the ConfigMap `kubehenge-interface` every 30 seconds.
+The module's `headlamp_actions` is on by default and sets the chart's `interface.headlampActions`, which is `false` on its own. The interface reads it from the ConfigMap `kubehenge-interface` every 30 seconds.
 
 With it on, the gate serves two plugins Headlamp ships, the Helm app catalogue and the Prometheus charts, read only under `/static-plugins/`. While off they are hidden. The gate passes on a cluster's Helm routes by exact method and path:
 
@@ -1364,6 +1375,8 @@ Cluster API acts as `kubehenge-cluster-api@pve` with roles the module creates, e
 | the clusters' storages | `<name>-allocate-space` | `Datastore.AllocateSpace` |
 | `/` and `/nodes` | `<name>-audit` | `Sys.Audit` |
 
+The controller holds the `cluster-api-network` role on the same bridges and VNets. For a VNet it also holds `<name>-provisioner-network`, with `SDN.Audit` on the VNet and its zone, neither propagated. Proxmox VE lists a VNet or zone only to who holds it, and Kubehenge checks a cluster's network against both. A node's bridge needs no such role.
+
 `VM.GuestAgent.Unrestricted` serves kubeadm's cloud-init status check, which runs a command through the guest agent. `Datastore.Allocate` on the bootstrap storage is the only privilege that lets Proxmox VE delete a cloud-init ISO. Give that storage nothing else you need to keep.
 
 ### What the run creates
@@ -1418,7 +1431,7 @@ Every cluster accepts client certificates and ServiceAccount tokens, as Kubernet
 
 ### Kubehenge itself
 
-The appliance's Administration page shows the installed release and newer ones, and upgrades with a button. It can also upgrade once a day at a chosen hour, to new patch releases or to new minor releases of the same major version.
+The appliance's Administration page shows the installed release and newer ones, and upgrades with a button. By default it also upgrades once a day at a chosen hour, to patch releases that rebuild no cluster machine, which the signed release index marks. It can be set to every patch release, or off.
 
 `install.sh --upgrade` does the same, with `kubehenge appliance health` of the new binary as the check. The CLI in the appliance (`kubehenge appliance`) is a client of the interface, signed in as a Proxmox VE user. Its upgrades and etcd backups therefore pass the interface's privilege checks and validation.
 
@@ -1438,7 +1451,7 @@ Runs of the management-cluster module, the updater and `install.sh --upgrade` sh
 
 An apply needs the state's key and a Proxmox VE credential that can create users, roles, ACLs and VMs. The appliance keeps the key, unless a passphrase is required, and no credential by default.
 
-With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds [roles of its own](upgrading.md#automatically-after-kubehenge), never Administrator. A run that changes users, roles or ACLs, or makes a node VM, stops and needs an administrator's session.
+With automatic upgrades of the management cluster on, the appliance keeps the passphrase, where one is required, and an API token of its own Proxmox VE user. That user, `kubehenge-upgrader@pve`, holds [roles of its own](upgrading.md#automatically-after-kubehenge), never Administrator. A run that changes users, roles or ACLs stops and needs an administrator's session.
 
 Both are in a file only the interface's user and root can read. They are sealed with a key on a volume of the container that Proxmox VE's backups leave out, so no backup holds what opens them.
 

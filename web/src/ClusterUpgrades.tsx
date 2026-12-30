@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { Submit } from "./blocked";
+import { upgradedInPlace } from "./consequences";
 import type { Cluster, ClusterClass } from "./types";
 import {
   Dialog,
@@ -269,7 +270,7 @@ function UpgradesForm({
         {talos ? "Apply Talos patch releases" : "Update node images"}
       </label>
       <Info about={talos ? "Talos patch releases" : "node images"}>
-        {talos ? "Upgrades the nodes in place, one at a time." : "Replaces the nodes with each new template build."}
+        {talos ? upgradedInPlace : "Replaces the nodes with each new template build."}
       </Info>
       {withWindow && (
         <>

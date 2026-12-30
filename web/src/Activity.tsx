@@ -211,7 +211,7 @@ function Entries({
     return <p className="muted">{filtered ? "Nothing matches" : "Nothing done"}</p>;
   }
   return (
-    <table className="grid">
+    <table className="grid stack">
       <thead>
         <tr>
           {columns.map((c) => (
@@ -223,8 +223,8 @@ function Entries({
         {entries.map((e) => (
           <tr key={`${e.at}/${e.user}/${e.what}/${e.cluster ?? ""}`} className={refused(e) ? "attention" : ""}>
             <When at={e.at} absolute />
-            <td>{e.user}</td>
-            <td>
+            <td data-label="Who">{whoDid(e)}</td>
+            <td data-label="What">
               {e.what.charAt(0).toUpperCase() + e.what.slice(1)}
               {e.failed === true && (
                 <div>
@@ -234,7 +234,7 @@ function Entries({
               <Details details={e.details} />
               <Values changes={e.changes} more={e.more} />
             </td>
-            {withCluster && <td>{filled(e.cluster) && <ClusterLink at={e.cluster} />}</td>}
+            {withCluster && <td data-label="Cluster">{filled(e.cluster) && <ClusterLink at={e.cluster} />}</td>}
           </tr>
         ))}
       </tbody>
@@ -256,10 +256,12 @@ function detailText(key: string, value: string): string {
   return key === "class" ? `distribution ${value.replace(/^kubehenge-/u, "")}` : `${key}: ${value}`;
 }
 
+const whoDid = (e: ActivityEntry): string => (filled(e.assistant) ? `${e.assistant} for ${e.user}` : e.user);
+
 // entryText is what the search reads: the entry as the table shows it.
 const entryText = (e: ActivityEntry): string =>
   [
-    e.user,
+    whoDid(e),
     e.what,
     e.cluster ?? "",
     ...Object.entries(e.details ?? {})

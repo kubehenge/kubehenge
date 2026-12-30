@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -53,21 +52,21 @@ func EtcdUploadPrefix(prefix, namespace, cluster string, d templates.Distributio
 	return targetFolder(prefix, namespace, cluster, string(d)+"-etcd")
 }
 
-// etcdUploadData is the Secret the servers read: the target, always with its certificate verified,
-// and the store's keys.
+// etcdUploadData is the Secret the servers read: the target, over https with its certificate
+// verified, and the store's keys.
 func etcdUploadData(t *BackupTarget, folder string, creds map[string][]byte) (map[string][]byte, error) {
-	endpoint := defaultS3Endpoint
+	endpoint, insecure := defaultS3Endpoint, false
 	if t.Endpoint != "" {
-		u, err := url.Parse(t.Endpoint)
-		if err != nil || u.Scheme != schemeHTTPS || u.Host == "" {
-			return nil, fmt.Errorf("backup target %s: the endpoint %q is no https:// URL", t.Name, t.Endpoint)
+		u, err := t.endpointURL()
+		if err != nil {
+			return nil, err
 		}
-		endpoint = u.Host
+		endpoint, insecure = u.Host, u.Scheme == schemeHTTP
 	}
 	data := map[string][]byte{
 		"etcd-s3-endpoint":        []byte(endpoint),
 		"etcd-s3-skip-ssl-verify": []byte(strconv.FormatBool(false)),
-		"etcd-s3-insecure":        []byte(strconv.FormatBool(false)),
+		"etcd-s3-insecure":        []byte(strconv.FormatBool(insecure)),
 		"etcd-s3-bucket":          []byte(t.Bucket),
 		"etcd-s3-folder":          []byte(folder),
 		"etcd-s3-region":          []byte(cmp.Or(t.Region, defaultS3Region)),

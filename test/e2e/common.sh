@@ -16,10 +16,10 @@ export agnhost pause_image gitea
 # What the test's own pods request, in MiB. The manifests and the worker's sizing both read these.
 # Every agnhost pod workload-cluster.sh creates is listed as <namespace>/<name> in one of two lists,
 # which test/unit/lane-sizing.sh enforces. The first runs while the GitOps steps do, so a worker is
-# sized for it. The second is deleted before them.
+# sized for it. The second does not run during them.
 gitops_fixture_pods='e2e-lb/web e2e-mesh/server e2e-mesh/client e2e-plain/client e2e-git/client'
 # shellcheck disable=SC2034 # read by test/unit/lane-sizing.sh.
-earlier_fixture_pods='e2e-policy/server e2e-policy/client e2e-health/crasher e2e-ingress/web e2e-dual/web e2e-dual/client e2e-certs/web e2e-acme/client'
+earlier_fixture_pods='e2e-policy/server e2e-policy/client e2e-health/crasher e2e-ingress/web e2e-dual/web e2e-dual/client e2e-certs/web e2e-acme/client e2e-drain/held e2e-dns/client'
 agnhost_request_mib=16
 gitea_request_mib=128
 # word_count <words...>
@@ -167,6 +167,11 @@ webhook_retried() {
         rm -f "${webhook_errors}"
         return "${webhook_status}"
     done
+}
+
+# controller_token: the controller's own Proxmox VE API token, as the management cluster holds it.
+controller_token() {
+    kubectl -n kubehenge-system get secret kubehenge-proxmox -o jsonpath='{.data.token}' | base64 -d
 }
 
 # release_mirror_variable: the releaseMirror variable of an RKE2 or k3s Cluster's manifest, as lines
@@ -571,16 +576,24 @@ ready_again() {
 # KUBEHENGE_E2E_STORAGE when that is set.
 install_appliance() {
     installer=$1 archive=$2
-    sum=$(sha256sum "${archive}" | cut -d ' ' -f 1)
-    set -- --ctid "${ctid}" --ip "${address}" --gateway "${KUBEHENGE_E2E_GATEWAY}" --dns "${KUBEHENGE_E2E_DNS}" \
-        --bridge "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" --hostname kubehenge-e2e --release "${archive}" --sha256 "${sum}" --no-pve-entry
-    [ -z "${KUBEHENGE_E2E_STORAGE:-}" ] || set -- "$@" --storage "${KUBEHENGE_E2E_STORAGE}"
-    if ! sh "${installer}" "$@" < /dev/null > "${work}/install.log" 2>&1; then
+    # shellcheck disable=SC2310 # its status is install.sh's, which the if reports.
+    if ! with_install_flags "${archive}" sh "${installer}" < /dev/null > "${work}/install.log" 2>&1; then
         cat "${work}/install.log" >&2
         fail "install.sh failed"
     fi
     grep -qF "Kubehenge is running in container ${ctid}: ${ui}/" "${work}/install.log" ||
         fail "install.sh did not name the appliance's address"
+}
+
+# with_install_flags <release archive> <command...>: runs the command with the flags that install
+# the test's appliance from the archive after it.
+with_install_flags() {
+    sum=$(sha256sum "$1" | cut -d ' ' -f 1)
+    set -- "$@" --ctid "${ctid}" --ip "${address}" --gateway "${KUBEHENGE_E2E_GATEWAY}" --dns "${KUBEHENGE_E2E_DNS}" \
+        --bridge "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" --hostname kubehenge-e2e --release "$1" --sha256 "${sum}" --no-pve-entry
+    [ -z "${KUBEHENGE_E2E_STORAGE:-}" ] || set -- "$@" --storage "${KUBEHENGE_E2E_STORAGE}"
+    shift
+    "$@"
 }
 
 # upgrade <release>: install.sh --upgrade of the appliance, its exit status in $upgraded and its

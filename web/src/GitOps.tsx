@@ -4,6 +4,7 @@ import { api } from "./api";
 import { Submit } from "./blocked";
 import { CredentialField } from "./CredentialField";
 import { told } from "./live";
+import { oidcProviders } from "./OIDCProviders";
 import type { Cluster } from "./types";
 import {
   Dialog,
@@ -449,7 +450,7 @@ export function GitOpsFields({
                 <Field
                   label="Admin groups"
                   hint="One per line"
-                  info="Groups from the cluster's first identity provider. Nobody else has rights in Argo CD."
+                  info="Groups from the cluster's first identity provider. Its other users have no rights."
                   error={problems.admins}
                 >
                   {(id) => (
@@ -682,6 +683,24 @@ function DeployKeyPanel({ cluster: c }: { cluster: Cluster }): JSX.Element {
   );
 }
 
+function AdminPassword({
+  cluster: c,
+  engine,
+}: {
+  cluster: Cluster;
+  engine: GitOpsChoice["engine"];
+}): JSX.Element | null {
+  if (engine !== "argocd" || !c.allowed.kubeconfig || oidcProviders(c.variables["oidc"]).length > 0) {
+    return null;
+  }
+  return (
+    <p>
+      Sign in as admin
+      <Info about="Argo CD's password">Password: Secret argocd-initial-admin-secret in argocd.</Info>
+    </p>
+  );
+}
+
 export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const held = record(c.variables["gitops"]);
   const current = gitOpsOf(held);
@@ -737,6 +756,7 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
         />
       )}
       {locked && !off && <p className="hint">{gitOpsTrustHint}</p>}
+      <AdminPassword cluster={c} engine={value.engine} />
       {value.engine !== "" && (value.auth === "deployKey" || value.url.startsWith("ssh://")) && (
         <DeployKey cluster={c} auth={value.auth} url={value.url} />
       )}

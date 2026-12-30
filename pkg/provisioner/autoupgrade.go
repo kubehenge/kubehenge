@@ -1223,6 +1223,7 @@ func settled(c *clusterv1.Cluster) bool {
 	if RestoreInProgress(c) || paused(c) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterTopologyReconciledCondition) ||
+		meta.IsStatusConditionFalse(c.Status.Conditions, clusterv1.ClusterControlPlaneMachinesUpToDateCondition) ||
 		c.Status.ObservedGeneration != c.Generation {
 		return false
 	}

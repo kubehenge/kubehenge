@@ -133,7 +133,8 @@ jobs:
         if: >-
           env.E2E_RUN == 'true' && (contains(inputs.test, 'appliance')
           || contains(inputs.test, 'management-cluster') || contains(inputs.test, 'templates-')
-          || contains(inputs.test, 'tls-inspection') || contains(inputs.test, 'proxy'))
+          || contains(inputs.test, 'tls-inspection') || contains(inputs.test, 'proxy')
+          || contains(inputs.test, 'host-networks'))
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

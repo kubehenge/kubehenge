@@ -213,15 +213,41 @@ func TestNewest(t *testing.T) {
 		want    string
 	}{
 		{"0.1.0", PolicyPatch, "0.1.4"},
-		{"0.1.0", PolicyMinor, "0.3.1"},
+		{"0.1.0", PolicyKeepMachines, ""},
 		{"0.1.0", PolicyOff, ""},
-		{"0.3.1", PolicyMinor, ""},
-		{"1.0.0", PolicyMinor, ""},
-		{"dev", PolicyMinor, ""},
+		{"0.3.1", PolicyKeepMachines, ""},
+		{"1.0.0", PolicyKeepMachines, ""},
+		{"dev", PolicyKeepMachines, ""},
 	} {
 		got := ix.Newest(c.current, c.policy)
 		if (got == nil) != (c.want == "") || (got != nil && got.Version != c.want) {
 			t.Errorf("Newest(%s, %s) = %+v, want %q", c.current, c.policy, got, c.want)
+		}
+	}
+}
+
+func TestNewestKeepingMachines(t *testing.T) {
+	t.Parallel()
+	ix := &Index{}
+	for v, keeps := range map[string]bool{"0.1.1": true, "0.1.2": true, "0.1.3": false, "0.1.4": true, "0.2.0": true} {
+		ix.Releases = append(ix.Releases, Release{Version: v, KeepsMachines: keeps})
+	}
+	for _, c := range []struct{ current, installs, held string }{
+		{"0.1.0", "0.1.2", "0.1.4"},
+		// Skipping over the release that rebuilds machines counts as rebuilding them.
+		{"0.1.2", "", "0.1.4"},
+		{"0.1.3", "0.1.4", ""},
+		{"0.1.4", "", ""},
+	} {
+		version := func(r *Release) string {
+			if r == nil {
+				return ""
+			}
+			return r.Version
+		}
+		installs, held := version(ix.Newest(c.current, PolicyKeepMachines)), version(ix.Held(c.current))
+		if installs != c.installs || held != c.held {
+			t.Errorf("from %s: installs %q, holds %q, want %q and %q", c.current, installs, held, c.installs, c.held)
 		}
 	}
 }
@@ -293,7 +319,7 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("round trip: %+v, %v", again, err)
 		}
 		for _, current := range []string{"0.0.0", "1.2.3", "dev"} {
-			for _, p := range []Policy{PolicyOff, PolicyPatch, PolicyMinor} {
+			for _, p := range []Policy{PolicyOff, PolicyPatch, PolicyKeepMachines} {
 				if r := ix.Newest(current, p); r != nil {
 					if _, err := ix.Find(current, r.Version); err != nil {
 						t.Fatalf("Newest(%s, %s) offered %s, which Find refuses: %v", current, p, r.Version, err)

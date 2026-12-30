@@ -27,6 +27,19 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
+func TestArgoCDRunsItsLocalAdminWithoutAProvider(t *testing.T) {
+	t.Parallel()
+	for name, provider := range map[string]*OIDCProvider{"none": nil, "one": {IssuerURL: "https://id.example.org", ClientID: "kubernetes"}} {
+		v, err := argoCDValues(&Certificates{}, &GitOps{Enabled: true}, &gitOpsState{provider: provider})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lookup[bool](t, v, "configs", "cm", "admin.enabled"); got != (provider == nil) {
+			t.Errorf("provider %s: admin enabled %v", name, got)
+		}
+	}
+}
+
 const testOIDC = `[{"issuerURL":"https://id.example.org","clientID":"kubernetes","groupsClaim":"roles","certificateAuthority":"CA PEM"}]`
 
 func TestArgoCDSignsInThroughTheClustersProviderOnly(t *testing.T) {

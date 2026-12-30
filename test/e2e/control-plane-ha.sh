@@ -413,7 +413,8 @@ infra=$(kubectl -n "${ns}" get machine "${machine}" -o jsonpath='{.spec.infrastr
 vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
 node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
 printf 'stopping VM %s (%s, node %s, holding the virtual IP) on %s\n' "${vmid}" "${machine}" "${holder}" "${node}"
-pve -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
+# Proxmox VE answers 500 without starting the task when another one ends at that moment.
+pve --retry 3 --retry-delay 2 -X POST "${KUBEHENGE_PROXMOX_URL}/api2/json/nodes/${node}/qemu/${vmid}/status/stop" > /dev/null
 moved() {
     # shellcheck disable=SC2310 # polled; no answer is no move yet.
     now=$(vip_holder 2> /dev/null) || return 1

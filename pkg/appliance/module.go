@@ -92,6 +92,7 @@ module "management" {
 
   extra_cluster_namespaces = var.settings.extraClusterNamespaces
   api_audit_log            = var.settings.apiAuditLog
+  version_overrides        = try(var.settings.versionOverrides, {})
   proxy                    = var.settings.proxy
 }
 
@@ -146,8 +147,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 		return nil, err
 	}
 	a.keepTalosconfig(ctx, j, env, passphrase)
-	j.Add("Applying the management cluster")
-	if err = a.applyWatched(ctx, j, env, s, ticket); err != nil {
+	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change); err != nil {
 		return nil, err
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
@@ -299,9 +299,9 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		"proxmoxHA":              s.ProxmoxHA,
 		"offerHARules":           s.OfferHARules,
 		"templateRefresh":        moduleTemplateRefresh(s.TemplateRefresh, s.TimeZone),
-		"etcdRestore":            s.EtcdRestore,
-		"headlampSignIn":         s.HeadlampSignIn,
-		"headlampActions":        s.HeadlampActions,
+		"etcdRestore":            s.RestoresEtcd(),
+		"headlampSignIn":         s.SignsInToHeadlamp(),
+		"headlampActions":        s.OffersHeadlampActions(),
 
 		"proxmoxFallbackEndpoints": a.FallbackURLs(),
 		"clusterSysAudit":          s.GivesClusterSysAudit(),
@@ -320,6 +320,9 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	}
 	if s.WorkloadVMIDRange != nil {
 		values["workloadVMIDRange"] = s.WorkloadVMIDRange
+	}
+	if len(s.held) > 0 {
+		values["versionOverrides"] = s.held
 	}
 	if s.HasIPv6() {
 		// An IPv4 cluster leaves these out, so its variables stay as they were and the module's
@@ -578,7 +581,7 @@ func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func
 	case err != nil && errors.Is(context.Cause(ctx), ErrServiceStopped):
 		return fmt.Errorf("tofu %s: interrupted as %w, so run it again: %w", args[0], ErrServiceStopped, err)
 	case err != nil && run.Err() != nil && ctx.Err() == nil:
-		return fmt.Errorf("tofu %s: interrupted before the Proxmox VE sign-in or this step's time ran out, so run it again: %w", args[0], err)
+		return fmt.Errorf("tofu %s: interrupted before the Proxmox VE sign-in expired or this step timed out, so run it again: %w", args[0], err)
 	case err != nil && len(failures) > 0:
 		return &tofuError{fmt.Errorf("tofu %s: %w: %s", args[0], err, strings.Join(failures, "; ")), failures}
 	case err != nil:

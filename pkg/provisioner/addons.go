@@ -221,6 +221,8 @@ type Addons struct {
 	backupTarget *BackupTarget
 	// backupSources are the clusters whose backups the cluster reads, of those it names, that it may.
 	backupSources []backupSource
+	// backupModes are the kinds of location the cluster's Velero has written to.
+	backupModes []string
 	// gitOpsFound is what the controller found for GitOps before writing the charts' values.
 	gitOpsFound gitOpsState
 	// monitoringFound is the credentials stored for the settings of monitoring that need one.
@@ -1204,16 +1206,15 @@ func helmChartProxies(cluster *clusterv1.Cluster, charts *Charts, distribution t
 		wanted = append(wanted, chartProxy{rancherAddon, rancherAddon, rancherNamespace, charts.Rancher, rancherValues(addons.Rancher, charts.Rancher.Values)})
 	}
 	if addons.Monitoring.Enabled {
-		wanted = append(wanted, chartProxy{
-			monitoringAddon, monitoringRelease, monitoringAddon, charts.Monitoring,
-			monitoringValues(distribution, charts.KubeRBACProxy, addons),
-		})
+		values := monitoringValues(distribution, charts.KubeRBACProxy, addons)
+		overcommitValues(values, charts.Monitoring.Values)
+		wanted = append(wanted, chartProxy{monitoringAddon, monitoringRelease, monitoringAddon, charts.Monitoring, values})
 	}
 	if addons.logsOn() {
 		wanted = append(wanted, logsCharts(charts, distribution, addons.Logs)...)
 	}
 	if addons.Backups.Enabled && addons.backupTarget != nil {
-		wanted = append(wanted, chartProxy{veleroRelease, veleroRelease, VeleroNamespace, charts.Velero, veleroValues(charts, &addons.Backups, addons.backupTarget, cluster, addons.backupSources)})
+		wanted = append(wanted, chartProxy{veleroRelease, veleroRelease, VeleroNamespace, charts.Velero, veleroValues(charts, &addons.Backups, addons.backupTarget, cluster, addons.backupSources, addons.backupModes)})
 	}
 	if addons.PodSecurity.kyvernoOn() {
 		// The CNI the cluster runs, not only one Kubehenge installs: RKE2's own Calico has its

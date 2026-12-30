@@ -138,9 +138,9 @@ type demoCluster struct {
 	// AddonChanges wait for the cluster's upgrade window.
 	AddonChanges []provisioner.AddonChange `json:"addonChanges"`
 	// WorkerNodes is the cluster's workerNodes variable: the labels and taints its workers carry.
-	WorkerNodes json.RawMessage `json:"workerNodes"`
+	WorkerNodes json.RawMessage `json:"workerNodes,omitempty"`
 	// NodeCustomisation is the cluster's nodeCustomisation variable.
-	NodeCustomisation json.RawMessage `json:"nodeCustomisation"`
+	NodeCustomisation json.RawMessage `json:"nodeCustomisation,omitempty"`
 	// DriftTaint is a taint key put by hand on the last worker, which the pool does not set.
 	DriftTaint string `json:"driftTaint"`
 	// Held is set on a cluster whose last machine sits on a Proxmox VE node in maintenance, so that
@@ -655,7 +655,7 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	}
 	f.addHealthChecks(d)
 	server := fmt.Sprintf("https://10.20.%d.10:6443", d.Subnet)
-	for _, id := range []provisioner.Identity{provisioner.IdentityHealth, provisioner.IdentityLogs, provisioner.IdentityAlerts, provisioner.IdentityBackups} {
+	for _, id := range []provisioner.Identity{provisioner.IdentityHealth, provisioner.IdentityLogs, provisioner.IdentityAlerts, provisioner.IdentityBackups, provisioner.IdentityNodes} {
 		f.objects = append(f.objects, f.identity(d.Name, id, server))
 	}
 	if d.Distribution == templates.Talos {
@@ -758,7 +758,7 @@ func isControlPlane(m *clusterv1.Machine) bool {
 func (f *demoFleet) clusterVariables(d *demoCluster) []clusterv1.ClusterVariable {
 	vars := map[string]json.RawMessage{
 		"controlPlaneEndpoint": json.RawMessage(fmt.Sprintf(`"10.20.%d.10"`, d.Subnet)),
-		"network": json.RawMessage(fmt.Sprintf(
+		settingNetwork: json.RawMessage(fmt.Sprintf(
 			`{"bridge":"vmbr0","addresses":["10.20.%[1]d.11-10.20.%[1]d.60"],"prefix":24,"gateway":"10.20.%[1]d.1","dnsServers":["10.20.0.53"]}`, d.Subnet)),
 	}
 	maps.Copy(vars, f.data.Settings)
@@ -1079,6 +1079,8 @@ func (f *demoFleet) machine(d *demoCluster, role string, i int, created time.Tim
 			Addresses: clusterv1.MachineAddresses{{Type: clusterv1.MachineInternalIP, Address: fmt.Sprintf("10.20.%d.%d", d.Subnet, host)}},
 			Conditions: []metav1.Condition{{
 				Type: clusterv1.MachineReadyCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineReadyReason, LastTransitionTime: metav1.NewTime(born.Add(4 * time.Minute)),
+			}, {
+				Type: clusterv1.MachineAvailableCondition, Status: metav1.ConditionTrue, Reason: clusterv1.MachineAvailableReason, LastTransitionTime: metav1.NewTime(born.Add(4 * time.Minute)),
 			}},
 		},
 	}
@@ -1216,15 +1218,23 @@ func (f *demoFleet) workload(d *demoCluster, machines []*clusterv1.Machine) *Wor
 		objects = append(objects, demoNodePods(d.Name, m, i)...)
 	}
 	objects = append(objects, f.settlingWarnings(d, machines)...)
-	alerts := "[]"
+	alerts, planted := "[]", map[string][]string{}
 	if d.Crashing != "" {
 		objects, alerts = f.crashing(d, machines[len(machines)-1].Name, objects)
+		planted[crashNamespace+"/"+crashingPod(d)] = []string{
+			`level=info msg="invoice worker starting"`,
+			`level=info msg="connecting to the database" host=invoices-db.billing.svc port=5432`,
+			`level=fatal msg="cannot reach the database" error="lookup invoices-db.billing.svc: no such host"`,
+		}
 	}
+	velero := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), demoVeleroKinds, f.velero(d)...)
+	f.finishingBackups(velero)
 	objects = append(objects, demoThinWebhook()...)
 	return &Workload{
 		Kube:    f.renewingLeases(kubefake.NewClientset(objects...), leased),
 		Metrics: demoDeprecatedAPIs,
-		Dynamic: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), demoVeleroKinds, f.velero(d)...),
+		Dynamic: velero,
+		planted: planted,
 		Readyz: func(context.Context) (string, error) {
 			return "[+]ping ok\n[+]log ok\n[+]etcd ok\n[+]etcd-readiness ok\n[+]informer-sync ok\nreadyz check passed\n", nil
 		},
@@ -1320,11 +1330,15 @@ func (f *demoFleet) renewingLeases(kube *kubefake.Clientset, nodes []string) *ku
 	return kube
 }
 
+const crashNamespace = "billing"
+
+func crashingPod(d *demoCluster) string { return d.Crashing + "-" + demoSuffix(d.Crashing) }
+
 // crashing adds a pod that restarts again and again on a worker, its warning, and the alert
 // monitoring fires for it.
 func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Object) ([]runtime.Object, string) {
-	const namespace, restarts = "billing", 14
-	pod := demoPod(namespace, d.Crashing+"-"+demoSuffix(d.Crashing), worker, f.now.Add(-50*time.Minute), "250m", "256Mi")
+	const namespace, restarts = crashNamespace, 14
+	pod := demoPod(namespace, crashingPod(d), worker, f.now.Add(-50*time.Minute), "250m", "256Mi")
 	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(f.now.Add(-48 * time.Minute))}}
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
 		Name: pod.Spec.Containers[0].Name, RestartCount: restarts,
@@ -1444,12 +1458,8 @@ func (f *demoFleet) velero(d *demoCluster) []runtime.Object {
 	}
 	backup := func(name string, labels map[string]string, start time.Time, items int64) *unstructured.Unstructured {
 		return obj("Backup", name, labels, map[string]any{
-			"spec": map[string]any{"storageLocation": "default"},
-			statusKey: map[string]any{
-				phaseKey: "Completed", "startTimestamp": start.Format(time.RFC3339), "completionTimestamp": start.Add(3*time.Minute + 20*time.Second).Format(time.RFC3339),
-				"expiration": start.AddDate(0, 0, 7).Format(time.RFC3339),
-				"progress":   map[string]any{"itemsBackedUp": items, "totalItems": items},
-			},
+			"spec":    map[string]any{"storageLocation": "default"},
+			statusKey: demoBackupDone(start, 3*time.Minute+20*time.Second, items),
 		})
 	}
 	// Each cluster keeps its own history: the first holds a week, the others fewer days.
@@ -1503,9 +1513,13 @@ func (*demoAccounts) SignIn(_ context.Context, username, _ string) (*pve.Ticket,
 	return demoTicket(username), nil, nil
 }
 
-// TokenUser signs in the demo's administrator for any token, as SignIn does for any password.
-func (*demoAccounts) TokenUser(context.Context, string) (*pve.Ticket, error) {
-	return demoTicket(demoUser), nil
+// TokenUser signs in the user a token names, as SignIn signs in any user name.
+func (*demoAccounts) TokenUser(_ context.Context, token string) (*pve.Ticket, error) {
+	user, _, ok := strings.Cut(token, "!")
+	if !ok {
+		user = demoUser
+	}
+	return demoTicket(user), nil
 }
 
 func (*demoAccounts) Answer(context.Context, *pve.Challenge, string, string) (*pve.Ticket, error) {
@@ -1520,11 +1534,12 @@ func (*demoAccounts) ListTokens(context.Context, *pve.Ticket, string) ([]pve.API
 	return nil, nil
 }
 
-func (*demoAccounts) CreateToken(context.Context, *pve.Ticket, string, string, string, int64, bool) (string, string, error) {
-	return "", "", errDemo
+// CreateToken and DeleteToken serve an assistant's grant, which the demo keeps in memory.
+func (*demoAccounts) CreateToken(_ context.Context, _ *pve.Ticket, user, name, _ string, _ int64, _ bool) (string, string, error) {
+	return user + "!" + name, demoName, nil
 }
 
-func (*demoAccounts) DeleteToken(context.Context, *pve.Ticket, string, string) error { return errDemo }
+func (*demoAccounts) DeleteToken(context.Context, *pve.Ticket, string, string) error { return nil }
 
 func (*demoAccounts) Realms(context.Context) ([]pve.Realm, error) {
 	return []pve.Realm{{Realm: "pve", Type: "pve", Comment: "Proxmox VE authentication server", Default: true}}, nil
@@ -1709,7 +1724,9 @@ func (*demoAccounts) RebootVM(context.Context, *pve.Ticket, string, int) error {
 
 func (*demoAccounts) ReleaseHA(context.Context, *pve.Ticket, string) error { return errDemo }
 
-func (*demoAccounts) CheckAccessControl(context.Context, *pve.Ticket) error { return errDemo }
+func (*demoAccounts) CheckAccessControl(context.Context, *pve.Ticket) error { return nil }
+
+func (*demoAccounts) OldAccessControl(context.Context, *pve.Ticket) []string { return nil }
 
 func (*demoAccounts) CreateUpgrader(context.Context, *pve.Ticket, *pve.Upgrader) (string, error) {
 	return "", errDemo

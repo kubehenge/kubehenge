@@ -13,7 +13,7 @@ import (
 const nodeCustomisationVariable = "nodeCustomisation"
 
 // nodeRoles maps the role names of the flags to the ones the cluster variable holds.
-var nodeRoles = map[string]string{"control-plane": "controlPlane", "worker": "worker"}
+var nodeRoles = map[string]string{controlPlaneName: "controlPlane", "worker": "worker"}
 
 // nodeFileModes are the permissions the cluster variable accepts for a file.
 var nodeFileModes = []string{"0400", "0440", "0444", "0600", "0640", "0644", "0700", "0750", "0755"}

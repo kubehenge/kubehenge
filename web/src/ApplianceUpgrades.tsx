@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { interfaceRestarts } from "./consequences";
 import { AutomaticManagement } from "./ManagementUpgrade";
 import { RunStages, type Stage } from "./RunStages";
 import type { UpgradePolicy, Upgrades } from "./types";
@@ -26,20 +27,20 @@ import {
 } from "./ui";
 import { oneOf } from "./values";
 
-const policies: readonly UpgradePolicy[] = ["off", "patch", "minor"];
+const policies: readonly UpgradePolicy[] = ["off", "keep-machines", "patch"];
 
 // Releases come out seldom, so they are looked for once a minute while no upgrade is under way.
 const pollReleases = 60_000;
 
 const hoursPerDay = 24;
 
-// series names the releases a policy follows from an installed version: 0.1.x, or 0.x.
-function series(version: string, policy: "patch" | "minor"): string {
+// series names the releases the automatic policies follow from an installed version: 0.1.x.
+function series(version: string): string {
   const [major, minor] = version.replace(/^v/u, "").split(".");
   if (major === undefined || minor === undefined || !/^\d+$/u.test(major) || !/^\d+$/u.test(minor)) {
     return "";
   }
-  return policy === "patch" ? ` (${major}.${minor}.x)` : ` (${major}.x)`;
+  return ` (${major}.${minor}.x)`;
 }
 
 // upgradeStages names the updater's steps with where the upgrade stands: those before its step are
@@ -257,9 +258,21 @@ function ReleaseBox({
       ) : (
         <LastUpgrade upgrades={data} />
       )}
-      {data.warning !== undefined && <p className="hint-warning">{data.warning}</p>}
+      <ReleaseWarnings held={upgrading ? undefined : data.rebuilds} index={data.warning} />
       <Toast what="Upgrade action failed" message={actionError} />
     </div>
+  );
+}
+
+// ReleaseWarnings says why a release waits for a click, and what is wrong with the index.
+function ReleaseWarnings({ held, index }: { held: string | undefined; index: string | undefined }): JSX.Element {
+  return (
+    <>
+      {held !== undefined && (
+        <p className="hint-warning">Upgrading to {held} may rebuild cluster machines, so it waits.</p>
+      )}
+      {index !== undefined && <p className="hint-warning">{index}</p>}
+    </>
   );
 }
 
@@ -288,7 +301,7 @@ function UpgradeConfirm({
         </>
       }
     >
-      <p>The interface restarts for about a minute, then reloads itself. Clusters keep running.</p>
+      <p>{interfaceRestarts}</p>
     </Dialog>
   );
 }
@@ -409,6 +422,79 @@ function LastUpgrade({ upgrades: u }: { upgrades: Upgrades }): JSX.Element | nul
   );
 }
 
+function PolicyField({
+  info = "Installs once a day at the chosen hour. The interface restarts briefly.",
+  version,
+  policy,
+  disabled,
+  onChange,
+}: {
+  info?: string;
+  version: string;
+  policy: UpgradePolicy;
+  disabled: boolean;
+  onChange: (policy: UpgradePolicy) => void;
+}): JSX.Element {
+  return (
+    <Field label="Kubehenge" info={info}>
+      {(id) => (
+        <select
+          id={id}
+          value={policy}
+          disabled={disabled}
+          onChange={(e) => {
+            const chosen = e.target.value;
+            if (oneOf(policies, chosen)) {
+              onChange(chosen);
+            }
+          }}
+        >
+          <option value="off">Off</option>
+          <option value="keep-machines">Patches without rebuilds{series(version)}</option>
+          <option value="patch">All patches{series(version)}</option>
+        </select>
+      )}
+    </Field>
+  );
+}
+
+// SetupUpgrades offers the automatic upgrades during set-up, saved as soon as chosen.
+export function SetupUpgrades(): JSX.Element {
+  const read = usePoll(api.upgrades, pollReleases);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const { data } = read;
+  if (data?.appliance !== true) {
+    return <ReadError read={read} />;
+  }
+  const save = async (policy: UpgradePolicy): Promise<void> => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.upgradeSettings({ ...data.settings, policy, timeZone: browserZone() });
+      await read.reload();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <PolicyField
+        info="Installs once a day at 03:00 unless changed in Administration. The interface restarts briefly."
+        version={data.version}
+        policy={data.settings.policy}
+        disabled={busy}
+        onChange={(policy) => {
+          void save(policy);
+        }}
+      />
+      <ErrorBox message={error} />
+    </>
+  );
+}
+
 function AutomaticUpgrades({
   version,
   settings,
@@ -430,26 +516,12 @@ function AutomaticUpgrades({
   const timeZone = (): string => (timed ? settings.timeZone : browserZone());
   return (
     <div className="settings-rows">
-      <Field label="Kubehenge" info="Installs once a day at the chosen hour. The interface restarts briefly.">
-        {(id) => (
-          <select
-            id={id}
-            value={settings.policy}
-            disabled={busy}
-            onChange={(e) => {
-              const policy = e.target.value;
-              if (!oneOf(policies, policy)) {
-                return;
-              }
-              onSave({ ...settings, policy, timeZone: timeZone() });
-            }}
-          >
-            <option value="off">Off</option>
-            <option value="patch">Patch releases{series(version, "patch")}</option>
-            <option value="minor">Minor releases{series(version, "minor")}</option>
-          </select>
-        )}
-      </Field>
+      <PolicyField
+        version={version}
+        policy={settings.policy}
+        disabled={busy}
+        onChange={(policy) => onSave({ ...settings, policy, timeZone: timeZone() })}
+      />
       {timed && (
         <>
           <Field label="Hour">
