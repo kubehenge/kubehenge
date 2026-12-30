@@ -6,6 +6,8 @@ import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
+// zlib writes the build host's system into byte 9 of the gzip header, which would make the binary
+// differ by host. 255 is "unknown".
 function gzip(raw: Buffer): Buffer {
   const data = gzipSync(raw, { level: 9 });
   data[9] = 255;
@@ -16,6 +18,7 @@ function precompress(): Plugin {
   return {
     name: "kubehenge-precompress",
     apply: "build",
+    // Vite still rewrites chunks during generateBundle, so only the written files are compressed.
     async writeBundle({ dir }, bundle) {
       if (dir === undefined) {
         throw new Error("precompress needs the build's output directory");

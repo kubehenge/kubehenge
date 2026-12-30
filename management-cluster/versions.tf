@@ -184,7 +184,7 @@ locals {
     go         = "go1.27.5"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
     image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:91e88e8e16fd9576e5c12adfb4a3468a636816a3fbdf1b067ae67ce86d1eb330"
-    # They build on Linux only.
+    # These tests build on Linux only.
     tests = "./pkg/csi/"
   }
 }

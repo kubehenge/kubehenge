@@ -1,4 +1,6 @@
 (function kubehengeEntry() {
+  // Not strict mode: ExtJS's callParent finds the overridden method through the caller chain, which
+  // strict functions do not expose.
   const applianceURL = "@APPLIANCE_URL@";
 
   function open() {

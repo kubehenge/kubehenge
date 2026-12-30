@@ -1,4 +1,3 @@
-{{- /* The interface only writes the requests ConfigMap; the token here alone may build and delete templates. */}}
 {{- with .Values.templateRefresh }}
 {{- if .enabled }}
 {{- $name := "kubehenge-template-refresh" }}

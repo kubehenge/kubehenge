@@ -222,8 +222,6 @@ export function usePoll<T>(
     }
   }, [take]);
 
-  // When the tab was hidden. A hidden tab reads nothing, so the time it spends hidden does not make
-  // an answer late.
   const hiddenAt = useRef<number | undefined>(undefined);
   useEffect(() => {
     answered.current = Date.now();
@@ -252,8 +250,6 @@ export function usePoll<T>(
     interval.current = intervalMs;
     const t = window.setInterval(() => {
       ticked.current = Date.now();
-      // A hidden tab reads nothing until it is shown, and is read at once then. Marking it late
-      // meanwhile would only flash "Stale" at whoever comes back to it.
       if (document.hidden) {
         return;
       }
@@ -296,8 +292,6 @@ export function health(c: Cluster): { state: Health; text: string } {
   if (c.phase === "Failed") {
     return { state: "error", text: "Failed" };
   }
-  // A distribution's controllers start with its first cluster, which Cluster API holds until they
-  // serve and the class is ready again.
   if (c.conditions.some((x) => x.type === "TopologyReconciled" && x.reason === "ClusterClassNotReconciled")) {
     return { state: "progress", text: "Waiting for ClusterClass" };
   }
@@ -1019,6 +1013,7 @@ export function ErrorText({ message }: { message: string }): JSX.Element {
   );
 }
 
+// Some browsers read a download's URL only after click returns, and revoking at once cancels it.
 const revokeDownloadAfterMs = 60_000;
 
 export const bundleName = (ns: string, name: string, at = new Date()): string =>

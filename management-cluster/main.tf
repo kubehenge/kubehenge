@@ -55,6 +55,8 @@ provider "proxmox" {
   api_token = var.proxmox_api_token
   insecure  = var.proxmox_insecure
 
+  # Proxmox VE reserves no next free ID, and on a taken one the provider's retry can adopt another's
+  # VM, to be destroyed with the node.
   random_vm_ids      = true
   random_vm_id_start = var.vm_id_range.start
   random_vm_id_end   = var.vm_id_range.end

@@ -153,7 +153,6 @@ describe("talos clusters", () => {
 
     await user.type(await screen.findByLabelText("Name"), "lab");
     await waitFor(() => expect(screen.getByRole("option", { name: "Talos (recommended)" })).toBeInTheDocument());
-    // Talos, with its template, is chosen until another is.
     await waitFor(() => expect(screen.getByLabelText("Distribution")).toHaveValue("kubehenge-talos"));
     await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-talos");
     await waitFor(() => expect(screen.getByLabelText("Talos release")).toHaveValue("v1.15.1"));

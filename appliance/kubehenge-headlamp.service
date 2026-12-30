@@ -10,13 +10,12 @@ Type=simple
 DynamicUser=yes
 StateDirectory=kubehenge-headlamp-server
 Environment=HOME=/var/lib/kubehenge-headlamp-server
-# Headlamp answers only to its loopback address, so it cannot work this out from requests.
+# Headlamp cannot work out its OIDC callback URL behind the proxy, so these files name it.
 EnvironmentFile=-/var/lib/kubehenge/headlamp-proxy.env
 EnvironmentFile=-/etc/kubehenge/headlamp.env
 EnvironmentFile=-/var/lib/kubehenge/headlamp.env
-# The plugins Headlamp ships, which the interface serves only while the shared Headlamp offers its
-# actions.
 Environment=HEADLAMP_STATIC_PLUGINS_DIR=/usr/local/share/kubehenge/headlamp/static-plugins
+# Helm takes a chart named repository/chart for a local directory of that name where one exists.
 WorkingDirectory=/var/lib/kubehenge-headlamp-server
 ExecStart=/usr/local/share/kubehenge/headlamp/headlamp-server \
     -listen-addr 127.0.0.1 \

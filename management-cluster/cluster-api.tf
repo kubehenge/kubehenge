@@ -26,8 +26,7 @@ locals {
   cluster_api_variables = {
     name      = "cluster-api-variables"
     namespace = local.kubehenge_namespace
-    # Runtime SDK: Kubehenge's controller holds new clusters until their Proxmox VE objects exist.
-    data = { CLUSTER_TOPOLOGY = "true", EXP_RUNTIME_SDK = "true" }
+    data      = { CLUSTER_TOPOLOGY = "true", EXP_RUNTIME_SDK = "true" }
   }
   capmox_variables = {
     name      = "capmox-variables"
@@ -95,6 +94,8 @@ locals {
     } }])
   }]
 
+  # The operator re-applies the manifests on every look, so a replica count in them would restart a
+  # provider the controller has scaled to none.
   replicas_left_to_scaling = { target = { kind = "Deployment" }, patch = yamlencode({ spec = { replicas = null } }) }
 
   # Proxmox VE disk clones can stall the API server past Cluster API's 15 s leases,
@@ -156,7 +157,7 @@ locals {
       patches = [local.replicas_left_to_scaling]
       manager = { syncPeriod = "90s" }
     } },
-    # Talos's providers take no lease flags either: only --enable-leader-election.
+    # Talos's providers take no lease flags, only --enable-leader-election.
     { kind = "BootstrapProvider", name = "talos", namespace = "talos-bootstrap-system", spec = {
       version = local.versions.talos_bootstrap
       patches = [local.replicas_left_to_scaling, local.patient_probes]
@@ -291,15 +292,14 @@ resource "helm_release" "cert_manager" {
   repository       = "oci://quay.io/jetstack/charts"
   chart            = "cert-manager@sha256:${split("@sha256:", local.cert_manager.chart)[1]}"
   version          = split("@sha256:", local.cert_manager.chart)[0]
-  # An install that fails, as one etcd timeout makes it do, leaves a failed release the state does
-  # not hold. Helm keeps every older version as a Secret unless capped.
+  # A failed install leaves a release the state does not hold, so the next apply replaces it. Helm
+  # keeps every older version as a Secret unless capped.
   replace     = true
   max_history = 10
   wait        = true
   timeout     = 900
 
-  # The chart sets no requests, which leaves cert-manager BestEffort; see memory_requests. Each image
-  # is named by its tag and digest, which the chart puts after the repository.
+  # The chart sets no requests, which leaves cert-manager BestEffort.
   values = [yamlencode({
     crds            = { enabled = true }
     image           = { tag = local.cert_manager.images.controller }
@@ -333,7 +333,6 @@ resource "helm_release" "cluster_api_operator" {
     # changed the provider, so the operator's first tries find none and back off.
     watchConfigMap  = true
     profilerAddress = ""
-    # Kubernetes' restricted Pod Security level, which the chart leaves unset.
     securityContext = { runAsNonRoot = true, seccompProfile = { type = "RuntimeDefault" } }
     containerSecurityContext = {
       manager = { allowPrivilegeEscalation = false, capabilities = { drop = ["ALL"] } }
@@ -475,12 +474,10 @@ resource "helm_release" "kubehenge" {
 
   values = [yamlencode(merge(
     {
-      chartDigest        = local.chart_digests.kubehenge
-      workloadPool       = proxmox_virtual_environment_pool.workload.pool_id
-      providerNamespaces = local.class_provider_namespaces
-      managementEndpoint = local.api_endpoint
-      # A workload cluster's firewall accepts the management cluster's traffic, which leaves from
-      # the nodes' addresses. The appliance records its own, which change on DHCP renewal.
+      chartDigest         = local.chart_digests.kubehenge
+      workloadPool        = proxmox_virtual_environment_pool.workload.pool_id
+      providerNamespaces  = local.class_provider_namespaces
+      managementEndpoint  = local.api_endpoint
       managementAddresses = [for a in concat(var.node_addresses, var.node_addresses_ipv6) : split("/", a)[0]]
       managementNetwork = {
         bridge = local.bridges[var.bridge].name

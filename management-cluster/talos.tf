@@ -271,6 +271,8 @@ data "talos_cluster_health" "this" {
     read = "15m"
   }
 
+  # A data source is read at plan time unless a direct dependency changes, so it names the nodes too,
+  # which a Talos upgrade changes alone.
   depends_on = [talos_cluster.this, module.talos_node_0, module.talos_node_1, module.talos_node_2, module.talos_node_3, module.talos_node_4]
 }
 

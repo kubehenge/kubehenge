@@ -18,6 +18,7 @@ subset() {
         --text-file="${work}/text" --layout-features='*' --name-IDs='*'
 }
 
+# Fontsource's JetBrains Mono leaves out the box drawing and block elements the stones use.
 subset "${here}/fonts-source/JetBrainsMono-Regular.woff2" JetBrainsMono-Regular
 subset "${here}/fonts-source/JetBrainsMono-Bold.woff2" JetBrainsMono-Bold
 subset "${fontsource}/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-400-normal.woff2" AtkinsonHyperlegibleNext-400

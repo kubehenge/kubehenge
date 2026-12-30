@@ -11,8 +11,8 @@ import { ManagementBackups } from "./ManagementBackups";
 import { minimalSettings } from "./settings-fixture";
 import { ScheduleEdit } from "./TemplateSchedule";
 
-// The pages the router loads on first use are transformed by Vite the first time they are
-// imported.
+// On a loaded machine Vite's first transform of a lazy page outlasts a test's wait, so all are
+// imported before the tests.
 await Promise.all([
   import("./RunPage"),
   import("./Administration"),

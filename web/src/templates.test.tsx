@@ -44,7 +44,6 @@ describe("vM templates", () => {
       importStorage: "local",
     });
     expect(buildRequest(form)).toMatchObject({ kubernetesVersion: "v1.37.1" });
-    // A Talos template has no node OS of its own.
     const talos = { ...form, distribution: "talos" as const, nodeOS: "almalinux-10", talosVersion: "v1.14" };
     expect(buildProblems(talos)).toStrictEqual({ talosVersion: "Enter a release such as v1.14.4" });
     expect(buildProblems({ ...talos, talosVersion: "v1.14.4" })).toStrictEqual({});
@@ -87,7 +86,6 @@ describe("vM templates", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
-    // A Talos template is made once, never rebuilt.
     expect(within(await screen.findByRole("row", { name: /9002/u })).getByText("Made once")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Build template" }));
     const dialog = within(screen.getByRole("dialog", { name: "Build template" }));

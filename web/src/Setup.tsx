@@ -2891,7 +2891,6 @@ function SetupWizard({
   const [bridgesByNode, setBridgesByNode] = useState<Record<string, Bridge[]>>({});
   const [dnsByNode, setDNSByNode] = useState<Record<string, NodeDNS>>({});
   const [zoneByNode, setZoneByNode] = useState<Record<string, string>>({});
-  // How many node addresses are asked for, until one is chosen what the chosen Proxmox VE nodes suit.
   const [chosenCount, setChosenCount] = useState<number | undefined>(() => savedNodeCount(status.settings));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -3487,8 +3486,6 @@ function withDefaults(
     }
     return choices.length === 1 ? (choices[0] ?? "") : "";
   };
-  // The preset, Proxmox VE's local storage, gives way to the one shared storage of ISO images,
-  // else to a storage of ISO images alone, until chosen.
   const startIso = (value: string): string => {
     if (fixed !== undefined || touched.has("bootstrapDatastore") || value !== "local") {
       return value;

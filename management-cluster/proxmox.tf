@@ -34,11 +34,8 @@ resource "proxmox_virtual_environment_role" "allocate_space" {
   privileges = ["Datastore.AllocateSpace"]
 }
 
-# Each privilege is one capmox's calls need through this token, checked by `CapmoxNeeds`
-# (pkg/provisioner/tokenprobes.go).
 resource "proxmox_virtual_environment_role" "cluster_api_vms" {
   role_id = "${var.cluster_name}-cluster-api-vms"
-  # VM.Config.Options: set the description and the tags capmox keeps its state in.
   privileges = [
     "VM.Allocate", "VM.Audit", "VM.Config.CDROM", "VM.Config.CPU", "VM.Config.Disk", "VM.Config.Memory", "VM.Config.Network",
     "VM.Config.Options", "VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted", "VM.PowerMgmt",
@@ -52,7 +49,7 @@ resource "proxmox_virtual_environment_role" "cluster_api_templates" {
 
 resource "proxmox_virtual_environment_role" "cluster_api_bootstrap" {
   role_id = "${var.cluster_name}-cluster-api-bootstrap"
-  # Datastore.Allocate: delete that ISO again, which Proxmox VE allows only with it.
+  # Proxmox VE lets capmox delete its cloud-init ISO again only with Datastore.Allocate.
   privileges = ["Datastore.Allocate", "Datastore.AllocateTemplate", "Datastore.Audit"]
 }
 
@@ -65,7 +62,7 @@ resource "proxmox_virtual_environment_role" "provisioner_network" {
   count = length(local.workload_vnets) > 0 ? 1 : 0
 
   role_id = "${var.cluster_name}-provisioner-network"
-  # SDN.Audit: read a workload VNet and its zone, which Proxmox VE leaves out of its lists without it.
+  # Without SDN.Audit, Proxmox VE leaves a workload VNet and its zone out of its lists.
   privileges = ["SDN.Audit"]
 }
 
@@ -146,8 +143,8 @@ resource "proxmox_acl" "clusters" {
   propagate = each.value.propagate
 }
 
-# The cloud controller manager lists HA groups and rules for its HA group labels, which Proxmox VE
-# allows only with Sys.Audit on /.
+# Proxmox VE lists HA groups and rules, which the cloud controller manager turns into labels, only
+# with Sys.Audit on /.
 resource "proxmox_virtual_environment_group" "clusters_audit" {
   count = var.cluster_sys_audit ? 1 : 0
 
@@ -273,8 +270,8 @@ locals {
       { path = "/access/realm/pve", role = proxmox_virtual_environment_role.provisioner_realm.role_id, propagate = false },
       { path = "/pool/${proxmox_virtual_environment_pool.templates.pool_id}", role = proxmox_virtual_environment_role.templates_audit.role_id, propagate = true },
     ],
-    # Writing the firewall flag of an interface, which Proxmox VE allows only with SDN.Use on its bridge
-    # or VNet, a tagged one too, as for Cluster API's own writes.
+    # Proxmox VE writes an interface's firewall flag only with SDN.Use on its bridge or VNet, a tagged
+    # one too.
     [for b in var.workload_bridges : { path = local.bridges[b].acl, role = proxmox_virtual_environment_role.cluster_api_network.role_id, propagate = true }],
     [for v in local.workload_vnets : { path = v.acl, role = proxmox_virtual_environment_role.provisioner_network[0].role_id, propagate = false }],
     [for z in distinct([for v in local.workload_vnets : v.zone]) : { path = "/sdn/zones/${z}", role = proxmox_virtual_environment_role.provisioner_network[0].role_id, propagate = false }],
@@ -385,8 +382,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   tags        = ["kubehenge", "management"]
   node_name   = local.nodes[count.index].proxmox_node
   pool_id     = proxmox_virtual_environment_pool.management.pool_id
-  # A VM given another node moves there rather than being made again, which would take its etcd
-  # member with it.
+  # Without migrate, a VM given another node is made again, which loses its etcd member.
   migrate    = true
   depends_on = [proxmox_virtual_environment_vm.backups]
 
@@ -396,8 +392,8 @@ resource "proxmox_virtual_environment_vm" "node" {
   stop_on_destroy = true
   # Proxmox VE refuses to destroy a protected VM, from its interface and API alike.
   protection = true
-  # Rebooting on a hardware change would take every node down at once; a change of cores or
-  # memory takes effect when each node next reboots, as a Talos upgrade reboots them one by one.
+  # A reboot on a hardware change would take every node down at once. New cores or memory apply
+  # when a Talos upgrade reboots the nodes one by one.
   reboot_after_update = false
 
   startup {
@@ -435,11 +431,8 @@ resource "proxmox_virtual_environment_vm" "node" {
     vlan_id = var.vlan_id
     model   = "virtio"
     mtu     = var.mtu
-    # No mac_address: Proxmox VE assigns a unique one, and the provider keeps what the VM has. The
-    # Talos link alias selects the NIC by it.
   }
 
-  # Talos reads its address from the NoCloud drive, so the nodes need no DHCP.
   initialization {
     datastore_id = var.vm_datastore
 
@@ -473,7 +466,8 @@ resource "proxmox_virtual_environment_vm" "node" {
   serial_device {}
 
   lifecycle {
-    # Talos upgrades nodes in place; a newer image is only for nodes added later.
+    # Talos upgrades nodes in place. The CSI plugin changes protection and description around each
+    # detach, outside the plan.
     ignore_changes = [disk[0].import_from, description, protection, network_device[0].firewall]
 
     precondition {

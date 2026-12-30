@@ -78,7 +78,7 @@ export default defineConfig({
   lang: "en-GB",
   cleanUrls: true,
   lastUpdated: true,
-  // VitePress's own turn an apostrophe into a hyphen, where GitHub drops it.
+  // VitePress's own slugify turns an apostrophe into a hyphen, where GitHub drops it.
   markdown: {
     image: { lazyLoad: true },
     anchor: {
@@ -136,11 +136,13 @@ export default defineConfig({
     html = await beasties.process(
       html.replace(/<link rel="preload stylesheet"( href="[^"]*\/style\.[^"]*")[^>]*?>/u, '<link rel="stylesheet"$1>'),
     );
+    // Beasties finds a font only where a rule names it, not through custom properties, so all go inline.
     const sheet = /<link rel="stylesheet" href="([^"]+\.css)">/u.exec(html)?.[1];
     if (sheet !== undefined) {
       const faces = readFileSync(join(siteConfig.outDir, sheet), "utf8").match(/@font-face\{[^}]*\}/gu) ?? [];
       html = html.replace("</head>", `<style>${faces.join("")}</style>\n  </head>`);
     }
+    // Beasties lifts a style out of a noscript, so this one goes in after it.
     if (pageData.relativePath === "index.md") {
       const still =
         ".kh .henge .ring-live,.kh .henge .ley,.kh .henge .controls,.kh .copy{display:none}.kh .henge .ring-still{display:flex}";

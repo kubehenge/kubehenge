@@ -1,4 +1,3 @@
-# Everything that would reach a network is overridden. make unit-tofu runs talos_test.go on this output.
 mock_provider "proxmox" {
   mock_resource "proxmox_user_token" {
     defaults = {

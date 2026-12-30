@@ -756,7 +756,6 @@ describe("interface certificate", () => {
 
   it("17: opens on a saved ACME setting, keeps secrets left empty and shows a refusal or a stop", async () => {
     const view: ACMEView = {
-      // The server keeps Let's Encrypt's address for the name it was given.
       directory: "https://acme-v02.api.letsencrypt.org/directory",
       proof: "dns-01",
       directoryCASet: false,
@@ -820,7 +819,6 @@ describe("interface certificate", () => {
     expect(screen.queryByLabelText("Key ID")).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("ACME server"), "other");
     expect(proof).toHaveAccessibleDescription("The ACME server checks kubehenge.example.org on port 80.");
-    // A key ID typed for another server is not sent to Let's Encrypt.
     await user.type(screen.getByLabelText("Key ID"), "kid-1");
     await user.selectOptions(screen.getByLabelText("ACME server"), "letsencrypt");
     await user.click(screen.getByRole("button", { name: "Use ACME" }));
@@ -835,7 +833,6 @@ describe("interface certificate", () => {
     );
     unmount();
 
-    // An IPv4 and an IPv6 address are not names ACME can prove.
     fakeServer(read({ publicURL: "https://192.0.2.10" }));
     const { unmount: v4done } = render(<InterfaceCertificate />);
     await user.selectOptions(await screen.findByLabelText("New source"), "ACME");

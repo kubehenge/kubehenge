@@ -47,7 +47,7 @@ module.exports = {
       chromePath: chromium.executablePath(),
       settings: {
         ...(formFactor === "desktop" ? { preset: "desktop" } : {}),
-        // Its search launcher would otherwise install itself on Windows.
+        // Chrome's search launcher would otherwise install itself on Windows.
         chromeFlags: "--disable-features=OmniboxEverywhere",
       },
     },

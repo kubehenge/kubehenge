@@ -567,8 +567,6 @@ run "controller_and_clusters_are_least_privilege" {
         kubehenge-k3s     = ["k3s-bootstrap-system", "k3s-control-plane-system"]
         kubehenge-talos   = ["talos-bootstrap-system", "talos-control-plane-system"]
       }
-      # Talos workload clusters require the signatures the management cluster's nodes do, but for
-      # those of the providers only the management cluster runs.
       talos = { imageSignatures = [
         { image = "factory.talos.dev/*", keyless = { issuer = "https://accounts.google.com", subject = "image-factory-signing@talos-production.iam.gserviceaccount.com" } },
         { image = "ghcr.io/siderolabs/*", keyless = { issuer = "https://accounts.google.com", subjectRegex = "^(releasemgr-svc@talos-production\\.iam\\.gserviceaccount\\.com|[^@]+@siderolabs\\.com)$" } },

@@ -3844,8 +3844,6 @@ details.advanced {
   white-space: pre-wrap;
 }
 
-/* What the controller reports on a cluster keeps its lines, such as a Proxmox VE task's log, in a
-   quieter block under the line that says what is wrong. */
 .held-up pre {
   overflow: auto;
 

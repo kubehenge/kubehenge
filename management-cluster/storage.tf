@@ -211,8 +211,9 @@ resource "helm_release" "proxmox_csi" {
     controller              = merge(local.csi_controller, { podAnnotations = { "kubehenge.dev/proxmox-trust" = local.csi_trust_hash } })
     existingConfigSecret    = local.storage_secret.name
     existingConfigSecretKey = "config.yaml"
-    options                 = { enableCapacity = false }
-    # The chart has no CA setting, so the Proxmox VE CA takes the image's trust store's place.
+    # A node has no zone label until one is set, and capacity on local storage then fails without end.
+    options = { enableCapacity = false }
+    # The chart has no CA setting, so the Proxmox VE CA replaces the image's trust store.
     extraVolumes      = [{ name = "proxmox-ca", secret = { secretName = local.storage_secret.name, items = [{ key = "ca.crt", path = "ca.crt" }] } }]
     extraVolumeMounts = [{ name = "proxmox-ca", mountPath = "/etc/ssl/certs/ca-certificates.crt", subPath = "ca.crt", readOnly = true }]
     storageClass = [{

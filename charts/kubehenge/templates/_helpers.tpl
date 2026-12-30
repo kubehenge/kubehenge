@@ -1606,8 +1606,8 @@ x-kubernetes-validations:
 {{- end -}}
 
 {{/*
-Kubernetes keeps system: for its own users and groups, such as system:masters. On the strings
-themselves: Cluster API cannot check a rule on a list variable that also has a default.
+Kubernetes keeps system: for its own users and groups. The rule sits on the strings, as Cluster API
+cannot check one on a list variable that has a default.
 */}}
 {{- define "kubehenge.notSystem" -}}
 x-kubernetes-validations:
@@ -1850,6 +1850,8 @@ Checked before each start, as systemd skips unit conditions when Restart= starts
     ExecStartPre=/bin/sh -c '! test -e /var/lib/rancher/{{ .distribution }}/server/db/etcd/tombstone'
 {{- end -}}
 
+{{/* Through the RKE2 or k3s agent tunnel, a log read, exec or port-forward opened while the agent sends
+its connection list is cut off. */}}
 {{- define "kubehenge.directKubeletEgress" -}}
 egress-selector-mode: disabled
 {{- end -}}
@@ -1957,6 +1959,7 @@ content: |
 {{ "{{ with .etcdSnapshots }}{{ if and .enabled .distributionUpload }}true{{ end }}{{ end }}" | quote }}
 {{- end -}}
 
+{{/* Given any other etcd-s3 setting, RKE2 and k3s servers ignore the config Secret. */}}
 {{- define "kubehenge.etcdUploadFile" -}}
 path: {{ .path }}
 owner: root:root

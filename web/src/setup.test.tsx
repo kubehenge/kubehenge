@@ -414,7 +414,6 @@ describe("setup", () => {
     const keyHead = keyBlock.slice(0, keyBlock.indexOf("\n"));
     expect(problems({ siteCA: keyHead }).siteCA).toBe("Block 1 is not a complete PEM block.");
     expect(problems({ siteCA: keyBlock }).siteCA).toBe("Holds a private key. Give certificates only.");
-    // What the server accepts and refuses, curl's cacert.pem layout among it.
     const curl = `##\n## Bundle of CA Root Certificates\n##\n\nISRG Root X1\n============\n${pem}\n# ---------- Example Root CA ----------\n${pem}`;
     expect(problems({ siteCA: curl })).toStrictEqual({});
     expect(problems({ releaseMirror: "https://m.example", releaseMirrorCA: curl })).toStrictEqual({});
@@ -810,7 +809,6 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    // Proxmox VE's local storage is only where a first run starts, so with none it takes the one there is.
     await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("tank"));
     expect(screen.getByLabelText("Talos image")).toHaveValue("tank");
     expect(screen.getByLabelText("Cloud-init images")).toHaveValue("tank");
@@ -1162,7 +1160,6 @@ describe("setup", () => {
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     await waitFor(() => expect(wizard.getByLabelText("Bridge")).toHaveValue("vmbr0"));
-    // The saved Talos image stays, and Apply says it is no longer offered.
     expect(wizard.getByLabelText("Talos image")).toHaveValue("local-lvm");
     expect(within(wizard.getByLabelText("Talos image")).getByRole("option", { name: "local" })).toBeInTheDocument();
     await user.click(wizard.getByRole("button", { name: "Apply" }));

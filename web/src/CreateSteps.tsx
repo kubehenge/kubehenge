@@ -234,7 +234,6 @@ export function requestName(key: string, oses?: NodeOSChoice[]): string {
   if (dist === "talos") {
     return `${name} ${rest}`;
   }
-  // A Kubernetes version has no dash, so the first one ends it.
   const parts: Partial<Record<"version" | "os", string>> =
     (dist === "kubeadm" ? /^(?<version>[^-]+)-(?<os>.+)$/u.exec(rest)?.groups : { os: rest }) ?? {};
   const { version, os } = parts;
@@ -1108,7 +1107,6 @@ function RangeFields({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
       .map((f) => (f === "IPv4" ? cls?.annotations?.[annotation] : v6))
       .filter((r) => r !== undefined)
       .join(", ") || undefined;
-  // Cilium's ranges also keep clear of the other clusters', so the cluster can join a Cluster Mesh.
   const rangeHint =
     form.cni === "cilium" ? "Leave empty to choose one clear of other clusters" : "Leave empty to choose a free one";
   return (

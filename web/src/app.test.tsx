@@ -1804,7 +1804,6 @@ describe("create", () => {
       endpoint: "Use an address on the gateway's network",
       loadBalancerAddresses: "198.51.100.0/28 is outside the gateway's network",
     });
-    // kube-vip and Talos only answer by ARP, so the mode stays layer 2.
     expect(request({ ...bgp, loadBalancer: "kube-vip" }, withLB).variables["loadBalancer"]).not.toHaveProperty("mode");
     expect(request(bgp, { ...withLB, distribution: "talos" }).variables["loadBalancer"]).not.toHaveProperty("bgp");
 
@@ -1911,7 +1910,6 @@ describe("create", () => {
     );
     const fromNone = { ...scaled, workerReplicas: 0, headlamp: false, monitoring: false };
     expect(fieldProblems("Machines", fromNone, withAutoscaler)).toStrictEqual({});
-    // Rancher's agent alone holds no worker up. The add-ons need a worker that stays.
     expect(fieldProblems("Add-ons", fromNone, withAutoscaler)).toStrictEqual({});
     expect(fieldProblems("Add-ons", { ...fromNone, headlamp: true }, withAutoscaler)).toStrictEqual({
       addons: "The add-ons need a worker. On General, set the fewest workers to 1 or more.",
@@ -1943,7 +1941,6 @@ describe("create", () => {
         "There is no RKE2 VM template on Rocky Linux 10 yet; an administrator builds it on the Administration page.",
     });
     expect(fieldProblems("General", form, { ...onOS, noTemplate: "for the default" })).toStrictEqual({});
-    // Talos offers none, and a class that does not define the variable is sent none.
     expect(request(form, rke2).variables).not.toHaveProperty("nodeOS");
     expect(Object.fromEntries(summary(form, rke2))).not.toHaveProperty("Node OS");
   });
@@ -2080,8 +2077,6 @@ describe("create", () => {
     ).toStrictEqual(["Headlamp", "monitoring", "Kyverno", "Istio", "cert-manager", "Rancher"]);
     const plain: ClusterClass = { ...rke2, annotations: {} };
     expect(addonMemory(form, plain).mib).toBe(0);
-    // A worker needs the class's least, or what it uses itself and its share of the add-ons in
-    // Proxmox VE's steps, whichever is more: two least workers hold them, one does not.
     const least = { cores: 4, memoryMiB: 4096, diskGiB: 40 };
     expect(fieldProblems("Machines", { ...form, workerMachine: least }, figured)).toStrictEqual({});
     const one = { ...form, workerReplicas: 1, workerMachine: least };
@@ -2522,7 +2517,6 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText(/^Each worker needs at least 4 GiB/u)).toBeInTheDocument();
     expect(screen.getByText(/Add-ons use about 0\.5 GiB of memory: Rancher's agent\.$/u)).toBeInTheDocument();
-    // Rancher raises the machines to the cores it needs, and they stay raised once it is unticked.
     expect(screen.getByText(/Needs 4 cores per node\.$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     expect(

@@ -37,6 +37,7 @@ read_download_proxy() {
     echo "kubehenge: downloading through ${shown}, the HTTP proxy of the datacenter options"
 }
 
+# GitHub's release download address can answer 504 for hours while its API serves the same file.
 fetch() {
     progress=-s
     [ ! -t 2 ] || progress=--progress-bar
