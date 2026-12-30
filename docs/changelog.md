@@ -73,6 +73,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Browser:** after one visit with a valid certificate, a later certificate error no longer locks you out. Headlamp takes changes behind a reverse proxy that rewrites `Host`.
 - **Sign-in:** a cancelled sign-in or a second factor it cannot take is explained, and a Proxmox VE outage no longer counts as a failed attempt.
 - **Cluster specs:** they keep log output credentials and every labelled Secret, and a Secret lost by accident stays in the stored spec.
+- **etcd snapshots:** one asked for right after an etcd restore or a control-plane restart now waits for etcd instead of failing.
 - **Failures now shown:** a Proxmox VE HA change that fails, and a cluster spec that cannot be stored in the backup target.
 - **Templates:** kubeadm templates build where Sigstore is unreachable, the new cluster form offers a release once built, and `kubehenge template list` names what it leaves out.
 - **Proxmox VE:** boot logs and the duplicate address check work with `qemu-server` older than 9.1.5. A VM that holds snapshot copies is found when its node is down, not made twice.
