@@ -93,7 +93,6 @@ func TestMonitoringOvercommitAlertsReplaceTheCharts(t *testing.T) {
 	var own map[string]any
 	read("../../charts/kubehenge/values.yaml", &own)
 	pinned := lookup[map[string]any](t, own, "addons", "monitoring")
-	// helm takes a digest only in place of the version.
 	_, digest, _ := strings.Cut(lookup[string](t, pinned, "version"), "@")
 	chart := lookup[string](t, pinned, "repository") + "/" + lookup[string](t, pinned, "chart") + "@" + digest
 

@@ -167,8 +167,8 @@ func (a *Appliance) firstEtcd(ctx context.Context, j *Job, env []string, shown [
 			return
 		case <-time.After(cmp.Or(a.etcdPoll, firstEtcdPoll)):
 		}
-		// The plan holds the client configuration only when OpenTofu read it while planning. Otherwise
-		// the state holds the last apply's until the apply ends.
+		// A plan holds the client configuration only when OpenTofu read it while planning. Otherwise the
+		// state holds the last apply's until the apply ends.
 		admin := planTalosconfig(shown)
 		if admin == nil {
 			pulled, err := a.read(ctx, env, "state", "pull")

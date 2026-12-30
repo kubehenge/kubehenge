@@ -893,8 +893,8 @@ func (b *Builder) nextID(ctx context.Context, cluster *proxmox.Cluster, taken ma
 func (b *Builder) createFresh(
 	ctx context.Context, cluster *proxmox.Cluster, node *proxmox.Node, t *Template, volume string, hw Hardware, source string, recipe *Recipe,
 ) (int, error) {
-	// A VM the token cannot list is found out by Proxmox VE refusing its ID, which a range, unlike
-	// next-id, would offer again.
+	// Proxmox VE refuses the ID of a VM the token cannot list. A range, unlike next-id, would
+	// offer it again.
 	taken := map[int]bool{}
 	for attempt := 1; ; attempt++ {
 		vmid, err := b.nextID(ctx, cluster, taken)

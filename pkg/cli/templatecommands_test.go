@@ -307,7 +307,6 @@ func TestBuilderFlagsConnectKeepsTheProxy(t *testing.T) {
 	f := &builderFlags{}
 	f.builder.Node, f.builder.Storage = "pve1", "local"
 	cmd, _ := command(t.Context())
-	// The answer is Proxmox VE's, which is not there. The builder is set up before it asks.
 	_, _ = f.connect(cmd, &pve.Config{URL: "https://127.0.0.1:1", Token: testToken})
 	if p := f.builder.Proxy; !p.Enabled() || p.URL != "http://proxy.example.test:3128" || p.NoProxy != "10.0.0.0/8" {
 		t.Errorf("the builder's proxy is %+v, want the environment's", p)
@@ -443,7 +442,6 @@ func TestTemplateCommandsTakeTheTokenFromAFile(t *testing.T) {
 	if err := os.WriteFile(file, []byte(testToken+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Over HTTP the connection is refused, which only happens once the token is found.
 	_, err := run(t, "template", "list", "--proxmox-url", "http://pve.example.test:8006", "--token-file", file)
 	if err == nil || !strings.Contains(err.Error(), "connecting to Proxmox VE") {
 		t.Errorf("list with a token file: %v", err)

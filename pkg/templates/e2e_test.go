@@ -1,7 +1,5 @@
 //go:build e2e
 
-// End-to-end test of the templates on a Proxmox VE host.
-
 package templates
 
 import (

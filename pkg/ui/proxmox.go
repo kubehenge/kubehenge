@@ -189,7 +189,8 @@ func (s *Server) holdsInPool(ctx context.Context, u user, wanted ...string) (boo
 			return true, nil
 		}
 	}
-	// Inherited from above, which Proxmox VE lists only for paths with an entry of their own.
+	// Proxmox VE's full listing names only paths with an ACL entry of their own, so an inherited
+	// privilege is asked for by path.
 	privs, err := s.Accounts.Privileges(ctx, u.ticket, pool)
 	if err != nil {
 		return false, fmt.Errorf("reading the user's privileges on %s: %w", pool, err)

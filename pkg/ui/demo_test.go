@@ -164,7 +164,6 @@ func TestDemoAnswersEveryRead(t *testing.T) { //nolint:paralleltest // swaps Go'
 	for _, r := range routes {
 		path := demoPaths.Replace(r[1])
 		if path == "/api/events" {
-			// The change stream stays open until the browser leaves.
 			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 			rec := b.doContext(ctx, "GET", path)
 			cancel()

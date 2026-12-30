@@ -23,7 +23,7 @@ while :; do
     TUF_ROOT=${work}/tuf timeout "${limit}" cosign initialize > "${work}/log" 2>&1 || status=$?
     if [ "${status}" -eq 0 ]; then
         # cosign keeps the files under a directory named for the mirror, so they are found by name.
-        # gh reads a trusted root as JSON lines, and cosign reads that one line as well.
+        # gh reads a trusted root as JSON lines, so it goes on one line, which cosign reads too.
         found=$(find "${work}/tuf" -name trusted_root.json)
         tr -d '\r\n' < "${found}" > "${output}"
         echo >> "${output}"

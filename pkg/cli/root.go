@@ -55,6 +55,7 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 	hideInternalCommands(root)
 	groupCommands(root)
 	root.AddCommand(newVersionCommand())
+	// Cobra adds its completion command only once it executes, too late for the steps below.
 	root.InitDefaultCompletionCmd()
 	describeCompletion(root)
 	plainFlagUsages(root)

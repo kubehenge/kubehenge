@@ -580,8 +580,6 @@ build to its end. Ending the command leaves the build running there. --pool, --v
 				t = build
 				makeTemplate = func(ctx context.Context) (int, error) { return builder.Create(ctx, &t) }
 			}
-			// As the interface and the refresh do: a mirror or a node can fail for a while. A VM kept
-			// for inspection would stop the next attempt, so --keep-on-failure gets one.
 			vmid, err := retryFor(builder).Do(cmd.Context(), t.LineName, makeTemplate)
 			if err != nil {
 				return fmt.Errorf("creating template %s: %w", t.LineName, err)

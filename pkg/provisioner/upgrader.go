@@ -27,8 +27,8 @@ var UpgraderRoles = map[string][]string{
 	},
 	UpgraderImagesRole: {"Datastore.Allocate", "Datastore.AllocateSpace", "Datastore.AllocateTemplate"},
 	UpgraderTokensRole: {"User.Modify"},
-	// The start order of a node VM made anew, which Proxmox VE lets only Sys.Modify on / set.
-	// Granted on / without propagation, so it reaches no node, storage or VM.
+	// Only Sys.Modify on / may set the start order of a node VM made anew. Without propagation
+	// the grant reaches no node, storage or VM.
 	UpgraderStartRole: {"Sys.Modify"},
 }
 

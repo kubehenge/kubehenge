@@ -935,7 +935,6 @@ func (c *mcpConnect) run(cmd *cobra.Command, args []string) error {
 	}
 	add := "add `kubehenge mcp " + b.base + c.options.serveFlags(b.client) + "` as an MCP server named kubehenge " +
 		"for all projects, if it is not added yet. Tell the person if you need a restart to see it."
-	// The process left behind only waits for the browser.
 	child := os.Getenv(signInEnv) != ""
 	if !child {
 		if err = b.failedBefore(ctx, again); err != nil {

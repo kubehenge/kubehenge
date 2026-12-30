@@ -184,7 +184,7 @@ func (h *Hooks) auditWebhookServers(ctx context.Context, cluster *clusterv1.Clus
 
 func apiServerProxyOps(object map[string]any, envs, userinfo string) []map[string]any {
 	var ops []map[string]any
-	// The API server's static pod can read no file, so its variables take the address.
+	// The API server's static pod can read no file, so its proxy variables hold the credentials.
 	for i, e := range listAt(object, envs) {
 		if m, ok := e.(map[string]any); ok && (m["name"] == httpProxyVar || m["name"] == httpsProxyVar) {
 			if address, ok := m[valueKey].(string); ok {

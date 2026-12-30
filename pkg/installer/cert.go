@@ -20,7 +20,8 @@ import (
 
 const (
 	clusterCAKey = "/etc/pve/priv/pve-root-ca.key"
-	certDays     = 824
+	// Browsers accept at most 825 days from a private CA, counted from a start an hour back.
+	certDays = 824
 )
 
 type Certificate struct {

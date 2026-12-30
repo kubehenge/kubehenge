@@ -87,6 +87,8 @@ func (d *RemoteDrainer) evict(h *drain.Helper, node string, o DrainOptions) erro
 	if gv.Empty() {
 		return errors.New("the cluster's API server does not support eviction")
 	}
+	// The deadline is checked between requests: client-go's rate limiter refuses a wait that would
+	// pass a context's deadline, with an error that names no timeout.
 	var deadline time.Time
 	if o.Timeout > 0 {
 		deadline = time.Now().Add(o.Timeout)

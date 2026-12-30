@@ -126,6 +126,8 @@ echo "RKE2 is stopped"
 echo "k3s is stopped"
 `
 
+	// RKE2 and k3s refuse a reset while the config names a server to join. The reset's containerd and
+	// runc inherit its umask, and under 077 a CIS-hardened RKE2's etcd user cannot reach its data.
 	rancherRestore = `config=/etc/rancher/%[1]s/config.yaml
 if [ ! -f "$work/config.yaml" ]; then
   cp -p "$config" "$work/config.yaml"

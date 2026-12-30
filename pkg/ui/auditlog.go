@@ -26,14 +26,15 @@ import (
 const (
 	apiAuditLogKey   = "apiAuditLog"
 	auditFollowEvery = 15 * time.Second
-	auditQuiet       = 30 * time.Second
-	auditCallBound   = 10 * time.Second
-	auditFirstLook   = 24 * time.Hour
-	auditVia         = "via"
-	auditViaAPI      = "kubectl or the API"
-	auditIDKey       = "auditId"
-	auditLineMax     = 1 << 20
-	auditRefused     = 400
+	// A followed log stream does not move on from a file the kubelet rotated, so a quiet one is reopened.
+	auditQuiet     = 30 * time.Second
+	auditCallBound = 10 * time.Second
+	auditFirstLook = 24 * time.Hour
+	auditVia       = "via"
+	auditViaAPI    = "kubectl or the API"
+	auditIDKey     = "auditId"
+	auditLineMax   = 1 << 20
+	auditRefused   = 400
 )
 
 type auditEvent struct {

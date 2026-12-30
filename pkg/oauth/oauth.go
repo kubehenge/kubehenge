@@ -145,7 +145,7 @@ func (s *Server) Refuse(w http.ResponseWriter, r *http.Request, err error) {
 	if issuer := s.issuerFor(r); issuer != "" {
 		challenge += `, resource_metadata="` + issuer + resourceMetadata + resourcePath + `"`
 	}
-	// RFC 6750 names no error for a request without credentials.
+	// RFC 6750 section 3.1 wants no error code for a request without credentials.
 	if r.Header.Get("Authorization") != "" {
 		challenge += `, error="invalid_token"`
 	}

@@ -77,6 +77,8 @@ func NamesFor(workloadPool, namespace, name string) (Names, error) {
 	id := namespace + "." + name
 	sum := sha256.Sum256([]byte(id))
 	digest := hex.EncodeToString(sum[:])
+	// Proxmox VE allows "~" in a user name but not in a pool's, so the workload pools a/b and a-b
+	// never give their clusters the same user.
 	prefix := strings.ReplaceAll(workloadPool, "/", "~")
 	user := prefix + "." + id
 	if len(user)+len(userRealm) > maxUserID {

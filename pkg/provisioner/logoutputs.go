@@ -339,10 +339,10 @@ func (o *LogOutput) writeOTLP(b *strings.Builder, bundle string) {
 	}
 }
 
-// The syslog exporter reads an RFC 5424 message's fields from the log record's attributes.
 func (o *LogOutput) writeSyslog(b *strings.Builder, u *url.URL, bundle string) {
 	fmt.Fprintf(b, "otelcol.receiver.loki %q {\n  output {\n    logs = [otelcol.processor.transform.%s.input]\n  }\n}\n\n", o.id(), o.id())
 	fmt.Fprintf(b, "otelcol.processor.transform %q {\n  error_mode = \"ignore\"\n  log_statements {\n    context    = \"log\"\n    statements = [\n", o.id())
+	// The syslog exporter reads an RFC 5424 message's fields from these attributes.
 	b.WriteString("      `set(attributes[\"message\"], body)`,\n")
 	b.WriteString("      `set(attributes[\"hostname\"], attributes[\"node\"]) where attributes[\"node\"] != nil`,\n")
 	b.WriteString("      `set(attributes[\"appname\"], attributes[\"job\"]) where attributes[\"job\"] != nil`,\n")

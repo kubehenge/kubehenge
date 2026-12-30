@@ -452,8 +452,8 @@ func clusterBridge(c *clusterv1.Cluster) string {
 }
 
 func (s *Sites) hasBridge(bridge, node string) bool {
-	// The node's own list goes first: Proxmox VE 9 leaves its nodes' zones out of the cluster's
-	// resources, so a cluster with older nodes too shows the zone on those alone.
+	// Proxmox VE 9 leaves its nodes' own zones out of the cluster's resources, so the node's list
+	// is read first.
 	list, read := s.Bridges[node]
 	if slices.Contains(list, bridge) {
 		return true

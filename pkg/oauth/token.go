@@ -163,7 +163,7 @@ func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, er
 	c, ok := s.codes[hash(form.Get(paramCode))]
 	s.mu.Unlock()
 	now := s.config.Now()
-	// RFC 6749 has the address repeated here, OAuth 2.1 leaves it out.
+	// RFC 6749 has the redirect address repeated here, OAuth 2.1 leaves it out.
 	if !ok || c.clientID != form.Get(paramClient) ||
 		(form.Has(paramRedirect) && form.Get(paramRedirect) != c.redirect) || hash(verifier) != c.challenge {
 		return none, errInvalidGrant

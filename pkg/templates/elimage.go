@@ -72,8 +72,8 @@ func (f *elFamily) manifest(d Distribution, minor string) string {
 	fmt.Fprintf(&sb, "releasever: %q\nrepos:\n  - %s\n", minor, mediumRepoID)
 	fmt.Fprintf(&sb, "variables:\n  distro: %q\npackages:\n  - %s\n  - cloud-utils-growpart\n  - kernel-modules-extra\n", f.distro, f.reposPackage)
 	if d == RKE2 || d == K3s {
-		// In /var the policy labels it as it would /usr/local. kubeadm's nodes keep it in /usr, where
-		// the image's packages, the CNI plugins in /opt among them, can install into it.
+		// RKE2 and K3s install into /usr/local at boot, which would be read-only in /usr. kubeadm keeps
+		// it there, where the image's packages can install into it.
 		sb.WriteString("opt-usrlocal: \"var\"\n")
 	}
 	sb.WriteString("include:\n  - minimal/manifest.yaml\n  - standard/generic-growfs.yaml\n")
