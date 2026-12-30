@@ -314,7 +314,6 @@ func podProblem(p *corev1.Pod, now time.Time) (podView, bool) {
 			unwell = cs.Name
 		}
 	}
-	// A pod that was well until a moment ago often comes back by itself, such as after the API server was away.
 	if ready := podCondition(p, corev1.PodReady); v.Reason == crashLoop && ready != nil &&
 		ready.Status != corev1.ConditionTrue && now.Sub(ready.LastTransitionTime.Time) < settling {
 		v.Severity = severityProgress
@@ -550,8 +549,8 @@ func (s *Server) servePodLogs(ctx context.Context, w http.ResponseWriter, r *htt
 	}
 	cs := statuses[i]
 	previous := cs.State.Running == nil && (cs.State.Terminated != nil || cs.LastTerminationState.Terminated != nil)
-	// Previous reads by a status that lags the kubelet's removal of old exited containers, so a
-	// crash-looping container's read can fail with "unable to retrieve container logs".
+	// Not Previous first: it goes by a status that lags the kubelet's removal of old exited containers,
+	// so a crash-looping container's read can fail with "unable to retrieve container logs".
 	found, err := readPodLog(ctx, logs, ns, name, container, false, q)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "the log could not be read: "+problem(err))

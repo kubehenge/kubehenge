@@ -2,6 +2,7 @@
 
 medium=/run/medium
 
+# Under SELinux a build's containers cannot read a CD's files unless labelled as container content.
 mount_medium() {
     mkdir -p "${medium}"
     mountpoint -q "${medium}" ||

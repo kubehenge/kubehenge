@@ -196,7 +196,6 @@ func TestBuildMediumFailureLeavesNothing(t *testing.T) {
 	plan := &MediumPlan{Repos: []*rpmRepo{repo.repo}, Tools: ref.String(), Compose: "include:\n  - minimal/manifest.yaml\n"}
 	dir := t.TempDir()
 	iso := filepath.Join(dir, "medium.iso")
-	// kernel, rpm-ostree and the rest are not in the repository, so the build fails after the tools.
 	if err := (&Sources{HTTP: g.http}).BuildMedium(context.Background(), plan, iso); err == nil {
 		t.Fatal("a repository without the packages built a medium")
 	}

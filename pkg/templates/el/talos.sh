@@ -38,8 +38,6 @@ if [ "${count}" -ne 1 ]; then
 fi
 raw=$(find "${out}" -maxdepth 1 -name '*.raw')
 
-# The raw is the profile's disk size plus the imager's own partitions, so it is never the
-# template's disk size.
 rawsize=$(wc -c < "${raw}")
 disksize=$(blockdev --getsize64 "${target}")
 if [ "${rawsize}" -gt "${disksize}" ]; then

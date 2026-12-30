@@ -285,7 +285,6 @@ func TestFileBytesUndoesProxmoxVEsEncoding(t *testing.T) {
 func TestGuestFileReadCutsToTheLimitItself(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Proxmox VE 9.0 knows file alone for this call, and refuses any other parameter.
 		if q := r.URL.Query(); len(q) != 1 || q.Get("file") != "/var/log/boot.log" {
 			http.Error(w, `{"data":null,"message":"Parameter verification failed."}`, http.StatusBadRequest)
 			return

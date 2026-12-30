@@ -205,7 +205,7 @@ func TestHealthNotesAClockOffTheAPIServers(t *testing.T) {
 		nodes: []corev1.Node{nodeWith("w1"), nodeWith("w2"), nodeWith("w3"), notReadyNode("w4")},
 		leases: leaseSkews([]coordinationv1.Lease{
 			lease("w1", now.Add(-3*time.Minute), now),
-			lease("w2", now.Add(-55*time.Second), now.Add(-55*time.Second)), // stale, as a stopped kubelet leaves it
+			lease("w2", now.Add(-55*time.Second), now.Add(-55*time.Second)),
 			lease("w3", now.Add(90*time.Second), now),
 			lease("w4", now.Add(-time.Hour), now),
 		}),

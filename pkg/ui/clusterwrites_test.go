@@ -57,7 +57,7 @@ func (b *busyCluster) churn(h *harness) {
 	}
 	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
 		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-			// The fake client does not compare versions on a dry run, the API server does.
+			// The fake client does not compare versions on a dry run, but the API server does.
 			if touch(obj) && slices.Contains(opts, client.UpdateOption(client.DryRunAll)) {
 				return apierrors.NewConflict(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), obj.GetName(), errors.New("the object has been modified"))
 			}

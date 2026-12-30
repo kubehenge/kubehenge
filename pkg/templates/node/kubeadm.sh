@@ -28,6 +28,8 @@ install -D -m 0755 "${files}/node/images.sh" /usr/libexec/kubehenge/images
 install -D -m 0755 "${files}/node/sigstore-root.sh" /usr/libexec/kubehenge/sigstore-root.sh
 install -D -m 0644 "${files}/node/sigstore-trusted-root.json" /usr/libexec/kubehenge/sigstore-trusted-root.json
 
+# SELinux lets no confined container touch the types of /etc/kubernetes and /var/lib/etcd, so
+# the control plane's static pods run as spc_t.
 mkdir -p /etc/kubernetes/patches
 for component in etcd kube-apiserver kube-controller-manager kube-scheduler; do
     printf 'spec:\n  securityContext:\n    seLinuxOptions:\n      type: spc_t\n' \

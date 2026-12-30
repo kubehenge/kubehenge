@@ -80,8 +80,6 @@ func parseV3(sig []byte) (*v3Signature, bool, error) {
 	return s, true, nil
 }
 
-// OpenPGP's packet headers (RFC 4880, section 4.2): the old format keeps the length's size in the
-// tag octet, the new one tells it by the length's first octet.
 const (
 	packetBit        = 0x80
 	newFormatBit     = 0x40

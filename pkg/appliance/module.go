@@ -242,6 +242,8 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		return err
 	}
 	dir := a.workdir()
+	// OpenTofu copies a module given by absolute path into .terraform. <package>//<subdir> copies the
+	// whole directory, so the module still finds the charts beside it.
 	module := filepath.ToSlash(filepath.Dir(a.Module)) + "//" + filepath.Base(a.Module)
 	err = WriteFileAtomic(filepath.Join(dir, "main.tf"), fmt.Appendf(nil, rootConfig, module))
 	if err != nil {

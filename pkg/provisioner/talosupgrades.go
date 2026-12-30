@@ -669,9 +669,9 @@ func (d *RemoteDrainer) Uncordon(ctx context.Context, c *clusterv1.Cluster, node
 	return clearRejectedDaemonPods(ctx, h.Client, node)
 }
 
-// A shutting-down kubelet rejects DaemonSet pods, and the DaemonSet controller deletes failed
-// ones with a back-off up to 15 minutes (kubernetes/kubernetes#122912).
 func clearRejectedDaemonPods(ctx context.Context, cs kubernetes.Interface, node string) error {
+	// A shutting-down kubelet rejects DaemonSet pods, which the DaemonSet controller deletes with a
+	// back-off of up to 15 minutes (kubernetes/kubernetes#122912).
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{
 		FieldSelector: "spec.nodeName=" + node + ",status.phase=" + string(corev1.PodFailed),
 	})

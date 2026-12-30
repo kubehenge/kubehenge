@@ -519,8 +519,7 @@ func calicoResources(cluster *clusterv1.Cluster, cni CNI, images []Image) (*core
 		"cni":                     map[string]any{"type": "Calico"},
 		"calicoNetwork":           network,
 		"kubeletVolumePluginPath": "None",
-		// Nor its FlexVolume driver, which it would install into /usr, read-only on every node OS:
-		// Talos's and the image-mode templates' alike.
+		// Calico's FlexVolume driver would be installed into /usr, which is read-only on every node OS.
 		"flexVolumePath": "None",
 	})
 	apiServer := map[string]any{
@@ -569,8 +568,8 @@ func ciliumValues(cluster *clusterv1.Cluster, id int, addons *Addons, operator m
 	if len(cluster.Name) > MaxCiliumClusterName {
 		return nil, fmt.Errorf("cluster %s/%s: Cilium takes cluster names of at most %d characters", cluster.Namespace, cluster.Name, MaxCiliumClusterName)
 	}
-	// The agents and the operator read their configuration only when they start: an agent that
-	// started with cni.exclusive goes on taking istio-cni's plugin out after Istio is switched on.
+	// Cilium's agents and operator read their configuration only at start. An agent started with
+	// cni.exclusive goes on removing istio-cni's plugin after Istio is switched on.
 	operator["rollOutPods"] = true
 	operator[extraArgsKey] = leaseArgs("leader-election")
 	operator["resources"] = reserved(cpu10m, memory64Mi)
@@ -620,7 +619,7 @@ func rke2CiliumConfig(cluster *clusterv1.Cluster, id int, addons *Addons) (*core
 	if err != nil {
 		return nil, err
 	}
-	// RKE2's chart has IPv6 on only when told.
+	// RKE2's Cilium chart has IPv6 on only when told.
 	if len(cluster.Spec.ClusterNetwork.Pods.CIDRBlocks) > 0 {
 		pods, err := podRanges(cluster, CNI{})
 		if err != nil {

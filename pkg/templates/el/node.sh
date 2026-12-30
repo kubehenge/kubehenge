@@ -42,12 +42,13 @@ install -m 0644 "${files}/node/kubehenge-boot-log.service" "${files}/node/kubehe
 
 mkdir -p /usr/lib/bootc/install /usr/lib/bootc/kargs.d
 printf '[install]\nroot-fs-type = "xfs"\n' > /usr/lib/bootc/install/20-kubehenge.toml
+# The family's kernels keep pressure stall information, which the kubelet reads, off unless asked.
 printf 'kargs = ["console=tty0", "console=ttyS0,115200n8", "psi=1"]\n' > /usr/lib/bootc/kargs.d/10-kubehenge.toml
 if [ "${fips}" = true ]; then
     printf 'kargs = ["fips=1"]\n' > /usr/lib/bootc/kargs.d/20-kubehenge-fips.toml
     update-crypto-policies --no-reload --set FIPS
     # Without kubehenge-fips-boot (el/fips-module-setup.sh), the fips module finds no checksum of
-    # the kernel and powers the node off. The initramfs is made again to hold it.
+    # the kernel and powers the node off.
     module=/usr/lib/dracut/modules.d/99kubehenge-fips-boot
     install -D -m 0755 "${files}/el/fips-module-setup.sh" "${module}/module-setup.sh"
     install -m 0755 "${files}/el/fips-boot.sh" "${module}/kubehenge-fips-boot.sh"
@@ -66,6 +67,8 @@ mkdir -p /usr/lib/systemd/journald.conf.d
 printf '[Journal]\nStorage=persistent\n' > /usr/lib/systemd/journald.conf.d/50-kubehenge.conf
 
 if [ "${distribution}" = rke2 ]; then
+    # /opt is in /var, so RKE2 would make the CNI plugin directory with /var/opt's label. The policy and
+    # tmpfiles.d label it for the containers that install the plugins.
     install -D -m 0644 "${files}/node/kubehenge-cni.cil" /usr/share/kubehenge/kubehenge-cni.cil
     semodule -i /usr/share/kubehenge/kubehenge-cni.cil
     printf 'd /var/opt/cni/bin 0755 root root -\n' > /usr/lib/tmpfiles.d/kubehenge-cni.conf

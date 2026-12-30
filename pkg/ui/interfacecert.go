@@ -50,11 +50,12 @@ const (
 	maxPassphrase          = 4 << 10
 	uploadOverhead         = 64 << 10
 	certificateMinValidity = 24 * time.Hour
-	selfSignedDays         = 824
-	serialBits             = 128
-	lookupTimeout          = 2 * time.Second
-	sourceLine             = "# source: "
-	orderLine              = "# order: "
+	// Browsers accept at most 825 days from a private CA, counted from a start an hour back.
+	selfSignedDays = 824
+	serialBits     = 128
+	lookupTimeout  = 2 * time.Second
+	sourceLine     = "# source: "
+	orderLine      = "# order: "
 )
 
 type InterfaceCertificate struct {

@@ -85,19 +85,18 @@ type healthView struct {
 }
 
 type attentionView struct {
-	Severity    string    `json:"severity"`
-	Section     string    `json:"section"`
-	What        string    `json:"what"`
-	Message     string    `json:"message,omitempty"`
-	Since       time.Time `json:"since,omitzero"`
-	Fingerprint string    `json:"fingerprint,omitempty"`
-	Pod         *podRef   `json:"pod,omitempty"`
-	Machine     string    `json:"machine,omitempty"`
-	Accept      string    `json:"accept,omitempty"`
-	Docs        string    `json:"docs,omitempty"`
-	// Command is a command the fix runs, shown apart from the message.
-	Command  string       `json:"command,omitempty"`
-	Silenced *silenceView `json:"silenced,omitempty"`
+	Severity    string       `json:"severity"`
+	Section     string       `json:"section"`
+	What        string       `json:"what"`
+	Message     string       `json:"message,omitempty"`
+	Since       time.Time    `json:"since,omitzero"`
+	Fingerprint string       `json:"fingerprint,omitempty"`
+	Pod         *podRef      `json:"pod,omitempty"`
+	Machine     string       `json:"machine,omitempty"`
+	Accept      string       `json:"accept,omitempty"`
+	Docs        string       `json:"docs,omitempty"`
+	Command     string       `json:"command,omitempty"`
+	Silenced    *silenceView `json:"silenced,omitempty"`
 }
 
 type podRef struct {

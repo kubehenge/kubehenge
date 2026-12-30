@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// RFC 4861 section 10 caps unsolicited neighbour advertisements at three, spaced by the
-// one-second retransmission timer. IPv4 follows the same schedule.
+// RFC 4861 section 10 caps unsolicited neighbour advertisements at three, one second apart.
 const (
 	announceRepeat = 3
 	announceEvery  = time.Second
@@ -159,7 +158,6 @@ const (
 	naLen         = 32
 )
 
-// gratuitousARP is the ARP announcement of RFC 5227 section 2.3.
 func gratuitousARP(mac net.HardwareAddr, ip netip.Addr) []byte {
 	f := make([]byte, arpFrameLen)
 	for i := range 6 {
@@ -178,10 +176,9 @@ func gratuitousARP(mac net.HardwareAddr, ip netip.Addr) []byte {
 	return f
 }
 
-// The unsolicited neighbour advertisement of RFC 4861 section 7.2.6. The checksum is left zero,
-// which the kernel fills in on a raw ICMPv6 socket.
 func unsolicitedNA(mac net.HardwareAddr, ip netip.Addr) []byte {
 	p := make([]byte, naLen)
+	// The checksum stays zero: the kernel fills it in on a raw ICMPv6 socket.
 	p[0] = icmpv6NA
 	p[4] = 0x20
 	a := ip.As16()

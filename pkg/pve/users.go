@@ -202,6 +202,7 @@ func (a *Accounts) RevokeToken(ctx context.Context, token string) error {
 	}
 	path := "/access/users/" + url.PathEscape(user) + "/token/" + url.PathEscape(name)
 	err := a.send(ctx, &Ticket{Username: id, Token: token}, http.MethodDelete, path, nil, nil)
+	// Proxmox VE answers a token already deleted, or of a user that is gone, as unauthenticated.
 	if err != nil && !Unauthenticated(err) {
 		return fmt.Errorf("revoking the API token %s: %w", id, err)
 	}

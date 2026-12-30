@@ -15,7 +15,6 @@ import (
 
 func fakeTicketAPI(t *testing.T) *Accounts {
 	t.Helper()
-	// Proxmox VE escapes only the colons of a ticket's data.
 	challenge := "PVE:!tfa!" + strings.ReplaceAll(`{"totp":true,"recovery":[0,2],"webauthn":null}`, ":", "%3A") + ":68000000::c2ln"
 	mux := http.NewServeMux()
 	reply := func(w http.ResponseWriter, data any) {

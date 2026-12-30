@@ -22,6 +22,8 @@ func tryLock(dir string) (func(), error) {
 		}
 		return nil, fmt.Errorf("locking jobs in %s: %w", dir, err)
 	}
+	// A child forked meanwhile holds the descriptor until it execs, so a close alone would leave the
+	// lock held. A crash still drops the lock with the process.
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()

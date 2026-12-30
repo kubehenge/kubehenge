@@ -327,7 +327,6 @@ func newCertWorkload(t *testing.T, objs ...client.Object) *certWorkload {
 			if !w.installed {
 				return &meta.NoKindMatchError{GroupKind: o.GroupVersionKind().GroupKind()}
 			}
-			// The API server refuses an apply carrying managedFields.
 			if o.GetManagedFields() != nil {
 				return apierrors.NewBadRequest("metadata.managedFields must be nil")
 			}

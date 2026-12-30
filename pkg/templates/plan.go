@@ -40,7 +40,7 @@ type Request struct {
 	Distribution      Distribution
 	TalosVersion      string
 	NodeOS            NodeOS
-	KubernetesVersion string // kubeadm only
+	KubernetesVersion string
 }
 
 type Template struct {

@@ -299,7 +299,6 @@ func TestANewAPITokenIsShownOnce(t *testing.T) {
 	t.Parallel()
 	a := newAsking(t, assist.Allowed)
 	q := a.ask(t, assist.ActionChangeAccess, access(t, &assist.Access{APIToken: &assist.TokenOrder{Create: "ci"}}))
-	// Proxmox VE makes no token for a token.
 	token := &browser{h: a.harness, token: "admin@pve!ci=secret"} //nolint:gosec // the fake accounts' own
 	expect(t, token.do("POST", approvePath(q.ID), `{}`), http.StatusForbidden)
 	rec := a.admin.do("POST", approvePath(q.ID), `{}`)

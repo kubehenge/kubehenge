@@ -602,8 +602,7 @@ func alloyNodeValues(image Image, distribution templates.Distribution, outputs [
 	alloy["storagePath"] = alloyNodeStorage
 	capabilities := &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}
 	if distribution == templates.Talos {
-		// Talos keeps the audit log in a directory only the API server's own user may enter. Reading
-		// past that is all the capability grants.
+		// Talos keeps the audit log in a directory only the API server's own user may enter.
 		capabilities.Add = []corev1.Capability{"DAC_READ_SEARCH"}
 	}
 	alloy["securityContext"] = corev1.SecurityContext{

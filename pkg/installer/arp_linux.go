@@ -40,7 +40,6 @@ const (
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }
 
-// ARP probe of RFC 5227: a request from the unspecified address, so no host learns this one.
 func arpProbe(mac net.HardwareAddr, target netip.Addr) []byte {
 	f := make([]byte, arpFrameLen)
 	copy(f[0:macLen], []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff})
@@ -50,6 +49,7 @@ func arpProbe(mac net.HardwareAddr, target netip.Addr) []byte {
 	binary.BigEndian.PutUint16(f[16:18], etherTypeIPv4)
 	f[18], f[19] = macLen, ipv4Len
 	binary.BigEndian.PutUint16(f[arpOpOffset:arpOpOffset+2], arpOpRequest)
+	// RFC 5227: the sender address stays unspecified, so that no host learns this one.
 	copy(f[arpSenderMAC:arpSenderMAC+macLen], mac)
 	t := target.As4()
 	copy(f[arpTargetIP:arpTargetIP+ipv4Len], t[:])

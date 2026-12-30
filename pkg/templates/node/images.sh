@@ -47,8 +47,6 @@ curl --fail --silent --show-error --location --proto '=https' --retry 2 --retry-
 echo "${COSIGN_SHA256}  ${work}/cosign" | sha256sum --check --strict --quiet
 chmod 0755 "${work}/cosign"
 
-# It is fetched first, for the newest keys, and the shipped one serves a site that cannot reach
-# Sigstore.
 trusted_root=${work}/trusted_root.json
 shipped=
 SIGSTORE_ATTEMPTS=2 SIGSTORE_LIMIT=20 HOME="${work}" PATH="${work}:${PATH}" "$(dirname "$0")/sigstore-root.sh" "${trusted_root}" || {
@@ -70,8 +68,8 @@ for image in ${images}; do
         attempt=$((attempt + 1))
     done
     pulled=$(crictl inspecti --output go-template --template '{{range .status.repoDigests}}{{println .}}{{end}}' "${image}" | grep -m 1 -F "${image%:*}@sha256:")
-    # The release's signature is the image's .sig tag. cosign reads only the OCI referrers once it
-    # finds one, and newer images carry a verification summary there, signed by another account.
+    # Newer images carry another account's verification summary as an OCI referrer, and cosign then
+    # reads referrers alone. The release's signature is the image's .sig tag.
     attempt=1
     until HOME="${work}" "${work}/cosign" verify --new-bundle-format=false --trusted-root "${trusted_root}" --certificate-identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com \
         --certificate-oidc-issuer https://accounts.google.com "${pulled}" > /dev/null 2> "${work}/verify.log"; do

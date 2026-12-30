@@ -54,7 +54,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, errMetadata, "the body is not the JSON of a client")
 		return
 	}
-	// RFC 7591 section 2 lets the server drop what it does not take.
+	// RFC 7591 section 3.2.1 lets the server replace the metadata a client asks for.
 	redirects := slices.DeleteFunc(req.Redirects, func(u string) bool { return len(u) > maxRedirect || !allowedRedirect(u) })
 	if len(redirects) == 0 || len(redirects) > maxRedirects {
 		writeError(w, http.StatusBadRequest, "invalid_redirect_uri", "register 1 to 8 short addresses: loopback, vscode.dev, claude.ai, ChatGPT or Cursor")
