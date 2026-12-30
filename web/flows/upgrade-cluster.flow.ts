@@ -21,7 +21,7 @@ test("shows the upgrade's checks and applies the waiting add-on changes now", as
     ["Addresses", /spare/u],
     ["Nodes", /pve\d.* online$/u],
     ["Removed APIs", "None in use"],
-    ["Webhooks", "Blocks changes while its node drains"],
+    ["Webhooks", "Can block changes during a drain"],
     ["Health", "No problems"],
   ] as const) {
     await expect(upgrade.getByText(check, { exact: true })).toBeVisible();
@@ -55,7 +55,7 @@ test("upgrades a cluster through Add to plan and Review plan", async ({ page }) 
   ).toBeVisible();
   // The demo's webhook is a risk, and the upgrade goes ahead once the admin accepts it. The box shows
   // only after the server's checks, so the flow waits for it.
-  await review.getByLabel("Accept blocked changes").check();
+  await review.getByLabel(/^Upgrade although order-policy/u).check();
 
   await expectOff(review.getByRole("button", { name: "Apply" }));
 

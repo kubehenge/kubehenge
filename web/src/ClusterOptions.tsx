@@ -52,7 +52,16 @@ import {
   useHAGroupsOffered,
   useHAOffered,
 } from "./Placement";
-import { PodSecurityFields, cisInfo, cisText, enforced, podSecurityOf, podSecurityText } from "./PodSecurity";
+import {
+  PodSecurityFields,
+  cisInfo,
+  cisText,
+  enforced,
+  podSecurityOf,
+  podSecurityText,
+  useAdmissionDefault,
+  type AdmissionLevel,
+} from "./PodSecurity";
 import { useStaging } from "./staging-context";
 import { TalosDialog, offeredReleases, talosOf, talosTargets, useTalosReleases } from "./Talos";
 import type { ChangeRequest, Cluster, NodeOSChoice, OIDCProvider, PodSecurityCheck } from "./types";
@@ -271,6 +280,8 @@ export interface Offered {
   ha: boolean;
   snapshots: boolean;
   haGroups: boolean;
+  /** The level the class gives a cluster that names none. */
+  admissionUnset?: AdmissionLevel | undefined;
   /** What keeps volume snapshots from being switched on. */
   snapshotsProblem?: string | undefined;
   /** Whether the cluster's class has a management proxy to offer, undefined while unknown. */
@@ -299,7 +310,9 @@ export function useOffered(c: Cluster): Offered {
   const haGroups = useHAGroupsOffered(c);
   const releaseMirror = useReleaseMirrorDefault(c.class);
   const classes = useClasses().data;
+  const admissionUnset = useAdmissionDefault(c.class);
   return {
+    admissionUnset,
     zone: classes === undefined ? undefined : siteZone(classes).inEffect,
     nodeOSChoice:
       classes === undefined ? undefined : movableOSes(classes.find((k) => k.name === c.class)?.nodeOSes ?? [], c),
@@ -396,7 +409,7 @@ export function optionRows<A extends string = never>(
   const rancher = rancherValue(c.variables["rancher"]);
   const upgrades = upgradePolicy(c.variables["upgrades"]);
   const cis = c.variables["cis"] === true;
-  const podSecurity = enforced(podSecurityOf(c.variables["podSecurity"]), cis);
+  const podSecurity = enforced(podSecurityOf(c.variables["podSecurity"], offered.admissionUnset), cis);
   const talos: OptionRow[] =
     c.distribution === "talos"
       ? [
@@ -661,7 +674,7 @@ export function optionRows<A extends string = never>(
 }
 
 /** backupsRows is the Options view's row of a cluster's backups, where its class offers them. */
-export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[] {
+export function backupsRows(c: Cluster, offered: boolean, inEffect = "UTC"): OptionRow<"backups">[] {
   const b = backupsOf(c.variables["backups"]);
   if (!b.enabled && !offered) {
     return [];
@@ -669,7 +682,7 @@ export function backupsRows(c: Cluster, offered: boolean): OptionRow<"backups">[
   return [
     {
       label: "Backups",
-      value: backupsText(b),
+      value: backupsText(b, inEffect),
       group: "Maintenance",
       form: {
         on: b.enabled,
@@ -1138,12 +1151,12 @@ function OptionBody<A extends string>({
   return (
     <>
       <span className="option-text">{detail}</span>
+      <OptionEdit row={row} at={at} on={on} />
       {(planned || (stagedValue && undoForm !== undefined)) && (
         <GateButton disabled={!at.can || busy} reason={undoLock} onClick={planned ? flip : undoForm}>
           Undo
         </GateButton>
       )}
-      <OptionEdit row={row} at={at} on={on} />
       {(planned || stagedValue) && <span className="staged-value">Planned</span>}
       {hint !== undefined && <div className="hint option-hint">{hint}</div>}
       {error !== undefined && (
@@ -1423,7 +1436,7 @@ function CISDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => v
 
 function PodSecurityDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const cis = c.variables["cis"] === true;
-  const current = enforced(podSecurityOf(c.variables["podSecurity"]), cis);
+  const current = enforced(podSecurityOf(c.variables["podSecurity"], useAdmissionDefault(c.class)), cis);
   const [value, setValue] = useState(current);
   const { busy, error, send } = useChange(c, onClose);
   return (

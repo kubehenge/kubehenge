@@ -29,6 +29,8 @@ func listedNodes(t *testing.T, modes map[string]string, recovered <-chan struct{
 			http.Error(w, "Permission check failed (/nodes/x, Sys.Audit)", http.StatusForbidden)
 		case mode == "hang":
 			<-r.Context().Done()
+			// Returning would answer 200 with no body, which can reach the client as it gives up.
+			panic(http.ErrAbortHandler)
 		default:
 			replyData(t, w, map[string]any{})
 		}

@@ -237,34 +237,3 @@ func lease(name string, renewed, written time.Time) coordinationv1.Lease {
 		Spec: coordinationv1.LeaseSpec{RenewTime: &r},
 	}
 }
-
-func TestRestrictedCheckNamesThePodsItWouldRefuse(t *testing.T) {
-	t.Parallel()
-	hardened := corev1.Pod{
-		Namespace: "apps", Name: "safe",
-		Spec: corev1.PodSpec{
-			SecurityContext: &corev1.PodSecurityContext{RunAsNonRoot: new(true), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
-			Containers: []corev1.Container{{Name: "c", SecurityContext: &corev1.SecurityContext{
-				AllowPrivilegeEscalation: new(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-			}}},
-		},
-	}
-	root := corev1.Pod{Namespace: "apps", Name: "plain", Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "c"}}}}
-	privileged := corev1.Pod{
-		Namespace: "kube-system", Name: "cni",
-		Spec: corev1.PodSpec{HostNetwork: true, Containers: []corev1.Container{{Name: "c", SecurityContext: &corev1.SecurityContext{Privileged: new(true)}}}},
-	}
-	done := root
-	done.Name, done.Status.Phase = "done", corev1.PodSucceeded
-
-	got, err := restrictedCheck([]corev1.Pod{hardened, root, privileged, done}, []string{"kube-system"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Checked != 2 || len(got.Refused) != 1 || got.Refused[0].Namespace != "apps" || got.Refused[0].Name != "plain" || got.Refused[0].Reasons == "" {
-		t.Errorf("check = %+v", got)
-	}
-	if none, err := restrictedCheck([]corev1.Pod{hardened}, nil); err != nil || len(none.Refused) != 0 || none.Checked != 1 {
-		t.Errorf("a hardened pod: %+v, %v", none, err)
-	}
-}

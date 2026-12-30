@@ -42,6 +42,7 @@ describe("notifications", () => {
 
     await user.selectOptions(await screen.findByLabelText("Target type"), "ntfy");
     await user.click(screen.getByRole("button", { name: "Add target" }));
+    expect(screen.queryByText("Off")).not.toBeInTheDocument();
     const ntfy = screen.getByRole("group", { name: "ntfy" });
     await user.type(within(ntfy).getByLabelText("Topic URL"), "https://ntfy.sh/kh");
     await user.click(within(ntfy).getByRole("button", { name: "Save" }));
@@ -88,6 +89,7 @@ describe("notifications", () => {
     render(<Notifications />);
 
     await expect(screen.findByText("No target set.")).resolves.toBeInTheDocument();
+    expect(screen.getByText("Off")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send test" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText(/Port 465/u)).not.toBeInTheDocument();
   });

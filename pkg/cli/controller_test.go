@@ -161,6 +161,16 @@ type hooksManager struct{ manager.Manager }
 func (hooksManager) GetAPIReader() client.Reader { return nil } //nolint:ireturn // manager.Manager's own signature
 func (hooksManager) GetClient() client.Client    { return nil }
 
+func TestHooksKnowThePodSecurityExemptions(t *testing.T) {
+	t.Parallel()
+	o, _ := validControllerOptions("https://pve.example.test:8006", "")
+	o.r.Charts.PodSecurityExempt = provisioner.PodSecurityExempt{Always: []string{"calico-system"}}
+	h := o.newHooks(hooksManager{}, nil, nil, provisioner.KubernetesMinors{})
+	if !slices.Equal(h.PodSecurityExempt.Always, []string{"calico-system"}) {
+		t.Errorf("exemptions %+v", h.PodSecurityExempt)
+	}
+}
+
 func TestHooksKnowTheManagementClustersAddress(t *testing.T) {
 	t.Parallel()
 	o, _ := validControllerOptions("https://pve.example.test:8006", "")

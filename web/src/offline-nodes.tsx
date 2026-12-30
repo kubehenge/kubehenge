@@ -27,6 +27,29 @@ export const offlineOf = (nodes: PveNode[] | undefined): Set<string> =>
 
 const certificateFailed = "certificate verify failed";
 
+/** silentWord says why a node that is up does not answer: its certificate, or nothing. */
+export const silentWord = (reason: string | undefined): string =>
+  reason?.includes(certificateFailed) === true ? "certificate not trusted" : "not answering";
+
+/** silentState is silentWord as a state's first words. */
+export const silentState = (reason: string | undefined): string => {
+  const word = silentWord(reason);
+  return word.charAt(0).toUpperCase() + word.slice(1);
+};
+
+/** silentNodes names the nodes that are up and do not answer, those of one cause together. */
+export function silentNodes(nodes: readonly Pick<PveNode, "node" | "fault">[]): string {
+  const by = new Map<string, string[]>();
+  for (const n of nodes) {
+    const word = silentWord(n.fault);
+    by.set(word, [...(by.get(word) ?? []), n.node]);
+  }
+  return [...by].map(([word, names]) => `${names.join(", ")} ${word}`).join(", ");
+}
+
+/** certificateCause tells whether a node's reason is its own certificate, which is cured on the node. */
+export const certificateCause = (reason: string): boolean => reason.includes(certificateFailed);
+
 /** nodeCommand renews a Proxmox VE node's own certificates. Every place that names the fault gives this one. */
 export const nodeCommand = "pvecm updatecerts --force && systemctl restart pveproxy";
 
@@ -63,11 +86,11 @@ export function HostClusters({
 
 /** unreachableProblem is a Proxmox VE node that is up but does not answer the appliance, with the cure for its reason. */
 export function unreachableProblem(node: string, reason: string, clusters?: readonly Cluster[]): Problem {
-  const cert = reason.includes(certificateFailed);
+  const cert = certificateCause(reason);
   return {
     key: `unreachable/${node}`,
     severity: "error",
-    title: `${node} not answering`,
+    title: `${node} ${silentWord(reason)}`,
     subject: node,
     detail: cert ? "Proxmox VE cannot verify its certificate." : reason,
     remedy: cert ? `Run this on ${node}:` : `Check that ${node} answers the other nodes.`,

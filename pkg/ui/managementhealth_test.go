@@ -139,7 +139,7 @@ func TestManagementHealthNamesEachTokenThatFailsItsTest(t *testing.T) {
 	if got.Proxmox == nil || len(got.Proxmox.Tokens) != 1 {
 		t.Fatalf("health %+v, want only the failing token", got.Proxmox)
 	}
-	if tk := got.Proxmox.Tokens[0]; tk.Name != "Controller" || tk.Problem != "Privileges" || !strings.Contains(tk.Message, "Realm.AllocateUser on /access/realm/pve") {
+	if tk := got.Proxmox.Tokens[0]; tk.Name != "Controller" || tk.Problem != "Privileges" || tk.Title != "Proxmox VE privileges missing" || !strings.Contains(tk.Message, "Realm.AllocateUser on /access/realm/pve") {
 		t.Fatalf("token %+v", tk)
 	}
 }
@@ -185,6 +185,7 @@ func TestManagementVerdictIsDegradedByAnyShortfall(t *testing.T) {
 		"an etcd member": {managementHealthView{Answers: true, Nodes: up, Etcd: &etcdMembersView{Healthy: 2, Members: 3}}, managementDegraded},
 		"a token":        {managementHealthView{Answers: true, Nodes: up, Proxmox: &proxmoxReachView{OK: true, Tokens: []tokenProblemView{{Name: "t"}}}}, managementDegraded},
 		"a backup":       {managementHealthView{Answers: true, Nodes: up, Backups: &appliance.BackupSummary{Error: "unreachable"}}, managementDegraded},
+		"a spec":         {managementHealthView{Answers: true, Nodes: up, SpecsUnstored: &unstoredSpecs{}}, managementDegraded},
 		"slow storage":   {managementHealthView{Answers: true, Nodes: up, SlowStorage: &slowStorageView{Share: 0.05}}, managementDegraded},
 	} {
 		if got := tc.v.verdictOf(); got != tc.want {

@@ -120,7 +120,7 @@
       "subnet": 40,
       "ageDays": 120,
       "addOns": ["headlamp", "monitoring"],
-      "etcdSnapshotAgoMinutes": 180
+      "etcdSnapshotAgoMinutes": 40
     },
     {
       "name": "staging",

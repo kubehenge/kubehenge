@@ -179,8 +179,9 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 func (f *tokenFixture) states() map[string]TokenState {
 	f.t.Helper()
 	out := map[string]TokenState{}
-	for _, s := range CheckTokens(f.t.Context(), f.probes.Probes(f.t.Context())) {
-		out[s.Name] = s
+	states := CheckTokens(f.t.Context(), f.probes.Probes(f.t.Context()))
+	for i := range states {
+		out[states[i].Name] = states[i]
 	}
 	return out
 }
@@ -270,7 +271,8 @@ func TestACertificateFromAnotherCAIsSaidToBeUntrusted(t *testing.T) {
 	// The client trusts no CA the server's certificate chains to, as one holding the old CA.
 	c := proxmox.NewClient(srv.URL+"/api2/json", proxmox.WithAPIToken("controller@pve!controller", "c"))
 	places := testPlaces()
-	s := TokenProbe{Name: "Controller", Needs: ControllerNeeds(&places), Ask: AskPermissions(c)}.Check(t.Context())
+	probe := TokenProbe{Name: "Controller", Needs: ControllerNeeds(&places), Ask: AskPermissions(c)}
+	s := probe.Check(t.Context())
 	if s.OK || s.Problem != TokenCertificate || !strings.Contains(s.Message(), "certificate") {
 		t.Fatalf("state %+v", s)
 	}

@@ -160,11 +160,14 @@ export function held(): { route: () => Promise<Answer>; answer: (a: Answer) => v
   return { route: async () => given, answer: (a) => answer?.(a), fail: (err) => fail?.(err) };
 }
 
+/** acceptBox matches the name of a plan's box that accepts its problems. */
+export const acceptBox = /^(?:Upgrade|Apply) (?:although|despite) /u;
+
 /** acceptProblems ticks the box a plan asks for once its checks found a problem, after they are read. */
 export async function acceptProblems(user: UserEvent): Promise<void> {
   const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
   await waitFor(() => expect(plan.queryByText("Checking")).not.toBeInTheDocument());
-  const accept = plan.queryByRole("checkbox", { name: "Accept the risks" });
+  const accept = plan.queryByRole("checkbox", { name: acceptBox });
   if (accept !== null) {
     await user.click(accept);
   }

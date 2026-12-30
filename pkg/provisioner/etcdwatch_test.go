@@ -349,6 +349,11 @@ func TestRebootBlocker(t *testing.T) {
 			"pve1", "Stopping pve1 stops cluster dense: 1 of 3 control-plane nodes stay up, 2 needed.",
 		},
 		{"a node without members", []EtcdSet{management, web}, "pve4", ""},
+		{
+			"several clusters on the node",
+			[]EtcdSet{one, web, etcdSet("team-a/ci", member("ci-cp-0", "pve2")), etcdSet("team-a/edge", member("edge-cp-0", "pve2"))},
+			"pve2", "Stopping pve2 stops clusters one, ci and edge.",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -463,9 +468,9 @@ func TestManagementEtcd(t *testing.T) {
 func TestUnansweringNodeIsNeverReady(t *testing.T) {
 	t.Parallel()
 	r := RebootReadiness{Ready: true, Nodes: []RebootAnswer{{Node: "pve1", Ready: true}, {Node: "pve3", Ready: true}}}
-	r.Unanswering([]string{"pve3"})
-	if r.Ready || r.Blocker == "" {
-		t.Errorf("the whole is %+v, want it held back by pve3", r)
+	r.Unanswering([]NodeFault{{Node: "pve3", Reason: "HTTP 596: certificate verify failed"}})
+	if r.Ready || r.Blocker != "Proxmox VE node pve3 certificate not trusted." {
+		t.Errorf("the whole is %+v, want it held back by pve3's certificate", r)
 	}
 	if got := r.For("pve3"); got.Ready || !got.Unknown || got.Blocker == "" {
 		t.Errorf("pve3 is %+v, want unknown and not ready", got)

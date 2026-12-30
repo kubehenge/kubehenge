@@ -73,8 +73,7 @@ func TestReleasePatchesDownloadFromTheMirror(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			mirrored := *r
-			mirrored.Mirror = func() ReleaseMirror { return tc.management }
+			mirrored := &ReleaseChecksums{Pins: r.Pins, HTTP: r.HTTP, GitHub: r.GitHub, Raw: r.Raw, Mirror: func() ReleaseMirror { return tc.management }}
 			c := cluster()
 			if tc.cluster != "" {
 				c = withAddons(c, map[string]string{releaseMirrorVariable: tc.cluster})

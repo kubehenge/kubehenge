@@ -385,7 +385,7 @@ The Templates list on the Administration page names each such template (`Templat
 
 ### A build is shown as older
 
-**Older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
+**Skipped, older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
 
 If the mirror stays behind, the build stays out until a newer one arrives. **Build now** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
 
@@ -557,7 +557,7 @@ A VNet counts as present on the nodes where its zone is applied. Where Kubehenge
 Proxmox VE lists a node as online while every call forwarded to it through another node fails with HTTP 596. Clones and starts on it then fail and machines hang. Kubehenge asks each online node for its status on every read and leaves out the ones that do not answer.
 
 - Each cluster has a `NodesSkipped` condition naming the node with the status and Proxmox VE's reason, such as `pve2 (HTTP 596: certificate verify failed)`.
-- Kubehenge shows the node as **not answering**, on the management cluster's Health page too. The create wizard and the placement choices show it as unavailable.
+- Kubehenge shows the node as **certificate not trusted**, on the management cluster's Health page too. The create wizard and the placement choices show it as unavailable.
 - When no node answers, new VMs are refused with the same reasons.
 
 The usual causes are a node certificate that is missing, expired or replaced. A second node joining a one-node cluster can also lose the new node's certificate. Run `pvecm updatecerts --force` on the node, then `systemctl restart pveproxy`. The condition clears on the next read, within about 15 seconds.
@@ -864,11 +864,14 @@ A Kubernetes upgrade waits while the Cluster has the condition `UpgradeHeld`. It
 kubectl -n <namespace> get cluster <name> -o jsonpath='{.status.conditions[?(@.type=="UpgradeHeld")].reason}'
 ```
 
-### A release is refused as not pinned
+### An RKE2 or k3s release is refused
 
-RKE2 and k3s nodes install only releases whose checksum file and install script Kubehenge pins. The API server refuses a cluster on any other release. The interface offers only pinned ones. An administrator adds the release under **Administration**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. A release Kubehenge does not ship is pinned on its first use, and refused when its checksums cannot be read. The interface and automatic upgrades then stay on the newest pinned patch. An administrator can also add the pin under **Administration**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
 
 - **"not an RKE2 or k3s release"** or **"has no usable checksum file"** means the version does not exist or its release has no checksum file. Check its spelling against the release page.
+- **"did not answer in time"** or a connection error means the management cluster does not reach the address named. Check its proxy, or the release mirror. A read that is only slow goes on, so try again first.
+- **"is a web page"** means a proxy or sign-in page answered in place of the release. Let the address through.
+- **"is no shell script"** means the mirror serves another file as `install.sh`.
 - **"a cluster runs it"** means the pin stays until the cluster upgrades.
 - **"this Kubehenge release carries it"** means a built-in pin is never removed.
 
@@ -982,11 +985,10 @@ A release that keeps failing on what an earlier attempt left behind is installed
 
 - **A dial timeout** keeps Certificates `Pending`, Velero's `BackupStorageLocation` `Unavailable` or Argo CD at `ComparisonError`.
   - Check **Proxy** under the cluster's Options. With the default, the management side needs a proxy ([clusters.md](clusters.md#behind-a-proxy)).
-  - A `ProxyNotPassedOn` Warning event on the cluster means the management side's proxy holds a user name or password in its address, so the add-ons and nodes go direct. Set an own proxy address on the cluster, one that lets the nodes' addresses through without credentials.
   - `kubectl -n <namespace> get pod <pod> -o yaml` shows `HTTPS_PROXY` and `NO_PROXY` when the setting reached the pod.
 - **A host inside the network times out or answers 503 from the proxy.** The proxy was asked for something it cannot reach. Add the host to the cluster's proxy **Exceptions** (`egressProxy.noProxy`).
 - **`x509` errors from an add-on that goes through the proxy.** The proxy re-signs TLS with an authority the add-ons' pods do not trust. Use a proxy that tunnels, or add the hosts to the exceptions.
-- **`url holds credentials`**, when saving, means add-on settings are plain text. Give the proxy's address alone.
+- **`url holds credentials`**, when saving, means the Cluster would show them in plain text. Give the proxy's address alone.
 
 ### Helm charts that cannot be fetched
 
@@ -1226,8 +1228,8 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 
 | Problem | Cause and fix |
 | --- | --- |
-| The appliance's upgrades show "Check failed" | The reason follows it, and **Check again** tries once more. The appliance could not fetch the release index from kubehenge.dev, its signature did not check out, or it has expired. Check that the container reaches kubehenge.dev. |
-| "the release index has expired" | The index it reached was not signed again within two weeks. With a mirror (`KUBEHENGE_RELEASE_INDEX`), copy the index and its signatures to it again. A clock far ahead makes a fresh index look expired too. `timedatectl` in the container shows it. |
+| The appliance's upgrades show "Check failed" | The reason follows it, and **Check again** tries once more. The appliance could not fetch the release index from kubehenge.dev, or its signature did not check out. Check that the container reaches kubehenge.dev. |
+| "The release list is from …, over 14 days old" | The index it reached was not signed again within two weeks, so newer releases may be missing. Upgrades still work. With a mirror (`KUBEHENGE_RELEASE_INDEX`), copy the index and its signatures to it again. A clock far ahead makes a fresh index look old too. `timedatectl` in the container shows it. |
 | The last upgrade failed | The reason is on the Administration page, and in `journalctl -u kubehenge-update` inside the appliance. The release installed before runs again in every case but one, below. |
 | `"release … did not start: …; rolled back to …"` | The new release was installed, but its interface did not answer within 2 minutes, or stopped and was restarted soon after. The updater, or `install.sh --upgrade`, put the old release back. `journalctl -u kubehenge` shows why the new one did not start. Report it with that log ([below](#reporting-a-problem)). |
 | `"…. Rolling back to … failed too"`, or the interface does not come back after an upgrade | Neither release serves. See `journalctl -u kubehenge`, and upgrade or reinstall the release from the shell with `install.sh --upgrade` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). |
@@ -1265,7 +1267,7 @@ The problem is one of these:
 - **Refused.** The token expired, was disabled, or lost its user. Make a new token, or apply the management cluster again. The management cluster's own tokens have no expiry date: revoke a leaked one by deleting it in Proxmox VE (Datacenter, Permissions, API Tokens), then apply the management cluster again. A cluster's token that was made again by hand is made again by Kubehenge itself, once an hour at most, and the message says when. A cluster's user that is disabled stays so: enable it in Proxmox VE, or delete it for Kubehenge to make it again.
 - **Certificate.** The API's certificate is from another CA ([below](#the-proxmox-ve-certificate-or-ca-changed)).
 - **Unreachable.** The API did not answer, or the Secret with the token cannot be read.
-- **Privileges.** For example `Controller token lacks Realm.AllocateUser on /access/realm/pve.` Give the token's user that privilege on that path, or apply the management cluster again.
+- **Privileges.** For example `Controller token lacks Realm.AllocateUser on /access/realm/pve.` The controller's message also names the role to grant, its path and the user. For another token, give its user that privilege on that path. Or apply the management cluster again.
 
 The warning clears at the next test.
 

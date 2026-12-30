@@ -19,6 +19,8 @@ var (
 	// A kubeadm bootstrap token, wherever it stands.
 	bootstrapToken = regexp.MustCompile(`\b[a-z0-9]{6}\.[a-z0-9]{16}\b`)
 	privateKey     = regexp.MustCompile(`-{5}BEGIN [A-Z ]*PRIVATE KEY-{5}`)
+	// The user name and password in an address, such as a proxy's.
+	userinfo = regexp.MustCompile(`(?i)(https?://)[^/\s"'\\]+@`)
 )
 
 // Line takes the secrets out of one line of a log.
@@ -35,6 +37,7 @@ func Line(s string) string {
 	})
 	s = flagged.ReplaceAllString(s, "${1}"+Mark)
 	s = bearer.ReplaceAllString(s, "${1}"+Mark)
+	s = userinfo.ReplaceAllString(s, "${1}"+Mark+"@")
 	return bootstrapToken.ReplaceAllString(s, Mark)
 }
 

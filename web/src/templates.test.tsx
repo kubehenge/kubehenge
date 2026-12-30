@@ -216,7 +216,7 @@ describe("vM templates", () => {
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
 
     const inUse = within(await screen.findByRole("row", { name: /9001/u }));
-    expect(inUse.getByText("Newest")).toBeInTheDocument();
+    expect(inUse.getByText("In use")).toBeInTheDocument();
     expect(screen.getByText("RKE2, AlmaLinux 10")).toBeInTheDocument();
     // Every build here has its own hardware, so each row says it.
     expect(inUse.getByText("x86-64-v2-AES, SSD, discard")).toBeInTheDocument();
@@ -497,14 +497,37 @@ describe("vM templates", () => {
               tags: ["kubehenge", "rke2"],
               built: "2026-10-01T00:00:00Z",
             },
+            {
+              vmid: 9005,
+              node: "pve1",
+              name: "kubehenge-k3s-almalinux-10-build-202610150000",
+              line: "kubehenge-k3s-almalinux-10",
+              tags: ["kubehenge", "k3s"],
+              built: "2026-10-15T00:00:00Z",
+              newest: true,
+              rollout: { clusters: ["default/one"] },
+            },
+            {
+              vmid: 9006,
+              node: "pve1",
+              name: "kubehenge-talos-build-202610150000",
+              line: "kubehenge-talos",
+              tags: ["kubehenge", "talos"],
+              built: "2026-10-15T00:00:00Z",
+              newest: true,
+            },
           ],
         },
       },
       "GET /api/release-pins": { body: { pins: [], checks: false } },
     });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
-    await expect(screen.findByText("Older kernel")).resolves.toBeInTheDocument();
-    expect(screen.getAllByText("Older kernel")).toHaveLength(1);
+    await expect(screen.findByText("Next to roll out")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Skipped, older kernel")).resolves.toBeInTheDocument();
+    expect(screen.getAllByText("Skipped, older kernel")).toHaveLength(1);
+    expect(screen.getAllByText("Next to roll out")).toHaveLength(1);
+    const only = screen.getByRole("row", { name: /9006/u });
+    expect(within(only).getByText("Not used")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "About older kernel" })).toBeInTheDocument();
   });
 
@@ -521,6 +544,7 @@ describe("vM templates", () => {
               script: "d".repeat(64),
               by: "admin@pve",
               inUse: "clusters/web",
+              differs: true,
             },
             { version: "v1.36.4+rke2r1", file: "e".repeat(64), script: "f".repeat(64), by: "admin@pve" },
           ],
@@ -537,6 +561,7 @@ describe("vM templates", () => {
       "aria-disabled",
       "true",
     );
+    expect(screen.getAllByText("Differs from the built-in pin")).toHaveLength(1);
     await user.type(screen.getByLabelText("Pin release"), "v1.36.6+k3s1");
     await user.click(screen.getByRole("button", { name: "Pin" }));
     await expect(screen.findByText("a".repeat(64))).resolves.toBeInTheDocument();

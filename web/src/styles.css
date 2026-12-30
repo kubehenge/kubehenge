@@ -892,6 +892,17 @@ button.go {
   white-space: normal;
 }
 
+.runs .run {
+  grid-template-columns: 12px 1fr auto;
+}
+
+.runs .run::after {
+  content: "›" / "";
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: var(--dim);
+}
+
 .rail-group h3,
 .runs-group h3 {
   margin: 12px 16px 4px;
@@ -1340,9 +1351,26 @@ button.go {
   flex: 0 1 auto;
   flex-wrap: wrap;
   gap: 6px;
-  align-items: center;
+  align-items: flex-start;
 
   min-inline-size: 0;
+}
+
+.page-note {
+  align-self: center;
+}
+
+.action-own {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+}
+
+/* The reason wraps under its button and never widens the button's column. */
+.action-own > [id] {
+  inline-size: 0;
+  min-inline-size: 100%;
 }
 
 /* The menu's button names it and shows that it opens. Its items group by what they do. */
@@ -1417,6 +1445,10 @@ button.go {
   padding: 6px 14px;
 }
 
+.backup-warning p {
+  margin: 0 0 8px;
+}
+
 .fleet-notices {
   margin-block-end: 16px;
   border: 1px solid var(--line);
@@ -1463,11 +1495,6 @@ button.go {
 /* A failed action's panel takes a line of its own under the buttons. */
 .page-actions > .toast {
   flex: 1 0 100%;
-}
-
-.page-note {
-  margin: -6px 0 12px;
-  text-align: end;
 }
 
 .page-note a {
@@ -1751,6 +1778,12 @@ button.go {
   font-size: 12.5px;
 }
 
+/* The drain's message comes in lines, with pod names too long to break at spaces alone. */
+.step-machines td.waiting {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
 .machine-events {
   margin: 0;
   padding-inline-start: 16px;
@@ -1814,7 +1847,7 @@ button.go {
 }
 
 .grid.options th {
-  inline-size: 200px;
+  inline-size: min(200px, 40cqi);
   font-size: 13.5px;
   font-weight: 400;
 }
@@ -1835,6 +1868,21 @@ button.go {
   block-size: calc(30px + 2 * 6px + 1px);
   padding-block: 6px;
   vertical-align: middle;
+}
+
+/* A row with a line under its value keeps label, value and button on the first line. */
+.grid.options :where(tr:has(.option-hint)) > th {
+  line-height: 30px;
+  vertical-align: top;
+}
+
+.grid.options :where(tr:has(.option-hint)) > td {
+  vertical-align: top;
+}
+
+.grid.options :where(tr:has(.option-hint)) .option-text {
+  align-content: center;
+  min-block-size: 30px;
 }
 
 .templates .group-row th {
@@ -2758,6 +2806,10 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin-block-start: 14px;
 }
 
+.backup-warning .actions {
+  justify-content: flex-start;
+}
+
 .backups-off .actions {
   justify-content: flex-start;
 }
@@ -3440,6 +3492,10 @@ fieldset.choices .check:has(+ .info-toggle) {
   margin: 0;
 }
 
+.dialog .scroll ~ .preflight-verdict {
+  margin-block-start: 16px;
+}
+
 .finding-list {
   margin: 6px 0 0;
   padding-inline-start: 18px;
@@ -3954,6 +4010,10 @@ details.advanced {
 form.box > *,
 .box.fields > * {
   max-inline-size: var(--form-width);
+}
+
+.state-row > .field {
+  margin-block-end: 0;
 }
 
 /* A box's fields start their controls where the fields around the box do: its label column gives
@@ -5012,13 +5072,38 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 }
 
 /* The state, cause, age and button each keep a column, so that the rows of a list line up. */
-.fault-line > :first-child {
+.fault-what {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: center;
+
+  min-inline-size: 0;
+}
+
+.fault-what > :first-child,
+.silenced-alerts .fault-line > :first-child {
   flex: 0 1 auto;
   min-inline-size: 14rem;
 }
 
+.host .problems {
+  margin: 0 0 6px;
+}
+
+.host .problem {
+  padding: 0;
+  border: 0;
+}
+
+.host .fault-what > :first-child {
+  flex: none;
+  min-inline-size: 0;
+}
+
 .fault-cause {
-  flex: 1 1 0;
+  flex: 1 1 16rem;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -5036,7 +5121,9 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     flex-wrap: wrap;
   }
 
-  .fault-line > :first-child,
+  .fault-what,
+  .fault-what > :first-child,
+  .silenced-alerts .fault-line > :first-child,
   .fault-cause {
     flex-basis: 100%;
   }
@@ -5049,6 +5136,10 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 
   margin-block-start: 6px;
+}
+
+.host .fault-actions {
+  margin-inline-start: 0;
 }
 
 .fault-fix {
@@ -5264,7 +5355,8 @@ fieldset.kinds {
   gap: 4px 12px;
 }
 
-fieldset.kinds > .field-error {
+fieldset.kinds > .field-error,
+.kinds-hint {
   grid-column: 1 / -1;
 }
 
@@ -5467,7 +5559,7 @@ span.state {
   vertical-align: middle;
 }
 
-/* The value, its mark and its buttons run on in one line, so an action stays beside what it changes. */
+/* The value has a column of its own width, so the buttons stand under one another. */
 .grid.options .option-body {
   display: flex;
   flex-wrap: wrap;
@@ -5481,9 +5573,14 @@ span.state {
 }
 
 .grid.options .option-text {
-  flex: 0 1 auto;
+  flex: 0 0 min(30rem, 100% - 100px);
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+/* The switch and its gap take 44px of the value's column. */
+.grid.options .switch + .option-text {
+  flex-basis: min(30rem - 44px, 100% - 144px);
 }
 
 .grid.options .option-body > .staged-value {
@@ -6062,24 +6159,18 @@ fieldset.plain {
 }
 
 .wizard.create .confirm-group h4 button {
+  margin-inline-start: 12px;
   padding: 0;
   border: none;
 
   font: inherit;
-  color: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
+  text-transform: none;
+  letter-spacing: normal;
 
   background: none;
 }
 
-.wizard.create .confirm-group h4 button::after {
-  content: "\2192";
-  margin-inline-start: 6px;
-}
-
 .wizard.create .confirm-group h4 button:hover {
-  color: var(--accent);
   background: none;
 }
 
@@ -6091,7 +6182,7 @@ fieldset.plain {
 /* Back, Next and the add-ons' total stay in reach while a step scrolls. */
 .wizard.create .actions {
   position: sticky;
-  z-index: 1;
+  z-index: 31;
   inset-block-end: 0;
 
   align-items: center;

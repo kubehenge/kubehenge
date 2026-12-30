@@ -74,7 +74,7 @@ metadata:
   name: kubehenge-namespaces
   namespace: {{ .Release.Namespace }}
 ---
-# The release pins administrators add in the interface. The chart holds no data, so an upgrade leaves
+# The release pins the controller keeps on first use and administrators add. The chart holds no data, so an upgrade leaves
 # them as they are. It makes the ConfigMap so that the interface needs no right to create one,
 # which RBAC cannot limit to a name.
 apiVersion: v1

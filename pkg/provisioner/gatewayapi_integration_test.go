@@ -99,23 +99,15 @@ func TestIntegrationGatewayAPI(t *testing.T) { //nolint:paralleltest // starts a
 			}},
 		},
 	}
+	// A dry run passes admission and stores nothing, so that no try leaves a CRD to delete.
+	create := func() error { return workload.Create(ctx, older.DeepCopy(), client.DryRunAll) }
 	// The API server enforces a new policy a moment after it is created.
 	until(t, "the policy refuses a release before v1.5.0", func() bool {
-		created := workload.Create(ctx, older.DeepCopy())
-		if created == nil {
-			if err := workload.Delete(ctx, older.DeepCopy()); err != nil {
-				t.Fatal(err)
-			}
-			return false
+		refused := create()
+		if refused != nil && !strings.Contains(refused.Error(), "prohibited") {
+			t.Fatalf("an older CRD: %v", refused)
 		}
-		// The CRD of the try before is still being deleted, so the policy let this one past as well.
-		if apierrors.IsAlreadyExists(created) {
-			return false
-		}
-		if !strings.Contains(created.Error(), "prohibited") {
-			t.Fatalf("an older CRD: %v", created)
-		}
-		return true
+		return refused != nil
 	})
 	experimental := client.RawPatch(types.MergePatchType, []byte(`{"metadata":{"annotations":{"gateway.networking.k8s.io/channel":"experimental"}}}`))
 	routes := &metav1.PartialObjectMetadata{}
@@ -145,8 +137,15 @@ func TestIntegrationGatewayAPI(t *testing.T) { //nolint:paralleltest // starts a
 		}
 	}
 	// The API server stops enforcing a deleted policy a moment after.
+	var refused error
+	t.Cleanup(func() {
+		if refused != nil {
+			t.Log(refused)
+		}
+	})
 	until(t, "an older CRD taken once the policy is withdrawn", func() bool {
-		return workload.Create(ctx, older.DeepCopy()) == nil
+		refused = create()
+		return refused == nil
 	})
 }
 

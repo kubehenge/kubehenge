@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { Submit } from "./blocked";
-import { nodeCommand } from "./offline-nodes";
+import { certificateCause, nodeCommand, silentWord } from "./offline-nodes";
 import type { Cluster, ClusterClass, HARule, HARules, PveNode, Storage } from "./types";
 import {
   Detail,
@@ -120,7 +120,7 @@ export const nodeNote = (n: PveNode): string => {
   if (n.online) {
     return "";
   }
-  return filled(n.fault) ? " (not answering)" : " (offline)";
+  return filled(n.fault) ? ` (${silentWord(n.fault)})` : " (offline)";
 };
 
 /**
@@ -128,9 +128,7 @@ export const nodeNote = (n: PveNode): string => {
  * reason, and its own certificate error is cured on the node.
  */
 export const nodeAdvice = (node: string, reason: string): string =>
-  reason.includes("certificate verify failed")
-    ? `Run ${nodeCommand} on ${node}.`
-    : `Check that ${node} answers the other nodes.`;
+  certificateCause(reason) ? `Run ${nodeCommand} on ${node}.` : `Check that ${node} answers the other nodes.`;
 
 export const nodeFault = (node: string, reason: string | undefined): string | undefined =>
   filled(reason) ? `${reason}. ${nodeAdvice(node, reason)}` : undefined;
@@ -361,7 +359,7 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} unchanged={!changed} problem={problem !== undefined}>
+          <Submit busy={busy} unchanged={!changed} problem={problem} told={value.placement === "nodes"}>
             {stageLabel}
           </Submit>
         </>

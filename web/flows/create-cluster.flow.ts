@@ -99,7 +99,9 @@ test("creates a cluster through each step to the confirmation", async ({ page })
   expect(await written(dryRun)).toEqual(freshCluster);
 
   const summary = page.locator(".wizard-body");
-  await expect(summary.getByText("Creates now, backups wait for key", { exact: true })).toBeVisible();
+  const checks = summary.getByLabel("Before creating");
+  await expect(checks.getByText("Valid", { exact: true })).toBeVisible();
+  await expect(checks.getByText("Needs a storage access key", { exact: true })).toBeVisible();
   for (const [label, value] of [
     ["Name", "fresh"],
     ["Distribution", "k3s"],

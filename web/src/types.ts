@@ -1225,6 +1225,8 @@ export interface ManagementBackupSettings {
 export interface ManagementBackups {
   /** specWarning is set by an import whose export is older than the last spec key replacement. */
   specWarning?: string;
+  /** specsUnstored are the clusters whose specs could not be stored. */
+  specsUnstored?: SpecsUnstored;
   /** unreadableSpecs are the stored specs a key replacement left alone because no known key opens them. */
   unreadableSpecs?: string[];
   settings?: ManagementBackupSettings;
@@ -1324,6 +1326,8 @@ export interface ClusterEtcdSnapshots {
   condition?: Condition;
   /** A snapshot asked for has not been taken yet. */
   requested: boolean;
+  /** Set once a first snapshot is past due and none is there. */
+  overdue?: boolean;
   snapshots: EtcdSnapshot[];
   message?: string;
   restore?: EtcdRestoreStatus;
@@ -1577,6 +1581,8 @@ export interface ManagementHealth {
     tokens?: {
       name: string;
       problem: "Refused" | "Certificate" | "Unreachable" | "Privileges";
+      /** The cause, named as a cluster's health names it. */
+      title: string;
       message: string;
     }[];
     checked: string;
@@ -1594,6 +1600,13 @@ export interface ManagementHealth {
   };
   /** Where the management backups are, when the last ran, and why the last one failed. */
   backups?: BackupSummary;
+  specsUnstored?: SpecsUnstored;
+}
+
+export interface SpecsUnstored {
+  clusters: string[];
+  reason: string;
+  since: string;
 }
 
 export interface BackupSummary {
@@ -1635,6 +1648,8 @@ export interface SiteCARoll {
   opens?: string;
   /** Clusters that wait for a free place among those rolling. */
   waiting: number;
+  /** Clusters that take the management proxy. */
+  proxied?: number;
 }
 
 /** A root a host presented that the Site CA lacks. */
@@ -1793,7 +1808,7 @@ export interface Templates {
   nodeOSes?: NodeOS[];
 }
 
-/** A release an administrator pinned, or one being checked before it is. */
+/** A pinned release, or one being checked before it is. */
 export interface ReleasePin {
   version: string;
   /** SHA-256 of the release's checksum file. */
@@ -1804,6 +1819,8 @@ export interface ReleasePin {
   at?: string;
   /** A cluster that runs the release, which keeps its pin from being removed. */
   inUse?: string;
+  /** Whether this Kubehenge ships other digests for the release. */
+  differs?: boolean;
 }
 
 export interface ReleasePins {
@@ -1869,6 +1886,7 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  warning?: string;
   /** Why the saved automatic upgrade settings could not be read, when they could not. */
   settingsError?: string;
   /** When the releases were last looked for, whether that worked or not. */

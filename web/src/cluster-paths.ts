@@ -153,6 +153,10 @@ export function attentionFix(
 /** intentPath is a cluster's page asked to start an action. */
 export const intentPath = (c: Cluster, intent: Intent): string => `${clusterPath(c.namespace, c.name)}?do=${intent}`;
 
+/** clonePath is the wizard with a new cluster started from this one. */
+export const clonePath = (c: Pick<Cluster, "namespace" | "name">): string =>
+  `/clusters/new?from=${encodeURIComponent(`${c.namespace}/${c.name}`)}`;
+
 /** docsHome is the documentation's first page. */
 export const docsHome = "https://kubehenge.dev/docs";
 

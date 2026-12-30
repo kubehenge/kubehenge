@@ -148,7 +148,7 @@ var workloadIdentities = []workloadIdentity{
 	{
 		id: IdentityHealth, namespace: metav1.NamespaceSystem, wanted: always,
 		clusterRules: []rbacv1.PolicyRule{
-			{APIGroups: []string{""}, Resources: []string{"nodes", "pods", "events", "persistentvolumeclaims"}, Verbs: []string{"get", "list"}},
+			{APIGroups: []string{""}, Resources: []string{"nodes", "pods", "events", "persistentvolumeclaims", "namespaces"}, Verbs: []string{"get", "list"}},
 			{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"}, Verbs: []string{"get", "list"}},
 			{NonResourceURLs: []string{"/readyz", "/readyz/*"}, Verbs: []string{"get"}},
 			// The nodes' memory use, which the health page prefers to the VM's figure.

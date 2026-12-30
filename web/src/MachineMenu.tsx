@@ -58,7 +58,8 @@ function askText(verb: string, c: Cluster, m: Machine): string {
     return `Drains the node and deletes the VM and its disks. Pool ${poolLabel(m.pool ?? "", c.workerPools)} shrinks by one.`;
   }
   if (verb === "Reboot") {
-    return rebootText(c);
+    const only = m.role === "control-plane" && c.controlPlane.desired === 1;
+    return only ? `${rebootText(c)} The API stops until it is back.` : rebootText(c);
   }
   return "Forgets the machine, not its VM. Delete the VM in Proxmox VE yourself if it remains.";
 }

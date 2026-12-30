@@ -276,12 +276,12 @@ func TestReleasePatchesRefuse(t *testing.T) {
 			want: "no Kubernetes version",
 		},
 		{
-			name: "a release this Kubehenge does not pin",
+			name: "a release with no published checksums",
 			item: func(t *testing.T) *runtimehooksv1.GeneratePatchesRequestItem {
 				t.Helper()
 				return releaseItem(t, "KThreesControlPlaneTemplate", "v1.37.2+k3s1", "")
 			},
-			want: "pins no k3s release v1.37.2+k3s1",
+			want: "v1.37.2+k3s1 has no usable checksum file",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -321,7 +321,7 @@ func TestGeneratePatchesFailOnARelease(t *testing.T) {
 	resp := &runtimehooksv1.GeneratePatchesResponse{}
 	h.GeneratePatches(t.Context(), req, resp)
 	if resp.Status != runtimehooksv1.ResponseStatusFailure || !strings.Contains(resp.Message, "v1.35.0+rke2r1") {
-		t.Errorf("status %s, message %q, want a failure naming the unpinned release", resp.Status, resp.Message)
+		t.Errorf("status %s, message %q, want a failure naming the unpublished release", resp.Status, resp.Message)
 	}
 	req.Items = req.Items[:1]
 	resp = &runtimehooksv1.GeneratePatchesResponse{}

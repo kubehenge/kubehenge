@@ -1,12 +1,14 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { JSX } from "react";
 import { describe, expect, it } from "vitest";
 
 import { noAnswer } from "./api";
 import { App } from "./App";
-import { fakeServer, held, type Route } from "./fake-server";
+import { acceptBox, fakeServer, held, type Route } from "./fake-server";
 import { changeLines } from "./plan-rows";
 import type { Cluster, Machine } from "./types";
+import { ChecksList, needsAccepting, stillChecking, useChecks, type Check } from "./Upgrade";
 
 const gib = 1_073_741_824;
 
@@ -87,7 +89,7 @@ describe("review plan", () => {
       },
     });
     // The degraded answer asks for the risks to be accepted, and nothing went out before it.
-    await expect(plan.findByRole("checkbox", { name: "Accept the risks" })).resolves.toBeInTheDocument();
+    await expect(plan.findByRole("checkbox", { name: acceptBox })).resolves.toBeInTheDocument();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
     expect(calls.map((c) => c.key).filter((k) => k.startsWith("PATCH"))).toStrictEqual([]);
   });
@@ -114,7 +116,7 @@ describe("review plan", () => {
     await user.click(dialog.getByRole("button", { name: "Add to plan" }));
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
-    expect(plan.queryByRole("checkbox", { name: "Accept the risks" })).not.toBeInTheDocument();
+    expect(plan.queryByRole("checkbox", { name: acceptBox })).not.toBeInTheDocument();
     health.answer({
       body: {
         verdict: "degraded",
@@ -123,7 +125,7 @@ describe("review plan", () => {
       },
     });
     await expect(plan.findByText("1 problem")).resolves.toBeInTheDocument();
-    await expect(plan.findByRole("checkbox", { name: "Accept the risks" })).resolves.not.toBeChecked();
+    await expect(plan.findByRole("checkbox", { name: acceptBox })).resolves.not.toBeChecked();
     expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
   });
 });
@@ -174,7 +176,7 @@ describe("a node list that fails", () => {
         expect(line).toHaveTextContent(cause);
       }
       expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
-      await user.click(plan.getByRole("checkbox", { name: "Accept the risks" }));
+      await user.click(plan.getByRole("checkbox", { name: acceptBox }));
       await user.click(plan.getByRole("button", { name: "Apply" }));
       await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
     },
@@ -368,7 +370,7 @@ describe("a Proxmox VE node the appliance cannot reach", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     const map = await screen.findByRole("region", { name: "Placement" });
-    await expect(within(map).findByText("Not answering, 1 control plane")).resolves.toBeInTheDocument();
+    await expect(within(map).findByText("Certificate not trusted, 1 control plane")).resolves.toBeInTheDocument();
     expect(within(map).getByRole("link", { name: "c, control plane, Ready" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Scale" }));
@@ -380,7 +382,109 @@ describe("a Proxmox VE node the appliance cannot reach", () => {
     const checks = within(
       within(screen.getByRole("dialog", { name: "Review plan" })).getByLabelText("Before applying"),
     );
-    await expect(checks.findByText("pve3 not answering")).resolves.toBeInTheDocument();
+    await expect(checks.findByText("pve3 certificate not trusted")).resolves.toBeInTheDocument();
     await waitFor(() => expect(checks.queryByText(/offline/u)).toBeNull());
+  });
+});
+
+const found = new Map<string, Check>();
+
+function Checks({
+  before,
+  after = before,
+  version,
+}: {
+  before: Cluster;
+  after?: Cluster;
+  version?: string;
+}): JSX.Element {
+  const checks = useChecks({ before, after, version });
+  for (const check of checks) {
+    found.set(check.what, check);
+  }
+  return <ChecksList checks={checks} healthPath="/" label="Checks" />;
+}
+
+const line = (what: string): HTMLElement | null =>
+  within(screen.getByLabelText("Checks")).getByText(what, { selector: "dt" }).parentElement;
+
+const accepting = (what: string): boolean => needsAccepting([found.get(what)].filter((ch) => ch !== undefined));
+
+describe("the checks of a change", () => {
+  const hardened: Cluster = { ...cluster, variables: { cis: true } };
+  const refused = [{ namespace: "shop", name: "web-1", reasons: ["runs as root"] }];
+
+  it("repeat the pods Pod Security would refuse, and ask nothing for them", async () => {
+    fakeServer({ [`GET ${path}/pod-security-check`]: { body: { checked: 3, truncated: false, refused } } });
+    render(<Checks before={cluster} after={hardened} />);
+    await expect(screen.findByText("1 would be refused")).resolves.toBeInTheDocument();
+    expect(line("Pods")).toHaveTextContent("shop/web-1");
+    expect({ accept: accepting("Pods") }).toStrictEqual({ accept: false });
+  });
+
+  it("check the pods against baseline when a change starts to enforce it", async () => {
+    fakeServer({
+      [`GET ${path}/pod-security-check?level=baseline`]: { body: { checked: 3, truncated: false, refused } },
+    });
+    const baseline: Cluster = { ...cluster, variables: { podSecurity: { admission: "baseline" } } };
+    render(<Checks before={cluster} after={baseline} />);
+    await expect(screen.findByText("1 would be refused")).resolves.toBeInTheDocument();
+  });
+
+  it("never pass pods that could not be read", async () => {
+    fakeServer({
+      [`GET ${path}/pod-security-check`]: {
+        body: { checked: 0, truncated: false, refused: [], skipped: "The cluster could not be reached" },
+      },
+    });
+    render(<Checks before={cluster} after={hardened} />);
+    await waitFor(() => expect(line("Pods")).toHaveTextContent("Not checked"));
+    expect(line("Pods")).toHaveTextContent("The cluster could not be reached");
+    expect(line("Pods")).toHaveTextContent("Try now");
+    expect({ accept: accepting("Pods") }).toStrictEqual({ accept: false });
+  });
+
+  it("hold no change back while the pods are being checked", async () => {
+    fakeServer({ [`GET ${path}/pod-security-check`]: held().route });
+    render(<Checks before={cluster} after={hardened} />);
+    await expect(screen.findByText("Checking")).resolves.toBeInTheDocument();
+    const waits = stillChecking([...found.values()].filter((ch) => ch.what === "Pods"));
+    expect({ waits }).toStrictEqual({ waits: false });
+  });
+
+  it.each([
+    { what: "none", variables: {}, backups: undefined, text: "None" },
+    {
+      what: "Velero's newest",
+      variables: { backups: { enabled: true } },
+      backups: new Date(Date.now() - 14 * 3_600_000).toISOString(),
+      text: "14h ago",
+    },
+  ])("tell of the last backup, $what, and ask nothing for it", async ({ variables, backups, text: said }) => {
+    fakeServer({
+      [`GET ${path}/backups`]: {
+        body: { enabled: true, reachable: true, lastBackup: backups, backups: [], restores: [], sources: [] },
+      },
+    });
+    render(<Checks before={{ ...cluster, variables }} version="v1.37.1+k3s1" />);
+    await waitFor(() => expect(line("Backup")).toHaveTextContent(said));
+    expect({ accept: accepting("Backup") }).toStrictEqual({ accept: false });
+  });
+
+  it("name a node that is not answering once, under Health", async () => {
+    const placed: Cluster = { ...cluster, machines: [controlPlane("c", "pve3")] };
+    fakeServer({
+      [`GET ${path}/health`]: {
+        body: {
+          verdict: "degraded",
+          attention: [{ severity: "error", section: "nodes", what: "pve3 not answering" }],
+          nodes: { items: [] },
+        },
+      },
+      "GET /api/proxmox/nodes": { body: [{ node: "pve3", online: false, fault: "HTTP 596" }] },
+    });
+    render(<Checks before={placed} />);
+    await expect(screen.findByText("1 problem")).resolves.toBeInTheDocument();
+    expect(screen.queryByText("Nodes", { selector: "dt" })).not.toBeInTheDocument();
   });
 });

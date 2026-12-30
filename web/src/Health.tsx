@@ -583,7 +583,9 @@ function HealthFaults({
       />
       {workloads.length > 0 && (
         <>
-          <h3>Workloads</h3>
+          <h3>
+            Workloads <span className="muted">{workloads.length}</span>
+          </h3>
           <Faults problems={workloads} label="Workloads" />
         </>
       )}

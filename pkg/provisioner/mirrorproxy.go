@@ -71,7 +71,7 @@ func (h *Hooks) mirrorProxyWarnings(old, c *clusterv1.Cluster) admission.Warning
 	case len(addresses) == 0 || egress.Disabled:
 		return nil
 	case egress.URL != "":
-	case h.Egress.URL != "" && !hasCredentials(h.Egress.URL):
+	case h.Egress.URL != "":
 		noProxy = slices.Clone(h.Egress.NoProxy)
 	default:
 		return nil

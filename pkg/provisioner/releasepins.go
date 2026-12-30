@@ -34,8 +34,7 @@ type ReleasePin struct {
 
 // ReleasePins are the pins of every RKE2, k3s and Talos release a cluster may run, by version.
 // Neither RKE2 nor k3s signs its releases or images, and a tag or an asset can be replaced. A
-// release Kubehenge pins is installed only as it was when it was pinned, and one it does not pin
-// not at all.
+// release is installed only as it was when it was pinned.
 type ReleasePins map[string]ReleasePin
 
 // talosGuestAgent is the image the guest agent of every Talos pin is a tag and digest of.

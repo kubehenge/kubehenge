@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -250,6 +251,50 @@ func checkSourcesAndRestores(t *testing.T, view *backupsView) {
 	}
 	if len(view.Restores) != 1 || view.Restores[0].Volumes != 1 || view.Restores[0].BytesDone != 512 || view.Restores[0].Namespaces[0] != "shop" || !view.Restores[0].VolumeData {
 		t.Errorf("restores %+v", view.Restores)
+	}
+}
+
+func TestBackupNamespaces(t *testing.T) {
+	t.Parallel()
+	h, v := backupsHarness(t)
+	pod := func(ns string) *corev1.Pod {
+		return &corev1.Pod{Namespace: ns, Name: "p"}
+	}
+	kube := kubefake.NewClientset(pod("shop"), pod("kube-system"), &corev1.PersistentVolumeClaim{
+		Namespace: "data", Name: "c",
+	})
+	h.server.ConnectWorkload = func(string, []byte, string) (*Workload, error) {
+		return &Workload{Dynamic: v.client, Kube: kube}, nil
+	}
+	o := backupAt("chosen", "default", "Completed", "2026-10-09T02:00:00Z")
+	if err := unstructured.SetNestedStringSlice(o.Object, []string{"kube-system"}, "spec", "excludedNamespaces"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.client.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).Create(t.Context(), o, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	secret := provisioner.IdentitySecretName("one", provisioner.IdentityHealth)
+	identity := &corev1.Secret{
+		Namespace: "default", Name: secret,
+		Annotations: map[string]string{provisioner.IdentityExpiresAnnotation: h.clock.Add(time.Hour).UTC().Format(time.RFC3339)},
+		Data: map[string][]byte{
+			provisioner.IdentityServerKey: []byte("https://one.example:6443"), provisioner.IdentityCAKey: []byte("CA"),
+			provisioner.IdentityTokenKey: []byte(secret + "-token"),
+		},
+	}
+	if err := h.kube.Create(t.Context(), identity); err != nil {
+		t.Fatal(err)
+	}
+	b := h.browser()
+	b.signIn("dev@pve")
+	rec := b.do("GET", "/api/clusters/default/one/backups/chosen/namespaces", "")
+	expect(t, rec, http.StatusOK)
+	var view backupNamespacesView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(view.Present, []string{"data", "shop"}) {
+		t.Errorf("namespaces %v, want the ones in use that the backup does not leave out", view.Present)
 	}
 }
 

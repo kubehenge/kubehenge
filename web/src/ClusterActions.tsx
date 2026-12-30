@@ -1,21 +1,73 @@
-import type { JSX, ReactNode } from "react";
+import { useId, type JSX, type ReactNode } from "react";
 
-import { GateButton, reasonOf } from "./blocked";
-import { issuesFromCA } from "./cluster-paths";
+import { createNeeds, GateButton, ownBlock, Reason, reasonOf } from "./blocked";
+import { clonePath, issuesFromCA } from "./cluster-paths";
+import { rollingOut } from "./fleet";
+import { Link } from "./router";
+import { useListedRun } from "./Runs";
 import { useStaging } from "./staging-context";
 import type { Cluster } from "./types";
 import { MenuGroup, RowMenu } from "./ui";
 
 type HeaderAction = "upgrade" | "scale" | "pause" | "delete";
 
+// HeaderGate is a header button. One that alone is off has its reason under it, unless the reason
+// only names a run the page shows.
+function HeaderGate({
+  cluster: c,
+  can,
+  action,
+  className,
+  reason,
+  onAction,
+  children,
+}: {
+  cluster: Cluster;
+  can: boolean;
+  action: "upgrade" | "scale";
+  className?: string;
+  reason: string | undefined;
+  onAction: (action: HeaderAction) => void;
+  children: ReactNode;
+}): JSX.Element {
+  const listed = useListedRun(c.blocked?.[action]?.link);
+  const block = can && !listed ? ownBlock(c, action) : undefined;
+  const id = useId();
+  const button = (
+    <GateButton
+      type="button"
+      className={className ?? ""}
+      reason={reason}
+      disabled={!can}
+      quiet={block !== undefined}
+      describedBy={block === undefined ? undefined : id}
+      onClick={() => onAction(action)}
+    >
+      {children}
+    </GateButton>
+  );
+  return block === undefined ? (
+    button
+  ) : (
+    <span className="action-own">
+      {button}
+      <span id={id}>
+        <Reason block={block} />
+      </span>
+    </span>
+  );
+}
+
 /**
  * ClusterActions is the row of actions in a cluster's header: one primary action, at most two
  * neutral ones, and one menu that holds the rest, the downloads grouped.
  */
 export function ClusterActions({
+  note,
   cluster: c,
   can,
   why,
+  cloneable,
   headlamp,
   bundling,
   resume,
@@ -27,9 +79,13 @@ export function ClusterActions({
   cluster: Cluster;
   can: boolean;
   why: string | undefined;
+  /** Whether the user may create clusters, this one's settings copied. */
+  cloneable: boolean;
   headlamp: string | undefined;
   bundling: boolean;
   resume: ReactNode;
+  /** Why an action is off, told in the row of the buttons. */
+  note: ReactNode;
   onAction: (action: HeaderAction) => void;
   onConfig: (kind: "kubeconfig" | "talosconfig") => void;
   onBundle: () => void;
@@ -40,24 +96,28 @@ export function ClusterActions({
   const planned = useStaging()?.staged !== undefined;
   // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
   const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
+  // The note under the buttons leaves out a reason that only names a run the page shows.
+  const told = useListedRun(c.blocked?.["upgrade"]?.link);
   return (
     <div className="page-actions">
+      {note}
       {paused ? (
         resume
       ) : (
-        <GateButton
-          type="button"
+        <HeaderGate
+          cluster={c}
+          can={can}
+          action="upgrade"
           className={planned ? "" : "primary"}
           reason={offReason("upgrade")}
-          disabled={!can}
-          onClick={() => onAction("upgrade")}
+          onAction={onAction}
         >
           Upgrade
-        </GateButton>
+        </HeaderGate>
       )}
-      <GateButton type="button" reason={offReason("scale")} disabled={!can} onClick={() => onAction("scale")}>
+      <HeaderGate cluster={c} can={can} action="scale" reason={offReason("scale")} onAction={onAction}>
         Scale
-      </GateButton>
+      </HeaderGate>
       {c.allowed.kubeconfig && c.available && (
         <button type="button" data-write onClick={() => onConfig("kubeconfig")}>
           Kubeconfig
@@ -76,6 +136,14 @@ export function ClusterActions({
             </GateButton>
           </MenuGroup>
         )}
+        {!c.deleting &&
+          (cloneable ? (
+            <Link className="button" to={clonePath(c)}>
+              Clone…
+            </Link>
+          ) : (
+            <GateButton reason={createNeeds}>Clone…</GateButton>
+          ))}
         {c.allowed.kubeconfig && (
           <MenuGroup heading="Download">
             {c.distribution === "talos" && (
@@ -111,6 +179,7 @@ export function ClusterActions({
           Delete
         </GateButton>
       </RowMenu>
+      {told && rollingOut(c) && <span className="action-reason">Upgrade running</span>}
     </div>
   );
 }

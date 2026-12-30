@@ -272,11 +272,13 @@ function PublicAddress({
         <button type="button" onClick={close}>
           Cancel
         </button>
-        {typed !== current && (
-          <Submit busy={running} problem={typed === "" ? "Enter a name or address." : undefined}>
-            Save
-          </Submit>
-        )}
+        <Submit
+          busy={running}
+          unchanged={typed === current}
+          problem={typed === "" ? "Enter a name or address." : undefined}
+        >
+          Save
+        </Submit>
       </div>
     </form>
   );

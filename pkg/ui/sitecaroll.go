@@ -25,6 +25,8 @@ type siteCARoll struct {
 	Opens *time.Time `json:"opens,omitempty"`
 	// Slow names the clusters that have held their place for over an hour.
 	Slow []string `json:"slow,omitempty"`
+	// Proxied is how many clusters take the management proxy, and replace their nodes when it changes.
+	Proxied int `json:"proxied"`
 }
 
 // siteCARollOf plans the rollout of the site CA ca over the clusters, settling being the clusters
@@ -153,5 +155,7 @@ func (s *Server) siteCARollPreview(w http.ResponseWriter, r *http.Request, u use
 		}
 		settling = provisioner.SiteRollSettling(r.Context(), kube, list.Items, now)
 	}
-	writeJSON(w, http.StatusOK, siteCARollOf(s.Appliance.SiteTrustFor(check.SiteCA), s.siteZone(), s.ClassNamespace, list.Items, settling, now))
+	roll := siteCARollOf(s.Appliance.SiteTrustFor(check.SiteCA), s.siteZone(), s.ClassNamespace, list.Items, settling, now)
+	roll.Proxied = provisioner.ProxyInheritors(list.Items, s.ClassNamespace)
+	writeJSON(w, http.StatusOK, roll)
 }

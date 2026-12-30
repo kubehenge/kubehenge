@@ -314,17 +314,33 @@ func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) erro
 // EtcdLatencyConditionOf is the condition for the members read, nil when none is too slow.
 func EtcdLatencyConditionOf(members []MemberFsync) *metav1.Condition {
 	var slow []string
+	var lowest, highest int64
 	for _, m := range members {
 		if m.Syncs >= etcdFsyncSamples && m.P99 > EtcdFsyncLimit {
-			slow = append(slow, fmt.Sprintf("%s %d ms", m.Member, m.P99.Milliseconds()))
+			ms := m.P99.Milliseconds()
+			if len(slow) == 0 || ms < lowest {
+				lowest = ms
+			}
+			highest = max(highest, ms)
+			slow = append(slow, m.Member)
 		}
 	}
 	if len(slow) == 0 {
 		return nil
 	}
+	figure := fmt.Sprintf("%d ms", highest)
+	if lowest != highest {
+		figure = "up to " + figure
+	}
+	where := fmt.Sprintf("%d of %d nodes", len(slow), len(members))
+	if len(members) == 1 {
+		where = "the only node"
+	} else if len(slow) < len(members) {
+		where += " (" + strings.Join(slow, ", ") + ")"
+	}
 	return &metav1.Condition{
 		Status: metav1.ConditionTrue, Reason: EtcdLatencySlow,
-		Message: fmt.Sprintf("etcd write-ahead log syncs take longer than %d ms at the 99th percentile on %s.", EtcdFsyncLimit.Milliseconds(), strings.Join(slow, ", ")) + etcdLatencySuffix,
+		Message: fmt.Sprintf("etcd write-ahead log syncs take longer than %d ms at the 99th percentile: %s on %s.", EtcdFsyncLimit.Milliseconds(), figure, where) + etcdLatencySuffix,
 	}
 }
 

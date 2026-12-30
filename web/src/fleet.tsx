@@ -462,12 +462,16 @@ function addonStanding(c: Cluster): Standing | undefined {
     : undefined;
 }
 
+/** shownVersion is the Kubernetes version as shown: both while machines still differ. */
+export const shownVersion = (c: Cluster): string =>
+  c.running === undefined ? shortVersion(c.version) : `${shortVersion(c.running)} to ${shortVersion(c.version)}`;
+
 // restingReason is the line of a cluster that is available and has nothing going on.
 function restingReason(c: Cluster): string {
   if (isTrue(c, addonChangesPendingCondition) && c.addonChanges !== undefined) {
     return `Add-ons update ${windowTime(c, c.addonChanges.opens)}`;
   }
-  const version = shortVersion(c.running ?? c.version);
+  const version = shownVersion(c);
   return c.talos ? `Talos ${c.talos.version}, Kubernetes ${version}` : `${distributionName(c.distribution)} ${version}`;
 }
 

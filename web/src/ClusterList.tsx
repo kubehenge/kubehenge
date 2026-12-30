@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 
-import { adminPath } from "./admin-views";
-import { backsUp, clusterActions, clusterPath, intentPath, type Intent } from "./cluster-paths";
+import { createNeeds, GateButton } from "./blocked";
+import { backsUp, clonePath, clusterActions, clusterPath, intentPath, type Intent } from "./cluster-paths";
 import { FirstCluster } from "./FirstCluster";
 import {
   PodsNote,
@@ -13,12 +13,13 @@ import {
   hasKeptPlan,
   healthReadAt,
   ranked,
+  shownVersion,
   useClusterLabel,
   useFleet,
   type Group,
   type Standing,
 } from "./fleet";
-import { FleetNotices } from "./ManagementHealth";
+import { FleetNotices, ManagementLink } from "./ManagementHealth";
 import { score } from "./Palette";
 import { Link } from "./router";
 import type { Cluster, FleetHealth, Usage } from "./types";
@@ -34,9 +35,6 @@ import {
   unknownCount,
   RowMenu,
 } from "./ui";
-
-// The privilege creating a cluster needs, as Proxmox VE names it.
-const createNeeds = "Creating clusters needs VM.Allocate on the workload pool.";
 
 export function ClusterList({
   canCreate,
@@ -79,7 +77,12 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
         {fleet !== null && (
           <ReadError read={fleet.healthRead} readAt={fleet.healthRead.stale ? healthReadAt(fleet.health) : undefined} />
         )}
-        <Clusters clusters={shown} found={fleet?.health} failed={fleet?.healthRead.error !== undefined} />
+        <Clusters
+          cloneable={!refused}
+          clusters={shown}
+          found={fleet?.health}
+          failed={fleet?.healthRead.error !== undefined}
+        />
       </>
     );
   // Without the clusters, administrators get the management cluster's page, which works without them.
@@ -90,7 +93,7 @@ function FleetList({ canCreate, canManage }: { canCreate: boolean | undefined; c
     if (error !== undefined) {
       return canManage ? (
         <div className="pad unread">
-          <Link to={adminPath("management")}>Management cluster</Link>
+          <ManagementLink />
         </div>
       ) : null;
     }
@@ -229,9 +232,9 @@ function Use({ usage: u }: { usage: Usage | undefined }): JSX.Element | string {
   );
 }
 
-function lastBackup(c: Cluster, h: FleetHealth | undefined): string {
+function lastBackup(c: Cluster, h: FleetHealth | undefined): JSX.Element | string {
   if (!c.deleting && !backsUp(c)) {
-    return "No backups";
+    return <Status state="warning" text="No backups" />;
   }
   if (h?.backups === undefined) {
     return unknownCount;
@@ -268,10 +271,12 @@ function SortHeader({
 }
 
 function Clusters({
+  cloneable,
   clusters,
   found,
   failed,
 }: {
+  cloneable: boolean;
   clusters: Cluster[];
   found: Map<string, FleetHealth> | undefined;
   failed: boolean;
@@ -351,7 +356,15 @@ function Clusters({
           </button>
         </div>
       ) : (
-        <ClusterTable found={found} rows={rows.shown} silenced={silenced} query={query} sort={sort} onSort={setSort} />
+        <ClusterTable
+          cloneable={cloneable}
+          found={found}
+          rows={rows.shown}
+          silenced={silenced}
+          query={query}
+          sort={sort}
+          onSort={setSort}
+        />
       )}
       {narrowed && rows.shown.length > 0 && (
         <p className="muted pad fleet-shown">
@@ -409,20 +422,37 @@ function useTablePages(total: number): {
 
 const rowIntents: ReadonlySet<Intent> = new Set(["scale", "pause", "resume", "backUp", "kubeconfig"]);
 
-function RowActions({ cluster: c, label }: { cluster: Cluster; label: string }): JSX.Element | null {
+function RowActions({
+  cluster: c,
+  label,
+  cloneable,
+}: {
+  cluster: Cluster;
+  label: string;
+  cloneable: boolean;
+}): JSX.Element | null {
   const actions = clusterActions(c).filter((a) => rowIntents.has(a.intent) && a.blocked === undefined);
-  return actions.length === 0 ? null : (
+  return actions.length === 0 && c.deleting ? null : (
     <RowMenu label={`Actions for ${label}`}>
       {actions.map((a) => (
         <Link key={a.intent} className="button" to={intentPath(c, a.intent)}>
           {a.label}
         </Link>
       ))}
+      {!c.deleting &&
+        (cloneable ? (
+          <Link className="button" to={clonePath(c)}>
+            Clone…
+          </Link>
+        ) : (
+          <GateButton reason={createNeeds}>Clone…</GateButton>
+        ))}
     </RowMenu>
   );
 }
 
 function ClusterTable({
+  cloneable,
   found,
   rows,
   silenced,
@@ -430,6 +460,7 @@ function ClusterTable({
   sort,
   onSort,
 }: {
+  cloneable: boolean;
   found: Map<string, FleetHealth> | undefined;
   rows: { cluster: Cluster; standing: Standing }[];
   silenced: ReadonlySet<string>;
@@ -498,7 +529,7 @@ function ClusterTable({
                   {c.talos && <div className="hint">Talos {c.talos.version}</div>}
                 </td>
                 <td className="nowrap fleet-version">
-                  <span className="id">{shortVersion(c.running ?? c.version)}</span>
+                  <span className="id">{shownVersion(c)}</span>
                   <div className="hint fleet-dist-fold">{distributionName(c.distribution)}</div>
                 </td>
                 <td className="number" data-label="Control plane">
@@ -524,7 +555,7 @@ function ClusterTable({
                   {age(c.created)}
                 </td>
                 <td className="fleet-menu">
-                  <RowActions cluster={c} label={shown} />
+                  <RowActions cluster={c} label={shown} cloneable={cloneable} />
                 </td>
               </tr>
             );

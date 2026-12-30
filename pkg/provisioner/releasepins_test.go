@@ -297,7 +297,7 @@ func TestTalosVersionsWithALeadingZeroAreNoRelease(t *testing.T) {
 	})
 }
 
-func TestChannelsOfferOnlyPinnedReleases(t *testing.T) {
+func TestChannelsOfferNewPatchesOfAPinnedMinor(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"stable","latest":"v1.36.6+rke2r1"},{"id":"v1.35","latest":"v1.35.9+rke2r1"},
@@ -305,18 +305,27 @@ func TestChannelsOfferOnlyPinnedReleases(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := &ChannelServer{HTTP: srv.Client(), URLs: map[string]string{"rke2": srv.URL}, Pins: ReleasePins{
-		"v1.36.5+rke2r1": {}, "v1.36.5+rke2r2": {}, "v1.37.1+rke2r1": {}, "v1.35.9+k3s1": {},
+		"v1.36.5+rke2r1": {}, "v1.37.3+rke2r1": {}, "v1.35.9+k3s1": {},
 	}}
 	ch, err := s.Channels(context.Background(), "rke2", templates.DefaultNodeOS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ch.StableMinor != 36 || len(ch.Latest) != 2 || ch.Latest[36].Raw != "v1.36.5+rke2r2" || ch.Latest[37].Raw != "v1.37.1+rke2r1" {
-		t.Errorf("channels %+v", ch)
+	if ch.StableMinor != 36 || len(ch.Latest) != 2 || ch.Latest[36].Raw != "v1.36.5+rke2r1" || ch.Latest[37].Raw != "v1.37.3+rke2r1" {
+		t.Errorf("channels without a readable release %+v", ch)
+	}
+	r, f := newReleaseChecksums(t)
+	s.Checksums = r
+	if ch, err = s.Channels(context.Background(), "rke2", templates.DefaultNodeOS); err != nil || ch.Latest[36].Raw != "v1.36.5+rke2r1" {
+		t.Errorf("channels with a release that has no files yet %+v, %v", ch, err)
+	}
+	maps.Copy(f.files, releaseFiles(rke2Release, "v1.36.6+rke2r1", rke2Listing))
+	if ch, err = s.Channels(context.Background(), "rke2", templates.DefaultNodeOS); err != nil || ch.Latest[36].Raw != "v1.36.6+rke2r1" || ch.Latest[37].Raw != "v1.37.3+rke2r1" {
+		t.Errorf("channels with a readable release %+v, %v", ch, err)
 	}
 }
 
-func TestClusterValidatorHoldsRKE2AndK3sToPinnedReleases(t *testing.T) {
+func TestClusterValidatorAdmitsReleasesWithChecksums(t *testing.T) {
 	t.Parallel()
 	h, _ := hooksFor(t)
 	r, _ := newReleaseChecksums(t)
@@ -327,8 +336,8 @@ func TestClusterValidatorHoldsRKE2AndK3sToPinnedReleases(t *testing.T) {
 	c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{{Class: "worker", Name: "md-0", Replicas: new(int32(1))}}
 	c.Spec.Topology.Version = "v1.37.2+rke2r1"
 	_, err := v.ValidateCreate(context.Background(), c)
-	if err == nil || !strings.Contains(err.Error(), "pins no rke2 release v1.37.2+rke2r1") || !strings.Contains(err.Error(), "v1.37.1+rke2r1, v1.36.5+rke2r1") {
-		t.Fatalf("an unpinned release: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "v1.37.2+rke2r1 has no usable checksum file") {
+		t.Fatalf("a release that does not exist: %v", err)
 	}
 	c.Spec.Topology.Version = "v1.37.1+rke2r1"
 	if _, err := v.ValidateCreate(context.Background(), c); err != nil {
@@ -344,7 +353,7 @@ func TestClusterValidatorHoldsRKE2AndK3sToPinnedReleases(t *testing.T) {
 	}
 	moves := old.DeepCopy()
 	moves.Spec.Topology.Version = "v1.36.6+rke2r1"
-	if _, err := v.ValidateUpdate(context.Background(), old, moves); err == nil || !strings.Contains(err.Error(), "pins no rke2 release") {
-		t.Errorf("an upgrade to an unpinned release: %v", err)
+	if _, err := v.ValidateUpdate(context.Background(), old, moves); err == nil || !strings.Contains(err.Error(), "v1.36.6+rke2r1 has no usable checksum file") {
+		t.Errorf("an upgrade to a release that does not exist: %v", err)
 	}
 }

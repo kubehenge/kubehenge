@@ -11,16 +11,9 @@ export interface FaultStep {
 export const fetchInstaller = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
 
 /** caFix is the cure for a token that cannot verify the Proxmox VE API's certificate, wherever the fault shows. */
-export const caFix = (node?: string): Pick<FaultStep, "remedy" | "command"> => ({
-  remedy:
-    node === undefined
-      ? "Copy /etc/pve/pve-root-ca.pem from a Proxmox VE node to where the appliance runs. Then run this beside it:"
-      : "Run this where the appliance runs:",
-  command: [
-    fetchInstaller,
-    ...(node === undefined ? [] : [`scp root@${node}:/etc/pve/pve-root-ca.pem .`]),
-    "sh install.sh --upgrade --proxmox-ca pve-root-ca.pem",
-  ].join("\n"),
+export const caFix = (): Pick<FaultStep, "remedy" | "command"> => ({
+  remedy: "If Proxmox VE's own CA is not trusted, run as root on the appliance's node:",
+  command: [fetchInstaller, "sh install.sh --upgrade --proxmox-ca /etc/pve/pve-root-ca.pem"].join("\n"),
 });
 
 type PlacedNode = Pick<HealthNode, "name" | "role" | "machine"> & { vm?: { id: number; node: string } | undefined };
@@ -43,11 +36,13 @@ export const withoutInstall = (text: string): string => text.replace(/ On the Pr
 
 /** withoutGrant drops the server's own sentence on granting a privilege, which the fix says once. */
 export const withoutGrant = (text: string): string =>
-  text.replace(/ Grant (?:it|them) to the token's user under Datacenter, Permissions\.$/u, "");
+  text
+    .replace(/ Grant (?:it|them) to the token's user under Datacenter, Permissions\.$/u, "")
+    .replace(/ Or apply the management cluster again\.$/u, "");
 
 const logReasons = new Set(["CrashLoopBackOff", "Error"]);
-const clockOfNode = /^Proxmox VE node (?<node>\S+) clock is off/u;
-const notAnsweringNode = /^(?<node>\S+) not answering$/u;
+const clockOfNode = /^(?<node>\S+) clock off$/u;
+const notAnsweringNode = /^(?<node>\S+) (?:not answering|certificate not trusted)$/u;
 
 // podStep is the command to find out why a pod does not run: its last log for one that exits, else what the cluster says of it.
 function podStep(pod: UnwellPod): FaultStep {
@@ -90,8 +85,8 @@ export function faultStep(
             link: { label: "Open machines", to: clusterPath(c.namespace, c.name, "machines") },
           };
     }
-    case "Proxmox VE access refused": {
-      return a.message?.includes("certificate") === true ? caFix(c.online) : undefined;
+    case "Proxmox VE certificate not trusted": {
+      return caFix();
     }
     case "etcd disk slow": {
       return {

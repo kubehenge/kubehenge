@@ -262,6 +262,7 @@ func TestAnEndedContextDoesNotMoveOn(t *testing.T) {
 	primary := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(started)
 		<-r.Context().Done()
+		panic(http.ErrAbortHandler)
 	}))
 	t.Cleanup(primary.Close)
 	fallback := newAnswerer(t, "fallback", http.StatusOK)

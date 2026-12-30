@@ -22,7 +22,7 @@ describe("a fault's step", () => {
   });
 
   it("gives a clock fault its command for the node it names", () => {
-    const step = faultStep(c, fault("Proxmox VE node pve2 clock is off by 1m"), undefined);
+    const step = faultStep(c, fault("pve2 clock off"), undefined);
     expect(step?.remedy).toBe("Run this on pve2:");
     expect(step?.command).toBe("timedatectl set-ntp true && chronyc makestep");
   });
@@ -32,7 +32,6 @@ describe("a fault's step", () => {
     expect(faultStep(c, fault("pve3 not answering"), undefined)?.remedy).toBe(
       "Check that pve3 answers the other nodes.",
     );
-    expect(caFix("pve1").command).toContain("scp root@pve1:/etc/pve/pve-root-ca.pem");
     expect(faultStep({ ...c, nodes }, fault("etcd disk slow"), undefined)?.remedy).toBe(
       "Move the disks of web-cp-a (VM 101 on pve1) to a local SSD in Proxmox VE.",
     );
@@ -44,18 +43,17 @@ describe("a fault's step", () => {
   });
 
   it("gives a refused token the CA fix only when the certificate is the cause", () => {
-    expect(faultStep(c, fault("Proxmox VE access refused", "cannot verify the certificate"), undefined)).toStrictEqual(
-      caFix(),
-    );
-    expect(faultStep(c, fault("Proxmox VE access refused", "bad secret"), undefined)).toBeUndefined();
+    expect(
+      faultStep(c, fault("Proxmox VE certificate not trusted", "cannot verify the certificate"), undefined),
+    ).toStrictEqual(caFix());
+    expect(faultStep(c, fault("Proxmox VE token refused", "bad secret"), undefined)).toBeUndefined();
   });
 
-  it("gives the CA fix one command to a line, and words for the copy when no node is known", () => {
+  it("gives the CA fix one command to a line, on the appliance's node", () => {
     const fetched = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
-    const install = "sh install.sh --upgrade --proxmox-ca pve-root-ca.pem";
-    expect(caFix("pve1").command).toBe([fetched, "scp root@pve1:/etc/pve/pve-root-ca.pem .", install].join("\n"));
+    const install = "sh install.sh --upgrade --proxmox-ca /etc/pve/pve-root-ca.pem";
     expect(caFix().command).toBe([fetched, install].join("\n"));
-    expect(caFix().remedy).toContain("Copy /etc/pve/pve-root-ca.pem from a Proxmox VE node");
+    expect(caFix().remedy).toBe("If Proxmox VE's own CA is not trusted, run as root on the appliance's node:");
   });
 
   it("gives nothing for a fault Kubehenge has no fix for", () => {

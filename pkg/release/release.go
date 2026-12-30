@@ -39,14 +39,13 @@ func parseKeys(list string) []ed25519.PublicKey {
 	return keys
 }
 
-// Validity is how long a signed index is good for. It is signed again every week, and with every
-// release, so that an index held back from an appliance stops being taken within it: whoever
-// serves the appliance an old index can hide newer releases from it for that long at most.
+// Validity is how long a signed index counts as current. It is signed again every week, and with
+// every release, so an appliance served an old index warns after this long.
 const Validity = 14 * 24 * time.Hour
 
 // Index lists the published releases.
 type Index struct {
-	// Expires is when the index stops being taken.
+	// Expires is when the index starts being warned about.
 	Expires  time.Time `json:"expires"`
 	Releases []Release `json:"releases"`
 }
@@ -71,8 +70,8 @@ type Artefact struct {
 var (
 	// ErrSignature is an index whose signature does not verify.
 	ErrSignature = errors.New("the release index is not signed by Kubehenge's release key")
-	// ErrExpired is an index past its expiry.
-	ErrExpired = errors.New("the release index has expired")
+	// ErrUndated is an index with no expiry, whose age cannot be told.
+	ErrUndated = errors.New("the release index carries no expiry")
 )
 
 // Sign signs an index's bytes. The signatures travel beside it, base64, one line for each key that
@@ -82,22 +81,25 @@ func Sign(index []byte, key ed25519.PrivateKey) string {
 }
 
 // Parse verifies an index against keys and decodes it, as an appliance takes it: signed by one of
-// them, and not yet expired at now. Nothing in it is trusted before the signature is checked.
-func Parse(index []byte, signatures string, keys []ed25519.PublicKey, now time.Time) (*Index, error) {
+// them and dated. Nothing in it is trusted before the signature is checked.
+func Parse(index []byte, signatures string, keys []ed25519.PublicKey) (*Index, error) {
 	ix, err := Verify(index, signatures, keys)
 	if err != nil {
 		return nil, err
 	}
 	if ix.Expires.IsZero() {
-		return nil, fmt.Errorf("%w: it carries no expiry", ErrExpired)
-	}
-	if !now.Before(ix.Expires) {
-		// The container has no clock of its own, so a node whose clock runs ahead reads as publishers
-		// who stopped signing.
-		return nil, fmt.Errorf("%w on %s. The publishers sign it again every week, and this machine's clock reads %s. Check that clock if it is wrong",
-			ErrExpired, ix.Expires.UTC().Format(time.DateOnly), now.UTC().Format("2006-01-02 15:04 UTC"))
+		return nil, ErrUndated
 	}
 	return ix, nil
+}
+
+// Warning is what to tell someone who is shown or upgrades from an index past its expiry at now,
+// empty for a current one.
+func (ix *Index) Warning(now time.Time) string {
+	if now.Before(ix.Expires) {
+		return ""
+	}
+	return fmt.Sprintf("The release list is from %s, over 14 days old. Newer releases may be out.", ix.Expires.Add(-Validity).UTC().Format(time.DateOnly))
 }
 
 // Verify verifies an index against keys and decodes it whatever its expiry, for signing it again:

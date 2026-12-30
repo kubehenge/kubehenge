@@ -55,6 +55,25 @@ const replaceKey = async (unreadableSpecs: string[]): Promise<void> => {
 };
 
 describe("management cluster backups", () => {
+  it("says which specs are not in the target", async () => {
+    fakeServer({
+      "GET /api/appliance/etcd-backups": {
+        body: {
+          ...on,
+          specsUnstored: {
+            clusters: ["default/db", "default/web"],
+            reason: "Access Denied.",
+            since: "2027-03-01T12:00:00Z",
+          },
+        },
+      },
+      "GET /api/appliance/etcd-backups/snapshots": { body: snapshots },
+    });
+    render(<ManagementBackups />);
+    const line = await screen.findByText("The specs of 2 clusters are not in the backup target: Access Denied.");
+    expect(line).toHaveAttribute("role", "alert");
+  });
+
   it("asks to confirm a restore while clusters are busy", async () => {
     const calls = fakeServer({
       "GET /api/appliance/etcd-backups": { body: on },

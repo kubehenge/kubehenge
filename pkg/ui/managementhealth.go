@@ -42,6 +42,8 @@ type managementHealthView struct {
 	BackupWarning *appliance.EtcdBackupWarning `json:"backupWarning,omitempty"`
 	// Backups is where the management backups are, when the last ran, and why one failed.
 	Backups *appliance.BackupSummary `json:"backups,omitempty"`
+	// SpecsUnstored are the clusters whose specs could not be stored in the backup target.
+	SpecsUnstored *unstoredSpecs `json:"specsUnstored,omitempty"`
 	// SlowStorage stands while etcd's requests on the management cluster are often slower than a second.
 	SlowStorage *slowStorageView `json:"slowStorage,omitempty"`
 	// ProxmoxNote is information, never a fault: the saved Proxmox VE CA is the API's own certificate, so
@@ -76,6 +78,7 @@ func (v *managementHealthView) verdictOf() string {
 		v.Proxmox.short() ||
 		(v.Etcd != nil && v.Etcd.Healthy < v.Etcd.Members) ||
 		(v.Backups != nil && v.Backups.Error != "") ||
+		v.SpecsUnstored != nil ||
 		v.SlowStorage != nil
 	if short {
 		return managementDegraded
@@ -142,6 +145,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 		v.ProxmoxNote = pinnedLeafNote(s.Appliance.ProxmoxCA)
 		st := s.Appliance.EtcdBackups()
 		v.BackupWarning = st.Warning
+		v.SpecsUnstored = s.specFailures.shown()
 		if sum := st.Summary(); len(sum.Where) > 0 {
 			v.Backups = sum
 		}
@@ -205,8 +209,23 @@ type tokenProblemView struct {
 	Name string `json:"name"`
 	// Problem is Refused, Certificate, Unreachable or Privileges.
 	Problem string `json:"problem"`
+	Title   string `json:"title"`
 	// Message says what is wrong. Each missing privilege is named with its path.
 	Message string `json:"message"`
+}
+
+// tokenTitle names a failing token's cause, the same on a cluster's health and the management cluster's.
+func tokenTitle(problem string) string {
+	switch problem {
+	case provisioner.TokenCertificate:
+		return "Proxmox VE certificate not trusted"
+	case provisioner.TokenPrivileges:
+		return "Proxmox VE privileges missing"
+	case provisioner.TokenUnreachable:
+		return "Proxmox VE not answering"
+	default:
+		return "Proxmox VE token refused"
+	}
 }
 
 // tokenProblems lists the tokens that failed their last test.
@@ -214,7 +233,7 @@ func tokenProblems(states []provisioner.TokenState) []tokenProblemView {
 	var out []tokenProblemView
 	for i := range states {
 		if s := &states[i]; !s.OK {
-			out = append(out, tokenProblemView{Name: s.Name, Problem: s.Problem, Message: s.Message()})
+			out = append(out, tokenProblemView{Name: s.Name, Problem: s.Problem, Title: tokenTitle(s.Problem), Message: s.Message()})
 		}
 	}
 	return out

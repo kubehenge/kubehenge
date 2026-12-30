@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -35,21 +36,31 @@ func demoHealthOf(t *testing.T, b *demoBrowser, cluster string) demoHealth {
 	return h
 }
 
-// The warnings of the demo name machines the Machines tab lists, and a date still to come.
+// The warnings of the demo agree with the machines the Machines tab lists, and give a date still to come.
 func TestDemoWarningsNameListedMachinesAndFutureDates(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)
 	b.signIn()
-	for cluster, what := range map[string]string{"legacy": "Certificates expire", "payments": "etcd disk slow"} {
-		names := machineNames(t, b, cluster)
-		i := slices.IndexFunc(demoHealthOf(t, b, cluster).Attention, func(a attentionView) bool { return a.What == what })
+	message := func(cluster, what string) string {
+		rows := demoHealthOf(t, b, cluster).Attention
+		i := slices.IndexFunc(rows, func(a attentionView) bool { return a.What == what })
 		if i < 0 {
 			t.Fatalf("%s shows no %q", cluster, what)
 		}
-		message := demoHealthOf(t, b, cluster).Attention[i].Message
-		if !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(message, n) }) {
-			t.Errorf("%s: %q names none of the machines %v", cluster, message, names)
+		return rows[i].Message
+	}
+	names := machineNames(t, b, "legacy")
+	if got := message("legacy", "Certificates expire"); !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(got, n) }) {
+		t.Errorf("legacy: %q names none of the machines %v", got, names)
+	}
+	planes := 0
+	for _, n := range machineNames(t, b, "payments") {
+		if strings.Contains(n, "-"+controlPlaneRole+"-") {
+			planes++
 		}
+	}
+	if got, want := message("payments", "etcd disk slow"), fmt.Sprintf(" on %d of %d nodes.", planes, planes); !strings.Contains(got, want) {
+		t.Errorf("payments: %q, want%s", got, want)
 	}
 	legacy := demoHealthOf(t, b, "legacy").Attention
 	i := slices.IndexFunc(legacy, func(a attentionView) bool { return a.What == "Certificates expire" })
@@ -65,7 +76,7 @@ func TestDemoHealthShowsARefusedToken(t *testing.T) {
 	b.signIn()
 	rows := demoHealthOf(t, b, "legacy").Attention
 	if !slices.ContainsFunc(rows, func(a attentionView) bool {
-		return a.What == "Proxmox VE access refused" && strings.Contains(a.Message, "--proxmox-ca")
+		return a.What == "Proxmox VE certificate not trusted" && a.Severity == severityError && strings.Contains(a.Message, "--proxmox-ca")
 	}) {
 		t.Errorf("legacy's health: %+v", rows)
 	}

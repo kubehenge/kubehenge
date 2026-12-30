@@ -29,7 +29,11 @@ describe("api tokens", () => {
 
     await user.click(screen.getByRole("button", { name: "Create token…" }));
     const create = screen.getByRole("dialog");
-    expect(within(create).getByText("Starts with no rights. Grant them in Proxmox VE.")).toBeInTheDocument();
+    expect(within(create).getByText(/^Starts with no rights/u)).toHaveTextContent("Datacenter, Permissions");
+    expect(within(create).getByRole("link", { name: "the privileges needed" })).toHaveAttribute(
+      "href",
+      "https://kubehenge.dev/docs/clusters#who-may-do-what",
+    );
     await user.type(within(create).getByLabelText("Name"), "new");
     await user.click(within(create).getByRole("button", { name: "Create" }));
     const secret = await screen.findByRole("dialog", { name: "Token dev@pve!new" });

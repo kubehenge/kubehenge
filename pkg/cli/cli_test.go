@@ -99,7 +99,7 @@ func TestReleaseKeySignsAnIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ix, err := release.Parse([]byte(index), string(sig), []ed25519.PublicKey{pub}, time.Now())
+	ix, err := release.Parse([]byte(index), string(sig), []ed25519.PublicKey{pub})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestReleaseKeysRotate(t *testing.T) {
 		t.Fatalf("%d signature lines", lines)
 	}
 	for _, trusted := range [][]ed25519.PublicKey{{oldPub}, {nextPub}} {
-		ix, err := release.Parse([]byte(renewed), string(sigs), trusted, time.Now())
+		ix, err := release.Parse([]byte(renewed), string(sigs), trusted)
 		if err != nil || len(ix.Releases) != 1 {
 			t.Fatalf("a build trusting one key: %+v, %v", ix, err)
 		}

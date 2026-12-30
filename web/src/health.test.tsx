@@ -287,6 +287,10 @@ describe("health page", () => {
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
+    expect(screen.getByRole("heading", { name: "Workloads 1" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Needs attention" })).queryByText(/api-7d9f/u),
+    ).not.toBeInTheDocument();
     const pod = await fault(user, "Pod shop/api-7d9f: CrashLoopBackOff");
     expect(pod.getByText("Read its log for why it keeps exiting.")).toBeInTheDocument();
     expect(screen.getByText("Memory pressure")).toBeInTheDocument();
@@ -422,7 +426,7 @@ describe("health page", () => {
             {
               severity: "warning",
               section: "nodes",
-              what: "Proxmox VE node pve2 clock is off by 1m35s",
+              what: "pve2 clock off",
               message: "The node's clock is ahead of this machine's.",
             },
           ],
@@ -436,7 +440,7 @@ describe("health page", () => {
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
     );
-    expect(screen.getByText("Proxmox VE node pve2 clock is off by 1m35s")).toBeInTheDocument();
+    expect(screen.getByText("pve2 clock off")).toBeInTheDocument();
     expect(screen.getByText("The node's clock is ahead of this machine's.")).toBeInTheDocument();
   });
 
