@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -318,12 +321,51 @@ type foundNodes struct {
 	vms             []pve.Member
 }
 
+// The backup volume's store lets go of its disk within this: a look at the snapshots holds it for
+// backupstore.LookLife, then come the sleeper's next turn and the detach.
+var (
+	moveDiskPoll = 10 * time.Second
+	moveDiskWait = 5 * time.Minute
+)
+
+// diskHeldError is a member that cannot move while a volume's disk is attached to it.
+type diskHeldError struct{ member string }
+
+func (e *diskHeldError) Error() string {
+	return e.member + " holds a volume's disk. Try again when the backup is done"
+}
+
 // checkNodes refuses a change of nodes before the settings are saved, since the next run would skip
-// these checks. Recreation and recovery pass no was: they need no quorum.
+// these checks. Recreation and recovery pass no was: they need no quorum. While a member to move
+// holds a volume's disk, it waits and then checks everything again.
 func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, was *Settings) (*foundNodes, error) {
 	if a.Reads == nil {
 		return &foundNodes{}, nil
 	}
+	var (
+		found   *foundNodes
+		held    *diskHeldError
+		err     error
+		waiting bool
+	)
+	waitErr := wait.PollUntilContextTimeout(ctx, moveDiskPoll, moveDiskWait, true, func(context.Context) (bool, error) {
+		found, err = a.readNodes(ctx, j, t, s, was)
+		if !errors.As(err, &held) {
+			return true, nil
+		}
+		if !waiting {
+			waiting = true
+			j.Add(fmt.Sprintf("Waiting for the backup to be done: %s holds a volume's disk, and moves once it is detached", held.member))
+		}
+		return false, nil
+	})
+	if waitErr != nil && ctx.Err() != nil {
+		return nil, fmt.Errorf("checking the management nodes: %w", ctx.Err())
+	}
+	return found, err
+}
+
+func (a *Appliance) readNodes(ctx context.Context, j *Job, t *pve.Ticket, s, was *Settings) (*foundNodes, error) {
 	members, err := a.Reads.ClusterMembers(ctx, t)
 	unreadable := errors.Is(err, pve.ErrForbidden)
 	if err != nil && !unreadable {
@@ -531,7 +573,7 @@ func (a *Appliance) checkMover(ctx context.Context, j *Job, t *pve.Ticket, s *Se
 		storage, volume, _ := strings.Cut(d, ":")
 		local := slices.ContainsFunc(storages, func(x pve.Storage) bool { return x.Storage == storage && x.Node == vms[i].Node && !x.Shared })
 		if local && foreignDisk(volume, vms[i].VMID) {
-			return fmt.Errorf("%s holds a volume's disk. Try again when the backup is done", MemberName(m.member))
+			return &diskHeldError{MemberName(m.member)}
 		}
 	}
 	j.Add(fmt.Sprintf("Moving %s to %s while it runs", MemberName(m.member), m.to))
