@@ -1,8 +1,9 @@
 #!/bin/sh
 # Unit test of the download of an RKE2 or k3s release on a node (pkg/provisioner/release.sh): a
 # stand-in curl serves files from a directory by their address, and stand-ins for install, mv,
-# mkdir and mktemp record what the script would install. It covers GitHub, a release mirror, a
-# mirror with its own authority, a mirror missing a file and one serving a file that is not pinned.
+# mkdir, touch and mktemp record what the script would install. It covers GitHub, a release mirror, a
+# mirror with its own authority, a mirror missing a file, one serving a file that is not pinned and
+# the releases whose restarts import no archive again.
 #
 #   test/unit/release.sh
 set -eu
@@ -81,10 +82,12 @@ done
 printf '#!/bin/sh\nd=${ROOT}/work.$$\n"%s" "${d}"\necho "${d}"\n' "${real_mkdir}" > "${bin}/mktemp"
 chmod +x "${bin}"/*
 
+distribution=k3s
+repository=k3s-io/k3s
 version=v1.37.1+k3s1
 # publish <host and path beneath which GitHub's paths start> <raw host>: the release's files there.
 publish() {
-    assets=${served}/$1/k3s-io/k3s/releases/download/${version}
+    assets=${served}/$1/${repository}/releases/download/${version}
     "${real_mkdir}" -p "${assets}" "${served}/$2"
     echo "k3s binary" > "${assets}/k3s"
     echo "k3s images" > "${assets}/k3s-airgap-images-amd64.tar.zst"
@@ -108,7 +111,7 @@ run() {
     : > "${root}/${name}.installs"
     status=0
     PATH="${bin}:${PATH}" CALLS="${root}/${name}.calls" INSTALLS="${root}/${name}.installs" SERVED="${served}" ROOT="${root}" \
-        sh "${script}" "$@" k3s "${version}" "${sums}" "${script_sum}" k3s k3s-airgap-images-amd64.tar.zst \
+        sh "${script}" "$@" "${distribution}" "${version}" "${sums}" "${script_sum}" k3s k3s-airgap-images-amd64.tar.zst \
         > "${root}/${name}.out" 2> "${root}/${name}.err" || status=$?
 }
 
@@ -117,7 +120,6 @@ truth "without a mirror the release installs" [ "${status}" = 0 ]
 has "its files come from GitHub's release address" "${root}/github.calls" "https://github.com/k3s-io/k3s/releases/download/${version}/k3s ca="
 has "its install script from GitHub's raw files" "${root}/github.calls" "https://raw.githubusercontent.com/k3s-io/k3s/${version}/install.sh"
 has "k3s is installed" "${root}/github.installs" "/usr/local/bin/k3s"
-has "a restart imports no archive again" "${root}/github.installs" "touch /var/lib/rancher/k3s/agent/images/.cache.json"
 
 run mirror --mirror https://mirror.example.org/github
 truth "with a mirror the release installs" [ "${status}" = 0 ]
@@ -147,6 +149,30 @@ echo "other listing" > "${served}/mirror.example.org/github/k3s-io/k3s/releases/
 run listing --mirror https://mirror.example.org/github
 truth "a checksum file other than the pinned one is refused" [ "${status}" != 0 ]
 lacks "and installs nothing" "${root}/listing.installs" "install"
+
+# installed <name>: what a run installed, apart from the file that stops the next import.
+installed() { sed '/\.cache\.json$/d; s/work\.[0-9]*/work/g' "${root}/$1.installs"; }
+# restart <has|lacks> <version>: whether the release's install leaves that file.
+restart() {
+    version=$2
+    raw=raw.githubusercontent.com/${repository}/${version}
+    publish github.com "${raw}"
+    run restart
+    truth "${version} installs" [ "${status}" = 0 ]
+    "$1" "${version} and the file that stops the next import" "${root}/restart.installs" \
+        "touch /var/lib/rancher/${distribution}/agent/images/.cache.json"
+}
+for old in v1.32.5 v1.34.13 v1.35.0 v1.35.10 v1.36.6 v1.37.1 v1.37.2; do
+    restart lacks "${old}+k3s1"
+    truth "${old} installs everything else as any release does" [ "$(installed restart)" = "$(installed github)" ]
+done
+for new in v1.35.11 v1.36.7 v1.36.10 v1.37.3 v1.38.0; do
+    restart has "${new}+k3s1"
+    truth "${new} installs everything else as any release does" [ "$(installed restart)" = "$(installed github)" ]
+done
+distribution=rke2 repository=rancher/rke2
+restart lacks v1.36.6+rke2r2
+restart has v1.36.8+rke2r1
 
 echo "release: ${passes} passed, ${failures} failed"
 [ "${failures}" -eq 0 ]

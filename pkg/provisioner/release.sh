@@ -138,8 +138,12 @@ fi
 
 install -D -m 0755 "${work}/install.sh" /opt/install.sh
 mkdir -p "${images}"
-# Without this file every start imports all archives again, holding the kubelet back for minutes.
-touch "${images}/.cache.json"
+# This file stops a restart importing every archive again. k3s before 1.35.11, 1.36.7 and 1.37.3 either
+# ignores it or then unpins the images for good, and image clean-up may delete them.
+case "${version}" in
+    v1.[0-2][0-9].* | v1.3[0-4].* | v1.35.[0-9]+* | v1.35.10+* | v1.36.[0-6]+* | v1.37.[0-2]+*) ;;
+    *) touch "${images}/.cache.json" ;;
+esac
 for file in "$@"; do
     case "${file}" in
         *images*) mv "${work}/${file}" "${images}/" ;;
