@@ -197,6 +197,11 @@ a.button[aria-disabled="true"] {
   box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 
+body:has(:is(button, a.button)[data-reason]:not([data-reason-closed]):hover)
+  :is(button, a.button)[data-reason]:focus-visible:not(:hover)::after {
+  display: none;
+}
+
 input,
 select,
 textarea {
