@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -24,13 +25,18 @@ type Upgrades struct {
 	Current      string
 	Keys         []ed25519.PublicKey
 
-	mu      sync.Mutex
-	cached  *release.Index
-	fetched time.Time
-	lastErr string
-	checked time.Time
-	lastRun time.Time
-	changed chan struct{}
+	SiteZone func() string
+
+	mu        sync.Mutex
+	cached    *release.Index
+	fetched   time.Time
+	failed    time.Time
+	lastErr   string
+	fetching  chan struct{}
+	shownWait time.Duration
+	checked   time.Time
+	lastRun   time.Time
+	changed   chan struct{}
 
 	lastManagement time.Time
 
@@ -47,6 +53,8 @@ type UpgradeSettings struct {
 const (
 	defaultUpgradeHour = 3
 	shownIndexAge      = time.Minute
+	failedIndexAge     = 5 * time.Second
+	shownIndexWait     = 3 * time.Second
 	oncePerDay         = 20 * time.Hour
 	askedFor           = 2 * time.Minute
 	stateIdle          = "idle"
@@ -54,6 +62,9 @@ const (
 
 func (u *Upgrades) settings() (UpgradeSettings, error) {
 	s := defaultUpgradeSettings()
+	if u.SiteZone != nil {
+		s.TimeZone = u.SiteZone()
+	}
 	raw, err := os.ReadFile(u.SettingsPath)
 	if err != nil {
 		return s, nil //nolint:nilerr // no file is a policy nobody has set
@@ -81,19 +92,55 @@ func (s UpgradeSettings) location() *time.Location {
 }
 
 func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.Index, string) {
+	ctx = context.WithoutCancel(ctx)
+	if maxAge == 0 {
+		u.fetch(ctx)
+	} else if done := u.refresh(ctx, maxAge); done != nil {
+		select {
+		case <-done:
+		case <-time.After(cmp.Or(u.shownWait, shownIndexWait)):
+		}
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.cached != nil && u.Now().Sub(u.fetched) < maxAge {
-		return u.cached, ""
+	if u.cached == nil && u.lastErr == "" {
+		return nil, "the release index has not answered yet"
 	}
+	return u.cached, u.lastErr
+}
+
+func (u *Upgrades) refresh(ctx context.Context, maxAge time.Duration) <-chan struct{} {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	now := u.Now()
+	if u.lastErr == "" && u.cached != nil && now.Sub(u.fetched) < maxAge ||
+		u.lastErr != "" && now.Sub(u.failed) < failedIndexAge {
+		return nil
+	}
+	if u.fetching == nil {
+		done := make(chan struct{})
+		u.fetching = done
+		go func() {
+			u.fetch(ctx)
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			u.fetching = nil
+			close(done)
+		}()
+	}
+	return u.fetching
+}
+
+func (u *Upgrades) fetch(ctx context.Context) {
 	ix, err := appliance.FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	u.checked = u.Now()
 	if err != nil {
-		u.lastErr = err.Error()
-		return u.cached, u.lastErr
+		u.failed, u.lastErr = u.checked, err.Error()
+		return
 	}
-	u.cached, u.fetched, u.lastErr = ix, u.Now(), ""
-	return ix, ""
+	u.cached, u.fetched, u.lastErr = ix, u.checked, ""
 }
 
 func (u *Upgrades) held(ix *release.Index, st UpgradeSettings) string {
@@ -447,7 +494,7 @@ func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint
 			_ = u.lastRun.UnmarshalText(raw)
 		}
 	}
-	if st.Policy == release.PolicyOff || applying || now.Hour() != st.Hour || now.Sub(u.lastRun) < oncePerDay {
+	if st.Policy == release.PolicyOff || applying || now.Hour() != st.Hour || ranToday(now, u.lastRun) {
 		return appliance.UpdateRequest{}, false
 	}
 	u.lastRun = now
@@ -469,7 +516,12 @@ func (u *Upgrades) managementDue(applying bool) bool {
 			_ = u.lastManagement.UnmarshalText(raw)
 		}
 	}
-	return !applying && now.Hour() == st.Hour && now.Sub(u.lastManagement) >= oncePerDay
+	return !applying && now.Hour() == st.Hour && !ranToday(now, u.lastManagement)
+}
+
+func ranToday(now, last time.Time) bool {
+	since := now.Sub(last)
+	return since >= 0 && since < oncePerDay
 }
 
 func (u *Upgrades) managementStarted() {

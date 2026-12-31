@@ -290,6 +290,9 @@ func TestAFailedRunIsToldOnceAndOnlyIfItFailedAfterTheFirstLook(t *testing.T) {
 	if len(st.Runs) != 0 {
 		t.Errorf("kept %v past %v", st.Runs, notifyRunsKept)
 	}
+	if got := st.step(start.Add(notifyRunsKept+3*time.Hour), found); len(got) != 0 {
+		t.Errorf("told %v again", titles(got))
+	}
 }
 
 func TestManyNoticesGoAsOneWithTheWorstFirst(t *testing.T) {

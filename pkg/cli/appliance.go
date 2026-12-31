@@ -268,7 +268,7 @@ signs everyone out ends a password login, so only one made with an API token see
 				if err := say(cmd, "Upgrading to "+args[0]); err != nil || noWait {
 					return err
 				}
-				return s.untilUpgraded(ctx, cmd.ErrOrStderr(), before.Status, timeout)
+				return s.untilUpgraded(ctx, cmd.ErrOrStderr(), before.Status, args[0], timeout)
 			})
 		},
 	}
@@ -276,7 +276,7 @@ signs everyone out ends a password login, so only one made with an API token see
 	return cmd
 }
 
-func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, timeout time.Duration) error {
+func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, version string, timeout time.Duration) error {
 	var step string
 	say := func(now string) {
 		if now != "" && now != step {
@@ -304,7 +304,7 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 			return false, nil
 		}
 		st := v.Status
-		if st == nil || (before != nil && !st.Time.After(before.Time)) {
+		if st == nil || (before != nil && !st.Time.After(before.Time)) || endOfAnother(st, version) {
 			return false, nil
 		}
 		say(st.Step)
@@ -316,6 +316,10 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 		}
 		return true, upgradeFailure(st)
 	})
+}
+
+func endOfAnother(st *appliance.UpdateStatus, version string) bool {
+	return st.State != appliance.StateUpdating && st.To != "" && st.To != strings.TrimPrefix(version, "v")
 }
 
 func upgradeFailure(st *appliance.UpdateStatus) error {

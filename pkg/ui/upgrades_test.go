@@ -729,6 +729,76 @@ func TestAutomaticUpgradeIsDueOnceADayAtItsHour(t *testing.T) {
 	}
 }
 
+func TestAnIndexThatHangsHoldsNobodyUp(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	good := up.Index
+	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-answer
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	up.Index, up.shownWait = srv.URL+"/index.json", time.Millisecond
+	a := h.browser()
+	a.signIn("admin@pve")
+	for range 2 {
+		if ix, problem := up.index(context.Background(), shownIndexAge); ix != nil || problem != "the release index has not answered yet" {
+			t.Fatalf("while the first fetch is under way: %v, %q", ix, problem)
+		}
+	}
+	if st := up.state(); st.State != stateIdle {
+		t.Errorf("state = %+v", st)
+	}
+	expect(t, a.do("GET", "/api/appliance/upgrades", ""), http.StatusOK)
+	close(answer)
+	up.shownWait = time.Minute
+	_, failure := up.index(context.Background(), shownIndexAge)
+	if _, problem := up.index(context.Background(), shownIndexAge); !strings.Contains(problem, "404") || problem != failure || len(asked) != 1 {
+		t.Errorf("after the failure: %q then %q, fetched %d times", failure, problem, len(asked))
+	}
+	up.Index, h.clock = good, h.clock.Add(10*time.Second)
+	if rec := a.do("GET", "/api/appliance/upgrades", ""); !strings.Contains(rec.Body.String(), `"0.3.0"`) || strings.Contains(rec.Body.String(), `"error"`) {
+		t.Errorf("once the index is back: %s", rec.Body)
+	}
+}
+
+func TestUpgradeHourStartsInTheSiteTimeZone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	up.SiteZone = func() string { return "Asia/Tokyo" }
+	h.clock = time.Date(2026, 10, 14, 18, 10, 0, 0, time.UTC)
+	a := h.browser()
+	a.signIn("admin@pve")
+	if rec := a.do("GET", "/api/appliance/upgrades", ""); !strings.Contains(rec.Body.String(), `"timeZone":"Asia/Tokyo"`) {
+		t.Fatalf("upgrades = %s", rec.Body)
+	}
+	if _, ok := up.due(false); !ok {
+		t.Fatal("not due at 03:10 in Tokyo")
+	}
+}
+
+func TestALastRunAheadOfTheClockDoesNotCount(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	h.clock = time.Date(2027, 10, 14, 3, 0, 0, 0, time.UTC)
+	if _, ok := up.due(false); !ok {
+		t.Fatal("not due at its hour")
+	}
+	up.managementStarted()
+	h.clock = time.Date(2026, 10, 14, 3, 0, 0, 0, time.UTC)
+	if _, ok := up.due(false); !ok {
+		t.Error("the appliance's upgrade waits for the clock to catch up")
+	}
+	if !up.managementDue(false) {
+		t.Error("the management cluster's upgrade waits for the clock to catch up")
+	}
+}
+
 func TestAutomaticUpgradeSleepsUntilItsHour(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

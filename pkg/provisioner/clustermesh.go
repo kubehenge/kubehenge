@@ -444,7 +444,12 @@ func (r *Reconciler) storeMeshCA(ctx context.Context, namespace string) (*corev1
 		Type: corev1.SecretTypeTLS,
 		Data: map[string][]byte{corev1.TLSCertKey: certPEM, corev1.TLSPrivateKeyKey: keyPEM},
 	}
-	if err := r.Client.Create(ctx, s); err != nil {
+	err = r.Client.Create(ctx, s)
+	if apierrors.IsAlreadyExists(err) {
+		s = &corev1.Secret{}
+		err = liveOr(r.Reader, r.Client).Get(ctx, client.ObjectKey{Namespace: namespace, Name: meshCASecret}, s)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("storing the Cluster Mesh CA of namespace %s: %w", namespace, err)
 	}
 	return s, nil

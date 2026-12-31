@@ -465,6 +465,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 	pveConfig := *conn
 	setUpTemplates(s, a, pveConfig)
 	s.Upgrades = &ui.Upgrades{
+		SiteZone:     s.SiteZone,
 		Spool:        appliance.Spool(o.updateSpool),
 		Index:        o.releaseIndex,
 		HTTP:         savedProxyClient(a.Dir, pveConfig.URL, time.Minute),
