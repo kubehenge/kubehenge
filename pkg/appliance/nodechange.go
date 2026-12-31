@@ -355,7 +355,7 @@ func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, wa
 		}
 		if !waiting {
 			waiting = true
-			j.Add(fmt.Sprintf("Waiting for the backup to be done: %s holds a volume's disk, and moves once it is detached", held.member))
+			j.Add(fmt.Sprintf("Waiting for the backup to finish. %s moves once the backup's disk detaches", held.member))
 		}
 		return false, nil
 	})
