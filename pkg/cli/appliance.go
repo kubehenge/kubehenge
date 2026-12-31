@@ -164,6 +164,15 @@ type managementUpgrade struct {
 	Failed string `json:"failed"`
 }
 
+type firstCheck bool
+
+func (c firstCheck) releases(available []string) string {
+	if c {
+		return "still checking"
+	}
+	return orNone(strings.Join(available, ", "))
+}
+
 func (o *applianceOptions) upgradesCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "upgrades",
@@ -176,6 +185,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 					Version    string                  `json:"version"`
 					Available  []string                `json:"available"`
 					Error      string                  `json:"error"`
+					Checking   firstCheck              `json:"checking"`
 					Warning    string                  `json:"warning"`
 					Rebuilds   string                  `json:"rebuilds"`
 					Status     *appliance.UpdateStatus `json:"status"`
@@ -189,7 +199,7 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 				}
 				t := table(cmd)
 				row(t, "Installed", v.Version)
-				row(t, "Available", orNone(strings.Join(v.Available, ", ")))
+				row(t, "Available", v.Checking.releases(v.Available))
 				for _, line := range [][2]string{{"Waiting", rebuildsNote(v.Rebuilds)}, {"Index", v.Error}, {"Warning", v.Warning}} {
 					if line[1] != "" {
 						row(t, line[0], line[1])

@@ -1169,6 +1169,11 @@ function BackupsTable({
                     </div>
                   )}
                   {said && <div className="hint message">{said}</div>}
+                  {(b.refused ?? []).map((m) => (
+                    <div key={m} className="hint message">
+                      {sentence(m)}
+                    </div>
+                  ))}
                   {(b.deleteErrors ?? []).map((m) => (
                     <div key={m} className="hint message">
                       {sentence(`Not deleted: ${m}`)}

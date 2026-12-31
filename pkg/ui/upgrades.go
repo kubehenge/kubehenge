@@ -103,9 +103,6 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.cached == nil && u.lastErr == "" {
-		return nil, "the release index has not answered yet"
-	}
 	return u.cached, u.lastErr
 }
 
@@ -158,6 +155,7 @@ type upgradesView struct {
 	Version       string                  `json:"version"`
 	Available     []string                `json:"available"`
 	Error         string                  `json:"error,omitempty"`
+	Checking      bool                    `json:"checking,omitempty"`
 	Warning       string                  `json:"warning,omitempty"`
 	Checked       time.Time               `json:"checked,omitzero"`
 	Steps         []string                `json:"steps"`
@@ -198,6 +196,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
+	v.Checking = ix == nil && errText == ""
 	if ix != nil {
 		v.Warning = ix.Warning(up.Now())
 		v.Rebuilds = up.held(ix, settings)

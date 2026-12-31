@@ -669,7 +669,7 @@ func (s *Server) applyDueManagement() {
 	mu := s.managementUpgrade()
 	first := a.Followed() != a.Release
 	due := first && !s.applying() || up.managementDue(s.applying())
-	if mu == nil || !mu.Behind || up.Spool.Pending() || !due {
+	if mu == nil || !mu.Behind || up.Spool.Pending() || up.Spool.Working() || !due {
 		return
 	}
 	if s.waitForManagementUpgrade() {

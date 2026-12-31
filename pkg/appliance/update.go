@@ -93,6 +93,14 @@ func (s Spool) Pending() bool {
 	return err == nil
 }
 
+func (s Spool) Working() bool {
+	unlock, err := tryLock(string(s))
+	if err == nil {
+		unlock()
+	}
+	return errors.Is(err, errLocked)
+}
+
 func (s Spool) requests() string { return filepath.Join(string(s), "requests") }
 
 type Updater struct {
@@ -113,6 +121,9 @@ type Updater struct {
 }
 
 func (u *Updater) Run(ctx context.Context) error {
+	if unlock, err := tryLock(string(u.Spool)); err == nil {
+		defer unlock()
+	}
 	req, ok, err := u.take()
 	if err != nil {
 		return u.refuse(err)

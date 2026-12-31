@@ -836,6 +836,7 @@ export interface BackupRun {
   warnings: number;
   errors: number;
   failure?: string;
+  refused?: string[];
   from?: string;
   deleting?: boolean;
   deleteErrors?: string[];
@@ -1454,6 +1455,7 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  checking?: boolean;
   warning?: string;
   rebuilds?: string;
   settingsError?: string;

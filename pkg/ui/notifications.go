@@ -283,6 +283,9 @@ func (st *notifyState) stepResolved(now time.Time, found *notifyFound) []notify.
 		if (known && !read) || (!known && !found.listed) {
 			continue
 		}
+		if read, own := found.read[key]; own && !read {
+			continue
+		}
 		delete(st.Problems, key)
 		if known && p.Told {
 			n := p.Notice
@@ -477,6 +480,7 @@ func (s *Server) findHeldRelease(ctx context.Context, found *notifyFound) {
 	settings, err := up.settings()
 	ix, _ := up.index(ctx, time.Hour)
 	if err != nil || ix == nil {
+		found.read[notifyUpgradeRebuildsKey] = false
 		return
 	}
 	if v := up.held(ix, settings); v != "" {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 func followed(t *testing.T, a *appliance.Appliance, last time.Time) *appliance.JobView {
@@ -138,6 +140,48 @@ func TestAutomaticManagementUpgradeStartsAtOnce(t *testing.T) {
 	}
 	if h.server.followPending() {
 		t.Fatal("pending after the start")
+	}
+}
+
+func TestAutomaticManagementUpgradeWaitsForTheUpdater(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	a := withManagementCluster(t, h)
+	released(t, a)
+	if err := a.KeepUnattended(appliance.Unattended{Passphrase: statePassphrase, Token: upgraderUser + "!apply=5ec2e7", By: "admin@pve"}); err != nil {
+		t.Fatal(err)
+	}
+	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-answer
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	if err := up.Spool.Request(appliance.UpdateRequest{Policy: release.PolicyPatch}); err != nil {
+		t.Fatal(err)
+	}
+	updater := &appliance.Updater{
+		Spool: up.Spool, Index: srv.URL + "/index.json", HTTP: srv.Client(), Root: t.TempDir(),
+		ApplianceDir: a.Dir, Current: up.Current, Keys: up.Keys,
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- updater.Run(context.Background()) }()
+	<-asked
+
+	before := a.Current().Started
+	h.server.applyDueManagement()
+	if up.Spool.Pending() || !a.Current().Started.Equal(before) || !h.server.followPending() {
+		t.Errorf("started while the updater fetches: %+v", a.Current())
+	}
+	close(answer)
+	if err := <-ended; err == nil {
+		t.Fatal("the updater read an index that was not there")
+	}
+	h.server.applyDueManagement()
+	if j := followed(t, a, before); !j.Automatic {
+		t.Fatalf("after the updater: %+v", j)
 	}
 }
 

@@ -98,8 +98,10 @@ export function ModeSelect({
   );
 }
 
-export const inZone = (p: UpgradePolicy, zone: string | undefined): UpgradePolicy =>
-  zone === undefined ? p : { ...p, window: { ...p.window, timeZone: p.window?.timeZone ?? zone } };
+export const inZone = (p: UpgradePolicy, zone: string | undefined): UpgradePolicy => {
+  const own = p.window?.timeZone ?? "";
+  return zone === undefined ? p : { ...p, window: { ...p.window, timeZone: own === "" ? zone : own } };
+};
 
 export function describe(p: UpgradePolicy, nodeImages = false, distribution = ""): string {
   const upgrades = p.mode !== undefined && p.mode !== "off";
@@ -117,7 +119,8 @@ export function describe(p: UpgradePolicy, nodeImages = false, distribution = ""
   const phrase = [...(upgrades ? [kubernetes] : []), ...(nodeImages ? [nodeUpdates(distribution)] : [])].join(" and ");
   const what = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   const when = days.length > 0 ? days.join(" and ") : "daily";
-  return `${what}, ${when} ${w.start ?? defaultStart} for ${hours} h ${w.timeZone ?? "UTC"}`;
+  const zone = w.timeZone ?? "UTC";
+  return `${what}, ${when} ${w.start ?? defaultStart} for ${hours} h${zone === "" ? "" : ` ${zone}`}`;
 }
 
 const splitDays = (monthDays: string): string[] => monthDays.split(/[\s,]+/u).filter(Boolean);

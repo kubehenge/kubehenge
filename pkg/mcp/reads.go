@@ -132,14 +132,15 @@ var reads = map[string][]view{
 		{
 			name: "backups", path: clusterPath + "/backups",
 			spec: "enabled target reachable ~message location ~locationMessage lastBackup " +
-				"backups[name phase scheduled by started completed expires items total warnings errors ~failure from deleting " +
+				"backups[name phase scheduled by started completed expires items total warnings errors ~failure ~refused from deleting " +
 				"~deleteErrors] restores[name backup phase by namespaces excludedNamespaces resources excludedResources " +
 				"volumeData from started completed items total warnings errors ~failure ~refused volumes volumesDone bytesDone " +
 				"bytesTotal] sources[cluster phase ~message volumeData] ~attention canBackUp canDelete canRestore blocked",
 		},
 		{
 			name: "etcd", path: clusterPath + "/etcd-snapshots",
-			spec: "enabled target schedule timeZone keep distributionUpload last requested " + snapshotSpec + " ~message " +
+			spec: "enabled target schedule timeZone keep distributionUpload last condition{type status reason ~message since} requested " +
+				snapshotSpec + " ~message " +
 				"restore{snapshot phase by requestedAt failedIn machine node ~message started finished} restoring automatic " +
 				"canSnapshot canRestore",
 		},
@@ -167,7 +168,7 @@ var reads = map[string][]view{
 		},
 		{
 			name: "upgrades", path: "/api/appliance/upgrades",
-			spec: "appliance version available rebuilds ~error checked steps settings{policy hour timeZone} settingsError " +
+			spec: "appliance version available checking rebuilds ~error checked steps settings{policy hour timeZone} settingsError " +
 				"status{state from to time ~error rolledBack step} management{possible on by since user keyLost refused failed " +
 				"waiting imageStorage tokenBlocked}",
 		},
@@ -1343,7 +1344,7 @@ func whenDone(action string) string {
 	case assist.ActionSnapshot, assist.ActionRestoreEtcd:
 		watch = "list_backups view etcd"
 	case "snapshot_management_cluster":
-		watch = "list_backups view management"
+		watch = "get_appliance view backups (error, failed, taking), and list_backups view management for the snapshots"
 	case "build_template":
 		watch = "get_history view runs and list_templates view builds"
 	case "upgrade_appliance":

@@ -422,7 +422,7 @@ func (s *Server) readVeleroRuns(ctx context.Context, u user, c *clusterv1.Cluste
 			r.What = "Scheduled backup"
 		}
 		r.Started, r.Finished = b.Started, b.Completed
-		r.State, r.Error = veleroState(b.Phase, b.Failure, b.Errors)
+		r.State, r.Error = veleroState(b.Phase, saidWhy(b.Failure, b.Refused), b.Errors)
 		if r.State == runRunning && b.Total > 0 {
 			r.Phase = fmt.Sprintf("%d of %d items", b.Items, b.Total)
 		}
@@ -438,7 +438,7 @@ func (s *Server) readVeleroRuns(ctx context.Context, u user, c *clusterv1.Cluste
 			Resources: x.Resources, ExcludedResources: x.ExcludedResources, VolumeData: &volumeData,
 		}
 		r.Started, r.Finished = x.Started, x.Completed
-		r.State, r.Error = veleroState(x.Phase, x.Failure, x.Errors)
+		r.State, r.Error = veleroState(x.Phase, saidWhy(x.Failure, x.Refused), x.Errors)
 		switch {
 		case r.State != runRunning:
 		case x.Volumes > 0:
