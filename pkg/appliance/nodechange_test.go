@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
@@ -128,6 +129,8 @@ type fakeReads struct {
 	nodes     []pve.Node
 	noMigrate bool
 	err       error
+	// detachedAfter, where set, is how many reads of a VM's disks list a volume's before only its own.
+	detachedAfter, diskReads int
 }
 
 func (f *fakeReads) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
@@ -151,6 +154,10 @@ func (f *fakeReads) Privileges(context.Context, *pve.Ticket, string) (pve.Privil
 }
 
 func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string, error) {
+	f.diskReads++
+	if f.detachedAfter > 0 && f.diskReads > f.detachedAfter {
+		return f.disks[:1], nil
+	}
 	return f.disks, nil
 }
 
@@ -305,20 +312,62 @@ func TestTheStateIsKeptWhereAVMLivesOnAMember(t *testing.T) {
 	}
 }
 
-func TestAMemberWithAVolumesDiskDoesNotMove(t *testing.T) {
-	t.Parallel()
-	reads := &fakeReads{
+func volumeDiskOnAMover() *fakeReads {
+	return &fakeReads{
 		members: []string{"a", "b", "c", "d"}, disks: []string{"local-lvm:vm-102-disk-0", "local-lvm:vm-9-disk-1"},
 		vms:    []pve.Member{{VMID: 100, Node: "a", Name: "kubehenge-cp-0"}, {VMID: 101, Node: "b", Name: "kubehenge-cp-1"}, {VMID: 102, Node: "a", Name: "kubehenge-cp-2"}},
 		stores: []pve.Storage{{Storage: "local-lvm", Node: "a"}},
 	}
-	a := appliedOn(t, reads)
-	err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", "a"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil })
-	if err != nil {
+}
+
+func moveOffA(t *testing.T, a *Appliance) {
+	t.Helper()
+	if err := a.Apply(threeNodes("a", "b", "d"), []string{"a", "b", "a"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, "holds a volume's disk. Try again when the backup is done") {
+}
+
+func shortenMoveDisk(t *testing.T, limit time.Duration) {
+	t.Helper()
+	poll, was := moveDiskPoll, moveDiskWait
+	moveDiskPoll, moveDiskWait = time.Millisecond, limit
+	t.Cleanup(func() { moveDiskPoll, moveDiskWait = poll, was })
+}
+
+func TestAMoveWaitsForAVolumesDiskToLeave(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, time.Minute)
+	reads := volumeDiskOnAMover()
+	reads.detachedAfter = 2
+	a := appliedOn(t, reads)
+	moveOffA(t, a)
+	j := waitFor(t, a)
+	log := strings.Join(j.Log, "\n")
+	if strings.Count(log, "Waiting for the backup to be done: kubehenge-cp-2") != 1 || !strings.Contains(log, "Moving kubehenge-cp-2 to d while it runs") {
+		t.Errorf("job %s: %s: %v", j.State, j.Error, j.Log)
+	}
+}
+
+func TestAMemberWithAVolumesDiskDoesNotMove(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, 50*time.Millisecond)
+	a := appliedOn(t, volumeDiskOnAMover())
+	moveOffA(t, a)
+	if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, "kubehenge-cp-2 holds a volume's disk. Try again when the backup is done") {
 		t.Errorf("job %s: %v", j.State, j.Log)
+	}
+}
+
+func TestCancelEndsTheWaitForAVolumesDisk(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, time.Hour)
+	a := appliedOn(t, volumeDiskOnAMover())
+	moveOffA(t, a)
+	waitUntil(t, func() bool {
+		return strings.Contains(strings.Join(a.Current().Log, "\n"), "Waiting for the backup to be done")
+	})
+	if err := a.Cancel("admin@pve"); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); !strings.Contains(j.Error, ErrCancelled.Error()) || strings.Contains(strings.Join(j.Log, "\n"), "Moving kubehenge-cp-2") {
+		t.Errorf("job %s: %s: %v", j.State, j.Error, j.Log)
 	}
 }
 
