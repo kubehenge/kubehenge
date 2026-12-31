@@ -93,9 +93,9 @@ lock() {
     wanted "$2" || return 0
     UV_PROJECT_ENVIRONMENT=${dir}/lib/$1 uv sync --locked --no-dev --no-install-project \
         --python-preference only-system --project "${here}/$1" || {
-        echo "tools: could not install $1" >&2
-        exit 1
-    }
+            echo "tools: could not install $1" >&2
+            exit 1
+        }
     ln -sfn "lib/$1/bin/$2" "${dir}/$2"
 }
 
