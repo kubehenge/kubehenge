@@ -4583,6 +4583,9 @@ if [ "${replaces_machines}" = true ]; then
         # The upgrade below replaces both machines, so no later restart count includes these reboots.
         step "the only control plane rebooted"
         server=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[0].metadata.name}')
+        # shellcheck disable=SC2310 # guest returns each failure itself.
+        on_machines "${server}" 'systemctl is-enabled kubehenge-rke2.service && ! test -e /etc/systemd/system/rke2-server.service' ||
+            fail "${server} does not start RKE2 through its image's unit alone"
         reboot_machine "${server}"
 
         step "a worker without the image's unit repaired, then rebooted"
