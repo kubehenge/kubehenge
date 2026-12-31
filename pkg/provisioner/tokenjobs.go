@@ -53,10 +53,10 @@ type TokenJob struct {
 }
 
 type TokenJobResult struct {
-	Output   string `json:"output,omitempty"`
-	Error    string `json:"error,omitempty"`
-	NotFound bool   `json:"notFound,omitempty"`
-	AgentDown bool `json:"agentDown,omitempty"`
+	Output    string `json:"output,omitempty"`
+	Error     string `json:"error,omitempty"`
+	NotFound  bool   `json:"notFound,omitempty"`
+	AgentDown bool   `json:"agentDown,omitempty"`
 }
 
 func InputSecret(template string) string { return template + "-input" }
