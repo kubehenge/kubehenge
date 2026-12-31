@@ -143,21 +143,22 @@ func TestEventsWithoutAClusterAreReadFromTheActivity(t *testing.T) {
 
 func TestTheEtcdViewSaysWhyASnapshotWasNotTaken(t *testing.T) {
 	t.Parallel()
-	for name, want := range map[string][]string{
-		"Failed":           {`"reason":"Failed"`, `"cluster_output":"condition.message: taking the snapshot: access denied"`},
-		"WaitingForVolume": {`"reason":"WaitingForVolume"`, `"cluster_output":"condition.message: taking the snapshot: access denied"`},
-		"":                 nil,
-	} {
+	messages := map[string]string{
+		"Failed":           "taking the snapshot: access denied",
+		"WaitingForVolume": "Waiting for the backup volume to wake.",
+		"":                 "",
+	}
+	for name, message := range messages {
 		f := newFake()
 		condition := ""
 		if name != "" {
 			condition = `"condition":{"type":"EtcdSnapshotSucceeded","status":"False","reason":"` + name +
-				`","message":"taking the snapshot: access denied","since":"2026-01-02T03:04:05Z"},`
+				`","message":"` + message + `","since":"2026-01-02T03:04:05Z"},`
 		}
 		f.answers = map[string]string{"GET /api/clusters/a/demo/etcd-snapshots": `{"enabled":true,` + condition + `"requested":false}`}
 		res := callTool(t, f, "list_backups", map[string]any{"namespace": "a", "cluster": "demo", "view": "etcd"})
-		for _, w := range want {
-			if res.IsError || !strings.Contains(res.text, w) {
+		for _, w := range []string{`"reason":"` + name + `"`, `"cluster_output":"condition.message: ` + message + `"`} {
+			if name != "" && (res.IsError || !strings.Contains(res.text, w)) {
 				t.Errorf("%s: lacks %s: %s", name, w, res.text)
 			}
 		}
@@ -176,7 +177,7 @@ func TestEveryChangeSaysWhereToLookUntilItIsFinished(t *testing.T) {
 		"set_appliance_upgrades": atOnce, "delete_template": atOnce, "add_appliance_backup": atOnce, assist.ActionCredential: atOnce,
 		"back_up_cluster": "list_backups view backups", assist.ActionDeleteBackup: "list_backups view backups",
 		"restore_backup": "list_backups view backups", assist.ActionSnapshot: "list_backups view etcd",
-		assist.ActionRestoreEtcd: "list_backups view etcd", "snapshot_management_cluster": "list_backups view management",
+		assist.ActionRestoreEtcd: "list_backups view etcd", "snapshot_management_cluster": "get_appliance view backups",
 		"build_template": "get_history view runs", "upgrade_appliance": "get_appliance view upgrades",
 		assist.ActionCreate: "get_history view runs", assist.ActionUpgrade: "get_history view runs",
 		assist.ActionContinue: "get_history view runs", assist.ActionAdd: "get_history view runs",

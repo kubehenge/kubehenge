@@ -1414,7 +1414,7 @@ func whenDone(action string) string {
 	case assist.ActionSnapshot, assist.ActionRestoreEtcd:
 		watch = "list_backups view etcd"
 	case "snapshot_management_cluster":
-		watch = "list_backups view management"
+		watch = "get_appliance view backups (error, failed, taking), and list_backups view management for the snapshots"
 	case "build_template":
 		watch = "get_history view runs and list_templates view builds"
 	case "upgrade_appliance":
