@@ -1083,3 +1083,204 @@ func TestUpdateWhileTheInstallScriptRuns(t *testing.T) {
 		})
 	}
 }
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// watch records the status the interface sees as each file is asked for.
+func watch(u *Updater) map[string]UpdateStatus {
+	seen := map[string]UpdateStatus{}
+	next := u.HTTP.Transport
+	u.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		var st UpdateStatus
+		if now := u.Spool.Status(); now != nil {
+			st = *now
+		}
+		seen[r.URL.Path] = st
+		return next.RoundTrip(r)
+	})}
+	return seen
+}
+
+func TestUpdateByPolicyIsQuietWithoutTheIndex(t *testing.T) {
+	t.Parallel()
+	for name, before := range map[string]*UpdateStatus{
+		"no record":      nil,
+		"earlier record": {State: StateSucceeded, From: "0.0.9", To: "0.1.0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			u, _ := newUpdater(t, newReleaseServer(t))
+			if before != nil {
+				u.write(before)
+			}
+			unchanged := func(when string) {
+				st := u.Spool.Status()
+				if before == nil && st != nil || before != nil && (st == nil || *st != *before) {
+					t.Errorf("%s: status = %+v, want %+v", when, st, before)
+				}
+			}
+			// A read that hangs until the updater is stopped.
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			u.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				unchanged("while reading the index")
+				stop()
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			})}
+			if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
+				t.Fatal(err)
+			}
+			if err := u.Run(ctx); err == nil {
+				t.Fatal("an index that cannot be read is no error")
+			}
+			unchanged("after the run")
+			if err := u.RecoverAfterStop(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			unchanged("after the unit stopped")
+		})
+	}
+}
+
+func TestUpdateShowsUpdating(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		req     UpdateRequest
+		current string
+		atIndex string
+		end     string
+	}{
+		"by policy, from the download on":     {req: UpdateRequest{Policy: release.PolicyPatch}, current: "0.2.4", end: StateFailed},
+		"by policy, never with nothing newer": {req: UpdateRequest{Policy: release.PolicyPatch}, current: "0.3.0", end: StateCurrent},
+		"to a version, at once":               {req: UpdateRequest{Version: "0.2.5"}, current: "0.2.4", atIndex: StateUpdating, end: StateFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			u, _ := newUpdater(t, newReleaseServer(t))
+			u.Current = c.current
+			seen := watch(u)
+			if err := u.Spool.Request(c.req); err != nil {
+				t.Fatal(err)
+			}
+			_ = u.Run(context.Background())
+			if got := seen["/index.json"].State; got != c.atIndex {
+				t.Errorf("state while reading the index = %q, want %q", got, c.atIndex)
+			}
+			// The 0.2.5 archive fails its checksum, after the download began.
+			if st, asked := seen["/kubehenge_0.2.5.tar.gz"]; asked != (c.end == StateFailed) || asked && (st.State != StateUpdating || st.Step != StepDownload || st.To != "0.2.5") {
+				t.Errorf("status at the download = %+v, asked %t", st, asked)
+			}
+			if st := u.Spool.Status(); st == nil || st.State != c.end {
+				t.Errorf("status = %+v, want %s", st, c.end)
+			}
+		})
+	}
+}
+
+func TestUpdateByPolicyDuringARunIsNoFailure(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, restarts := newUpdater(t, rs)
+	u.Current = "0.2.0"
+	unlock, err := LockJobs(u.ApplianceDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	publishPatch(t, rs)
+	if err = u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
+		t.Fatal(err)
+	}
+	if err = u.Run(context.Background()); !errors.Is(err, ErrBusy) || *restarts != 0 {
+		t.Fatalf("Run = %v, restarts %d", err, *restarts)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateCurrent || st.Error != "" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+// publishPatch makes the index name one patch release of 0.2.
+func publishPatch(t *testing.T, rs *releaseServer) {
+	t.Helper()
+	a := archive(t, "0.2.1")
+	sum := sha256.Sum256(a)
+	rs.files["/0.2.1.tar.gz"] = a
+	rs.publish(t, &release.Index{Expires: time.Now().Add(release.Validity), Releases: []release.Release{
+		{Version: "0.2.1", URL: rs.url + "/0.2.1.tar.gz", SHA256: hex.EncodeToString(sum[:])},
+	}})
+}
+
+func TestUpdateByPolicyRecordsAFullDisk(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	publishPatch(t, rs)
+	u, _ := newUpdater(t, rs)
+	u.Current = "0.2.0"
+	u.FreeSpace = func(string) (uint64, error) { return 0, nil }
+	if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); err == nil {
+		t.Fatal("the upgrade went through")
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateFailed || !strings.Contains(st.Error, "pct resize") {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestUpdateByPolicyLeavesTheAnswerToAWaitingRequest(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		current string
+		busy    bool
+		before  *UpdateStatus
+	}{
+		"nothing newer":        {current: "0.3.0"},
+		"busy":                 {current: "0.2.0", busy: true},
+		"busy, earlier record": {current: "0.2.0", busy: true, before: &UpdateStatus{State: StateFailed, From: "0.2.0", Error: "no"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rs := newReleaseServer(t)
+			u, _ := newUpdater(t, rs)
+			u.Current = c.current
+			if c.busy {
+				publishPatch(t, rs)
+				unlock, err := LockJobs(u.ApplianceDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer unlock()
+			}
+			if c.before != nil {
+				u.write(c.before)
+			}
+			// A person asks while the index is read.
+			next := u.HTTP.Transport
+			u.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/index.json" {
+					if err := u.Spool.Request(UpdateRequest{Version: "0.3.0"}); err != nil {
+						t.Error(err)
+					}
+				}
+				return next.RoundTrip(r)
+			})}
+			if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
+				t.Fatal(err)
+			}
+			if err := u.Run(context.Background()); errors.Is(err, ErrBusy) != c.busy {
+				t.Fatalf("Run = %v", err)
+			}
+			st := u.Spool.Status()
+			if c.before == nil && st != nil || c.before != nil && (st == nil || *st != *c.before) {
+				t.Errorf("status = %+v, want %+v", st, c.before)
+			}
+			if !u.Spool.Pending() {
+				t.Error("the waiting request is gone")
+			}
+		})
+	}
+}

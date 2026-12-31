@@ -165,33 +165,7 @@ func (u *Updater) Run(ctx context.Context) error {
 			return u.refuse(err)
 		}
 	}
-	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
-	// record of the upgrade that happened.
-	prev := u.Spool.Status()
-	done := prev != nil && prev.State == StateSucceeded && prev.To == u.Current
-	if done && u.notNewer(req.Version) {
-		return nil
-	}
-	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now()}
-	u.status = &st
-	defer func() { u.status = nil }()
-	u.at(StepIndex)
-	to, err := u.update(ctx, req)
-	st.Time, st.To = time.Now(), to
-	switch {
-	case err != nil:
-		st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
-	case to == "":
-		if done {
-			u.write(prev)
-			return nil
-		}
-		st.State = StateCurrent
-	default:
-		st.State = StateSucceeded
-	}
-	u.write(&st)
-	return err
+	return u.carryOut(ctx, req)
 }
 
 // ErrRecovered is an upgrade cut off in the middle and undone by Recover, which reloaded systemd's
@@ -220,6 +194,45 @@ func (u *Updater) Recover(ctx context.Context) error {
 // itself left nothing to do. It does nothing while another upgrade holds the job lock.
 func (u *Updater) RecoverAfterStop(ctx context.Context) error {
 	return u.recoverRestarting(ctx)
+}
+
+func (u *Updater) carryOut(ctx context.Context, req UpdateRequest) error {
+	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
+	// record of the upgrade that happened.
+	prev := u.Spool.Status()
+	done := prev != nil && prev.State == StateSucceeded && prev.To == u.Current
+	if done && u.notNewer(req.Version) {
+		return nil
+	}
+	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now(), Step: StepIndex}
+	u.status = &st
+	defer func() { u.status = nil }()
+	if req.Version != "" {
+		u.write(&st)
+	}
+	to, err := u.update(ctx, req)
+	if err != nil && req.Version == "" && st.To == "" {
+		return err
+	}
+	st.Time, st.To = time.Now(), to
+	switch {
+	case err != nil && (req.Version != "" || !errors.Is(err, ErrBusy)):
+		st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
+	case to == "":
+		if done || req.Version == "" && u.Spool.Pending() {
+			if prev == nil {
+				_ = os.Remove(u.Spool.StatusPath())
+			} else {
+				u.write(prev)
+			}
+			return err
+		}
+		st.State = StateCurrent
+	default:
+		st.State = StateSucceeded
+	}
+	u.write(&st)
+	return err
 }
 
 // refuse records an upgrade that did not begin as failed, so that the interface shows why, and
@@ -331,6 +344,7 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 	if r == nil {
 		return "", nil
 	}
+	u.status.To = r.Version
 	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
 	// /tmp may be memory too. One cut off by a power loss is cleared before the space is measured.
 	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
