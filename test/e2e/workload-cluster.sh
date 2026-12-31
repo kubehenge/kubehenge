@@ -4574,17 +4574,17 @@ if [ "${replaces_machines}" = true ]; then
     old_worker=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
     drain_path=/spec/topology/workers/machineDeployments/0/deletion
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
-        -p "[{\"op\":\"add\",\"path\":\"${drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
+        -p "[{\"op\":\"add\",\"path\":\"${drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":180}}]"
     drain_bounded() {
         seen=$(kubectl -n "${ns}" get machine "$1" -o jsonpath='{.spec.deletion.nodeDrainTimeoutSeconds}') || return 1
-        [ "${seen}" = 60 ]
+        [ "${seen}" = 180 ]
     }
-    until_true 120 "${old_worker} given a drain timeout of 60 s" drain_bounded "${old_worker}"
+    until_true 120 "${old_worker} given a drain timeout of 180 s" drain_bounded "${old_worker}"
     # The only control plane's drain is held the same way.
     server_drain_path=/spec/topology/controlPlane/deletion
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
-        -p "[{\"op\":\"add\",\"path\":\"${server_drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
-    until_true 120 "${old_servers} given a drain timeout of 60 s" drain_bounded "${old_servers}"
+        -p "[{\"op\":\"add\",\"path\":\"${server_drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":180}}]"
+    until_true 120 "${old_servers} given a drain timeout of 180 s" drain_bounded "${old_servers}"
     new_namespace wl e2e-drain
     agnhost_deployment e2e-drain held pause
     # One pod on each node, the control plane too, and neither may be evicted.
@@ -4744,6 +4744,10 @@ EOF
         *) ;;
     esac
     drain_held() {
+        # shellcheck disable=SC2310 # a machine still there is the usual answer.
+        if absent kubectl -n "${ns}" get machine "$1"; then
+            fail "$1 was removed before its drain was seen held"
+        fi
         seen=$(kubectl -n "${ns}" get machine "$1" -o json |
             jq -r '.status.conditions[]? | select(.type == "Deleting") | .message') || return 1
         printf '%s' "${seen}" | grep -q 'e2e-drain/held-.*disruption budget'
