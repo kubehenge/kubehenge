@@ -561,11 +561,12 @@ func backupOf(o *unstructured.Unstructured) backupView {
 	if location == ownLocation && strings.Contains(failure, "AccessDenied") {
 		failure += ". If the bucket refuses SSE-C, allow it there, or tick No SSE-C on the backup target."
 	}
+	started, completed := veleroTimes(o, phase)
 	return backupView{
 		Name: o.GetName(), Phase: cmp.Or(phase, "New"),
 		Scheduled: o.GetLabels()["velero.io/schedule-name"] != "",
 		By:        o.GetAnnotations()[requestedBy],
-		Started:   timeAt(o, "status", "startTimestamp"), Completed: timeAt(o, "status", "completionTimestamp"),
+		Started:   started, Completed: completed,
 		Expires: timeAt(o, "status", "expiration"),
 		Items:   intAt(o, "status", "progress", "itemsBackedUp"), Total: intAt(o, "status", "progress", "totalItems"),
 		Warnings: intAt(o, "status", "warnings"), Errors: intAt(o, "status", "errors"), Failure: failure,
@@ -573,9 +574,18 @@ func backupOf(o *unstructured.Unstructured) backupView {
 	}
 }
 
-// why is what Velero says stopped the backup: its failure, else why it refused it.
-func (b *backupView) why() string {
-	return cmp.Or(b.Failure, strings.Join(b.Refused, ". "))
+// veleroTimes are when a backup or restore started and completed. Velero stamps neither on one it
+// refuses, which was over as soon as it was made.
+func veleroTimes(o *unstructured.Unstructured, phase string) (*time.Time, *time.Time) {
+	if made := o.GetCreationTimestamp(); phase == veleroInvalid && !made.IsZero() {
+		return &made.Time, &made.Time
+	}
+	return timeAt(o, "status", "startTimestamp"), timeAt(o, "status", "completionTimestamp")
+}
+
+// saidWhy is what Velero says stopped a backup or restore: its failure, else why it refused it.
+func saidWhy(failure string, refused []string) string {
+	return cmp.Or(failure, strings.Join(refused, ". "))
 }
 
 func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured) restoreView {
@@ -596,13 +606,14 @@ func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured
 	// pods out too, for their controllers to start again on empty volumes.
 	excluded := list("spec", "excludedResources")
 	restorePVs, set, _ := unstructured.NestedBool(o.Object, "spec", "restorePVs")
+	started, completed := veleroTimes(o, text("status", "phase"))
 	view := restoreView{
 		Name: o.GetName(), Backup: text("spec", "backupName"), Phase: cmp.Or(text("status", "phase"), "New"),
 		By:         o.GetAnnotations()[requestedBy],
 		Namespaces: namespaces, ExcludedNamespaces: list("spec", "excludedNamespaces"),
 		Resources: resources, ExcludedResources: excluded,
 		VolumeData: (!set || restorePVs) && !slices.Contains(excluded, "pods"),
-		Started:    timeAt(o, "status", "startTimestamp"), Completed: timeAt(o, "status", "completionTimestamp"),
+		Started:    started, Completed: completed,
 		Items: intAt(o, "status", "progress", "itemsRestored"), Total: intAt(o, "status", "progress", "totalItems"),
 		Warnings: intAt(o, "status", "warnings"), Errors: intAt(o, "status", "errors"), Failure: text("status", "failureReason"),
 		Refused: list("status", "validationErrors"),
