@@ -138,6 +138,8 @@ fi
 
 install -D -m 0755 "${work}/install.sh" /opt/install.sh
 mkdir -p "${images}"
+# Without this file every start imports all archives again, holding the kubelet back for minutes.
+touch "${images}/.cache.json"
 for file in "$@"; do
     case "${file}" in
         *images*) mv "${work}/${file}" "${images}/" ;;

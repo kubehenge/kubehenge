@@ -320,6 +320,7 @@ The CPU and requested memory figures are the requests of the pinned charts and d
    - A worker is cordoned and uncordoned, rebooted and still the same machine, replaced and deleted with its pool one smaller.
    - The same run then reads the cluster's health, events, a pod's log, a boot log and the support bundle. It silences, keeps a machine marked for replacement, stores and deletes a credential, checks the exported spec and reads the cluster's activity. It switches Headlamp on and off with `cluster addon`, and sees it run and go.
    - Nothing may restart meanwhile, the control planes' distribution service included. The rebooted worker is the one replaced, which takes its restarts with it.
+   - Then, in the `machines` part on RKE2 and k3s, the only control plane reboots. Its API and node come back, and its second start imports no image archive again.
 7. Upgrade by one minor version.
    - On kubeadm the controller does it by itself. With minor upgrades and a closed maintenance window nothing changes. Once the window opens it moves to the new version and records that on the cluster (`kubehenge.dev/auto-upgraded`). The window is in a time zone other than UTC.
    - In the `machines` part of the k3s run, `cluster upgrade` without `--yes` refuses a webhook that fails closed with no backend, and `cluster accept-upgrade` records it. `cluster upgrade --yes` then warns of the single control plane, and `cluster wait --for upgraded` sees it through.

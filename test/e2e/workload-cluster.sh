@@ -341,6 +341,13 @@ remove_ha_rule() {
     ha_vmid=''
 }
 wl() { KUBECONFIG="${work}/workload" kubectl "$@"; }
+node_boot() { wl get node "$1" -o jsonpath='{.status.nodeInfo.bootID}'; }
+# new_boot <node> <boot ID before>: whether the node is Ready as it says since another boot.
+new_boot() {
+    # shellcheck disable=SC2310 # polled; a failed read is a no.
+    seen=$(wl get node "$1" -o jsonpath='{.status.nodeInfo.bootID} {.status.conditions[?(@.type=="Ready")].status}') || return 1
+    [ "${seen% *}" != "$2" ] && [ "${seen##* }" = True ]
+}
 # none_of <kubectl get arguments>: the workload cluster's list is read, and empty.
 none_of() {
     # shellcheck disable=SC2310 # polled; a failed read is a no.
@@ -4484,17 +4491,9 @@ if [ "${replaces_machines}" = true ]; then
         described=$(kh get "${name}")
         printf '%s' "${described}" | jq -e --arg m "${machine}" 'any(.machines[]; .name == $m and .reboot)' > /dev/null ||
             fail "the interface offers no reboot of ${machine} to the token"
-        vm_uptime() { pve_get "nodes/${node}/qemu/${vmid}/status/current" | jq -r '.data.uptime'; }
-        up_before=$(vm_uptime)
+        boot_before=$(node_boot "${worker_node}")
         kh machine reboot "${name}" "${machine}"
-        rebooted() {
-            # shellcheck disable=SC2310 # polled; a failed read is a no.
-            up_now=$(vm_uptime) || return 1
-            # shellcheck disable=SC2310 # polled; a failed read is a no.
-            ready=$(wl get node "${worker_node}" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}') || return 1
-            [ "${up_now}" -lt "${up_before}" ] && [ "${ready}" = True ]
-        }
-        until_true 900 "VM ${vmid} up again from the reboot, and ${worker_node} ready" rebooted
+        until_true 900 "${worker_node} ready after a new boot of VM ${vmid}" new_boot "${worker_node}" "${boot_before}"
         kubectl -n "${ns}" get machine "${machine}" > /dev/null || fail "the reboot replaced ${machine}"
 
         step "a worker replaced"
@@ -4561,6 +4560,45 @@ if [ "${replaces_machines}" = true ]; then
     fi
     restarts_since "while workers were added and removed" "${upgraded_in_place}"
     vm_cpuunits restore
+
+    if [ "${part}" = machines ]; then
+        # The upgrade below replaces this control plane, so no later restart count includes this reboot.
+        step "the only control plane rebooted, its second start importing no image archive"
+        server=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[0].metadata.name}')
+        server_node=$(kubectl -n "${ns}" get machine "${server}" -o jsonpath='{.status.nodeRef.name}')
+        infra=$(kubectl -n "${ns}" get machine "${server}" -o jsonpath='{.spec.infrastructureRef.name}')
+        vmid=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.spec.virtualMachineID}')
+        node=$(kubectl -n "${ns}" get proxmoxmachine "${infra}" -o jsonpath='{.status.proxmoxNode}')
+        # imports: the image archives the distribution has imported in this boot.
+        imports() {
+            guest "${node}" "${vmid}" "journalctl -b -u ${server_unit} -o cat --no-pager | grep -E 'Imported ([0-9]+ )?images from ' || true"
+        }
+        first_imports=$(imports)
+        printf 'first start:\n%s\n' "${first_imports}"
+        [ -n "${first_imports}" ] || fail "${server_node}'s first start logged no image import"
+        boot_before=$(node_boot "${server_node}")
+        rebooted_at=$(date +%s)
+        pve_post "nodes/${node}/qemu/${vmid}/status/reboot"
+        guest_booted_again() {
+            # shellcheck disable=SC2310 # polled; an agent not answering is a no.
+            boot_now=$(guest "${node}" "${vmid}" 'cat /proc/sys/kernel/random/boot_id' 2> /dev/null) && [ "${boot_now}" != "${boot_before}" ]
+        }
+        until_true 600 "VM ${vmid} booted again" guest_booted_again
+        api_answers() { wl get --raw /readyz --request-timeout=5s > /dev/null 2>&1; }
+        until_true 600 "the API answering at the cluster's address" api_answers
+        echo "the API answered $(($(date +%s) - rebooted_at)) s after the reboot"
+        until_true 600 "${server_node} ready after its new boot" new_boot "${server_node}" "${boot_before}"
+        echo "${server_node} was ready $(($(date +%s) - rebooted_at)) s after the reboot"
+        second_imports=$(imports)
+        printf 'second start:\n%s\n' "${second_imports:-no archive imported}"
+        [ -z "${second_imports}" ] || fail "${server_node}'s second start imported an image archive again"
+        system_pods_ready() {
+            # shellcheck disable=SC2310 # polled; a failed read is a no.
+            seen=$(wl -n kube-system get pods -o json | jq -r '[.items[] | select(.status.phase != "Succeeded" and .status.phase != "Failed" and
+                (any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)) | .metadata.name] | join(" ")') && [ -z "${seen}" ]
+        }
+        until_true 600 "kube-system's pods ready after the reboot" system_pods_ready
+    fi
 
     step "upgrade to ${upgrade}"
     if [ "${distribution}" = talos ]; then

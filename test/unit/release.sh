@@ -74,7 +74,7 @@ cp "${file}" "${output}"
 [ -z "${write}" ] || printf 200
 EOF
 # shellcheck disable=SC2016 # the stand-ins expand their own variables.
-for tool in install mv mkdir; do
+for tool in install mv mkdir touch; do
     printf '#!/bin/sh\necho "%s $*" >> "${INSTALLS}"\n' "${tool}" > "${bin}/${tool}"
 done
 # shellcheck disable=SC2016 # the stand-in expands its own variables.
@@ -117,6 +117,7 @@ truth "without a mirror the release installs" [ "${status}" = 0 ]
 has "its files come from GitHub's release address" "${root}/github.calls" "https://github.com/k3s-io/k3s/releases/download/${version}/k3s ca="
 has "its install script from GitHub's raw files" "${root}/github.calls" "https://raw.githubusercontent.com/k3s-io/k3s/${version}/install.sh"
 has "k3s is installed" "${root}/github.installs" "/usr/local/bin/k3s"
+has "a restart imports no archive again" "${root}/github.installs" "touch /var/lib/rancher/k3s/agent/images/.cache.json"
 
 run mirror --mirror https://mirror.example.org/github
 truth "with a mirror the release installs" [ "${status}" = 0 ]
