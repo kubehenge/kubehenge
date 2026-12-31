@@ -18,6 +18,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 const (
@@ -54,6 +56,7 @@ type TokenJobResult struct {
 	Output   string `json:"output,omitempty"`
 	Error    string `json:"error,omitempty"`
 	NotFound bool   `json:"notFound,omitempty"`
+	AgentDown bool `json:"agentDown,omitempty"`
 }
 
 func InputSecret(template string) string { return template + "-input" }
@@ -102,6 +105,8 @@ func (r TokenJobResult) Outcome() (string, error) {
 		return r.Output, nil
 	case r.NotFound:
 		return r.Output, fmt.Errorf("%w: %s", proxmox.ErrNotFound, r.Error)
+	case r.AgentDown:
+		return r.Output, fmt.Errorf("%w: %s", pve.ErrGuestAgentDown, r.Error)
 	default:
 		return r.Output, errors.New(r.Error)
 	}
@@ -251,7 +256,7 @@ func ServeTokenJob(ctx context.Context, dir, job, resultPath string, run func(co
 	}
 	r := TokenJobResult{Output: tail(out, tokenJobOutput)}
 	if err != nil {
-		r.Error, r.NotFound = tail(err.Error(), tokenJobError), proxmox.IsNotFound(err)
+		r.Error, r.NotFound, r.AgentDown = tail(err.Error(), tokenJobError), proxmox.IsNotFound(err), pve.GuestAgentDown(err)
 	}
 	raw, merr := json.Marshal(r)
 	if merr != nil {

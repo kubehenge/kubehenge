@@ -190,6 +190,21 @@ remove_ha_rule() {
     ha_vmid=''
 }
 wl() { KUBECONFIG="${work}/workload" kubectl "$@"; }
+node_boot() { wl get node "$1" -o jsonpath='{.status.nodeInfo.bootID}'; }
+new_boot() {
+    # shellcheck disable=SC2310 # polled; a failed read is a no.
+    seen=$(wl get node "$1" -o jsonpath='{.status.nodeInfo.bootID} {.status.conditions[?(@.type=="Ready")].status}') || return 1
+    [ "${seen% *}" != "$2" ] && [ "${seen##* }" = True ]
+}
+reboot_machine() {
+    booting=$(kubectl -n "${ns}" get machine "$1" -o jsonpath='{.status.nodeRef.name}')
+    booting_infra=$(kubectl -n "${ns}" get machine "$1" -o jsonpath='{.spec.infrastructureRef.name}')
+    booting_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${booting_infra}" -o jsonpath='{.spec.virtualMachineID}')
+    booting_host=$(kubectl -n "${ns}" get proxmoxmachine "${booting_infra}" -o jsonpath='{.status.proxmoxNode}')
+    boot_before=$(node_boot "${booting}")
+    pve_post "nodes/${booting_host}/qemu/${booting_vmid}/status/reboot"
+    until_true 900 "${booting} ready after a new boot" new_boot "${booting}" "${boot_before}"
+}
 none_of() {
     # shellcheck disable=SC2310 # polled; a failed read is a no.
     names=$(wl get "$@" -o name) && [ -z "${names}" ]
@@ -3958,6 +3973,30 @@ if [ "${replaces_machines}" = true ]; then
     fi
     restarts_since "while workers were added and removed" "${upgraded_in_place}"
     vm_cpuunits restore
+
+    if [ "${part}" = machines ] && [ "${distribution}" = rke2 ]; then
+        step "the only control plane rebooted"
+        server=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[0].metadata.name}')
+        # shellcheck disable=SC2310 # guest returns each failure itself.
+        on_machines "${server}" 'systemctl is-enabled kubehenge-rke2.service && ! test -e /etc/systemd/system/rke2-server.service' ||
+            fail "${server} does not start RKE2 through its image's unit alone"
+        reboot_machine "${server}"
+
+        step "a worker without the image's unit repaired, then rebooted"
+        worker=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
+        # shellcheck disable=SC2310 # guest returns each failure itself.
+        on_machines "${worker}" 'systemctl mask kubehenge-rke2.service' || fail "cannot mask the unit on ${worker}"
+        kubectl -n "${ns}" annotate machine "${worker}" kubehenge.dev/rke2-units-
+        repaired() {
+            # shellcheck disable=SC2310 # polled; a failed read is a no.
+            mark=$(kubectl -n "${ns}" get machine "${worker}" -o jsonpath='{.metadata.annotations.kubehenge\.dev/rke2-units}') && [ -n "${mark}" ]
+        }
+        until_true 900 "${worker}'s RKE2 units repaired" repaired
+        # shellcheck disable=SC2310,SC2016 # as above; the VM's shell expands $u.
+        on_machines "${worker}" 'u=/etc/systemd/system/rke2-agent.service; test -f $u && ! test -L $u' ||
+            fail "the repair left no unit in /etc on ${worker}"
+        reboot_machine "${worker}"
+    fi
 
     step "upgrade to ${upgrade}"
     if [ "${distribution}" = talos ]; then

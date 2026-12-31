@@ -2,7 +2,9 @@ package pve
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -42,6 +44,16 @@ func (s *ExecStatus) Failure() string {
 		return fmt.Sprintf("exited %d", s.ExitCode)
 	}
 	return ""
+}
+
+var ErrGuestAgentDown = errors.New("the guest agent is down")
+
+func GuestAgentDown(err error) bool {
+	if errors.Is(err, ErrGuestAgentDown) {
+		return true
+	}
+	apiErr, ok := errors.AsType[*proxmox.APIError](err)
+	return ok && apiErr.StatusCode == http.StatusInternalServerError && strings.Contains(apiErr.Message, "QEMU guest agent is not running")
 }
 
 func GuestExec(ctx context.Context, c *proxmox.Client, vm *proxmox.VirtualMachine, command []string, input string, timeout time.Duration) (*ExecStatus, error) {

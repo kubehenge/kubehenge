@@ -999,6 +999,10 @@ func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remo
 	}
 	if o.etcdRestore {
 		restorer.Guests = &provisioner.JobGuests{Jobs: o.tokenJob(mgr, provisioner.GuestJobTemplate), Proxmox: c}
+		units := &provisioner.RKE2Units{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, Guests: restorer.Guests}
+		if err := mgr.Add(units); err != nil {
+			return fmt.Errorf("the RKE2 unit repair: %w", err)
+		}
 	}
 	if err := restorer.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the etcd restorer: %w", err)
