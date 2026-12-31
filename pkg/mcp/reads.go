@@ -145,7 +145,7 @@ var reads = map[string][]view{
 		{
 			name: "backups", path: clusterPath + "/backups",
 			spec: "enabled target reachable ~message location ~locationMessage lastBackup " +
-				"backups[name phase scheduled by started completed expires items total warnings errors ~failure from deleting " +
+				"backups[name phase scheduled by started completed expires items total warnings errors ~failure ~refused from deleting " +
 				"~deleteErrors] restores[name backup phase by namespaces excludedNamespaces resources excludedResources " +
 				"volumeData from started completed items total warnings errors ~failure ~refused volumes volumesDone bytesDone " +
 				"bytesTotal] sources[cluster phase ~message volumeData] ~attention canBackUp canDelete canRestore blocked",

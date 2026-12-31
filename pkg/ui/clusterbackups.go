@@ -95,6 +95,8 @@ type backupView struct {
 	Warnings  int64      `json:"warnings"`
 	Errors    int64      `json:"errors"`
 	Failure   string     `json:"failure,omitempty"`
+	// Refused are why Velero refused the backup before it began.
+	Refused []string `json:"refused,omitempty"`
 	// From names the cluster whose backup it is, when it is not the cluster's own.
 	From string `json:"from,omitempty"`
 	// Deleting is set once a deletion is asked for, until Velero has deleted it.
@@ -554,6 +556,7 @@ func backupOf(o *unstructured.Unstructured) backupView {
 	phase, _, _ := unstructured.NestedString(o.Object, "status", "phase")
 	failure, _, _ := unstructured.NestedString(o.Object, "status", "failureReason")
 	location, _, _ := unstructured.NestedString(o.Object, "spec", "storageLocation")
+	refused, _, _ := unstructured.NestedStringSlice(o.Object, "status", "validationErrors")
 	// Writing is what needs SSE-C to be allowed, which AWS no longer does on new buckets.
 	if location == ownLocation && strings.Contains(failure, "AccessDenied") {
 		failure += ". If the bucket refuses SSE-C, allow it there, or tick No SSE-C on the backup target."
@@ -566,8 +569,13 @@ func backupOf(o *unstructured.Unstructured) backupView {
 		Expires: timeAt(o, "status", "expiration"),
 		Items:   intAt(o, "status", "progress", "itemsBackedUp"), Total: intAt(o, "status", "progress", "totalItems"),
 		Warnings: intAt(o, "status", "warnings"), Errors: intAt(o, "status", "errors"), Failure: failure,
-		location: location,
+		Refused: refused, location: location,
 	}
+}
+
+// why is what Velero says stopped the backup: its failure, else why it refused it.
+func (b *backupView) why() string {
+	return cmp.Or(b.Failure, strings.Join(b.Refused, ". "))
 }
 
 func restoreOf(o *unstructured.Unstructured, volumes []unstructured.Unstructured) restoreView {

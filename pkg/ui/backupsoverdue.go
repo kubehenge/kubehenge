@@ -57,7 +57,7 @@ func lastBackupFailed(finished *backupView) (attentionView, bool) {
 	case stateFailed, veleroInvalid:
 		return attentionView{
 			Severity: severityError, Section: sectionBackups, What: "Last backup failed",
-			Message: sentenceOf(finished.Failure, "Velero's log of backup "+finished.Name+" says why."), Since: *finished.Started,
+			Message: sentenceOf(finished.why(), "Velero's log of backup "+finished.Name+" says why."), Since: *finished.Started,
 		}, true
 	case veleroPartiallyFailed:
 		return attentionView{

@@ -401,6 +401,12 @@ describe("a cluster's backups", () => {
             ...view.backups.slice(0, 1),
             { ...scheduled, deleting: true, deleteErrors: ["the target refused"] },
             { ...scheduled, name: "shop-20261020", from: "shop" },
+            {
+              ...scheduled,
+              name: "typo",
+              phase: "FailedValidation",
+              refused: ["no namespace shpo", "no such location"],
+            },
           ],
           sources: [{ cluster: "shop", phase: "Available", volumeData: false }],
           restores: [finishedRestore],
@@ -440,6 +446,7 @@ describe("a cluster's backups", () => {
     const deleting = screen.getByRole("row", { name: / backup .*By the schedule.*Deleting/u });
     expect(deleting).toHaveTextContent("Deleting");
     expect(deleting).toHaveTextContent("Not deleted: the target refused.");
+    expect(screen.getByRole("row", { name: /typo/u })).toHaveTextContent("No namespace shpo.No such location.");
     expect(within(deleting).getByRole("button", { name: `Delete ${scheduledTitle}` })).toHaveAttribute(
       "aria-disabled",
       "true",

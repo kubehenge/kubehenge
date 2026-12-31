@@ -777,6 +777,31 @@ func TestBackupRefusedForSSECNamesBothWaysOut(t *testing.T) {
 	}
 }
 
+func TestARefusedBackupSaysWhy(t *testing.T) {
+	t.Parallel()
+	started := time.Date(2026, 10, 21, 1, 30, 0, 0, time.UTC)
+	for _, c := range []struct {
+		status map[string]any
+		why    string
+	}{
+		{map[string]any{"phase": veleroInvalid, "validationErrors": []any{"no namespace shpo", "no such location"}}, "no namespace shpo. no such location"},
+		{map[string]any{"phase": stateFailed, "failureReason": "the location is unavailable"}, "the location is unavailable"},
+		{map[string]any{"phase": veleroCompleted}, ""},
+	} {
+		b := backupOf(&unstructured.Unstructured{Object: map[string]any{"status": c.status}})
+		b.Started = &started
+		if b.why() != c.why || (c.status["validationErrors"] == nil) != (b.Refused == nil) {
+			t.Errorf("why %q, refused %q, want %q", b.why(), b.Refused, c.why)
+		}
+		if c.why == "" {
+			continue
+		}
+		if a, ok := lastBackupFailed(&b); !ok || a.Message != c.why+"." {
+			t.Errorf("health says %q, want %q", a.Message, c.why)
+		}
+	}
+}
+
 func TestBackupsAttention(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
