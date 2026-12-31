@@ -175,7 +175,7 @@ a.button[aria-disabled="true"] {
   position: relative;
 }
 
-:is(button, a.button)[data-reason]:is(:hover, :focus-visible)::after {
+:is(button, a.button)[data-reason]:not([data-reason-closed]):is(:hover, :focus-visible)::after {
   content: attr(data-reason);
 
   position: fixed;

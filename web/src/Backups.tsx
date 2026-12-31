@@ -40,6 +40,8 @@ import {
   browserZone,
   type SiteZone,
   siteZone,
+  scheduleTime,
+  zoneInEffect,
   ReadDialog,
   errorMessage,
   filled,
@@ -389,7 +391,7 @@ export function backupsText(b: BackupsValue, inEffect = "UTC"): string {
   }
   const f = backupFieldsOf(b, undefined, inEffect);
   const reads = f.readFrom.length > 0 ? `, reading those of ${f.readFrom.join(", ")}` : "";
-  return `${scheduleText(f.schedule)} (${f.timeZone}), kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
+  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
 }
 
 /**
@@ -1110,11 +1112,13 @@ function BackupsSummary({
   /** A later read failed. */
   unread: boolean;
 }): JSX.Element {
-  const { inEffect } = siteZone(useClasses().data ?? []);
+  const read = useClasses();
+  const inEffect = zoneInEffect(read);
+  const zone = settings.timeZone ?? (read.data === undefined ? undefined : siteZone(read.data).inEffect);
   // Without Velero or this read, none taken is not known.
   let last = v.reachable && !unread ? "None yet" : "Unknown";
   if (v.lastBackup !== undefined) {
-    last = `${when(v.lastBackup)} (${age(v.lastBackup)} ago)`;
+    last = `${scheduleTime(v.lastBackup, zone)} (${age(v.lastBackup)} ago)`;
   }
   const location = v.location === "Available" ? "Reachable" : (v.location ?? "Not checked yet");
   return (

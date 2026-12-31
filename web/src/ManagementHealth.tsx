@@ -80,7 +80,9 @@ const tokenSubject: Record<string, string> = {
 // privilegeRemedy leaves out what the server's message already says, and the offer to apply again
 // while that cannot start.
 function privilegeRemedy(message: string, applyOff: boolean): string | undefined {
-  const named = /Grant role /u.test(message) ? undefined : tokenFix["Privileges"]?.remedy;
+  const named = /Grant (?:role |(?:it|them) to (?!the token's user))/u.test(message)
+    ? undefined
+    : tokenFix["Privileges"]?.remedy;
   const words = [named, applyOff ? undefined : applyAgain].filter((w) => w !== undefined);
   return words.length === 0 ? undefined : words.join(" ");
 }

@@ -311,6 +311,8 @@ function certificatesTile(h: ClusterHealth): Tile {
     : { section, label: "Certificates", value: "Renewing", state: "progress" };
 }
 
+const alertsNamed = 3;
+
 function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
   if (filled(alerts.error)) {
     return { section: "faults", label: "Alerts", ...notRead };
@@ -319,11 +321,18 @@ function alertsTile(alerts: HealthSection<FiringAlert>): Tile {
   if (firing.length === 0) {
     return { section: "faults", label: "Alerts", value: "None", state: "ok" };
   }
+  const names = [
+    ...new Set(
+      firing.toSorted((a, b) => Number(b.severity === "error") - Number(a.severity === "error")).map((a) => a.title),
+    ),
+  ];
+  const more = names.length - alertsNamed;
   return {
     section: "faults",
     label: "Alerts",
     value: `${firing.length}${alerts.truncated === true ? "+" : ""} firing`,
     state: worst(firing.map((a) => a.severity)),
+    detail: `${names.slice(0, alertsNamed).join(", ")}${more > 0 ? ` +${more}` : ""}`,
   };
 }
 

@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -63,6 +64,8 @@ type TokenState struct {
 	Grant string `json:"grant,omitempty"`
 	// Cluster is "<namespace>/<name>" for a cluster's token.
 	Cluster string `json:"cluster,omitempty"`
+	// User is the Proxmox VE user the token belongs to, where known.
+	User string `json:"user,omitempty"`
 	// Repaired is when Kubehenge last made a refused cluster token again, empty if it did not.
 	Repaired string `json:"repaired,omitempty"`
 }
@@ -92,7 +95,7 @@ func (s *TokenState) Message() string {
 		for i, n := range s.Missing {
 			needs[i] = n.String()
 		}
-		grant := pronoun(needs) + " to the token's user"
+		grant := pronoun(needs) + " to " + cmp.Or(s.User, "the token's user")
 		if s.Grant != "" {
 			grant = s.Grant
 		}
@@ -122,6 +125,7 @@ type Permissions map[string]map[string]int
 type TokenProbe struct {
 	Name    string
 	Cluster string
+	User    string
 	Needs   []Need
 	// Grant names the roles that give missing privileges, for a token whose roles are known.
 	Grant func(missing []Need) string
@@ -192,7 +196,7 @@ func servePermissions(ctx context.Context, c *proxmox.Client, raw []byte) (strin
 
 // Check tests the token.
 func (p *TokenProbe) Check(ctx context.Context) TokenState {
-	state := TokenState{Name: p.Name, Cluster: p.Cluster}
+	state := TokenState{Name: p.Name, Cluster: p.Cluster, User: p.User}
 	paths := make([]string, 0, len(p.Needs))
 	for _, n := range p.Needs {
 		if !slices.Contains(paths, n.Path) {
