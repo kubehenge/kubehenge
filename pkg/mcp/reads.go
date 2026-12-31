@@ -152,7 +152,8 @@ var reads = map[string][]view{
 		},
 		{
 			name: "etcd", path: clusterPath + "/etcd-snapshots",
-			spec: "enabled target schedule timeZone keep distributionUpload last requested " + snapshotSpec + " ~message " +
+			spec: "enabled target schedule timeZone keep distributionUpload last condition{type status reason ~message since} requested " +
+				snapshotSpec + " ~message " +
 				"restore{snapshot phase by requestedAt failedIn machine node ~message started finished} restoring automatic " +
 				"canSnapshot canRestore",
 		},

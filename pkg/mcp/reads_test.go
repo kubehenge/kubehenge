@@ -141,6 +141,32 @@ func TestEventsWithoutAClusterAreReadFromTheActivity(t *testing.T) {
 	}
 }
 
+func TestTheEtcdViewSaysWhyASnapshotWasNotTaken(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string][]string{
+		"Failed":           {`"reason":"Failed"`, `"cluster_output":"condition.message: taking the snapshot: access denied"`},
+		"WaitingForVolume": {`"reason":"WaitingForVolume"`, `"cluster_output":"condition.message: taking the snapshot: access denied"`},
+		"":                 nil,
+	} {
+		f := newFake()
+		condition := ""
+		if name != "" {
+			condition = `"condition":{"type":"EtcdSnapshotSucceeded","status":"False","reason":"` + name +
+				`","message":"taking the snapshot: access denied","since":"2026-01-02T03:04:05Z"},`
+		}
+		f.answers = map[string]string{"GET /api/clusters/a/demo/etcd-snapshots": `{"enabled":true,` + condition + `"requested":false}`}
+		res := callTool(t, f, "list_backups", map[string]any{"namespace": "a", "cluster": "demo", "view": "etcd"})
+		for _, w := range want {
+			if res.IsError || !strings.Contains(res.text, w) {
+				t.Errorf("%s: lacks %s: %s", name, w, res.text)
+			}
+		}
+		if name == "" && (res.IsError || strings.Contains(res.text, "condition")) {
+			t.Errorf("no condition: %s", res.text)
+		}
+	}
+}
+
 func TestEveryChangeSaysWhereToLookUntilItIsFinished(t *testing.T) {
 	t.Parallel()
 	const atOnce = ""

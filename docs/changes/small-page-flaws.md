@@ -5,3 +5,4 @@
 - **Automatic upgrades:** the management cluster's upgrade waits while Kubehenge's own is downloading, so that night's upgrade is no longer lost.
 - **Notifications:** after a restart, a slow release index no longer reports a waiting release as resolved and then warns of it again.
 - **Upgrades:** while the first check for releases is still running, the page shows **Checking** instead of **Check failed**.
+- **AI assistants:** the etcd backups view now says why a snapshot was not taken. Before, the request just vanished with no reason.
