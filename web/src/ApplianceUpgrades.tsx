@@ -82,7 +82,7 @@ export function ApplianceUpgrades(): JSX.Element {
   const [asked, setAsked] = useState<Asked>();
   // An upgrade under way is followed closely.
   const read = usePoll(api.upgrades, (d) =>
-    d?.status?.state === "updating" || (asked !== undefined && d?.version !== asked.version)
+    d?.status?.state === "updating" || d?.checking === true || (asked !== undefined && d?.version !== asked.version)
       ? pollRunning
       : pollReleases,
   );
@@ -323,6 +323,9 @@ function ReleaseState({
     return null;
   }
   const checked = filled(u.checked) ? <span className="muted release-time">Checked {timeOnly(u.checked)}</span> : null;
+  if (u.checking === true) {
+    return <Status state="progress" text="Checking" />;
+  }
   if (filled(u.error)) {
     return (
       <>

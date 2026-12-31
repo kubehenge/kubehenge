@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/release"
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -780,14 +781,17 @@ func TestAnIndexThatHangsHoldsNobodyUp(t *testing.T) {
 	a.signIn("admin@pve")
 	// Each answers while the server still holds the first fetch.
 	for range 2 {
-		if ix, problem := up.index(context.Background(), shownIndexAge); ix != nil || problem != "the release index has not answered yet" {
+		if ix, problem := up.index(context.Background(), shownIndexAge); ix != nil || problem != "" {
 			t.Fatalf("while the first fetch is under way: %v, %q", ix, problem)
 		}
 	}
 	if st := up.state(); st.State != stateIdle {
 		t.Errorf("state = %+v", st)
 	}
-	expect(t, a.do("GET", "/api/appliance/upgrades", ""), http.StatusOK)
+	rec := a.do("GET", "/api/appliance/upgrades", "")
+	if body := rec.Body.String(); !strings.Contains(body, `"checking":true`) || strings.Contains(body, `"error"`) {
+		t.Errorf("while the first fetch is under way: %s", body)
+	}
 	close(answer)
 	up.shownWait = time.Minute
 	_, failure := up.index(context.Background(), shownIndexAge)
@@ -796,8 +800,28 @@ func TestAnIndexThatHangsHoldsNobodyUp(t *testing.T) {
 	}
 	// The index is back, and Check again, a moment later, asks it.
 	up.Index, h.clock = good, h.clock.Add(10*time.Second)
-	if rec := a.do("GET", "/api/appliance/upgrades", ""); !strings.Contains(rec.Body.String(), `"0.3.0"`) || strings.Contains(rec.Body.String(), `"error"`) {
+	if rec = a.do("GET", "/api/appliance/upgrades", ""); !strings.Contains(rec.Body.String(), `"0.3.0"`) || strings.Contains(rec.Body.String(), `"error"`) {
 		t.Errorf("once the index is back: %s", rec.Body)
+	}
+}
+
+func TestAnIndexNotYetReadResolvesNoHeldRelease(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	answer := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-answer }))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(answer) })
+	up.Index, up.shownWait = srv.URL+"/index.json", time.Millisecond
+
+	st := notifyState{Problems: map[string]*notifyProblem{
+		notifyUpgradeRebuildsKey: {Notice: notify.Notice{Key: notifyUpgradeRebuildsKey}, Told: true},
+	}}
+	found := notifyFound{read: map[string]bool{"": true}}
+	h.server.findHeldRelease(t.Context(), &found)
+	if tell := st.step(h.clock, &found); len(tell) != 0 || st.Problems[notifyUpgradeRebuildsKey] == nil {
+		t.Errorf("told %+v, kept %v", tell, st.Problems)
 	}
 }
 

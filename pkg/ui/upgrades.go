@@ -123,7 +123,7 @@ func (s UpgradeSettings) location() *time.Location {
 
 // index returns the verified release index, fetched again when the one at hand is maxAge old. A
 // maxAge of 0 asks afresh and waits for the answer. Any other only shows: it waits a moment for the
-// fetch under way, then gets the last answer.
+// fetch under way, then gets the last answer, or neither index nor error before the first.
 func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.Index, string) {
 	// Kept whatever becomes of the request that asked.
 	ctx = context.WithoutCancel(ctx)
@@ -137,9 +137,6 @@ func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.In
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.cached == nil && u.lastErr == "" {
-		return nil, "the release index has not answered yet"
-	}
 	return u.cached, u.lastErr
 }
 
@@ -196,7 +193,9 @@ type upgradesView struct {
 	Version   string   `json:"version"`
 	Available []string `json:"available"`
 	Error     string   `json:"error,omitempty"`
-	Warning   string   `json:"warning,omitempty"`
+	// Checking tells that the first look for releases is still going on.
+	Checking bool   `json:"checking,omitempty"`
+	Warning  string `json:"warning,omitempty"`
 	// Checked is when the releases were last looked for, whether that worked or not.
 	Checked time.Time `json:"checked,omitzero"`
 	// Steps are the parts of an upgrade in order, which status.step names one of.
@@ -243,6 +242,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
 	v.Error = errText
+	v.Checking = ix == nil && errText == ""
 	if ix != nil {
 		v.Warning = ix.Warning(up.Now())
 		v.Rebuilds = up.held(ix, settings)

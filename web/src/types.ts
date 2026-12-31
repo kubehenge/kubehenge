@@ -1942,6 +1942,8 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  /** The first look for releases is still going on. */
+  checking?: boolean;
   warning?: string;
   /** The patch release that waits for a click because it rebuilds cluster machines. */
   rebuilds?: string;
