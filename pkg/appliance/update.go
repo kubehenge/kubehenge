@@ -3,6 +3,7 @@ package appliance
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -137,6 +138,8 @@ type Updater struct {
 
 	// status is the upgrade under way, which each step records as it begins.
 	status *UpdateStatus
+	// poll is how often an automatic run looks for a waiting request. 0 is a second.
+	poll time.Duration
 }
 
 // Run takes one request from the spool, if any, and carries it out.
@@ -165,33 +168,7 @@ func (u *Updater) Run(ctx context.Context) error {
 			return u.refuse(err)
 		}
 	}
-	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
-	// record of the upgrade that happened.
-	prev := u.Spool.Status()
-	done := prev != nil && prev.State == StateSucceeded && prev.To == u.Current
-	if done && u.notNewer(req.Version) {
-		return nil
-	}
-	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now()}
-	u.status = &st
-	defer func() { u.status = nil }()
-	u.at(StepIndex)
-	to, err := u.update(ctx, req)
-	st.Time, st.To = time.Now(), to
-	switch {
-	case err != nil:
-		st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
-	case to == "":
-		if done {
-			u.write(prev)
-			return nil
-		}
-		st.State = StateCurrent
-	default:
-		st.State = StateSucceeded
-	}
-	u.write(&st)
-	return err
+	return u.carryOut(ctx, req)
 }
 
 // ErrRecovered is an upgrade cut off in the middle and undone by Recover, which reloaded systemd's
@@ -220,6 +197,93 @@ func (u *Updater) Recover(ctx context.Context) error {
 // itself left nothing to do. It does nothing while another upgrade holds the job lock.
 func (u *Updater) RecoverAfterStop(ctx context.Context) error {
 	return u.recoverRestarting(ctx)
+}
+
+func (u *Updater) carryOut(ctx context.Context, req UpdateRequest) error {
+	// A request queued during an upgrade is taken after it. Finding nothing newer, it leaves the
+	// record of the upgrade that happened.
+	prev := u.Spool.Status()
+	done := prev != nil && prev.State == StateSucceeded && prev.To == u.Current
+	if done && u.notNewer(req.Version) {
+		return nil
+	}
+	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now(), Step: StepIndex}
+	u.status = &st
+	defer func() { u.status = nil }()
+	// An automatic request writes nothing until it installs, and then only a result.
+	named := req.Version != ""
+	if named {
+		u.write(&st)
+	}
+	err := u.update(ctx, req, prev)
+	// Overtaken before it installed, an automatic request leaves the record to the one waiting.
+	if !named && (st.Step == StepIndex || st.Step == StepDownload) && u.Spool.Pending() {
+		return nil
+	}
+	st.Time = time.Now()
+	switch {
+	case err != nil:
+		if !named && (st.To == "" || errors.Is(err, ErrBusy)) {
+			return err
+		}
+		recordFailure(&st, prev, req, err)
+	case st.To == "":
+		if done || !named && u.rolledBack(prev) {
+			if named {
+				u.write(prev)
+			}
+			return nil
+		}
+		st.State = StateCurrent
+	default:
+		st.State = StateSucceeded
+	}
+	u.write(&st)
+	return err
+}
+
+// recordFailure makes st the record of an upgrade that failed with err.
+func recordFailure(st, prev *UpdateStatus, req UpdateRequest, err error) {
+	// The interface tells of a failure once by its time.
+	if req.Version == "" && failedBefore(prev, st) {
+		st.Time = prev.Time
+	}
+	st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
+}
+
+// rolledBack tells whether a release that did not start was undone. One cut off while installing
+// is left to try again.
+func (u *Updater) rolledBack(prev *UpdateStatus) bool {
+	return prev != nil && prev.State == StateFailed && prev.RolledBack && prev.Step != StepInstall && prev.From == u.Current
+}
+
+// untilAsked is ctx, for an automatic request cancelled once another waits.
+func (u *Updater) untilAsked(ctx context.Context, req UpdateRequest) (context.Context, context.CancelFunc) {
+	if req.Version != "" {
+		return ctx, func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		tick := time.NewTicker(cmp.Or(u.poll, time.Second))
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if u.Spool.Pending() {
+					cancel()
+				}
+			}
+		}
+	}()
+	return ctx, cancel
+}
+
+// failedBefore tells whether st failed before installing, on a release whose failure prev records.
+func failedBefore(prev, st *UpdateStatus) bool {
+	return (st.Step == StepIndex || st.Step == StepDownload) && prev != nil && prev.State == StateFailed &&
+		!prev.RolledBack && prev.From == st.From && prev.To == st.To
 }
 
 // refuse records an upgrade that did not begin as failed, so that the interface shows why, and
@@ -311,10 +375,14 @@ func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed2
 	return ix, nil
 }
 
-func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error) {
-	ix, err := FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
+// update installs what req asks for, and names it in u.status.To once it is chosen.
+func (u *Updater) update(ctx context.Context, req UpdateRequest, prev *UpdateStatus) error {
+	// Up to the lock, an automatic request gives way to a waiting one.
+	fetching, stop := u.untilAsked(ctx, req)
+	defer stop()
+	ix, err := FetchIndex(fetching, u.HTTP, u.Index, u.Keys)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if w := ix.Warning(time.Now()); w != "" {
 		fmt.Fprintln(os.Stderr, "kubehenge update:", w)
@@ -323,47 +391,57 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 	if req.Version != "" {
 		r, err = ix.Find(u.Current, req.Version)
 		if err != nil {
-			return "", fmt.Errorf("release %s: %w", req.Version, err)
+			return fmt.Errorf("release %s: %w", req.Version, err)
 		}
 	} else {
 		r = ix.Newest(u.Current, req.Policy)
 	}
-	if r == nil {
-		return "", nil
+	// A release that did not start and was rolled back waits for a click or a newer one.
+	if r == nil || req.Version == "" && u.rolledBack(prev) && prev.To == r.Version {
+		return nil
 	}
+	u.status.To = r.Version
 	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
 	// /tmp may be memory too. One cut off by a power loss is cleared before the space is measured.
 	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
 	if err = os.RemoveAll(downloads); err != nil {
-		return "", fmt.Errorf("preparing the download directory: %w", err)
+		return fmt.Errorf("preparing the download directory: %w", err)
 	}
 	if err = u.checkSpace(); err != nil {
-		return "", err
+		return err
 	}
 	if err = os.MkdirAll(downloads, privateDir); err != nil {
-		return "", fmt.Errorf("preparing the download directory: %w", err)
+		return fmt.Errorf("preparing the download directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(downloads) }()
-	u.at(StepDownload)
-	archive, err := download(ctx, u.HTTP, r.URL, r.SHA256, downloads)
+	u.status.Step = StepDownload
+	// People stay signed in while an automatic request downloads.
+	if req.Version != "" {
+		u.write(u.status)
+	}
+	archive, err := download(fetching, u.HTTP, r.URL, r.SHA256, downloads)
 	if err != nil {
-		return "", err
+		return err
 	}
 	tofu := ""
 	if r.Tofu != nil {
-		tofu, err = downloadTofu(ctx, u.HTTP, r.Tofu, downloads)
+		tofu, err = downloadTofu(fetching, u.HTTP, r.Tofu, downloads)
 		if err != nil {
-			return "", err
+			return err
 		}
 	}
 	// Held until the new software serves or the old one is back: the old interface could otherwise
 	// start a run in between.
 	unlock, err := LockJobs(u.ApplianceDir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer unlock()
-	return r.Version, u.replace(ctx, r.Version, archive, tofu)
+	// Asked for while the last download ended.
+	if req.Version == "" && u.Spool.Pending() {
+		return context.Canceled
+	}
+	return u.replace(ctx, r.Version, archive, tofu)
 }
 
 const (

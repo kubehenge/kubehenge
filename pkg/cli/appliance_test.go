@@ -458,6 +458,20 @@ func TestApplianceUpgradesSayARollBackAndWhy(t *testing.T) {
 	}
 }
 
+// An automatic run that ended for another release is not the answer to the upgrade asked for.
+func TestApplianceUpgradeWaitsForItsOwnRelease(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	f.upgradeStatuses = []string{
+		`{"state":"succeeded","from":"0.1.0","to":"0.1.1","time":"2027-03-01T12:01:00Z"}`,
+		`{"state":"failed","from":"0.1.1","to":"0.2.0","time":"2027-03-01T12:02:00Z","error":"no room"}`,
+	}
+	_, err := f.run(f.args("admin@pve", "upgrade", "v0.2.0")...)
+	if err == nil || err.Error() != "the upgrade to 0.2.0 failed: no room" {
+		t.Errorf("upgrade = %v", err)
+	}
+}
+
 // The command is refused with the interface's own words, by the interface's own checks.
 func TestApplianceRefusalsAreTheInterfaces(t *testing.T) {
 	t.Parallel()
