@@ -3,6 +3,7 @@ package appliance
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
@@ -137,6 +138,8 @@ type Updater struct {
 
 	// status is the upgrade under way, which each step records as it begins.
 	status *UpdateStatus
+	// poll is how often an automatic run looks for a waiting request. 0 is a second.
+	poll time.Duration
 }
 
 // Run takes one request from the spool, if any, and carries it out.
@@ -213,19 +216,19 @@ func (u *Updater) carryOut(ctx context.Context, req UpdateRequest) error {
 		u.write(&st)
 	}
 	err := u.update(ctx, req, prev)
+	// Overtaken before it installed, an automatic request leaves the record to the one waiting.
+	if !named && (st.Step == StepIndex || st.Step == StepDownload) && u.Spool.Pending() {
+		return nil
+	}
 	st.Time = time.Now()
 	switch {
 	case err != nil:
 		if !named && (st.To == "" || errors.Is(err, ErrBusy)) {
 			return err
 		}
-		// The interface tells of a failure once by its time.
-		if !named && failedBefore(prev, &st) {
-			st.Time = prev.Time
-		}
-		st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
+		recordFailure(&st, prev, req, err)
 	case st.To == "":
-		if done || !named && (u.rolledBack(prev) || u.Spool.Pending()) {
+		if done || !named && u.rolledBack(prev) {
 			if named {
 				u.write(prev)
 			}
@@ -239,9 +242,42 @@ func (u *Updater) carryOut(ctx context.Context, req UpdateRequest) error {
 	return err
 }
 
-// rolledBack tells whether the last upgrade of the installed release was undone.
+// recordFailure makes st the record of an upgrade that failed with err.
+func recordFailure(st, prev *UpdateStatus, req UpdateRequest, err error) {
+	// The interface tells of a failure once by its time.
+	if req.Version == "" && failedBefore(prev, st) {
+		st.Time = prev.Time
+	}
+	st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
+}
+
+// rolledBack tells whether a release that did not start was undone. One cut off while installing
+// is left to try again.
 func (u *Updater) rolledBack(prev *UpdateStatus) bool {
-	return prev != nil && prev.State == StateFailed && prev.RolledBack && prev.From == u.Current
+	return prev != nil && prev.State == StateFailed && prev.RolledBack && prev.Step != StepInstall && prev.From == u.Current
+}
+
+// untilAsked is ctx, for an automatic request cancelled once another waits.
+func (u *Updater) untilAsked(ctx context.Context, req UpdateRequest) (context.Context, context.CancelFunc) {
+	if req.Version != "" {
+		return ctx, func() {}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		tick := time.NewTicker(cmp.Or(u.poll, time.Second))
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if u.Spool.Pending() {
+					cancel()
+				}
+			}
+		}
+	}()
+	return ctx, cancel
 }
 
 // failedBefore tells whether st failed before installing, on a release whose failure prev records.
@@ -341,7 +377,10 @@ func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed2
 
 // update installs what req asks for, and names it in u.status.To once it is chosen.
 func (u *Updater) update(ctx context.Context, req UpdateRequest, prev *UpdateStatus) error {
-	ix, err := FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
+	// Up to the lock, an automatic request gives way to a waiting one.
+	fetching, stop := u.untilAsked(ctx, req)
+	defer stop()
+	ix, err := FetchIndex(fetching, u.HTTP, u.Index, u.Keys)
 	if err != nil {
 		return err
 	}
@@ -380,13 +419,13 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest, prev *UpdateSta
 	if req.Version != "" {
 		u.write(u.status)
 	}
-	archive, err := download(ctx, u.HTTP, r.URL, r.SHA256, downloads)
+	archive, err := download(fetching, u.HTTP, r.URL, r.SHA256, downloads)
 	if err != nil {
 		return err
 	}
 	tofu := ""
 	if r.Tofu != nil {
-		tofu, err = downloadTofu(ctx, u.HTTP, r.Tofu, downloads)
+		tofu, err = downloadTofu(fetching, u.HTTP, r.Tofu, downloads)
 		if err != nil {
 			return err
 		}
@@ -398,6 +437,10 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest, prev *UpdateSta
 		return err
 	}
 	defer unlock()
+	// Asked for while the last download ended.
+	if req.Version == "" && u.Spool.Pending() {
+		return context.Canceled
+	}
 	return u.replace(ctx, r.Version, archive, tofu)
 }
 

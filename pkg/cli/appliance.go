@@ -291,7 +291,7 @@ signs everyone out ends a password login, so only one made with an API token see
 				if err := say(cmd, "Upgrading to "+args[0]); err != nil || noWait {
 					return err
 				}
-				return s.untilUpgraded(ctx, cmd.ErrOrStderr(), before.Status, timeout)
+				return s.untilUpgraded(ctx, cmd.ErrOrStderr(), before.Status, args[0], timeout)
 			})
 		},
 	}
@@ -299,8 +299,9 @@ signs everyone out ends a password login, so only one made with an API token see
 	return cmd
 }
 
-// untilUpgraded follows the updater's upgrade started after before until it ends, one line per step.
-func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, timeout time.Duration) error {
+// untilUpgraded follows the updater's upgrade to version, started after before, until it ends, one
+// line per step.
+func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, version string, timeout time.Duration) error {
 	var step string
 	say := func(now string) {
 		if now != "" && now != step {
@@ -331,7 +332,8 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 		}
 		st := v.Status
 		// A status that is not newer than the one from before the request is an older upgrade's.
-		if st == nil || (before != nil && !st.Time.After(before.Time)) {
+		// Another release's end is an earlier run's, with this one still waiting.
+		if st == nil || (before != nil && !st.Time.After(before.Time)) || endOfAnother(st, version) {
 			return false, nil
 		}
 		say(st.Step)
@@ -343,6 +345,11 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 		}
 		return true, upgradeFailure(st)
 	})
+}
+
+// endOfAnother tells whether st is how an upgrade to a release other than version ended.
+func endOfAnother(st *appliance.UpdateStatus, version string) bool {
+	return st.State != appliance.StateUpdating && st.To != "" && st.To != strings.TrimPrefix(version, "v")
 }
 
 // upgradeFailure says how an upgrade that did not succeed ended.

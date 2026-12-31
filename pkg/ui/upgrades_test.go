@@ -767,6 +767,7 @@ func TestAnIndexThatHangsHoldsNobodyUp(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	up := withUpgrades(t, h)
+	good := up.Index
 	asked, answer := make(chan struct{}, 8), make(chan struct{})
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked <- struct{}{}
@@ -774,26 +775,29 @@ func TestAnIndexThatHangsHoldsNobodyUp(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	up.Index, up.HTTP = srv.URL+"/index.json", srv.Client()
+	up.Index, up.shownWait = srv.URL+"/index.json", time.Millisecond
 	a := h.browser()
 	a.signIn("admin@pve")
-	first := make(chan string)
-	go func() {
-		_, problem := up.index(context.Background(), shownIndexAge)
-		first <- problem
-	}()
-	<-asked
 	// Each answers while the server still holds the first fetch.
+	for range 2 {
+		if ix, problem := up.index(context.Background(), shownIndexAge); ix != nil || problem != "the release index has not answered yet" {
+			t.Fatalf("while the first fetch is under way: %v, %q", ix, problem)
+		}
+	}
 	if st := up.state(); st.State != stateIdle {
 		t.Errorf("state = %+v", st)
 	}
 	expect(t, a.do("GET", "/api/appliance/upgrades", ""), http.StatusOK)
 	close(answer)
-	if problem := <-first; problem == "" {
-		t.Fatal("the fetch did not fail")
+	up.shownWait = time.Minute
+	_, failure := up.index(context.Background(), shownIndexAge)
+	if _, problem := up.index(context.Background(), shownIndexAge); !strings.Contains(problem, "404") || problem != failure || len(asked) != 1 {
+		t.Errorf("after the failure: %q then %q, fetched %d times", failure, problem, len(asked))
 	}
-	if _, problem := up.index(context.Background(), shownIndexAge); problem == "" || len(asked) != 0 {
-		t.Errorf("read after a failure = %q, fetched %d more times", problem, len(asked))
+	// The index is back, and Check again, a moment later, asks it.
+	up.Index, h.clock = good, h.clock.Add(10*time.Second)
+	if rec := a.do("GET", "/api/appliance/upgrades", ""); !strings.Contains(rec.Body.String(), `"0.3.0"`) || strings.Contains(rec.Body.String(), `"error"`) {
+		t.Errorf("once the index is back: %s", rec.Body)
 	}
 }
 

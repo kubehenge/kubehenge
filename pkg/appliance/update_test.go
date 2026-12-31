@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1270,6 +1271,50 @@ func TestUpdateByPolicyDuringARunIsNoFailure(t *testing.T) {
 	}
 }
 
+func TestUpdateByPolicyGivesWayToAClick(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	publishPatch(t, rs)
+	u, restarts := newUpdater(t, rs)
+	u.Current, u.poll = "0.2.0", time.Millisecond
+	next := u.HTTP.Transport
+	var hung atomic.Bool
+	u.HTTP = &http.Client{Transport: transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/0.2.1.tar.gz" && hung.CompareAndSwap(false, true) {
+			if err := u.Spool.Request(UpdateRequest{Version: "0.2.1"}); err != nil {
+				return nil, err
+			}
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		return next.RoundTrip(r)
+	})}
+	if err := runPolicy(t, u); err != nil {
+		t.Fatalf("automatic run = %v", err)
+	}
+	if st := u.Spool.Status(); st != nil || !u.Spool.Pending() || *restarts != 0 {
+		t.Fatalf("status = %+v, restarts %d", st, *restarts)
+	}
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := u.Spool.Status(); st == nil || st.State != StateSucceeded || st.To != "0.2.1" || *restarts != 1 {
+		t.Fatalf("status = %+v, restarts %d", st, *restarts)
+	}
+}
+
+func TestUpdateByPolicyTriesACutOffInstallAgain(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	publishPatch(t, rs)
+	u, restarts := newUpdater(t, rs)
+	u.Current = "0.2.0"
+	u.write(&UpdateStatus{State: StateFailed, From: "0.2.0", To: "0.2.1", RolledBack: true, Step: StepInstall})
+	if err := runPolicy(t, u); err != nil || *restarts != 1 {
+		t.Fatalf("Run = %v, restarts %d", err, *restarts)
+	}
+}
+
 func runPolicy(t *testing.T, u *Updater) error {
 	t.Helper()
 	if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
@@ -1347,7 +1392,7 @@ func TestUpdateByPolicyLeavesTheAnswerToAWaitingRequest(t *testing.T) {
 			if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
 				t.Fatal(err)
 			}
-			if err := u.Run(context.Background()); errors.Is(err, ErrBusy) != c.busy {
+			if err := u.Run(context.Background()); err != nil {
 				t.Fatalf("Run = %v", err)
 			}
 			st := u.Spool.Status()

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -32,13 +33,15 @@ type Upgrades struct {
 	// SiteZone is the zone of the hour until upgrade settings are saved.
 	SiteZone func() string
 
-	// fetching is held by the one fetch of the release index under way, which mu is not.
-	fetching sync.Mutex
-	mu       sync.Mutex
-	cached   *release.Index
-	fetched  time.Time
-	failed   time.Time
-	lastErr  string
+	mu      sync.Mutex
+	cached  *release.Index
+	fetched time.Time
+	failed  time.Time
+	lastErr string
+	// fetching is closed when the fetch for those only showing the index ends, and nil without one.
+	fetching chan struct{}
+	// shownWait is how long they wait for it. 0 is the usual.
+	shownWait time.Duration
 	// checked is when the release index was last asked for, whether it answered or not.
 	checked time.Time
 	lastRun time.Time
@@ -68,6 +71,11 @@ const (
 	// shownIndexAge is how old an index may be to show what is available. One to act on is always
 	// fetched afresh.
 	shownIndexAge = time.Minute
+	// failedIndexAge is how long a failure is shown before the index is asked again, short so that
+	// Check again asks.
+	failedIndexAge = 5 * time.Second
+	// shownIndexWait is how long a page waits for an index being fetched.
+	shownIndexWait = 3 * time.Second
 	// oncePerDay is the least time between two automatic runs of a kind: a day, less what the hour
 	// they start in allows.
 	oncePerDay = 20 * time.Hour
@@ -114,42 +122,52 @@ func (s UpgradeSettings) location() *time.Location {
 }
 
 // index returns the verified release index, fetched again when the one at hand is maxAge old. A
-// maxAge of 0 always asks afresh. Any other only shows: it gets the last answer at once where a
-// fetch is under way or the last one failed.
+// maxAge of 0 asks afresh and waits for the answer. Any other only shows: it waits a moment for the
+// fetch under way, then gets the last answer.
 func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.Index, string) {
-	ix, errText, fresh := u.lastIndex(maxAge)
-	switch {
-	case fresh:
-		return ix, errText
-	case maxAge == 0:
-		u.fetching.Lock()
-	case !u.fetching.TryLock():
-		return ix, errText
-	}
 	// Kept whatever becomes of the request that asked.
 	ctx = context.WithoutCancel(ctx)
-	if maxAge > 0 && errText != "" {
-		go u.fetch(ctx)
-		return ix, errText
+	if maxAge == 0 {
+		u.fetch(ctx)
+	} else if done := u.refresh(ctx, maxAge); done != nil {
+		select {
+		case <-done:
+		case <-time.After(cmp.Or(u.shownWait, shownIndexWait)):
+		}
 	}
-	u.fetch(ctx)
-	ix, errText, _ = u.lastIndex(maxAge)
-	return ix, errText
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.cached == nil && u.lastErr == "" {
+		return nil, "the release index has not answered yet"
+	}
+	return u.cached, u.lastErr
 }
 
-// lastIndex is the last answer, and whether it still serves a reader accepting one maxAge old.
-func (u *Upgrades) lastIndex(maxAge time.Duration) (*release.Index, string, bool) {
+// refresh returns the fetch under way, starting one if need be, or nil where the last answer serves
+// a reader accepting one maxAge old.
+func (u *Upgrades) refresh(ctx context.Context, maxAge time.Duration) <-chan struct{} {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	now := u.Now()
-	fresh := u.lastErr == "" && u.cached != nil && now.Sub(u.fetched) < maxAge ||
-		u.lastErr != "" && maxAge > 0 && now.Sub(u.failed) < shownIndexAge
-	return u.cached, u.lastErr, fresh
+	if u.lastErr == "" && u.cached != nil && now.Sub(u.fetched) < maxAge ||
+		u.lastErr != "" && now.Sub(u.failed) < failedIndexAge {
+		return nil
+	}
+	if u.fetching == nil {
+		done := make(chan struct{})
+		u.fetching = done
+		go func() {
+			u.fetch(ctx)
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			u.fetching = nil
+			close(done)
+		}()
+	}
+	return u.fetching
 }
 
-// fetch asks for the index, with fetching held, and releases it.
 func (u *Upgrades) fetch(ctx context.Context) {
-	defer u.fetching.Unlock()
 	ix, err := appliance.FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
 	u.mu.Lock()
 	defer u.mu.Unlock()
