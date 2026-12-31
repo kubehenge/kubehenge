@@ -12,6 +12,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/pve"
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
@@ -78,7 +79,12 @@ func (r *RKE2Units) look(ctx context.Context) {
 		}
 		for j := range machines {
 			m := &machines[j]
-			if err := r.machine(ctx, client.ObjectKeyFromObject(c), m); err != nil && ctx.Err() == nil {
+			err := r.machine(ctx, client.ObjectKeyFromObject(c), m)
+			switch {
+			case err == nil || ctx.Err() != nil:
+			case pve.GuestAgentDown(err):
+				log.Info("repairing the RKE2 units: looking again", "machine", m.Namespace+"/"+m.Name, "reason", err.Error())
+			default:
 				logFailure(log, err, "repairing the RKE2 units", "machine", m.Namespace+"/"+m.Name)
 			}
 		}

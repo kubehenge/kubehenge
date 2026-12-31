@@ -2,7 +2,9 @@ package provisioner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr/funcr"
+	"github.com/luthermonson/go-proxmox"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -167,6 +172,78 @@ func TestRKE2UnitsLeaveMachinesAlone(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRKE2UnitsWaitQuietlyForTheGuestAgent(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		message string
+		errors  int
+	}{
+		"an agent that is not running": {"QEMU guest agent is not running", 0},
+		"another failure":              {"got timeout", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newRKE2UnitsFixture(t, nil)
+			f.guests.fail = func(vmid int64, _ string) error {
+				if vmid != 102 {
+					return nil
+				}
+				return throughTokenJob(t, fmt.Errorf("VM 102: %w", &proxmox.APIError{StatusCode: 500, Status: "500 " + tc.message, Message: tc.message}))
+			}
+			var failed, told int
+			ctx := ctrl.LoggerInto(context.Background(), funcr.New(func(_, line string) {
+				switch {
+				case !strings.Contains(line, "team-a/web-b"):
+				case strings.Contains(line, `"error"=`):
+					failed++
+				default:
+					told++
+				}
+			}, funcr.Options{}))
+			f.r.look(ctx)
+			if failed != tc.errors || told != 1-tc.errors {
+				t.Errorf("%d error lines and %d info lines", failed, told)
+			}
+			f.guests.fail = nil
+			f.now = f.now.Add(rke2UnitsFirstWait - time.Second)
+			f.r.look(ctx)
+			if f.done("web-b") {
+				t.Fatal("did not wait")
+			}
+			f.now = f.now.Add(time.Second)
+			f.r.look(ctx)
+			if !f.done("web-b") {
+				t.Error("not repaired on a later look")
+			}
+		})
+	}
+}
+
+// throughTokenJob is err as the controller gets it back from the Job that met it.
+func throughTokenJob(t *testing.T, err error) error {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range map[string]string{TokenJobNameKey: "job", TokenJobRequestKey: "{}"} {
+		if werr := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); werr != nil {
+			t.Fatal(werr)
+		}
+	}
+	result := filepath.Join(dir, "result")
+	if serr := ServeTokenJob(t.Context(), dir, "job", result, func(context.Context, []byte) (string, error) { return "", err }); serr != nil {
+		t.Fatal(serr)
+	}
+	raw, rerr := os.ReadFile(result) //nolint:gosec // the test's own temporary directory
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	var r TokenJobResult
+	if uerr := json.Unmarshal(raw, &r); uerr != nil {
+		t.Fatal(uerr)
+	}
+	_, out := r.Outcome()
+	return out
 }
 
 // unitRoot is a node's root with a fake systemctl, whose units are as states says.
