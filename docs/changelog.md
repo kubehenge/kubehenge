@@ -12,14 +12,20 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ### Highlights
 
+- **Automatic upgrades** no longer lock everybody out while they check for a release or download it.
 - **Moving a management node** no longer fails when a backup has just run.
 - **Health** says which alerts are firing, and which user lacks a privilege.
 
 ### Fixed
 
+- **Automatic upgrades:** nobody is locked out during the check or the download. A release that was rolled back is not installed again every night.
+- **Release index:** an index that does not answer no longer makes the whole interface hang.
+- **Upgrade hour:** until upgrade settings are saved, it is in the site time zone, no longer always UTC. A clock that was once ahead no longer stops automatic upgrades.
 - **Moving a management node:** an apply during or just after a backup waits up to five minutes for the backup's disk to detach, instead of failing at once.
 - **Health:** the Alerts tile names the first firing alerts. When a cluster's token lacks a privilege, the message names the user to grant it to.
 - **Schedules:** a last backup or snapshot time outside your browser's zone names its zone. When the site's zone cannot be read, the page says so instead of claiming UTC.
+- **Notifications:** an old failed run is no longer sent again and again.
+- **Cluster Mesh:** two linked clusters made at once no longer show one of them with an error for a moment.
 - **Blocked actions:** **Escape** closes the tip that says why.
 
 ## [0.8.0] - 2026-12-31
