@@ -184,7 +184,7 @@ ${release_mirror}
       - name: upgrades
         value: {mode: "off", nodeImages: false}
 EOF
-creator create -f "${work}/cluster.yaml"
+webhook_retried creator create -f "${work}/cluster.yaml"
 available() { kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=1s > /dev/null 2>&1; }
 until_true 2400 "cluster ${name} available" available
 kubectl -n "${ns}" get secret "${name}-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/workload"
@@ -406,7 +406,7 @@ step "delete the cluster"
 creds=$(kubectl -n "${ns}" get secret "${name}.proxmox-token" -o json | jq -c '.data | map_values(@base64d)')
 owner=$(printf '%s' "${creds}" | jq -r .volumeOwner)
 webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
-creator -n "${ns}" delete "cluster/${name}" --wait=false
+webhook_retried creator -n "${ns}" delete "cluster/${name}" --wait=false
 kubectl -n "${ns}" wait --for=delete "cluster/${name}" --timeout=30m
 # A failed request is not an empty list.
 # shellcheck disable=SC2310 # polled; a failed request leaves the pool counted as there.

@@ -802,7 +802,7 @@ if [ "${by_command}" = true ]; then
     serve_interface
     kh_all create --from "${work}/cluster.yaml" --no-wait
 else
-    creator create -f "${work}/cluster.yaml"
+    webhook_retried creator create -f "${work}/cluster.yaml"
 fi
 # capmox does not come back to a machine whose VM failed to provision, so the wait ends there rather
 # than at its timeout.
@@ -828,7 +828,7 @@ fi
 if [ "${distribution}" != k3s ]; then
     # The default surge puts a fifth VM beside the rolling control plane, which fits the runner only
     # with k3s's small workers.
-    kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/rollout",
+    webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json -p '[{"op": "add", "path": "/spec/topology/workers/machineDeployments/0/rollout",
         "value": {"strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}}}]'
 fi
 kubectl -n "${ns}" get secret "${name}-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/workload"
@@ -3353,8 +3353,8 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         # to the location.
         offer_targets() {
             jq -n --arg t "$1" '{metadata: {annotations: {"kubehenge.dev/backup-targets": $t}}}' > "${work}/targets.json"
-            kubectl -n kubehenge-system patch clusterclass "${class}" --type=merge --patch-file "${work}/targets.json"
-            kubectl -n "${ns}" annotate cluster "${name}" --overwrite "e2e/targets=$2"
+            webhook_retried kubectl -n kubehenge-system patch clusterclass "${class}" --type=merge --patch-file "${work}/targets.json"
+            webhook_retried kubectl -n "${ns}" annotate cluster "${name}" --overwrite "e2e/targets=$2"
             until_true 600 "backups going to location $2" sh -c \
                 "[ \"\$(KUBECONFIG='${work}/workload' kubectl -n velero get schedule velero-scheduled -o jsonpath='{.spec.template.storageLocation}')\" = $2 ]"
             until_true 300 "Velero reaches location $2" velero_location_available "${work}/workload" "$2"
@@ -3379,7 +3379,7 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         refused_backups() {
             vars=$(kubectl -n "${ns}" get "cluster/${name}" -o json |
                 jq -c --argjson v "$2" '[.spec.topology.variables[] | select(.name != "backups")] + [{name: "backups", value: $v}]')
-            if out=$(kubectl -n "${ns}" patch "cluster/${name}" --dry-run=server --type=merge \
+            if out=$(webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --dry-run=server --type=merge \
                 -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}" 2>&1); then
                 fail "backups $2 were let in"
             fi
@@ -3397,7 +3397,8 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
                 {apiVersion, kind, metadata: {name: "e2e-reader", namespace: .metadata.namespace},
                  spec: (.spec | del(.controlPlaneEndpoint) | .topology.variables = ([.topology.variables[] |
                      select(.name != "backups")] + [{name: "backups", value: {enabled: true, target: $t, readFrom: [$s]}}]))}')
-            if out=$(printf '%s' "${reader}" | kubectl create --dry-run=server -f - 2>&1); then
+            printf '%s' "${reader}" > "${work}/reader.json"
+            if out=$(webhook_retried kubectl create --dry-run=server -f "${work}/reader.json" 2>&1); then
                 fail "a cluster backing up to ${KUBEHENGE_E2E_BACKUP_OTHER_TARGET} was let read the backups of ${name}"
             fi
             printf '%s' "${out}" | grep -qF "cluster ${name} does not back up to target ${KUBEHENGE_E2E_BACKUP_OTHER_TARGET}" ||
@@ -4615,17 +4616,17 @@ if [ "${replaces_machines}" = true ]; then
     old_worker=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/deployment-name -o jsonpath='{.items[0].metadata.name}')
     drain_path=/spec/topology/workers/machineDeployments/0/deletion
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
-        -p "[{\"op\":\"add\",\"path\":\"${drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
+        -p "[{\"op\":\"add\",\"path\":\"${drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":180}}]"
     drain_bounded() {
         seen=$(kubectl -n "${ns}" get machine "$1" -o jsonpath='{.spec.deletion.nodeDrainTimeoutSeconds}') || return 1
-        [ "${seen}" = 60 ]
+        [ "${seen}" = 180 ]
     }
-    until_true 120 "${old_worker} given a drain timeout of 60 s" drain_bounded "${old_worker}"
+    until_true 120 "${old_worker} given a drain timeout of 180 s" drain_bounded "${old_worker}"
     # The only control plane's drain is held the same way.
     server_drain_path=/spec/topology/controlPlane/deletion
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type=json \
-        -p "[{\"op\":\"add\",\"path\":\"${server_drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":60}}]"
-    until_true 120 "${old_servers} given a drain timeout of 60 s" drain_bounded "${old_servers}"
+        -p "[{\"op\":\"add\",\"path\":\"${server_drain_path}\",\"value\":{\"nodeDrainTimeoutSeconds\":180}}]"
+    until_true 120 "${old_servers} given a drain timeout of 180 s" drain_bounded "${old_servers}"
     new_namespace wl e2e-drain
     agnhost_deployment e2e-drain held pause
     # One pod on each node, the control plane too, and neither may be evicted.
@@ -4785,6 +4786,10 @@ EOF
         *) ;;
     esac
     drain_held() {
+        # shellcheck disable=SC2310 # a machine still there is the usual answer.
+        if absent kubectl -n "${ns}" get machine "$1"; then
+            fail "$1 was removed before its drain was seen held"
+        fi
         seen=$(kubectl -n "${ns}" get machine "$1" -o json |
             jq -r '.status.conditions[]? | select(.type == "Deleting") | .message') || return 1
         printf '%s' "${seen}" | grep -q 'e2e-drain/held-.*disruption budget'
@@ -5121,14 +5126,15 @@ EOF
     for object in "ipaddresses.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.metadata.name')" \
         "ipaddressclaims.ipam.cluster.x-k8s.io/$(printf '%s' "${address_json}" | jq -r '.spec.claimRef.name')" \
         "proxmoxmachine/${infra}" "machine/${worker}"; do
-        kubectl -n "${ns}" patch "${object}" --type merge -p '{"metadata":{"finalizers":null}}' > /dev/null
-        kubectl -n "${ns}" delete "${object}" --wait=false --ignore-not-found > /dev/null
+        webhook_retried kubectl -n "${ns}" patch "${object}" --type merge -p '{"metadata":{"finalizers":null}}' > /dev/null
+        webhook_retried kubectl -n "${ns}" delete "${object}" --wait=false --ignore-not-found > /dev/null
     done
     webhook_retried kubectl -n "${ns}" patch "cluster/${name}" --type merge -p '{"spec":{"paused":false}}'
     forged=$(printf '%s' "${address_json}" | jq -c --arg c "${kept_claim}" '{apiVersion, kind, metadata: {name: "e2e-forgotten", namespace: .metadata.namespace},
         spec: (.spec | .claimRef.name = $c)}')
+    printf '%s' "${forged}" > "${work}/forged.json"
     set +e
-    refusal=$(printf '%s' "${forged}" | kubectl create -f - 2>&1)
+    refusal=$(webhook_retried kubectl create -f "${work}/forged.json" 2>&1)
     refused=$?
     set -e
     [ "${refused}" -ne 0 ] || fail "an address a VM the management cluster forgot has was handed out"
@@ -5178,7 +5184,7 @@ worker=$(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${nam
 webhook_retried kubectl -n "${ns}" patch "machine/${worker}" --type json -p "[{\"op\":\"add\",\"path\":\"/metadata/finalizers/-\",\"value\":\"${hold}\"}]" > /dev/null
 # The chart's deletion guard refuses a delete until the cluster carries its annotation.
 set +e
-refusal=$(creator -n "${ns}" delete "cluster/${name}" --wait=false 2>&1)
+refusal=$(webhook_retried creator -n "${ns}" delete "cluster/${name}" --wait=false 2>&1)
 deleted=$?
 set -e
 [ "${deleted}" -ne 0 ] || fail "the cluster was deleted without kubehenge.dev/allow-deletion"
@@ -5191,7 +5197,7 @@ if [ "${by_command}" = true ]; then
     webhook_retried kh delete "${name}" --yes --no-wait
 else
     webhook_retried creator -n "${ns}" annotate "cluster/${name}" kubehenge.dev/allow-deletion=true > /dev/null
-    creator -n "${ns}" delete "cluster/${name}" --wait=false
+    webhook_retried creator -n "${ns}" delete "cluster/${name}" --wait=false
 fi
 # deletion_holds: the deletion's status names the held Machine and the test's finalizer.
 deletion_holds() {

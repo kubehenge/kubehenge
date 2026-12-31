@@ -222,7 +222,7 @@ step "a k3s cluster with one server"
 kubectl create namespace "${ns}"
 addresses=$(json_list "${KUBEHENGE_E2E_ADDRESSES}")
 dns_servers=$(json_list "${KUBEHENGE_E2E_DNS}")
-kubectl apply -f - << EOF
+cat > "${work}/cluster.yaml" << EOF
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
 metadata:
@@ -261,13 +261,14 @@ ${own_registry}
       - name: securityGroups
         value: [${group}]
 EOF
+webhook_retried kubectl apply -f "${work}/cluster.yaml"
 kubectl -n "${ns}" wait --for=condition=Available cluster/ha --timeout=40m
 kubectl -n "${ns}" get secret ha-kubeconfig -o jsonpath='{.data.value}' | base64 -d > "${work}/ha"
 until_true 600 "one server" servers 1
 until_true 600 "one etcd member" etcd_members 1
 
 step "the control plane grows to three servers, etcd with it"
-kubectl -n "${ns}" patch cluster/ha --type=merge -p '{"spec":{"topology":{"controlPlane":{"replicas":3}}}}'
+webhook_retried kubectl -n "${ns}" patch cluster/ha --type=merge -p '{"spec":{"topology":{"controlPlane":{"replicas":3}}}}'
 until_true 2400 "three servers ready" servers 3
 until_true 600 "three etcd members" etcd_members 3
 kubectl -n "${ns}" wait --for=condition=Available cluster/ha --timeout=10m
@@ -372,7 +373,7 @@ pve -X POST -d "group=${second_group}" "${KUBEHENGE_PROXMOX_URL}/api2/json/clust
 set_groups() {
     patch=$(kubectl -n "${ns}" get cluster/ha -o json | jq -c --argjson g "$1" '{spec: {topology: {variables:
         (.spec.topology.variables | map(if .name == "securityGroups" then .value = $g else . end))}}}')
-    kubectl -n "${ns}" patch cluster/ha --type=merge -p "${patch}"
+    webhook_retried kubectl -n "${ns}" patch cluster/ha --type=merge -p "${patch}"
 }
 # shellcheck disable=SC2310 # polled.
 group_rules_are() {
@@ -398,7 +399,7 @@ step "the server holding the virtual IP dies; the API stays reachable and takes 
 # 30 by default, so the step sets it to its least, 5. The whole variables list is replaced.
 grace_vars=$(kubectl -n "${ns}" get cluster/ha -o json |
     jq -c '[.spec.topology.variables // [] | .[] | select(.name != "hostOutageGraceMinutes")] + [{name: "hostOutageGraceMinutes", value: 5}]')
-kubectl -n "${ns}" patch cluster/ha --type=json -p '[{"op": "add", "path": "/spec/topology/variables", "value": '"${grace_vars}"'}, {"op": "add", "path": "/spec/topology/controlPlane/healthCheck", "value": {
+webhook_retried kubectl -n "${ns}" patch cluster/ha --type=json -p '[{"op": "add", "path": "/spec/topology/variables", "value": '"${grace_vars}"'}, {"op": "add", "path": "/spec/topology/controlPlane/healthCheck", "value": {
   "checks": {"nodeStartupTimeoutSeconds": 1200, "unhealthyNodeConditions": [
     {"type": "Ready", "status": "Unknown", "timeoutSeconds": 60}, {"type": "Ready", "status": "False", "timeoutSeconds": 60}]}}}]'
 until_true 120 "the control plane's health check at 60 s" sh -c "kubectl -n ${ns} get machinehealthchecks -o json |
@@ -437,7 +438,7 @@ until_true 300 "every VM's IPSet the same again" ipsets_agree
 workload -n default get configmap ha-quorum > /dev/null || fail "the write made with two etcd members is lost"
 
 step "the control plane shrinks to one server"
-kubectl -n "${ns}" patch cluster/ha --type=merge -p '{"spec":{"topology":{"controlPlane":{"replicas":1}}}}'
+webhook_retried kubectl -n "${ns}" patch cluster/ha --type=merge -p '{"spec":{"topology":{"controlPlane":{"replicas":1}}}}'
 until_true 1800 "one server" servers 1
 until_true 600 "one etcd member" etcd_members 1
 until_true 300 "a write with one etcd member" written ha-single
@@ -456,7 +457,7 @@ until_true 60 "the ProxmoxCluster marked for deletion" marked
 # again once the Cluster goes, and the delete below runs out of time.
 sleep 15
 webhook_retried kubectl -n "${ns}" annotate cluster/ha kubehenge.dev/allow-deletion=true > /dev/null
-kubectl -n "${ns}" delete cluster/ha --wait --timeout=30m
+webhook_retried kubectl -n "${ns}" delete cluster/ha --wait --timeout=30m
 left=$(vms)
 [ "${left}" = 0 ] || fail "VMs of the cluster are still there"
 pools=$(pve_get pools)

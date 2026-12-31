@@ -53,14 +53,14 @@ until_true 60 "only ${worker} silenced" health_shows --arg m "${worker}" \
 "${kubehenge}" unsilence "${name}" --machine "${worker}" -n "${ns}"
 unannotated "machine/${worker}" kubehenge.dev/silence || fail "${worker}'s silence stays"
 # Cluster API leaves a paused machine alone, so the replacement cannot begin before it is taken back.
-kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused=true > /dev/null
+webhook_retried kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused=true > /dev/null
 kh machine replace "${name}" "${worker}" --yes
 annotation "machine/${worker}" cluster.x-k8s.io/remediate-machine > /dev/null || fail "${worker} is not marked to be replaced"
 kh machine keep "${name}" "${worker}"
 unannotated "machine/${worker}" cluster.x-k8s.io/remediate-machine || fail "${worker} stays marked to be replaced"
-kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused- > /dev/null
+webhook_retried kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused- > /dev/null
 # A machine stuck deleting takes too long to make, so the write that forgets one is only tried out.
-creator -n "${ns}" annotate "machine/${worker}" "kubehenge.dev/forget-machine=${worker}" --dry-run=server > /dev/null ||
+webhook_retried creator -n "${ns}" annotate "machine/${worker}" "kubehenge.dev/forget-machine=${worker}" --dry-run=server > /dev/null ||
     fail "the interface's account may not ask to forget ${worker}"
 if refusal=$(kh machine forget "${name}" "${worker}" --yes 2>&1); then
     fail "a machine that is not being deleted was forgotten"
