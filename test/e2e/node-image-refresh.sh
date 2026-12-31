@@ -32,11 +32,13 @@ pool=${KUBEHENGE_E2E_POOL:-kubehenge-templates}
 . "$(dirname "$0")/common.sh"
 
 ns=e2e-refresh-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
+work=$(mktemp -d)
 cleanup() {
     status=$?
     if [ "${status}" -ne 0 ]; then
         printf '\nleaving the cluster in %s for inspection; delete it with: kubectl -n %s annotate clusters --all kubehenge.dev/allow-deletion=true && kubectl delete namespace %s\n' "${ns}" "${ns}" "${ns}"
     fi
+    rm -rf "${work}"
 }
 trap cleanup EXIT
 
@@ -146,7 +148,7 @@ held_from() {
 set_upgrades() {
     vars=$(kubectl -n "${ns}" get cluster/node-image -o json |
         jq -c --argjson w "$1" '[.spec.topology.variables[] | select(.name != "upgrades")] + [{name: "upgrades", value: {mode: "off", window: $w}}]')
-    kubectl -n "${ns}" patch cluster/node-image --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
+    webhook_retried kubectl -n "${ns}" patch cluster/node-image --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
 }
 
 step "the first build of k3s's template on ${default_os}"
@@ -166,7 +168,7 @@ start=$(printf '%02d:00' $(((hour + 12) % 24)))
 closed=$(jq -cn --arg s "${start}" '{start: $s, durationMinutes: 30, timeZone: "UTC"}')
 addresses=$(json_list "${KUBEHENGE_E2E_ADDRESSES}")
 dns=$(json_list "${KUBEHENGE_E2E_DNS}")
-kubectl apply -f - << EOF
+cat > "${work}/cluster.yaml" << EOF
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
 metadata:
@@ -203,6 +205,7 @@ ${own_registry}
       - name: upgrades
         value: {mode: "off", window: ${closed}}
 EOF
+webhook_retried kubectl apply -f "${work}/cluster.yaml"
 until_true 1800 "the cluster runs ${first}" runs "${first}"
 machine=$(machine_name)
 
@@ -253,7 +256,7 @@ until_true 120 "the k3s class lists the template on Rocky Linux 10" listed rocky
 machine=$(machine_name)
 vars=$(kubectl -n "${ns}" get cluster/node-image -o json |
     jq -c '[.spec.topology.variables[] | select(.name != "nodeOS")] + [{name: "nodeOS", value: {family: "rocky", release: "10"}}]')
-kubectl -n "${ns}" patch cluster/node-image --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
+webhook_retried kubectl -n "${ns}" patch cluster/node-image --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}"
 # A change of node OS is no node image refresh: the node moves at once, window closed or not.
 until_true 2400 "the cluster runs a build of k3s on Rocky Linux 10" runs k3s-rocky-10
 now=$(machine_name)
@@ -295,7 +298,7 @@ printf '%s' "${result}" | jq -e '.data.exitcode == 0' > /dev/null || fail 'SELin
 
 step "nothing of the cluster is left"
 webhook_retried kubectl -n "${ns}" annotate cluster/node-image kubehenge.dev/allow-deletion=true > /dev/null
-kubectl -n "${ns}" delete cluster/node-image --wait --timeout=30m
+webhook_retried kubectl -n "${ns}" delete cluster/node-image --wait --timeout=30m
 vms=$(pve_get cluster/resources?type=vm)
 printf '%s' "${vms}" | jq -e --arg p "/${ns}." '[.data[] | select(.pool // "" | contains($p))] | length == 0' > /dev/null ||
     fail "VMs of the cluster are still there"
