@@ -139,20 +139,24 @@ jobs:
           set -eu
           fail() { echo "::error::$*"; exit 1; }
           api() { gh api "repos/${GITHUB_REPOSITORY}/$1" --jq "$2"; }
-          lanes() {
+          families() {
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/$1/jobs?per_page=100" \
-              --jq '.jobs[].name | select(test("^e2e \\(.*\\) / try 1 / "))' | sort | paste -sd, -
+              --jq '.jobs[].name
+                | capture("^e2e \\((?<family>[^+,)]*).*\\) / try 1 / ").family' | sort
           }
           runs=$(api 'actions/workflows/e2e.yml/runs?branch=main&status=completed&per_page=50' \
             '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")
               | "\(.id) \(.event) \(.conclusion) \(.head_sha) \(.html_url)"')
-          scheduled=$(echo "$runs" | awk '$2 == "schedule" { print $1; exit }')
+          scheduled=$(echo "$runs" |
+            awk '$2 == "schedule" && ($3 == "success" || $3 == "failure") { print $1; exit }')
           [ -n "$scheduled" ] || fail "no nightly end-to-end run has finished on main"
-          want=$(lanes "$scheduled")
+          want=$(families "$scheduled")
           [ -n "$want" ] || fail "the newest nightly run ran no end-to-end lane"
+          echo "$want" > "${RUNNER_TEMP}/families"
           found=
           while [ -z "$found" ] && read -r id event conclusion nightly url; do
-            if [ "$event" = schedule ] || [ "$(lanes "$id")" = "$want" ]; then found=1; fi
+            if [ "$event" = schedule ] ||
+              [ -z "$(families "$id" | comm -23 "${RUNNER_TEMP}/families" -)" ]; then found=1; fi
           done <<< "$runs"
           [ -n "$found" ] || fail "no full end-to-end run has finished on main"
           case $conclusion in
