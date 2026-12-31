@@ -47,6 +47,8 @@ import {
   sentence,
   stageLabel,
   siteZone,
+  scheduleTime,
+  zoneInEffect,
   useChange,
   useClasses,
   usePoll,
@@ -179,7 +181,7 @@ export function etcdSnapshotsText(v: EtcdSnapshotsValue, distribution = "", inEf
   const f = etcdFieldsOf(v, undefined, inEffect);
   const upload = f.upload ? `, plus ${distributionName(distribution)}'s own` : "";
   const to = toTarget(f.target) ? f.target : "the backup volume";
-  return `${scheduleText(f.schedule)} (${f.timeZone}), keeps ${f.keep}, to ${to}${upload}`;
+  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, keeps ${f.keep}, to ${to}${upload}`;
 }
 
 /** etcdSnapshotsRows is the Options view's row of a cluster's etcd snapshots, where its class offers a target. */
@@ -557,7 +559,9 @@ function SnapshotsSummary({
   can: boolean;
   onEdit: (a: "etcdSnapshots") => void;
 }): JSX.Element {
-  const { inEffect } = siteZone(useClasses().data ?? []);
+  const read = useClasses();
+  const classes = read.data;
+  const inEffect = zoneInEffect(read);
   const editWhy = reasonOf(c.blocked, "options");
   const edit = (
     <>
@@ -576,7 +580,9 @@ function SnapshotsSummary({
     return <p>etcd snapshots are off {edit}</p>;
   }
   const s = askedState(v, unread);
-  const zone = etcdFieldsOf(etcdSnapshotsOf(c.variables["etcdSnapshots"]), undefined, inEffect).timeZone;
+  const zone =
+    etcdSnapshotsOf(c.variables["etcdSnapshots"]).timeZone ??
+    (classes === undefined ? undefined : siteZone(classes).inEffect);
   return (
     <dl className="summary">
       <dt>Kept on</dt>
@@ -602,7 +608,7 @@ function SnapshotsSummary({
         {v.last !== undefined && (
           <span className={s.state === "ok" ? undefined : "muted"}>
             {s.state === "ok" ? "" : " "}
-            {when(v.last.time, zone)} ({age(v.last.time)} ago)
+            {scheduleTime(v.last.time, zone)} ({age(v.last.time)} ago)
           </span>
         )}
         {v.condition?.status === "False" && filled(v.condition.message) && (

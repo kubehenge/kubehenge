@@ -368,11 +368,37 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
-    await expect(screen.findAllByText("Node not ready")).resolves.toHaveLength(1);
+    // Once as a fault, once named on the Alerts tile.
+    await expect(screen.findAllByText("Node not ready")).resolves.toHaveLength(2);
     expect(screen.queryByRole("heading", { name: "Alerts" })).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole("list", { name: "At a glance" })).getByRole("link", { name: /Alerts\s*1 firing/u }),
+      within(screen.getByRole("list", { name: "At a glance" })).getByRole("link", {
+        name: /Alerts\s*1 firing\s*Node not ready/u,
+      }),
     ).toHaveAttribute("href", "#health-faults");
+  });
+
+  it("names the first three firing alerts on the tile, the errors first", async () => {
+    const alert = { severity: "warning", summary: "s", since: minutesAgo(10) };
+    const items = ["Alpha", "Beta", "Gamma", "Delta"].map((title) => ({
+      name: title,
+      title,
+      severity: "warning",
+      summary: "s",
+      since: minutesAgo(10),
+    }));
+    fakeServer({
+      [healthPath]: {
+        body: {
+          ...degraded,
+          alerts: { items: [...items, { ...alert, name: "E", title: "Epsilon", severity: "error" }] },
+        },
+      },
+    });
+    render(<HealthView cluster={cluster} headlamp={undefined} />);
+
+    const tiles = await screen.findByRole("list", { name: "At a glance" });
+    expect(within(tiles).getByRole("link", { name: /Alerts/u })).toHaveTextContent("Epsilon, Alpha, Beta +2");
   });
 
   it("keeps the rows of two like alerts apart, each closed to its summary", async () => {

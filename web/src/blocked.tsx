@@ -46,6 +46,7 @@ const tipHeight = 96;
 const tipGap = 4;
 const tipMargin = 8;
 export function placeReason(e: { currentTarget: HTMLElement }): void {
+  delete e.currentTarget.dataset["reasonClosed"];
   const r = e.currentTarget.getBoundingClientRect();
   const wide = Math.min(tipWidth, window.innerWidth - 2 * tipMargin);
   const right = Math.min(Math.max(r.right, wide + tipMargin), window.innerWidth - tipMargin);
@@ -55,6 +56,27 @@ export function placeReason(e: { currentTarget: HTMLElement }): void {
   s.setProperty("--tip-top", above ? "auto" : `${r.bottom + tipGap}px`);
   s.setProperty("--tip-bottom", above ? `${window.innerHeight - r.top + tipGap}px` : "auto");
 }
+
+// Capture, so that Escape closes the reason alone and not the dialog or page under it.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape") {
+      return;
+    }
+    const open = document.querySelectorAll<HTMLElement>(
+      "[data-reason]:not([data-reason-closed]):is(:hover, :focus-visible)",
+    );
+    if (open.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    for (const button of open) {
+      button.dataset["reasonClosed"] = "";
+    }
+  },
+  true,
+);
 
 /**
  * GateButton is a button that is off for a reason, which shows as its dashed look and as a tip on hover

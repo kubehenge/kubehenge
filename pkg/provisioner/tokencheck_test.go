@@ -240,6 +240,9 @@ func TestATokenWithoutAPrivilegeNamesItAndItsPath(t *testing.T) {
 			if msg := s.Message(); !strings.Contains(msg, tc.drop.Privilege+" on "+tc.drop.Path) {
 				t.Errorf("message %q names neither the privilege nor its path", msg)
 			}
+			if tc.token == clusterTk && !strings.Contains(s.Message(), "Grant it to "+web.User+" under") {
+				t.Errorf("message %q does not name the token's user", s.Message())
+			}
 			for other, st := range f.states() {
 				if other != tc.grantee && !st.OK {
 					t.Errorf("%s fails too: %+v", other, st)

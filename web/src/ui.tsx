@@ -1230,6 +1230,13 @@ export function siteZone(classes: ClusterClass[]): SiteZone {
   return { start: zone || browserZone(), inEffect: zone || "UTC" };
 }
 
+export const zoneInEffect = ({ data, error }: Poll<ClusterClass[]>): string => {
+  if (data !== undefined) {
+    return siteZone(data).inEffect;
+  }
+  return error === undefined ? "" : "zone not read";
+};
+
 /** timeZones lists the IANA time zones, with UTC and the current one, which the browser may not list. */
 export function timeZones(current: string): string[] {
   return [...new Set(["UTC", current, ...Intl.supportedValuesOf("timeZone")])];

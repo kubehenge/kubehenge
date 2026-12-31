@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
-import { when } from "./backup-runs";
 import { scheduleText, volumeTarget } from "./Backups";
 import {
   etcdFieldsOf,
@@ -13,9 +12,9 @@ import {
   restoreProblem,
   withEtcdTarget,
 } from "./EtcdSnapshots";
-import { fakeServer } from "./fake-server";
+import { fakeServer, held } from "./fake-server";
 import type { Cluster, ClusterEtcdSnapshots, EtcdRestorePlan } from "./types";
-import { browserZone } from "./ui";
+import { browserZone, scheduleTime } from "./ui";
 
 const cluster: Cluster = {
   namespace: "clusters",
@@ -203,7 +202,7 @@ describe("a cluster's etcd snapshots", () => {
     expect(screen.getByText("Kept on").nextElementSibling).toHaveTextContent(/^store$/u);
     // A snapshot taken as planned shows its time alone, with no state word before it.
     const lastTaken = screen.getByText("Last taken").nextElementSibling;
-    expect(lastTaken).toHaveTextContent(leading(`${when(snapshot.time, "UTC")} (`));
+    expect(lastTaken).toHaveTextContent(leading(`${scheduleTime(snapshot.time, "UTC")} (`));
     expect(lastTaken).toHaveTextContent(/ ago\)$/u);
     expect(screen.getByRole("link", { name: `Download ${snapshot.name}` })).toHaveAttribute(
       "href",
@@ -216,6 +215,27 @@ describe("a cluster's etcd snapshots", () => {
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/clusters/clusters/web/etcd-snapshots"));
   });
 
+  it.each([
+    { state: "loading", classes: held().route, own: undefined, shown: "" },
+    { state: "failed", classes: { status: 500 }, own: undefined, shown: " (zone not read)" },
+    { state: "loading", classes: held().route, own: "Asia/Tokyo", shown: " (Asia/Tokyo)" },
+    { state: "failed", classes: { status: 500 }, own: "Asia/Tokyo", shown: " (Asia/Tokyo)" },
+  ])("name the zone only as far as it is known: classes $state, own zone $own", async ({ classes, own, shown }) => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    const etcdSnapshots = { enabled: true, target: "store", schedule: "0 */6 * * *", keep: 10, timeZone: own };
+    fakeServer({
+      ...base,
+      "GET /api/classes": classes,
+      "GET /api/clusters/clusters/web": { body: { ...cluster, variables: { etcdSnapshots } } },
+      "GET /api/clusters/clusters/web/etcd-snapshots": { body: view },
+    });
+    render(<App />);
+
+    await expect(
+      screen.findByText(`Every 6 hours from 00:00${shown}, keeps 10, to store`),
+    ).resolves.toBeInTheDocument();
+  });
+
   it("say a failed try before the time of the last one taken", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups");
     const failed = { ...view, condition: { ...view.condition, status: "False", reason: "Failed", message: "no room" } };
@@ -224,7 +244,7 @@ describe("a cluster's etcd snapshots", () => {
 
     await expect(screen.findByText("Last taken")).resolves.toBeInTheDocument();
     expect(screen.getByText("Last taken").nextElementSibling).toHaveTextContent(
-      leading(`Failed ${when(snapshot.time, "UTC")} (`),
+      leading(`Failed ${scheduleTime(snapshot.time, "UTC")} (`),
     );
   });
 
