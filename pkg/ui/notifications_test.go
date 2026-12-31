@@ -295,6 +295,10 @@ func TestAFailedRunIsToldOnceAndOnlyIfItFailedAfterTheFirstLook(t *testing.T) {
 	if len(st.Runs) != 0 {
 		t.Errorf("kept %v past %v", st.Runs, notifyRunsKept)
 	}
+	// A record kept that long, such as a rolled-back upgrade's, is not told again.
+	if got := st.step(start.Add(notifyRunsKept+3*time.Hour), found); len(got) != 0 {
+		t.Errorf("told %v again", titles(got))
+	}
 }
 
 func TestManyNoticesGoAsOneWithTheWorstFirst(t *testing.T) {

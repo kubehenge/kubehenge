@@ -23,6 +23,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -251,6 +252,29 @@ func TestMeshPeersOfLooksAgainAtWhatAChangeLinksOrUnlinks(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "a,c" {
 		t.Errorf("a change to b looks again at %v, want a (listing b) and c (listed by b)", names)
+	}
+}
+
+func TestMeshCAIsTheOneAPeerStoredFirst(t *testing.T) {
+	t.Parallel()
+	r, kube := newReconciler(t, &fakeCloud{})
+	first, err := r.meshCA(context.Background(), "team-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, ok := kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the fake client cannot watch")
+	}
+	// The cache does not show it yet.
+	r.Reader, r.Client = kube, interceptor.NewClient(live, interceptor.Funcs{
+		Get: func(_ context.Context, _ client.WithWatch, key client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
+			return apierrors.NewNotFound(corev1.Resource("secrets"), key.Name)
+		},
+	})
+	second, err := r.meshCA(context.Background(), "team-a")
+	if err != nil || !bytes.Equal(second.certPEM, first.certPEM) {
+		t.Fatalf("meshCA = %v, want the CA stored first", err)
 	}
 }
 

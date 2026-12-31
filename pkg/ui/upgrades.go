@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -29,10 +30,18 @@ type Upgrades struct {
 	Current string
 	Keys    []ed25519.PublicKey
 
+	// SiteZone is the zone of the hour until upgrade settings are saved.
+	SiteZone func() string
+
 	mu      sync.Mutex
 	cached  *release.Index
 	fetched time.Time
+	failed  time.Time
 	lastErr string
+	// fetching is closed when the fetch for those only showing the index ends, and nil without one.
+	fetching chan struct{}
+	// shownWait is how long they wait for it. 0 is the usual.
+	shownWait time.Duration
 	// checked is when the release index was last asked for, whether it answered or not.
 	checked time.Time
 	lastRun time.Time
@@ -62,6 +71,11 @@ const (
 	// shownIndexAge is how old an index may be to show what is available. One to act on is always
 	// fetched afresh.
 	shownIndexAge = time.Minute
+	// failedIndexAge is how long a failure is shown before the index is asked again, short so that
+	// Check again asks.
+	failedIndexAge = 5 * time.Second
+	// shownIndexWait is how long a page waits for an index being fetched.
+	shownIndexWait = 3 * time.Second
 	// oncePerDay is the least time between two automatic runs of a kind: a day, less what the hour
 	// they start in allows.
 	oncePerDay = 20 * time.Hour
@@ -76,6 +90,9 @@ const (
 // with the error for the caller to show, so the policy is never off unseen.
 func (u *Upgrades) settings() (UpgradeSettings, error) {
 	s := defaultUpgradeSettings()
+	if u.SiteZone != nil {
+		s.TimeZone = u.SiteZone()
+	}
 	raw, err := os.ReadFile(u.SettingsPath)
 	if err != nil {
 		return s, nil //nolint:nilerr // no file is a policy nobody has set
@@ -104,21 +121,62 @@ func (s UpgradeSettings) location() *time.Location {
 	return time.UTC
 }
 
-// index returns the verified release index, fetched again when the one at hand is maxAge old.
+// index returns the verified release index, fetched again when the one at hand is maxAge old. A
+// maxAge of 0 asks afresh and waits for the answer. Any other only shows: it waits a moment for the
+// fetch under way, then gets the last answer.
 func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.Index, string) {
+	// Kept whatever becomes of the request that asked.
+	ctx = context.WithoutCancel(ctx)
+	if maxAge == 0 {
+		u.fetch(ctx)
+	} else if done := u.refresh(ctx, maxAge); done != nil {
+		select {
+		case <-done:
+		case <-time.After(cmp.Or(u.shownWait, shownIndexWait)):
+		}
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.cached != nil && u.Now().Sub(u.fetched) < maxAge {
-		return u.cached, ""
+	if u.cached == nil && u.lastErr == "" {
+		return nil, "the release index has not answered yet"
 	}
+	return u.cached, u.lastErr
+}
+
+// refresh returns the fetch under way, starting one if need be, or nil where the last answer serves
+// a reader accepting one maxAge old.
+func (u *Upgrades) refresh(ctx context.Context, maxAge time.Duration) <-chan struct{} {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	now := u.Now()
+	if u.lastErr == "" && u.cached != nil && now.Sub(u.fetched) < maxAge ||
+		u.lastErr != "" && now.Sub(u.failed) < failedIndexAge {
+		return nil
+	}
+	if u.fetching == nil {
+		done := make(chan struct{})
+		u.fetching = done
+		go func() {
+			u.fetch(ctx)
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			u.fetching = nil
+			close(done)
+		}()
+	}
+	return u.fetching
+}
+
+func (u *Upgrades) fetch(ctx context.Context) {
 	ix, err := appliance.FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	u.checked = u.Now()
 	if err != nil {
-		u.lastErr = err.Error()
-		return u.cached, u.lastErr
+		u.failed, u.lastErr = u.checked, err.Error()
+		return
 	}
-	u.cached, u.fetched, u.lastErr = ix, u.Now(), ""
-	return ix, ""
+	u.cached, u.fetched, u.lastErr = ix, u.checked, ""
 }
 
 // held is the patch release the policy leaves for a person because it rebuilds machines, or empty.
@@ -513,7 +571,7 @@ func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint
 			_ = u.lastRun.UnmarshalText(raw)
 		}
 	}
-	if st.Policy == release.PolicyOff || applying || now.Hour() != st.Hour || now.Sub(u.lastRun) < oncePerDay {
+	if st.Policy == release.PolicyOff || applying || now.Hour() != st.Hour || ranToday(now, u.lastRun) {
 		return appliance.UpdateRequest{}, false
 	}
 	u.lastRun = now
@@ -539,7 +597,14 @@ func (u *Upgrades) managementDue(applying bool) bool {
 			_ = u.lastManagement.UnmarshalText(raw)
 		}
 	}
-	return !applying && now.Hour() == st.Hour && now.Sub(u.lastManagement) >= oncePerDay
+	return !applying && now.Hour() == st.Hour && !ranToday(now, u.lastManagement)
+}
+
+// ranToday tells whether last is within oncePerDay before now. One ahead of now, left by a clock
+// that was wrong, does not count.
+func ranToday(now, last time.Time) bool {
+	since := now.Sub(last)
+	return since >= 0 && since < oncePerDay
 }
 
 // managementStarted records that an automatic apply of the management cluster started, or failed

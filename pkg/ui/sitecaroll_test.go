@@ -36,7 +36,7 @@ func TestSiteCARollOpensAWindowNamingNoZoneInTheSiteTimeZone(t *testing.T) {
 
 func TestSiteZoneOfThePreviewIsTheSavedOneWhenItIsATimeZone(t *testing.T) {
 	t.Parallel()
-	if got := (&Server{}).siteZone(); got != "UTC" {
+	if got := (&Server{}).SiteZone(); got != "UTC" {
 		t.Errorf("without an appliance: %s, want UTC", got)
 	}
 	for saved, want := range map[string]string{"Asia/Tokyo": "Asia/Tokyo", "Mars/Olympus": "UTC", "": "UTC"} {
@@ -48,7 +48,7 @@ func TestSiteZoneOfThePreviewIsTheSavedOneWhenItIsATimeZone(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := &Server{Appliance: &appliance.Appliance{Dir: dir}}
-		if got := s.siteZone(); got != want {
+		if got := s.SiteZone(); got != want {
 			t.Errorf("saved %q: %s, want %s", saved, got, want)
 		}
 	}
