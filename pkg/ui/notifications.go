@@ -281,7 +281,7 @@ func (st *notifyState) step(now time.Time, found *notifyFound) []notify.Notice {
 	}
 	tell := st.stepProblems(now, found.problems)
 	tell = append(tell, st.stepResolved(now, found)...)
-	tell = append(tell, st.stepRuns(found.runs)...)
+	tell = append(tell, st.stepRuns(now, found.runs)...)
 	maps.DeleteFunc(st.Runs, func(_ string, at time.Time) bool { return now.Sub(at) > notifyRunsKept })
 	return tell
 }
@@ -356,7 +356,7 @@ func (st *notifyState) stepResolved(now time.Time, found *notifyFound) []notify.
 }
 
 // stepRuns tells each failed run once, unless it failed before the first look.
-func (st *notifyState) stepRuns(found []notify.Notice) []notify.Notice {
+func (st *notifyState) stepRuns(now time.Time, found []notify.Notice) []notify.Notice {
 	var tell []notify.Notice
 	for i := range found {
 		r := &found[i]
@@ -364,7 +364,8 @@ func (st *notifyState) stepRuns(found []notify.Notice) []notify.Notice {
 			continue
 		}
 		st.Runs[r.Key] = r.At
-		if !r.At.Before(st.Since) {
+		// One older than is remembered, such as an upgrade's kept record, was told before.
+		if !r.At.Before(st.Since) && now.Sub(r.At) <= notifyRunsKept {
 			tell = append(tell, *r)
 		}
 	}

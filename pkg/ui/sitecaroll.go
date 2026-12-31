@@ -68,7 +68,7 @@ func (s *Server) siteCAPlaces(ctx context.Context) []appliance.SitePlace {
 	}
 	now := time.Now()
 	saved := s.Appliance.SavedSettings()
-	roll := siteCARollOf(s.Appliance.SiteTrustFor(saved.SiteCA), s.siteZone(), s.ClassNamespace, list.Items, provisioner.SiteRollSettling(ctx, kube, list.Items, now), now)
+	roll := siteCARollOf(s.Appliance.SiteTrustFor(saved.SiteCA), s.SiteZone(), s.ClassNamespace, list.Items, provisioner.SiteRollSettling(ctx, kube, list.Items, now), now)
 	return withWorkloadPlace(places, roll)
 }
 
@@ -88,9 +88,9 @@ func withWorkloadPlace(places []appliance.SitePlace, roll siteCARoll) []applianc
 	return append(places, appliance.SitePlace{Place: "Workload clusters", State: state})
 }
 
-// siteZone is the time zone the controller runs schedules naming none in: the saved site time zone
+// SiteZone is the time zone the controller runs schedules naming none in: the saved site time zone
 // when it is one, else UTC.
-func (s *Server) siteZone() string {
+func (s *Server) SiteZone() string {
 	if s.Appliance != nil {
 		if saved := s.Appliance.SavedSettings(); saved != nil && provisioner.CheckTimeZone(saved.TimeZone) == nil {
 			return saved.TimeZone
@@ -155,7 +155,7 @@ func (s *Server) siteCARollPreview(w http.ResponseWriter, r *http.Request, u use
 		}
 		settling = provisioner.SiteRollSettling(r.Context(), kube, list.Items, now)
 	}
-	roll := siteCARollOf(s.Appliance.SiteTrustFor(check.SiteCA), s.siteZone(), s.ClassNamespace, list.Items, settling, now)
+	roll := siteCARollOf(s.Appliance.SiteTrustFor(check.SiteCA), s.SiteZone(), s.ClassNamespace, list.Items, settling, now)
 	roll.Proxied = provisioner.ProxyInheritors(list.Items, s.ClassNamespace)
 	writeJSON(w, http.StatusOK, roll)
 }
