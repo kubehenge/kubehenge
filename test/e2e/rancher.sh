@@ -34,7 +34,7 @@ downstream() { KUBECONFIG="${work}/downstream" kubectl "$@"; }
 cluster() {
     addresses=$(json_list "$4")
     dns_servers=$(json_list "${KUBEHENGE_E2E_DNS}")
-    kubectl apply -f - << EOF
+    cat > "${work}/$1.yaml" << EOF
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
 metadata:
@@ -73,6 +73,7 @@ ${own_registry}
       - name: podSecurity
         value: {admission: $8}
 EOF
+    webhook_retried kubectl apply -f "${work}/$1.yaml"
 }
 kubeconfig() { kubectl -n "${ns}" get secret "$1-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/$2"; }
 resolve_rancher() {
@@ -166,7 +167,7 @@ set_variable downstream rancher '{"register":true}'
 until_true 1200 "registered again" registered
 
 step "Rancher's cluster is held at the Kubernetes versions Rancher runs on"
-kubectl -n "${ns}" patch cluster/rancher --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${KUBEHENGE_E2E_BLOCKED_VERSION}\"}}}"
+webhook_retried kubectl -n "${ns}" patch cluster/rancher --type=merge -p "{\"spec\":{\"topology\":{\"version\":\"${KUBEHENGE_E2E_BLOCKED_VERSION}\"}}}"
 until_true 300 "upgrade held back" sh -c "kubectl -n ${ns} get cluster/rancher -o json | jq -e '.status.conditions // [] | any(.type == \"UpgradeHeld\" and .status == \"True\" and .reason == \"RancherKubernetes\")' >/dev/null"
 sleep 60
 kubelet=$(rancher get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}')
@@ -190,12 +191,12 @@ kill "${argocd_pid}"
 
 step "deleting the k3s cluster removes it from Rancher first"
 webhook_retried kubectl -n "${ns}" annotate cluster/downstream cluster/rancher kubehenge.dev/allow-deletion=true > /dev/null
-kubectl -n "${ns}" delete cluster/downstream --wait=false
+webhook_retried kubectl -n "${ns}" delete cluster/downstream --wait=false
 until_true 900 "removed from Rancher" gone_from_rancher
 kubectl -n "${ns}" wait --for=delete cluster/downstream --timeout=30m
 
 step "delete Rancher's cluster"
-kubectl -n "${ns}" delete cluster/rancher --wait --timeout=30m
+webhook_retried kubectl -n "${ns}" delete cluster/rancher --wait --timeout=30m
 vms=$(pve_get "cluster/resources?type=vm")
 printf '%s' "${vms}" | jq -e --arg p "/${ns}." '[.data[] | select(.pool // "" | contains($p))] | length == 0' > /dev/null ||
     fail "VMs of the clusters are still there"

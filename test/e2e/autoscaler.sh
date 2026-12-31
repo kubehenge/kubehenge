@@ -81,7 +81,7 @@ kubectl create namespace "${ns}"
 addresses=$(json_list "${KUBEHENGE_E2E_ADDRESSES}")
 dns_servers=$(json_list "${KUBEHENGE_E2E_DNS}")
 release_mirror=$(release_mirror_variable)
-kubectl apply -f - << EOF
+cat > "${work}/cluster.yaml" << EOF
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
 metadata:
@@ -126,6 +126,7 @@ ${own_registry}
         value: {scaleDownUnneededMinutes: 1, scaleDownDelayAfterAddMinutes: 1}
 ${release_mirror}
 EOF
+webhook_retried kubectl apply -f "${work}/cluster.yaml"
 kubectl -n "${ns}" wait --for=condition=Available cluster/web --timeout=40m
 check_release_mirror "${ns}" web kthreescontrolplanes
 kubectl -n "${ns}" get secret web-kubeconfig -o jsonpath='{.data.value}' | base64 -d > "${work}/web"
@@ -210,7 +211,7 @@ printf 'the most VMs at once: %s\n' "${peak}"
 step "switching autoscaling off leaves nothing of the autoscaler"
 workers=$(kubectl -n "${ns}" get cluster/web -o json | jq -c --arg a "${min_size}" --arg b "${max_size}" \
     '.spec.topology.workers.machineDeployments | map(.replicas = 0 | del(.metadata.annotations[$a], .metadata.annotations[$b]))')
-kubectl -n "${ns}" patch cluster/web --type=merge -p "{\"spec\":{\"topology\":{\"workers\":{\"machineDeployments\":${workers}}}}}"
+webhook_retried kubectl -n "${ns}" patch cluster/web --type=merge -p "{\"spec\":{\"topology\":{\"workers\":{\"machineDeployments\":${workers}}}}}"
 until_true 300 "the autoscaler's Deployment removed" absent kubectl -n "${autoscalers}" get "deployment/${name}"
 until_true 300 "its identity's token removed" absent kubectl -n "${autoscalers}" get "secret/${token}"
 until_true 300 "its account removed" absent kubectl -n "${autoscalers}" get "serviceaccount/${name}"
@@ -227,7 +228,7 @@ until_true 300 "the control plane takes workloads again, without workers" cp_unt
 
 step "delete the cluster"
 webhook_retried kubectl -n "${ns}" annotate cluster/web kubehenge.dev/allow-deletion=true > /dev/null
-kubectl -n "${ns}" delete cluster/web --wait --timeout=30m
+webhook_retried kubectl -n "${ns}" delete cluster/web --wait --timeout=30m
 left=$(vms)
 [ "${left}" = 0 ] || fail "VMs of the cluster are still there"
 pools=$(pve_get pools)

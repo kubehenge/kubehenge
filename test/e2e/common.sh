@@ -342,7 +342,7 @@ boot_logs() {
     logs_ns=$1 logs_cluster=$2
     shift 2
     logs_asked=$(printf '%s,' "$@")
-    kubectl -n "${logs_ns}" annotate --overwrite "cluster/${logs_cluster}" "kubehenge.dev/boot-log-request=${logs_asked%,}" > /dev/null
+    webhook_retried kubectl -n "${logs_ns}" annotate --overwrite "cluster/${logs_cluster}" "kubehenge.dev/boot-log-request=${logs_asked%,}" > /dev/null
     until_true 600 "the controller reads the boot logs of $*" boot_logs_answered
     kubectl -n "${logs_ns}" get configmap "${logs_cluster}-boot-logs" -o json | jq -c '.data | map_values(fromjson)'
 }

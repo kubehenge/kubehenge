@@ -8,6 +8,9 @@ git diff --quiet "${since}" HEAD -- "${chart}/templates" "${chart}/files" \
     ":(exclude)${chart}/templates/controller.yaml" ":(exclude)${chart}/templates/interface.yaml" \
     ":(exclude)${chart}/templates/networkpolicies.yaml" ":(exclude)${chart}/templates/autoscaler.yaml" \
     ":(exclude)${chart}/templates/templaterefresh.yaml" ":(exclude)${chart}/templates/tokenjobs.yaml" || exit 0
+patches=pkg/provisioner/testdata/machine-patches.json
+git cat-file -e "${since}:${patches}" 2> /dev/null || patches=pkg/provisioner/release.sh
+git diff --quiet "${since}" HEAD -- "${patches}" || exit 0
 
 inputs() {
     values=$(git show "$1:${chart}/values.yaml")

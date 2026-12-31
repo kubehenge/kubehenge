@@ -38,7 +38,7 @@ west() { KUBECONFIG="${work}/west" kubectl "$@"; }
 cluster() {
     addresses=$(json_list "$2")
     dns_servers=$(json_list "${KUBEHENGE_E2E_DNS}")
-    kubectl apply -f - << EOF
+    cat > "${work}/$1.yaml" << EOF
 apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
 metadata:
@@ -84,6 +84,7 @@ ${own_registry}
       - name: backups
         value: $6
 EOF
+    webhook_retried kubectl apply -f "${work}/$1.yaml"
 }
 kubeconfig() { kubectl -n "${ns}" get secret "$1-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/$1"; }
 peer_ready() {
@@ -233,7 +234,7 @@ kubectl -n "${ns}" get secret kubehenge-cluster-mesh-ca -o name > /dev/null || f
 
 step "delete both clusters"
 webhook_retried kubectl -n "${ns}" annotate cluster/east cluster/west kubehenge.dev/allow-deletion=true > /dev/null
-kubectl -n "${ns}" delete cluster/east cluster/west --wait --timeout=30m
+webhook_retried kubectl -n "${ns}" delete cluster/east cluster/west --wait --timeout=30m
 vms=$(pve_get "cluster/resources?type=vm")
 printf '%s' "${vms}" | jq -e --arg p "/${ns}." '[.data[] | select(.pool // "" | contains($p))] | length == 0' > /dev/null ||
     fail "VMs of the clusters are still there"

@@ -112,7 +112,7 @@ ha_waits_for() {
 allow() {
     variables=$(kubectl -n "${ns}" get cluster/nodes -o json |
         jq -c --argjson nodes "$1" '.spec.topology.variables | map(select(.name != "allowedNodes")) + (if $nodes == null then [] else [{name: "allowedNodes", value: $nodes}] end)')
-    kubectl -n "${ns}" patch cluster/nodes --type=json -p "[{\"op\": \"replace\", \"path\": \"/spec/topology/variables\", \"value\": ${variables}}]"
+    webhook_retried kubectl -n "${ns}" patch cluster/nodes --type=json -p "[{\"op\": \"replace\", \"path\": \"/spec/topology/variables\", \"value\": ${variables}}]"
 }
 
 volume_pod() {
@@ -234,9 +234,11 @@ EOF
 
 step "a cluster on VNet ${vnet}, which ${first} lacks, is taken on ${second} and refused on ${first}"
 kubectl create namespace "${ns}"
-cluster_manifest "${vnet}" "${second}" | kubectl create --dry-run=server -f -
+cluster_manifest "${vnet}" "${second}" > "${work}/cluster.yaml"
+webhook_retried kubectl create --dry-run=server -f "${work}/cluster.yaml"
+cluster_manifest "${vnet}" "${first}" > "${work}/cluster.yaml"
 # shellcheck disable=SC2310 # the refusal is what the test reads.
-if answer=$(cluster_manifest "${vnet}" "${first}" | kubectl create --dry-run=server -f - 2>&1); then
+if answer=$(webhook_retried kubectl create --dry-run=server -f "${work}/cluster.yaml" 2>&1); then
     fail "a cluster kept to ${first} on VNet ${vnet} was accepted: ${answer}"
 fi
 case "${answer}" in
@@ -245,7 +247,8 @@ case "${answer}" in
 esac
 
 step "a k3s cluster kept to ${second}, cloned there from ${KUBEHENGE_E2E_SHARED_STORAGE}"
-cluster_manifest "${KUBEHENGE_E2E_BRIDGE}" "${second}" | kubectl apply -f -
+cluster_manifest "${KUBEHENGE_E2E_BRIDGE}" "${second}" > "${work}/cluster.yaml"
+webhook_retried kubectl apply -f "${work}/cluster.yaml"
 kubectl -n "${ns}" wait --for=condition=Available cluster/nodes --timeout=40m
 kubectl -n "${ns}" get secret nodes-kubeconfig -o jsonpath='{.data.value}' | base64 -d > "${work}/nodes"
 until_true 600 "every machine on ${second}" all_on "${second}"
@@ -256,9 +259,9 @@ step "kept to ${first}, every machine replaced moves there"
 allow "[\"${first}\"]"
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 control_plane=$(kubectl -n "${ns}" get cluster/nodes -o jsonpath='{.spec.controlPlaneRef.name}')
-kubectl -n "${ns}" patch kthreescontrolplane "${control_plane}" --type=merge -p "{\"spec\": {\"rolloutAfter\": \"${now}\"}}"
+webhook_retried kubectl -n "${ns}" patch kthreescontrolplane "${control_plane}" --type=merge -p "{\"spec\": {\"rolloutAfter\": \"${now}\"}}"
 for deployment in $(kubectl -n "${ns}" get machinedeployments -l cluster.x-k8s.io/cluster-name=nodes -o name); do
-    kubectl -n "${ns}" patch "${deployment}" --type=merge -p "{\"spec\": {\"rollout\": {\"after\": \"${now}\"}}}"
+    webhook_retried kubectl -n "${ns}" patch "${deployment}" --type=merge -p "{\"spec\": {\"rollout\": {\"after\": \"${now}\"}}}"
 done
 until_true 2400 "every machine on ${first}" all_on "${first}"
 until_true 600 "the new control plane in HA, kept to ${first}" ha_on "${first}"
@@ -267,13 +270,13 @@ until_true 600 "both nodes ready" nodes_ready 2
 step "with ${first}'s API not answering, the cluster grows by a worker with a volume"
 sh -c "${KUBEHENGE_E2E_API_DOWN}"
 pve_url=${KUBEHENGE_E2E_API_FALLBACK_URL}
-kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
+webhook_retried kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
 until_true 2400 "every machine, the new worker too, on ${first}" all_on "${first}"
 until_true 600 "three nodes initialised" nodes_initialised 3
 volume_pod e2e-failover
 workload -n default wait --for=condition=Ready pod/e2e-failover --timeout=10m
 workload -n default delete pod/e2e-failover pvc/e2e-failover --wait --timeout=5m
-kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 1}]'
+webhook_retried kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 1}]'
 until_true 1200 "the extra worker gone" all_on "${first}"
 until_true 600 "both nodes ready" nodes_ready 2
 sh -c "${KUBEHENGE_E2E_API_UP}"
@@ -285,7 +288,7 @@ until_true 300 "${second} left out of the cluster's placement" online_are "${fir
 # shellcheck disable=SC2310 # as above.
 members_are_both || fail "with ${second} down, /cluster/config/nodes names ${seen:-nothing}, not ${first} and ${second}"
 allow null
-kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
+webhook_retried kubectl -n "${ns}" patch cluster/nodes --type=json -p '[{"op": "replace", "path": "/spec/topology/workers/machineDeployments/0/replicas", "value": 2}]'
 until_true 2400 "every machine, the new worker too, on ${first}" all_on "${first}"
 until_true 600 "three nodes ready" nodes_ready 3
 until_true 300 "the HA rule keeping the control plane to nodes gone" ha_holds rules 0
@@ -325,7 +328,7 @@ step "the StorageClass removed, the control plane back in HA, and the cluster de
 set_variable nodes storageClasses '[]'
 until_true 600 "the control plane back in HA" ha_holds resources 1
 webhook_retried kubectl -n "${ns}" annotate cluster/nodes kubehenge.dev/allow-deletion=true > /dev/null
-kubectl -n "${ns}" delete cluster/nodes --wait --timeout=30m
+webhook_retried kubectl -n "${ns}" delete cluster/nodes --wait --timeout=30m
 left=$(pve_get "cluster/resources?type=vm" | jq --arg p "/${ns}." '[.data[] | select(.pool // "" | contains($p))] | length')
 [ "${left}" = 0 ] || fail "VMs of the cluster are still there"
 pools=$(pve_get pools)
