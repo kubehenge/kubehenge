@@ -207,25 +207,29 @@ func (u *Updater) carryOut(ctx context.Context, req UpdateRequest) error {
 	st := UpdateStatus{State: StateUpdating, From: u.Current, Time: time.Now(), Step: StepIndex}
 	u.status = &st
 	defer func() { u.status = nil }()
-	if req.Version != "" {
+	// An automatic request writes nothing until it installs, and then only a result.
+	named := req.Version != ""
+	if named {
 		u.write(&st)
 	}
-	to, err := u.update(ctx, req)
-	if err != nil && req.Version == "" && st.To == "" {
-		return err
-	}
-	st.Time, st.To = time.Now(), to
+	err := u.update(ctx, req, prev)
+	st.Time = time.Now()
 	switch {
-	case err != nil && (req.Version != "" || !errors.Is(err, ErrBusy)):
+	case err != nil:
+		if !named && (st.To == "" || errors.Is(err, ErrBusy)) {
+			return err
+		}
+		// The interface tells of a failure once by its time.
+		if !named && failedBefore(prev, &st) {
+			st.Time = prev.Time
+		}
 		st.State, st.Error, st.RolledBack = StateFailed, err.Error(), errors.Is(err, ErrRolledBack)
-	case to == "":
-		if done || req.Version == "" && u.Spool.Pending() {
-			if prev == nil {
-				_ = os.Remove(u.Spool.StatusPath())
-			} else {
+	case st.To == "":
+		if done || !named && (u.rolledBack(prev) || u.Spool.Pending()) {
+			if named {
 				u.write(prev)
 			}
-			return err
+			return nil
 		}
 		st.State = StateCurrent
 	default:
@@ -233,6 +237,17 @@ func (u *Updater) carryOut(ctx context.Context, req UpdateRequest) error {
 	}
 	u.write(&st)
 	return err
+}
+
+// rolledBack tells whether the last upgrade of the installed release was undone.
+func (u *Updater) rolledBack(prev *UpdateStatus) bool {
+	return prev != nil && prev.State == StateFailed && prev.RolledBack && prev.From == u.Current
+}
+
+// failedBefore tells whether st failed before installing, on a release whose failure prev records.
+func failedBefore(prev, st *UpdateStatus) bool {
+	return (st.Step == StepIndex || st.Step == StepDownload) && prev != nil && prev.State == StateFailed &&
+		!prev.RolledBack && prev.From == st.From && prev.To == st.To
 }
 
 // refuse records an upgrade that did not begin as failed, so that the interface shows why, and
@@ -324,10 +339,11 @@ func FetchIndex(ctx context.Context, client *http.Client, url string, keys []ed2
 	return ix, nil
 }
 
-func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error) {
+// update installs what req asks for, and names it in u.status.To once it is chosen.
+func (u *Updater) update(ctx context.Context, req UpdateRequest, prev *UpdateStatus) error {
 	ix, err := FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if w := ix.Warning(time.Now()); w != "" {
 		fmt.Fprintln(os.Stderr, "kubehenge update:", w)
@@ -336,48 +352,53 @@ func (u *Updater) update(ctx context.Context, req UpdateRequest) (string, error)
 	if req.Version != "" {
 		r, err = ix.Find(u.Current, req.Version)
 		if err != nil {
-			return "", fmt.Errorf("release %s: %w", req.Version, err)
+			return fmt.Errorf("release %s: %w", req.Version, err)
 		}
 	} else {
 		r = ix.Newest(u.Current, req.Policy)
 	}
-	if r == nil {
-		return "", nil
+	// A release that did not start and was rolled back waits for a click or a newer one.
+	if r == nil || req.Version == "" && u.rolledBack(prev) && prev.To == r.Version {
+		return nil
 	}
 	u.status.To = r.Version
 	// Downloads go to disk, not memory: the appliance is small, the archive and OpenTofu large, and
 	// /tmp may be memory too. One cut off by a power loss is cleared before the space is measured.
 	downloads := filepath.Join(u.Root, "usr", "local", "share", ".kubehenge-download")
 	if err = os.RemoveAll(downloads); err != nil {
-		return "", fmt.Errorf("preparing the download directory: %w", err)
+		return fmt.Errorf("preparing the download directory: %w", err)
 	}
 	if err = u.checkSpace(); err != nil {
-		return "", err
+		return err
 	}
 	if err = os.MkdirAll(downloads, privateDir); err != nil {
-		return "", fmt.Errorf("preparing the download directory: %w", err)
+		return fmt.Errorf("preparing the download directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(downloads) }()
-	u.at(StepDownload)
+	u.status.Step = StepDownload
+	// People stay signed in while an automatic request downloads.
+	if req.Version != "" {
+		u.write(u.status)
+	}
 	archive, err := download(ctx, u.HTTP, r.URL, r.SHA256, downloads)
 	if err != nil {
-		return "", err
+		return err
 	}
 	tofu := ""
 	if r.Tofu != nil {
 		tofu, err = downloadTofu(ctx, u.HTTP, r.Tofu, downloads)
 		if err != nil {
-			return "", err
+			return err
 		}
 	}
 	// Held until the new software serves or the old one is back: the old interface could otherwise
 	// start a run in between.
 	unlock, err := LockJobs(u.ApplianceDir)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer unlock()
-	return r.Version, u.replace(ctx, r.Version, archive, tofu)
+	return u.replace(ctx, r.Version, archive, tofu)
 }
 
 const (

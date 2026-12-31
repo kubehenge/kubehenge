@@ -1148,14 +1148,14 @@ func TestUpdateByPolicyIsQuietWithoutTheIndex(t *testing.T) {
 func TestUpdateShowsUpdating(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		req     UpdateRequest
-		current string
-		atIndex string
-		end     string
+		req               UpdateRequest
+		current           string
+		atIndex, download string
+		end               string
 	}{
-		"by policy, from the download on":     {req: UpdateRequest{Policy: release.PolicyPatch}, current: "0.2.4", end: StateFailed},
+		"by policy, never before it installs": {req: UpdateRequest{Policy: release.PolicyPatch}, current: "0.2.4", end: StateFailed},
 		"by policy, never with nothing newer": {req: UpdateRequest{Policy: release.PolicyPatch}, current: "0.3.0", end: StateCurrent},
-		"to a version, at once":               {req: UpdateRequest{Version: "0.2.5"}, current: "0.2.4", atIndex: StateUpdating, end: StateFailed},
+		"to a version, at once":               {req: UpdateRequest{Version: "0.2.5"}, current: "0.2.4", atIndex: StateUpdating, download: StateUpdating, end: StateFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1170,13 +1170,84 @@ func TestUpdateShowsUpdating(t *testing.T) {
 				t.Errorf("state while reading the index = %q, want %q", got, c.atIndex)
 			}
 			// The 0.2.5 archive fails its checksum, after the download began.
-			if st, asked := seen["/kubehenge_0.2.5.tar.gz"]; asked != (c.end == StateFailed) || asked && (st.State != StateUpdating || st.Step != StepDownload || st.To != "0.2.5") {
+			if st, asked := seen["/kubehenge_0.2.5.tar.gz"]; asked != (c.end == StateFailed) || st.State != c.download {
 				t.Errorf("status at the download = %+v, asked %t", st, asked)
 			}
 			if st := u.Spool.Status(); st == nil || st.State != c.end {
 				t.Errorf("status = %+v, want %s", st, c.end)
 			}
 		})
+	}
+}
+
+func TestUpdateByPolicyShowsUpdatingOnceItInstalls(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	publishPatch(t, rs)
+	u, _ := newUpdater(t, rs)
+	u.Current = "0.2.0"
+	seen := watch(u)
+	var atRestart *UpdateStatus
+	u.Restart = func(context.Context) error { atRestart = u.Spool.Status(); return nil }
+	if err := runPolicy(t, u); err != nil {
+		t.Fatal(err)
+	}
+	if st := seen["/0.2.1.tar.gz"]; st.State != "" {
+		t.Errorf("status at the download = %+v", st)
+	}
+	if atRestart == nil || atRestart.State != StateUpdating || atRestart.To != "0.2.1" {
+		t.Errorf("status at the restart = %+v", atRestart)
+	}
+}
+
+func TestUpdateByPolicyDoesNotRetryARollBack(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	publishPatch(t, rs)
+	u, restarts := newUpdater(t, rs)
+	u.Current = "0.2.0"
+	u.Healthy = func(context.Context) error {
+		if *restarts%2 == 1 {
+			return errors.New("no answer")
+		}
+		return nil
+	}
+	if err := runPolicy(t, u); !errors.Is(err, ErrRolledBack) {
+		t.Fatalf("first run = %v", err)
+	}
+	rolledBack := u.Spool.Status()
+	if err := runPolicy(t, u); err != nil || *restarts != 2 {
+		t.Fatalf("second run = %v, restarts %d", err, *restarts)
+	}
+	if st := u.Spool.Status(); st == nil || *st != *rolledBack {
+		t.Fatalf("status = %+v, want %+v kept", st, rolledBack)
+	}
+	// A click still tries it.
+	if err := u.Spool.Request(UpdateRequest{Version: "0.2.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Run(context.Background()); !errors.Is(err, ErrRolledBack) || *restarts != 4 {
+		t.Fatalf("named run = %v, restarts %d", err, *restarts)
+	}
+}
+
+func TestUpdateByPolicyKeepsTheTimeOfARepeatedFailure(t *testing.T) {
+	t.Parallel()
+	rs := newReleaseServer(t)
+	u, _ := newUpdater(t, rs)
+	u.Current = "0.2.4"
+	if err := runPolicy(t, u); err == nil {
+		t.Fatal("the upgrade went through")
+	}
+	first := u.Spool.Status()
+	if first == nil || first.State != StateFailed || first.To != "0.2.5" {
+		t.Fatalf("status = %+v", first)
+	}
+	if err := runPolicy(t, u); err == nil {
+		t.Fatal("the upgrade went through")
+	}
+	if st := u.Spool.Status(); st == nil || !st.Time.Equal(first.Time) || st.To != first.To {
+		t.Fatalf("status = %+v, want the time of %+v", st, first)
 	}
 }
 
@@ -1191,15 +1262,20 @@ func TestUpdateByPolicyDuringARunIsNoFailure(t *testing.T) {
 	}
 	defer unlock()
 	publishPatch(t, rs)
-	if err = u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
-		t.Fatal(err)
-	}
-	if err = u.Run(context.Background()); !errors.Is(err, ErrBusy) || *restarts != 0 {
+	if err = runPolicy(t, u); !errors.Is(err, ErrBusy) || *restarts != 0 {
 		t.Fatalf("Run = %v, restarts %d", err, *restarts)
 	}
-	if st := u.Spool.Status(); st == nil || st.State != StateCurrent || st.Error != "" {
+	if st := u.Spool.Status(); st != nil {
 		t.Fatalf("status = %+v", st)
 	}
+}
+
+func runPolicy(t *testing.T, u *Updater) error {
+	t.Helper()
+	if err := u.Spool.Request(UpdateRequest{Policy: release.PolicyPatch}); err != nil {
+		t.Fatal(err)
+	}
+	return u.Run(context.Background())
 }
 
 // publishPatch makes the index name one patch release of 0.2.

@@ -763,6 +763,74 @@ func TestAutomaticUpgradeIsDueOnceADayAtItsHour(t *testing.T) {
 	}
 }
 
+func TestAnIndexThatHangsHoldsNobodyUp(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-answer
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	up.Index, up.HTTP = srv.URL+"/index.json", srv.Client()
+	a := h.browser()
+	a.signIn("admin@pve")
+	first := make(chan string)
+	go func() {
+		_, problem := up.index(context.Background(), shownIndexAge)
+		first <- problem
+	}()
+	<-asked
+	// Each answers while the server still holds the first fetch.
+	if st := up.state(); st.State != stateIdle {
+		t.Errorf("state = %+v", st)
+	}
+	expect(t, a.do("GET", "/api/appliance/upgrades", ""), http.StatusOK)
+	close(answer)
+	if problem := <-first; problem == "" {
+		t.Fatal("the fetch did not fail")
+	}
+	if _, problem := up.index(context.Background(), shownIndexAge); problem == "" || len(asked) != 0 {
+		t.Errorf("read after a failure = %q, fetched %d more times", problem, len(asked))
+	}
+}
+
+func TestUpgradeHourStartsInTheSiteTimeZone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	up.SiteZone = func() string { return "Asia/Tokyo" }
+	h.clock = time.Date(2026, 10, 14, 18, 10, 0, 0, time.UTC)
+	a := h.browser()
+	a.signIn("admin@pve")
+	if rec := a.do("GET", "/api/appliance/upgrades", ""); !strings.Contains(rec.Body.String(), `"timeZone":"Asia/Tokyo"`) {
+		t.Fatalf("upgrades = %s", rec.Body)
+	}
+	if _, ok := up.due(false); !ok {
+		t.Fatal("not due at 03:10 in Tokyo")
+	}
+}
+
+func TestALastRunAheadOfTheClockDoesNotCount(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	up := withUpgrades(t, h)
+	h.clock = time.Date(2027, 10, 14, 3, 0, 0, 0, time.UTC)
+	if _, ok := up.due(false); !ok {
+		t.Fatal("not due at its hour")
+	}
+	up.managementStarted()
+	h.clock = time.Date(2026, 10, 14, 3, 0, 0, 0, time.UTC)
+	if _, ok := up.due(false); !ok {
+		t.Error("the appliance's upgrade waits for the clock to catch up")
+	}
+	if !up.managementDue(false) {
+		t.Error("the management cluster's upgrade waits for the clock to catch up")
+	}
+}
+
 // The interface sleeps until the chosen hour rather than looking every minute of the day.
 func TestAutomaticUpgradeSleepsUntilItsHour(t *testing.T) {
 	t.Parallel()

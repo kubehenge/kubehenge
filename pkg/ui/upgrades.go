@@ -29,10 +29,16 @@ type Upgrades struct {
 	Current string
 	Keys    []ed25519.PublicKey
 
-	mu      sync.Mutex
-	cached  *release.Index
-	fetched time.Time
-	lastErr string
+	// SiteZone is the zone of the hour until upgrade settings are saved.
+	SiteZone func() string
+
+	// fetching is held by the one fetch of the release index under way, which mu is not.
+	fetching sync.Mutex
+	mu       sync.Mutex
+	cached   *release.Index
+	fetched  time.Time
+	failed   time.Time
+	lastErr  string
 	// checked is when the release index was last asked for, whether it answered or not.
 	checked time.Time
 	lastRun time.Time
@@ -76,6 +82,9 @@ const (
 // with the error for the caller to show, so the policy is never off unseen.
 func (u *Upgrades) settings() (UpgradeSettings, error) {
 	s := defaultUpgradeSettings()
+	if u.SiteZone != nil {
+		s.TimeZone = u.SiteZone()
+	}
 	raw, err := os.ReadFile(u.SettingsPath)
 	if err != nil {
 		return s, nil //nolint:nilerr // no file is a policy nobody has set
@@ -104,21 +113,52 @@ func (s UpgradeSettings) location() *time.Location {
 	return time.UTC
 }
 
-// index returns the verified release index, fetched again when the one at hand is maxAge old.
+// index returns the verified release index, fetched again when the one at hand is maxAge old. A
+// maxAge of 0 always asks afresh. Any other only shows: it gets the last answer at once where a
+// fetch is under way or the last one failed.
 func (u *Upgrades) index(ctx context.Context, maxAge time.Duration) (*release.Index, string) {
+	ix, errText, fresh := u.lastIndex(maxAge)
+	switch {
+	case fresh:
+		return ix, errText
+	case maxAge == 0:
+		u.fetching.Lock()
+	case !u.fetching.TryLock():
+		return ix, errText
+	}
+	// Kept whatever becomes of the request that asked.
+	ctx = context.WithoutCancel(ctx)
+	if maxAge > 0 && errText != "" {
+		go u.fetch(ctx)
+		return ix, errText
+	}
+	u.fetch(ctx)
+	ix, errText, _ = u.lastIndex(maxAge)
+	return ix, errText
+}
+
+// lastIndex is the last answer, and whether it still serves a reader accepting one maxAge old.
+func (u *Upgrades) lastIndex(maxAge time.Duration) (*release.Index, string, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.cached != nil && u.Now().Sub(u.fetched) < maxAge {
-		return u.cached, ""
-	}
+	now := u.Now()
+	fresh := u.lastErr == "" && u.cached != nil && now.Sub(u.fetched) < maxAge ||
+		u.lastErr != "" && maxAge > 0 && now.Sub(u.failed) < shownIndexAge
+	return u.cached, u.lastErr, fresh
+}
+
+// fetch asks for the index, with fetching held, and releases it.
+func (u *Upgrades) fetch(ctx context.Context) {
+	defer u.fetching.Unlock()
 	ix, err := appliance.FetchIndex(ctx, u.HTTP, u.Index, u.Keys)
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	u.checked = u.Now()
 	if err != nil {
-		u.lastErr = err.Error()
-		return u.cached, u.lastErr
+		u.failed, u.lastErr = u.checked, err.Error()
+		return
 	}
-	u.cached, u.fetched, u.lastErr = ix, u.Now(), ""
-	return ix, ""
+	u.cached, u.fetched, u.lastErr = ix, u.checked, ""
 }
 
 // held is the patch release the policy leaves for a person because it rebuilds machines, or empty.
@@ -513,7 +553,7 @@ func (u *Upgrades) due(applying bool) (appliance.UpdateRequest, bool) { //nolint
 			_ = u.lastRun.UnmarshalText(raw)
 		}
 	}
-	if st.Policy == release.PolicyOff || applying || now.Hour() != st.Hour || now.Sub(u.lastRun) < oncePerDay {
+	if st.Policy == release.PolicyOff || applying || now.Hour() != st.Hour || ranToday(now, u.lastRun) {
 		return appliance.UpdateRequest{}, false
 	}
 	u.lastRun = now
@@ -539,7 +579,14 @@ func (u *Upgrades) managementDue(applying bool) bool {
 			_ = u.lastManagement.UnmarshalText(raw)
 		}
 	}
-	return !applying && now.Hour() == st.Hour && now.Sub(u.lastManagement) >= oncePerDay
+	return !applying && now.Hour() == st.Hour && !ranToday(now, u.lastManagement)
+}
+
+// ranToday tells whether last is within oncePerDay before now. One ahead of now, left by a clock
+// that was wrong, does not count.
+func ranToday(now, last time.Time) bool {
+	since := now.Sub(last)
+	return since >= 0 && since < oncePerDay
 }
 
 // managementStarted records that an automatic apply of the management cluster started, or failed
