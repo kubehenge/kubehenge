@@ -5,18 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { cleanTargets, targetProblems } from "./BackupTargets";
 import { fakeServer, reads, type Route } from "./fake-server";
-import {
-  addressRows,
-  formOf,
-  proxySummary,
-  settings,
-  setupFieldProblems,
-  setupProblems,
-  siteCARollText,
-  withRoots,
-  switchedBackOn,
-  type SetupForm,
-} from "./Setup";
+import { addressRows, proxySummary } from "./Setup";
+import { siteCARollText, withRoots } from "./setup-fields-company";
+import { formOf, settings, setupFieldProblems, setupProblems, switchedBackOn, type SetupForm } from "./setup-form";
 
 const form: SetupForm = {
   nodes: ["pve1"],
