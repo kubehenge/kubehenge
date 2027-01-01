@@ -153,9 +153,10 @@ func (t *BackupTarget) badEndpoint() error {
 }
 
 const (
-	backupModesAnnotation = "kubehenge.dev/backup-modes"
-	modeSSEC              = "sse-c"
-	modePlain             = "plain"
+	backupModesAnnotation       = "kubehenge.dev/backup-modes"
+	secondBackupModesAnnotation = "kubehenge.dev/second-backup-modes"
+	modeSSEC                    = "sse-c"
+	modePlain                   = "plain"
 )
 
 const veleroPlainLocation = "plain"
@@ -274,10 +275,16 @@ func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 			return err
 		}
 	}
-	if b.SecondTarget == "" || kept && was.SecondTarget == b.SecondTarget {
+	sameSecond := kept && was.SecondTarget == b.SecondTarget
+	if b.SecondTarget == "" || sameSecond && was.Target == b.Target {
 		return nil
 	}
-	return targetOffered(class, b.SecondTarget, "backups")
+	if !sameSecond {
+		if err = targetOffered(class, b.SecondTarget, "backups"); err != nil {
+			return err
+		}
+	}
+	return b.checkSecondPlace(class)
 }
 
 func targetOffered(class *clusterv1.ClusterClass, name, what string) error {
@@ -347,10 +354,10 @@ volumePolicies:
       type: skip
 `
 
-func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv1.Cluster, sources []backupSource, used []string, second *BackupTarget) map[string]any {
+func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv1.Cluster, sources []backupSource, used []string, second *BackupTarget, secondUsed []string) map[string]any {
 	locations := ownLocations(t, cluster, used)
 	if second != nil {
-		locations = append(locations, secondLocations(second, cluster, used)...)
+		locations = append(locations, secondLocations(second, cluster, secondUsed)...)
 	}
 	for _, s := range sources {
 		add := func(name, prefix, sseC string) {
@@ -701,10 +708,7 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 	if err = r.markBackupsInstalled(ctx, keys, modeOf(t)); err != nil {
 		return "", err
 	}
-	secondCreds, err := r.secondBackupsWait(ctx, cluster, b, keys)
-	if err != nil {
-		return "", err
-	}
+	secondCreds := r.secondBackupsWait(ctx, cluster, b, keys)
 	secrets := veleroSecrets(keys, creds, sources)
 	if secondCreds != nil {
 		secrets[veleroSecondCredentialsSecret] = credentialsFile(secondCreds)
@@ -714,7 +718,7 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 		return "", err
 	}
 	if err = r.noteSecondTargetKey(ctx, cluster, b, secondCreds); err != nil {
-		return "", err
+		r.holdSecondBackups(ctx, cluster, b, err.Error())
 	}
 	return "", r.noteTargetKey(ctx, cluster, b, creds)
 }
@@ -786,7 +790,7 @@ func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets ma
 		return err
 	}
 	for _, name := range []string{veleroCredentialsSecret, veleroSecondCredentialsSecret} {
-		if _, handed := secrets[name]; handed {
+		if _, handed := secrets[name]; handed || name == veleroSecondCredentialsSecret && second != "" {
 			continue
 		}
 		stale := &corev1.Secret{Namespace: VeleroNamespace, Name: name}

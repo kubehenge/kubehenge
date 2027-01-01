@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { namespaceProblem, newRestoreFields, restoreProblems, restoreRequest, restoreScope } from "./backup-runs";
-import { backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
+import { backupFieldsOf, backupProblems, backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
 import { fieldProblems, newForm, pendingCredentials, request, summary, withBackupChoices } from "./create-form";
 import { applyStaged, fakeServer, held, type Route } from "./fake-server";
 import type { ClusterBackups, ClusterClass, RestoreRun } from "./types";
@@ -22,6 +22,20 @@ const k3s: ClusterClass = {
   annotations: { "kubehenge.dev/backup-targets": targets, "kubehenge.dev/addon-memory": '{"backups":384}' },
   variables: [{ name: "backups", required: false, schema: { type: "object" } }],
 };
+
+const offered = (prefix: string) => [
+  { name: "store", bucket: "backups", endpoint: "https://s3.example.org" },
+  { name: "nas", bucket: "backups", endpoint: "https://S3.example.org/", prefix },
+];
+
+describe("two backup targets", () => {
+  const chosen = backupFieldsOf({ enabled: true, target: "store", secondTarget: "nas" });
+
+  it("refuses the first one's bucket under another name, not another prefix", () => {
+    expect(backupProblems(chosen, offered("")).secondTarget).toBe("Same bucket as the first target");
+    expect(backupProblems(chosen, offered("copy")).secondTarget).toBeUndefined();
+  });
+});
 
 const cluster = {
   namespace: "clusters",

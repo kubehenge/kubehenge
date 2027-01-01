@@ -294,6 +294,20 @@ export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFie
 
 export type BackupField = "target" | "secondTarget" | "schedule" | "timeZone" | "retention";
 
+function sameBucket(targets: OfferedTarget[], first: string, second: string): boolean {
+  const places = new Map(
+    targets.map((t) => [
+      t.name,
+      JSON.stringify([
+        (t.endpoint ?? "").toLowerCase().replace(/\/+$/u, ""),
+        t.bucket,
+        (t.prefix ?? "").replaceAll(/^\/+|\/+$/gu, ""),
+      ]),
+    ]),
+  );
+  return places.has(first) && places.get(first) === places.get(second);
+}
+
 export function backupProblems(
   f: BackupFields,
   targets: OfferedTarget[],
@@ -308,6 +322,8 @@ export function backupProblems(
   }
   if (filled(f.secondTarget) && f.secondTarget === f.target) {
     p.secondTarget = "Choose another target";
+  } else if (sameBucket(targets, f.target, f.secondTarget)) {
+    p.secondTarget = "Same bucket as the first target";
   }
   const schedule = scheduleProblem(f.schedule);
   if (schedule !== undefined) {
@@ -855,7 +871,7 @@ function RemovalWarning({
   }
   const removed = current.secondTarget;
   return enabled && filled(removed) && removed !== second ? (
-    <p className="warning">Stops the schedule to {removed}. Its stored backups stay.</p>
+    <p className="warning">Stops the schedule to {removed}. Its stored backups stay and no longer expire.</p>
   ) : null;
 }
 
@@ -1156,58 +1172,114 @@ function BackupsSummary({
     }
     return seen ? "None yet" : "Unknown";
   };
-  return (
-    <dl className="summary">
-      <dt>Target</dt>
-      <dd>{v.target ?? ""}</dd>
+  const schedule = (
+    <>
       <dt>Schedule</dt>
       <dd>{backupsText(settings, inEffect)}</dd>
-      <dt>Target status</dt>
+    </>
+  );
+  const two = filled(v.secondTarget);
+  return (
+    <>
+      {two && (
+        <>
+          <dl className="summary">{schedule}</dl>
+          <dl className="summary backup-target">
+            <TargetRows
+              target={v.target}
+              statusLabel="Status"
+              seen={seen}
+              location={v.location}
+              message={v.locationMessage}
+              last={last(v.lastBackup)}
+            />
+          </dl>
+          <dl className="summary backup-target">
+            <TargetRows
+              target={v.secondTarget}
+              statusLabel="Status"
+              seen={seen}
+              location={v.secondLocation}
+              message={v.secondLocationMessage}
+              last={last(v.secondLastBackup)}
+            />
+          </dl>
+        </>
+      )}
+      <dl className="summary">
+        {!two && (
+          <TargetRows
+            target={v.target}
+            statusLabel="Target status"
+            seen={seen}
+            location={v.location}
+            message={v.locationMessage}
+            last={last(v.lastBackup)}
+          >
+            {schedule}
+          </TargetRows>
+        )}
+        {v.sources.length > 0 && (
+          <>
+            <dt>Reads the backups of</dt>
+            <dd>
+              {v.sources.map((s) => (
+                <div key={s.cluster}>
+                  <Status state={sourceState(s)} text={s.cluster} />
+                  <span className="muted">
+                    {" "}
+                    {s.volumeData ? "with their volumes' data" : "their resources only, not their volumes' data"}
+                  </span>
+                  {filled(s.message) && (
+                    <div className="hint message">
+                      <Said text={sentence(s.message)} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </dd>
+          </>
+        )}
+        {readers.length > 0 && (
+          <>
+            <dt>Read by</dt>
+            <dd>{readers.join(", ")}</dd>
+          </>
+        )}
+      </dl>
+    </>
+  );
+}
+
+function TargetRows({
+  target,
+  statusLabel,
+  seen,
+  location,
+  message,
+  last,
+  children,
+}: {
+  target: string | undefined;
+  statusLabel: string;
+  seen: boolean;
+  location: string | undefined;
+  message: string | undefined;
+  last: string;
+  children?: JSX.Element;
+}): JSX.Element {
+  return (
+    <>
+      <dt>Target</dt>
+      <dd>{target ?? ""}</dd>
+      {children}
+      <dt>{statusLabel}</dt>
       <dd>
-        <TargetStatus read={seen} location={v.location} message={v.locationMessage} />
+        <TargetStatus read={seen} location={location} message={message} />
       </dd>
       <dt>Last scheduled backup</dt>
-      <dd>{last(v.lastBackup)}</dd>
-      {filled(v.secondTarget) && (
-        <>
-          <dt>Second target</dt>
-          <dd>{v.secondTarget}</dd>
-          <dt>Second target status</dt>
-          <dd>
-            <TargetStatus read={seen} location={v.secondLocation} message={v.secondLocationMessage} />
-          </dd>
-          <dt>Last second backup</dt>
-          <dd>{last(v.secondLastBackup)}</dd>
-        </>
-      )}
-      {v.sources.length > 0 && (
-        <>
-          <dt>Reads the backups of</dt>
-          <dd>
-            {v.sources.map((s) => (
-              <div key={s.cluster}>
-                <Status state={sourceState(s)} text={s.cluster} />
-                <span className="muted">
-                  {" "}
-                  {s.volumeData ? "with their volumes' data" : "their resources only, not their volumes' data"}
-                </span>
-                {filled(s.message) && (
-                  <div className="hint message">
-                    <Said text={sentence(s.message)} />
-                  </div>
-                )}
-              </div>
-            ))}
-          </dd>
-        </>
-      )}
-      {readers.length > 0 && (
-        <>
-          <dt>Read by</dt>
-          <dd>{readers.join(", ")}</dd>
-        </>
-      )}
-    </dl>
+      <dd>{last}</dd>
+    </>
   );
 }
 

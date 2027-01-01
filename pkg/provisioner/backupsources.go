@@ -149,7 +149,7 @@ func (r *Reconciler) backupSources(ctx context.Context, cluster *clusterv1.Clust
 			continue
 		}
 		shared := own != nil && subtle.ConstantTimeCompare(own.Data[BackupKeysKeyRepository], keys.Data[BackupKeysKeyRepository]) == 1
-		used := usedModes(keys)
+		used := append(usedModes(keys), secondModes(keys)...)
 		s := backupSource{name: name, volumeData: shared, plain: slices.Contains(used, modePlain)}
 		if len(used) == 0 || slices.Contains(used, modeSSEC) {
 			s.sseC = keys.Data[BackupKeysKeySSEC]

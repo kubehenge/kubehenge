@@ -1661,7 +1661,8 @@ Each cluster writes under its own prefix, but an access key that several cluster
 - The second target gets backups of its own, from the schedule `velero-scheduled-second`, on the same times and kept as long. They are copies taken separately, so one that fails says why while the other goes on.
 - It has its own access key, the cluster's credential `backup-second`. With `sharedCredential` the target's key is used. Until there is a key, the first target's backups go on and the second is shown as unavailable. `existingSecret` is the first target's only.
 - **Back up now** backs up to both. The Backups view lists each target's backups in a table of its own, to restore from either, also while the other cannot be reached.
-- An empty `secondTarget` removes it. Its schedule stops, and the backups stored in the target stay there.
+- A second target in the same bucket as the first is refused, unless it writes under another prefix.
+- An empty `secondTarget` removes it. Its schedule stops, and the backups stored in the target stay there. They no longer expire, also after changing to another second target, so delete them there once they are not needed.
 - etcd snapshots and the [stored spec](#the-clusters-spec) do not go to the second target.
 
 ### Restoring a backup

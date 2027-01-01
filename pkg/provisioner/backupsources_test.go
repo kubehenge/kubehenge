@@ -129,7 +129,7 @@ func TestVeleroValuesReadOtherClusters(t *testing.T) {
 	c := backupsCluster(`{"enabled":true,"target":"store","readFrom":["shop","db"]}`)
 	b, _, _ := optionalVariable[Backups](c, backupsVariable)
 	sources := []backupSource{{name: "shop", sseC: []byte("k"), volumeData: true}, {name: "db", sseC: []byte("k")}}
-	v := veleroValues(&testCharts, &b, &target, c, sources, nil, nil)
+	v := veleroValues(&testCharts, &b, &target, c, sources, nil, nil, nil)
 	locations := lookup[[]any](t, v, "configuration", "backupStorageLocation")
 	if len(locations) != 3 {
 		t.Fatalf("locations %v", locations)
@@ -257,7 +257,7 @@ func TestBackupKeysWithoutARecordKeepTheSSECLocation(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got []string
-		for _, l := range lookup[[]any](t, veleroValues(&testCharts, &b, &plain, c, nil, usedModes(keys), nil), "configuration", "backupStorageLocation") {
+		for _, l := range lookup[[]any](t, veleroValues(&testCharts, &b, &plain, c, nil, usedModes(keys), nil, nil), "configuration", "backupStorageLocation") {
 			got = append(got, lookup[string](t, l, "name"))
 		}
 		if !slices.Equal(got, tc.want) {
@@ -287,7 +287,7 @@ func TestVeleroValuesByTheTargetsMode(t *testing.T) {
 		"sources of both": {plain, nil, []backupSource{{name: "shop", sseC: []byte("k"), plain: true}}, "plain* cluster-shop+key plain-cluster-shop"},
 		"sources at http": {unencrypted, nil, []backupSource{{name: "shop", sseC: []byte("k")}}, "plain*"},
 	} {
-		v := veleroValues(&testCharts, &b, &tc.target, c, tc.sources, tc.used, nil)
+		v := veleroValues(&testCharts, &b, &tc.target, c, tc.sources, tc.used, nil, nil)
 		var got []string
 		current := ""
 		for _, l := range lookup[[]any](t, v, "configuration", "backupStorageLocation") {

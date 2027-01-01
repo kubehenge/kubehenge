@@ -9,7 +9,9 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -74,26 +76,50 @@ func (r *Reconciler) secondTarget(ctx context.Context, cluster *clusterv1.Cluste
 	return &t, nil
 }
 
-func (r *Reconciler) secondBackupsWait(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, keys *corev1.Secret) (map[string][]byte, error) {
+func (r *Reconciler) secondBackupsWait(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, keys *corev1.Secret) map[string][]byte {
 	if b.SecondTarget == "" {
-		return nil, nil //nolint:nilnil // no second target is chosen
+		return nil
 	}
 	t, found, err := r.backupTarget(ctx, cluster, b.SecondTarget)
-	if err != nil || !found {
-		return nil, err
+	var creds map[string][]byte
+	var missing string
+	if err == nil && found {
+		err = r.markSecondBackupMode(ctx, keys, modeOf(&t))
 	}
-	if err = r.markBackupsInstalled(ctx, keys, modeOf(&t)); err != nil {
-		return nil, err
+	if err == nil && found {
+		creds, missing, err = r.secondCredential(ctx, cluster, b)
 	}
-	creds, missing, err := r.secondCredential(ctx, cluster, b)
 	if err != nil {
-		return nil, err
+		missing = err.Error()
 	}
 	if missing != "" {
-		r.holdBackups(ctx, cluster, "BackupCredentialMissing", "second target "+b.SecondTarget+": "+missing)
-		return nil, nil //nolint:nilnil // the first target goes on alone
+		r.holdSecondBackups(ctx, cluster, b, missing)
 	}
-	return creds, nil
+	return creds
+}
+
+func (r *Reconciler) holdSecondBackups(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, why string) {
+	r.holdBackups(ctx, cluster, "SecondBackupTargetHeld", "second target "+b.SecondTarget+": "+why)
+}
+
+func secondModes(keys *corev1.Secret) []string {
+	if keys == nil {
+		return nil
+	}
+	return strings.Fields(keys.Annotations[secondBackupModesAnnotation])
+}
+
+func (r *Reconciler) markSecondBackupMode(ctx context.Context, keys *corev1.Secret, mode string) error {
+	used := secondModes(keys)
+	if slices.Contains(used, mode) {
+		return nil
+	}
+	patch := client.MergeFrom(keys.DeepCopy())
+	metav1.SetMetaDataAnnotation(&keys.ObjectMeta, secondBackupModesAnnotation, strings.Join(append(used, mode), " "))
+	if err := r.Client.Patch(ctx, keys, patch); err != nil {
+		return fmt.Errorf("marking the backup keys: %w", err)
+	}
+	return nil
 }
 
 func (r *Reconciler) secondCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups) (map[string][]byte, string, error) {
@@ -109,6 +135,21 @@ func (r *Reconciler) secondCredential(ctx context.Context, cluster *clusterv1.Cl
 
 func SecondBackupCredentialName(cluster string) string {
 	return CredentialName(cluster, secondCredentialPurpose)
+}
+
+func (b *Backups) checkSecondPlace(class *clusterv1.ClusterClass) error {
+	targets, err := BackupTargets(class)
+	if err != nil {
+		return err
+	}
+	places := map[string]string{}
+	for _, t := range targets {
+		places[t.Name] = strings.ToLower(strings.TrimRight(t.Endpoint, "/")) + " " + t.Bucket + "/" + strings.Trim(t.Prefix, "/")
+	}
+	if first, ok := places[b.Target]; ok && first == places[b.SecondTarget] {
+		return fmt.Errorf("backups: secondTarget %s is the same bucket as the first target. Name another one", b.SecondTarget)
+	}
+	return nil
 }
 
 func (b *Backups) checkSecondTarget() error {
