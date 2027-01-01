@@ -61,7 +61,7 @@ type Reconciler struct {
 	ClassNamespace       string
 	Endpoint             Endpoint
 	Charts               Charts
-	HeadlampChart        func(context.Context, *clusterv1.Cluster) (Chart, error)
+	PluginPins           func(ctx context.Context, cluster *clusterv1.Cluster, name string) (PluginPins, error)
 	Egress               Egress
 	SiteCA               string
 	SiteCAProblem        string

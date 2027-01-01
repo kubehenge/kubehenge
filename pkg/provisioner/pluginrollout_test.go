@@ -189,11 +189,16 @@ func (w *pluginWorld) cluster(name string) *clusterv1.Cluster {
 
 func (w *pluginWorld) chart(name string) string {
 	w.t.Helper()
-	chart, err := w.p.Chart(context.Background(), w.cluster(name), headlampAddon)
+	return w.pins(name).Version
+}
+
+func (w *pluginWorld) pins(name string) PluginPins {
+	w.t.Helper()
+	pins, err := w.p.Pins(context.Background(), w.cluster(name), headlampAddon)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return chart.PluginVersion
+	return pins
 }
 
 // deploy writes the cluster's release as the controller and the add-on provider would.
@@ -501,9 +506,7 @@ func TestNoPluginFaultRemovesARelease(t *testing.T) {
 			w.tomorrow()
 			w.try("web", metav1.ConditionTrue)
 			r, kube := newReconciler(t, &fakeCloud{}, w.cluster("web"))
-			r.HeadlampChart = func(ctx context.Context, c *clusterv1.Cluster) (Chart, error) {
-				return w.p.Chart(ctx, c, headlampAddon)
-			}
+			r.PluginPins = w.p.Pins
 			reconcileCluster := func() {
 				if err := reconcile(t, r, w.cluster("web")); err != nil {
 					t.Fatal(err)
@@ -576,10 +579,8 @@ func (w *pluginWorld) damageStored() {
 // proxyOptions is the Helm options the add-on reconcile writes for the cluster's Headlamp.
 func (w *pluginWorld) proxyOptions(name string) map[string]any {
 	w.t.Helper()
-	chart, err := w.p.Chart(context.Background(), w.cluster(name), headlampAddon)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	chart := w.pins(name).Charts()[headlampAddon]
+	chart.Trial = w.pins(name).Trial
 	proxies, err := chartProxyObjects(w.cluster(name), []chartProxy{{suffix: headlampAddon, chart: chart}}, ChartMirrors{})
 	if err != nil {
 		w.t.Fatal(err)

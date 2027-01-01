@@ -69,8 +69,8 @@ func TestServiceCommandsKeepTheirLogger(t *testing.T) {
 	}
 	const chart = "https://charts.example.test/chart:1.0.0" + chartDigest
 	charts := []string{
-		"ccm", "csi", "snapshot-controller", "cilium", "calico", "cert-manager", "rancher", "monitoring", "loki", "alloy", "velero",
-		"kyverno", "kyverno-policies", "istio", "istio-base", "istio-cni", "istio-ztunnel", "traefik", "metallb", "kube-vip",
+		"ccm", "csi", "snapshot-controller", "cilium", "calico", "rancher", "monitoring", "loki", "alloy", "velero",
+		"istio", "istio-base", "istio-cni", "istio-ztunnel", "traefik", "metallb", "kube-vip",
 		"kube-vip-cloud-provider", "argocd", "flux-operator",
 	}
 	controller := append(make([]string, 0, 15+len(charts)),

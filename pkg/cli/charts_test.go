@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,10 +17,6 @@ const (
     repository: oci://ghcr.io/sergelogvinov/charts
     chart: proxmox-cloud-controller-manager
     version: 0.2.32@sha256:` + pinDigest + `
-  certManager:
-    repository: https://charts.jetstack.io
-    chart: cert-manager
-    version: v1.21.3@sha256:` + pinDigest + `
   rancher:
     kubernetes: 34-36
 `
@@ -40,14 +37,19 @@ func TestChartsListsEveryPinnedChartToMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	headlamp, err := bundledHeadlamp()
-	if err != nil {
-		t.Fatal(err)
+	lines := []string{"oci://ghcr.io/sergelogvinov/charts/proxmox-cloud-controller-manager:0.2.32@sha256:" + pinDigest}
+	o := &controllerOptions{pluginDir: "../../charts/kubehenge/plugins"}
+	for _, name := range provisioner.PluginNames() {
+		pins, err := o.bundledPlugin(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, chart := range pins.Charts() {
+			lines = append(lines, chart.String())
+		}
 	}
-	want := "https://charts.jetstack.io/cert-manager:v1.21.3@sha256:" + pinDigest + "\n" +
-		headlamp.String() + "\n" +
-		"oci://ghcr.io/sergelogvinov/charts/proxmox-cloud-controller-manager:0.2.32@sha256:" + pinDigest + "\n"
-	if out != want {
+	slices.Sort(lines)
+	if want := strings.Join(lines, "\n") + "\n"; out != want {
 		t.Errorf("charts printed\n%s\nwant\n%s", out, want)
 	}
 }
@@ -61,8 +63,10 @@ func TestChartsShowsWhereAMirrorServesThem(t *testing.T) {
 	if !strings.Contains(out, "\toci://registry.example.org/ghcr/sergelogvinov/charts/proxmox-cloud-controller-manager\n") {
 		t.Errorf("the mirrored chart is not shown with its new place:\n%s", out)
 	}
-	if strings.Count(out, "\t") != 1 {
-		t.Errorf("a chart no mirror covers got a place:\n%s", out)
+	for line := range strings.Lines(out) {
+		if strings.Contains(line, "\t") && !strings.HasPrefix(line, "oci://ghcr.io/") {
+			t.Errorf("a chart no mirror covers got a place: %s", line)
+		}
 	}
 }
 
@@ -72,8 +76,8 @@ func TestChartsRefusesAMirrorOfAnotherKind(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "oci://") {
 		t.Errorf("an HTTP mirror of an OCI host gave %v", err)
 	}
-	_, err = run(t, "charts", writeValues(t), "--mirror", "quay.io=oci://registry.example.org/q")
-	if err == nil || !strings.Contains(err.Error(), "no chart comes from quay.io") {
+	_, err = run(t, "charts", writeValues(t), "--mirror", "unused.example.org=oci://registry.example.org/q")
+	if err == nil || !strings.Contains(err.Error(), "no chart comes from unused.example.org") {
 		t.Errorf("a mirror of a host no chart uses gave %v", err)
 	}
 }
@@ -98,7 +102,7 @@ func TestControllerHoldsMirrorsToItsCharts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := &controllerOptions{chartMirrors: []string{"quay.io=oci://registry.example.org/q"}, egressProxy: "http://proxy.example.org:3128", egressNoProxy: "pve.example.org, .corp.example"}
+	o := &controllerOptions{chartMirrors: []string{"unused.example.org=oci://registry.example.org/q"}, egressProxy: "http://proxy.example.org:3128", egressNoProxy: "pve.example.org, .corp.example"}
 	o.r.Charts.CCM = ccm
 	o.pluginDir = "../../charts/kubehenge/plugins"
 	if err = o.parseMirrors(); err == nil || !strings.Contains(err.Error(), "--chart-mirror") {

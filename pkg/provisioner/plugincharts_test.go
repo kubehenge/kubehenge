@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
@@ -33,8 +34,18 @@ func bundledFile(t *testing.T) []byte {
 	return raw
 }
 
-func headlampFrom(dir string) func(context.Context, *clusterv1.Cluster) (Chart, error) {
-	return func(context.Context, *clusterv1.Cluster) (Chart, error) { return BundledChart(dir, headlampAddon) }
+type pluginPinsFunc = func(context.Context, *clusterv1.Cluster, string) (PluginPins, error)
+
+func pluginsFrom(dir string) pluginPinsFunc {
+	return func(_ context.Context, _ *clusterv1.Cluster, name string) (PluginPins, error) {
+		return BundledPlugin(dir, name)
+	}
+}
+
+// headlampPins is a Headlamp plugin that pins this chart.
+func headlampPins(c *Chart) PluginPins {
+	pin := plugin.Pin{Repository: c.Repository, Chart: c.Name, Version: c.Version + "@sha256:" + c.Digest, Values: c.Values}
+	return PluginPins{Name: headlampAddon, Pins: map[string]plugin.Pin{headlampAddon: pin}}
 }
 
 func storedProxy(t *testing.T, kube client.Client, name string) (*unstructured.Unstructured, error) {
@@ -45,8 +56,15 @@ func storedProxy(t *testing.T, kube client.Client, name string) (*unstructured.U
 	return p, err
 }
 
-func TestBundledHeadlampRendersAsItsPinInTheValuesDid(t *testing.T) {
-	t.Parallel()
+// pinPlaces is where each key of a bundled plugin belongs, told apart from the code under test.
+func pinPlaces(c *Charts) map[string]*Chart {
+	return map[string]*Chart{
+		"headlamp": &c.Headlamp, "certManager": &c.CertManager, "kyverno": &c.Kyverno, "kyvernoPolicies": &c.KyvernoPolicies,
+	}
+}
+
+func asTheValuesDid(t *testing.T, name string, charts *Charts) {
+	t.Helper()
 	var file struct {
 		Pins map[string]struct {
 			Repository string         `json:"repository"`
@@ -55,31 +73,55 @@ func TestBundledHeadlampRendersAsItsPinInTheValuesDid(t *testing.T) {
 			Values     map[string]any `json:"values"`
 		} `json:"pins"`
 	}
-	raw, err := yaml.YAMLToJSON(bundledFile(t))
+	read, err := os.ReadFile(filepath.Join(bundledPlugins, name+".yaml")) //nolint:gosec // the chart's own plugin files
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := yaml.YAMLToJSON(read)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	pin := file.Pins[headlampAddon]
-	asValues, err := ParseChart(pin.Repository + "/" + pin.Chart + ":" + pin.Version)
-	if err != nil {
-		t.Fatal(err)
+	for key, pin := range file.Pins {
+		chart, parseErr := ParseChart(pin.Repository + "/" + pin.Chart + ":" + pin.Version)
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+		chart.Values = pin.Values
+		to, known := pinPlaces(charts)[key]
+		if !known {
+			t.Fatalf("%s: no place for pins.%s", name, key)
+		}
+		*to = chart
 	}
-	asValues.Values = pin.Values
-	bundled, err := BundledChart(bundledPlugins, headlampAddon)
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestBundledPluginsRenderAsTheirPinsInTheValuesDid(t *testing.T) {
+	t.Parallel()
+	addons := &Addons{}
+	for i := range footprints {
+		if footprints[i].on != nil {
+			footprints[i].on(addons)
+		}
 	}
-	addons := &Addons{Headlamp: Headlamp{Enabled: true}}
+	asValues, bundled := testCharts, testCharts
+	for _, name := range PluginNames() {
+		asTheValuesDid(t, name, &asValues)
+		pins, err := BundledPlugin(bundledPlugins, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = pins.Apply(&bundled); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, d := range []templates.Distribution{templates.RKE2, templates.K3s, templates.Kubeadm, templates.Talos} {
-		render := func(chart Chart) []*unstructured.Unstructured {
-			charts := testCharts
-			charts.Headlamp = chart
-			proxies, renderErr := helmChartProxies(cluster(), &charts, d, "local-lvm", CNI{}, addons)
-			if renderErr != nil {
-				t.Fatal(renderErr)
+		render := func(charts Charts) []*unstructured.Unstructured {
+			proxies, err := helmChartProxies(cluster(), &charts, d, "local-lvm", CNI{}, addons)
+			if err != nil {
+				t.Fatal(err)
 			}
 			return proxies
 		}
@@ -96,10 +138,10 @@ func TestTwoClustersRunTwoHeadlampVersions(t *testing.T) {
 	second := first.DeepCopy()
 	second.Name = "other"
 	r, kube := newReconciler(t, &fakeCloud{}, first, second)
-	r.HeadlampChart = func(_ context.Context, c *clusterv1.Cluster) (Chart, error) {
+	r.PluginPins = func(_ context.Context, c *clusterv1.Cluster, _ string) (PluginPins, error) {
 		chart := testCharts.Headlamp
 		chart.Version = "1.0.0-" + c.Name
-		return chart, nil
+		return headlampPins(&chart), nil
 	}
 	for _, c := range []*clusterv1.Cluster{first, second} {
 		if err := reconcile(t, r, c); err != nil {
@@ -137,7 +179,7 @@ func TestUnreadablePluginFileChangesNothing(t *testing.T) {
 			c := storageCluster()
 			c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableJSON(headlampAddon, headlampOn))
 			r, kube := newReconciler(t, &fakeCloud{}, c)
-			r.HeadlampChart = headlampFrom(dir)
+			r.PluginPins = pluginsFrom(dir)
 			if err := reconcile(t, r, c); err != nil {
 				t.Fatal(err)
 			}
@@ -200,7 +242,9 @@ func TestHeadlampPinChangeWaitsForTheClosedWindow(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
 	chart := testCharts.Headlamp
-	w.r.HeadlampChart = func(context.Context, *clusterv1.Cluster) (Chart, error) { return chart, nil }
+	w.r.PluginPins = func(context.Context, *clusterv1.Cluster, string) (PluginPins, error) {
+		return headlampPins(&chart), nil
+	}
 	w.apply()
 	chart.Version = "9.9.9"
 	want := []AddonChange{{Addon: "headlamp", Chart: chart.Name, From: testCharts.Headlamp.Version, To: "9.9.9"}}

@@ -1,0 +1,38 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.cert-manager
+version: 1.0.0
+requires: ">=0.9.0"
+title: cert-manager
+description: Certificates for the services of one cluster.
+homepage: https://cert-manager.io
+license: Apache-2.0
+pins:
+  # Installed with Rancher, which makes its CA and certificate through it, and with monitoring,
+  # whose metrics proxies and Prometheus it gives their certificates.
+  certManager:
+    repository: oci://quay.io/jetstack/charts
+    chart: cert-manager
+    # renovate: datasource=docker depName=quay.io/jetstack/charts/cert-manager
+    version: v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb677935bcd5d999b02675d05ee57a7c134016
+    values:
+      image:
+        # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-controller
+        tag: v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802
+      webhook:
+        image:
+          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-webhook
+          tag: v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b
+      cainjector:
+        image:
+          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-cainjector
+          tag: v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca
+      startupapicheck:
+        image:
+          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-startupapicheck
+          tag: v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b
+      acmesolver:
+        image:
+          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-acmesolver
+          tag: v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb

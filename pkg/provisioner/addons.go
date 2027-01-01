@@ -154,10 +154,9 @@ type Addons struct {
 	NamespaceLabels map[string]string
 	VolumeSnapshots bool
 
-	proxmoxTrust    string
-	headlampPin     string
-	headlampVersion string
-	pluginWaits     []addonWait
+	proxmoxTrust string
+	plugins      map[string]pluginRelease
+	pluginWaits  []addonWait
 
 	copyProxy           copyProxy
 	backupTarget        *BackupTarget

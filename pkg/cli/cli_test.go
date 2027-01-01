@@ -309,8 +309,8 @@ func TestChartValuesGoToTheirCharts(t *testing.T) {
 			autoscalerImages: []string{"registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1" + digest},
 		}
 		for _, f := range []*string{
-			&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.certManagerChart, &o.rancherChart,
-			&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.kyvernoChart, &o.kyvernoPolicies, &o.istioChart,
+			&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.rancherChart,
+			&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.istioChart,
 			&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 			&o.argoCDChart, &o.fluxOperatorChart,
 		} {
@@ -318,12 +318,12 @@ func TestChartValuesGoToTheirCharts(t *testing.T) {
 		}
 		return o
 	}
-	o := options(`{"cert-manager":{"image":{"tag":"v1.21.2` + digest + `"}},"istio-ztunnel":{"image":"ztunnel"},"snapshot-controller":{"controller":{}}}`)
+	o := options(`{"cilium":{"image":{"tag":"v1.21.2` + digest + `"}},"traefik":{"image":"traefik"},"snapshot-controller":{"controller":{}}}`)
 	if err := o.parseCharts(); err != nil {
 		t.Fatal(err)
 	}
-	if o.r.Charts.CertManager.Values["image"] == nil || o.r.Charts.IstioZtunnel.Values["image"] != "ztunnel" || o.r.Charts.CCM.Values != nil {
-		t.Errorf("cert-manager %v, ztunnel %v, the CCM %v", o.r.Charts.CertManager.Values, o.r.Charts.IstioZtunnel.Values, o.r.Charts.CCM.Values)
+	if o.r.Charts.Cilium.Values["image"] == nil || o.r.Charts.Traefik.Values["image"] != "traefik" || o.r.Charts.CCM.Values != nil {
+		t.Errorf("cilium %v, traefik %v, the CCM %v", o.r.Charts.Cilium.Values, o.r.Charts.Traefik.Values, o.r.Charts.CCM.Values)
 	}
 	if o.r.Charts.SnapshotController.Values["controller"] == nil {
 		t.Errorf("the snapshot controller's values %v", o.r.Charts.SnapshotController.Values)

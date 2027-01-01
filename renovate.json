@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Updates arrive in six pull requests on Monday morning, which CI and the end-to-end tests check like any other: the add-ons Kubehenge bundles (the charts and images in charts/kubehenge/values.yaml and what appliance/install.sh installs), the cluster stack (Kubernetes, Talos, RKE2, k3s, Cluster API, its providers and operator, the management module's OpenTofu providers and the node OS images), the build and CI tooling (Go, Node, Helm, kubectl, mitmproxy, GitHub Actions and every tool CI downloads), the libraries (the Go modules and the frontend's npm packages), and a last one for whatever else turns up. The sixth holds ko and the distroless base image, since an update to either changes the digest of Kubehenge's own provider builds, which only a build produces. A fix for a known vulnerability comes at once, in a pull request of its own.",
+    "Updates arrive in six pull requests on Monday morning, which CI and the end-to-end tests check like any other: the add-ons Kubehenge bundles (the charts and images in charts/kubehenge/values.yaml and charts/kubehenge/plugins and what appliance/install.sh installs), the cluster stack (Kubernetes, Talos, RKE2, k3s, Cluster API, its providers and operator, the management module's OpenTofu providers and the node OS images), the build and CI tooling (Go, Node, Helm, kubectl, mitmproxy, GitHub Actions and every tool CI downloads), the libraries (the Go modules and the frontend's npm packages), and a last one for whatever else turns up. The sixth holds ko and the distroless base image, since an update to either changes the digest of Kubehenge's own provider builds, which only a build produces. A fix for a known vulnerability comes at once, in a pull request of its own.",
     "Every manager's dependencies fall into the Miscellaneous group unless a more specific rule below names a group for their file, so nothing is left out.",
     "Renovate refuses to group a lock file refresh with other updates, so the lock files' maintenance arrives as a pull request on Tuesday, after Monday's have had a day to be merged.",
     "A release is offered as soon as it is published.",
@@ -46,7 +46,7 @@
       "groupName": "Miscellaneous"
     },
     {
-      "description": "What Kubehenge installs into clusters and the appliance serves: the add-on charts and images in the chart's values, and the OpenTofu and Headlamp the appliance installs.",
+      "description": "What Kubehenge installs into clusters and the appliance serves: the add-on charts and images in the chart's values and plugin files, and the OpenTofu and Headlamp the appliance installs.",
       "matchFileNames": ["charts/kubehenge/values.yaml", "charts/kubehenge/plugins/**", "appliance/install.sh"],
       "groupName": "Bundled add-ons"
     },

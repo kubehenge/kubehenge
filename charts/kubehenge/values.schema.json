@@ -363,7 +363,7 @@
     "addons": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rancher", "monitoring", "loki", "alloy", "velero", "kyverno", "kyvernoPolicies", "istio", "istioBase", "istioCNI", "istioZtunnel", "certManager", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator"],
+      "required": ["rancher", "monitoring", "loki", "alloy", "velero", "istio", "istioBase", "istioCNI", "istioZtunnel", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator"],
       "properties": {
         "headlamp": { "const": "Remove addons.headlamp from your values: the chart, image and values of Headlamp come from the plugin file in this chart" },
         "rancher": {
@@ -426,13 +426,13 @@
           },
           "unevaluatedProperties": false
         },
-        "kyverno": { "$ref": "#/$defs/chartOnly" },
-        "kyvernoPolicies": { "$ref": "#/$defs/chartOnly" },
+        "kyverno": { "const": "Remove addons.kyverno from your values: the chart, image and values come from the plugin file kubehenge.kyverno in this chart" },
+        "kyvernoPolicies": { "const": "Remove addons.kyvernoPolicies from your values: the chart, image and values come from the plugin file kubehenge.kyverno in this chart" },
         "istio": { "$ref": "#/$defs/chartOnly" },
         "istioBase": { "$ref": "#/$defs/chartOnly" },
         "istioCNI": { "$ref": "#/$defs/chartOnly" },
         "istioZtunnel": { "$ref": "#/$defs/chartOnly" },
-        "certManager": { "$ref": "#/$defs/chartOnly" },
+        "certManager": { "const": "Remove addons.certManager from your values: the chart, image and values come from the plugin file kubehenge.cert-manager in this chart" },
         "cloudControllerManager": { "$ref": "#/$defs/chartOnly" },
         "csiPlugin": { "$ref": "#/$defs/chartOnly" },
         "snapshotController": { "$ref": "#/$defs/chartOnly" },

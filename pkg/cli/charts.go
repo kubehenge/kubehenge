@@ -34,16 +34,24 @@ With --mirror, each line also shows the address the chart is then fetched from.`
 	return cmd
 }
 
-func bundledHeadlamp() (provisioner.Chart, error) {
-	raw, err := plugins.Files.ReadFile("headlamp.yaml")
-	if err != nil {
-		return provisioner.Chart{}, fmt.Errorf("the bundled Headlamp plugin: %w", err)
+// addBundled adds the charts the bundled plugins pin, unless the values name them.
+func addBundled(found map[string]provisioner.Chart) error {
+	for _, name := range provisioner.PluginNames() {
+		raw, err := plugins.Files.ReadFile(name + ".yaml")
+		if err != nil {
+			return fmt.Errorf("the bundled %s plugin: %w", name, err)
+		}
+		pins, err := provisioner.PinnedPlugin(raw, name)
+		if err != nil {
+			return fmt.Errorf("the bundled %s plugin: %w", name, err)
+		}
+		for key, chart := range pins.Charts() {
+			if _, listed := found[key]; !listed {
+				found[key] = chart
+			}
+		}
 	}
-	chart, err := provisioner.PinnedChart(raw, "headlamp")
-	if err != nil {
-		return chart, fmt.Errorf("the bundled Headlamp plugin: %w", err)
-	}
-	return chart, nil
+	return nil
 }
 
 func listCharts(out io.Writer, in io.Reader, file string, pairs []string) error {
@@ -61,10 +69,8 @@ func listCharts(out io.Writer, in io.Reader, file string, pairs []string) error 
 	if err != nil {
 		return fmt.Errorf("charts: %w", err)
 	}
-	if _, listed := found["headlamp"]; !listed {
-		if found["headlamp"], err = bundledHeadlamp(); err != nil {
-			return fmt.Errorf("charts: %w", err)
-		}
+	if err = addBundled(found); err != nil {
+		return fmt.Errorf("charts: %w", err)
 	}
 	mirrors, err := provisioner.ParseChartMirrors(pairs)
 	if err != nil {

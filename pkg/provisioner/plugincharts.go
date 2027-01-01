@@ -4,50 +4,150 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/plugin"
 )
 
-func PinnedChart(raw []byte, addon string) (Chart, error) {
-	file, faults := plugin.Check(raw, plugin.Official)
-	if len(faults) > 0 {
-		return Chart{}, errors.New(faults[0].String())
-	}
-	pin, ok := file.Pins[addon]
-	if !ok {
-		return Chart{}, fmt.Errorf("it has no pins.%s", addon)
-	}
-	chart, err := ParseChart(pin.Repository + "/" + pin.Chart + ":" + pin.Version)
-	if err != nil {
-		return Chart{}, fmt.Errorf("pins.%s: %w", addon, err)
-	}
-	chart.Values = pin.Values
-	return chart, nil
+// pluginAddon is an add-on whose pins come from an official plugin: the pins its file must carry and
+// the releases they install, in the order the code installs them.
+type pluginAddon struct {
+	pins     []string
+	releases []string
+	on       func(*Addons) bool
 }
 
-func BundledChart(dir, addon string) (Chart, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, addon+".yaml")) //nolint:gosec // the chart's own directory of plugin files
-	if err != nil {
-		return Chart{}, fmt.Errorf("reading the plugin file: %w", err)
+const certManagerKey = "certManager"
+
+var pluginAddons = map[string]pluginAddon{
+	headlampAddon:    {[]string{headlampAddon}, []string{headlampAddon}, func(a *Addons) bool { return a.Headlamp.Enabled }},
+	certManagerAddon: {[]string{certManagerKey}, []string{certManagerAddon}, (*Addons).certManager},
+	kyvernoAddon:     {[]string{"kyverno", "kyvernoPolicies"}, []string{kyvernoAddon, kyvernoPolicies}, func(a *Addons) bool { return a.PodSecurity.kyvernoOn() }},
+}
+
+// PluginNames lists the official plugins without their prefix, which are also their file names.
+func PluginNames() []string { return slices.Sorted(maps.Keys(pluginAddons)) }
+
+// PluginPins are the pins of one version of an official plugin.
+type PluginPins struct {
+	Name    string
+	Pins    map[string]plugin.Pin
+	Version string
+	Trial   bool
+}
+
+func PinnedPlugin(raw []byte, name string) (PluginPins, error) {
+	file, faults := plugin.Check(raw, plugin.Official)
+	if len(faults) > 0 {
+		return PluginPins{}, errors.New(faults[0].String())
 	}
-	return PinnedChart(raw, addon)
+	pins := PluginPins{Name: name, Pins: file.Pins}
+	return pins, pins.Apply(&Charts{})
+}
+
+func BundledPlugin(dir, name string) (PluginPins, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, name+".yaml")) //nolint:gosec // the chart's own directory of plugin files
+	if err != nil {
+		return PluginPins{}, fmt.Errorf("reading the plugin file: %w", err)
+	}
+	return PinnedPlugin(raw, name)
+}
+
+// Apply puts the plugin's charts and images in their places.
+func (p PluginPins) Apply(charts *Charts) error {
+	for _, key := range pluginAddons[p.Name].pins {
+		pin, ok := p.Pins[key]
+		if !ok {
+			return fmt.Errorf("it has no pins.%s", key)
+		}
+		chart, err := ParseChart(pin.Repository + "/" + pin.Chart + ":" + pin.Version)
+		if err != nil {
+			return fmt.Errorf("pins.%s: %w", key, err)
+		}
+		chart.Values, chart.PluginVersion, chart.Trial = pin.Values, p.Version, p.Trial
+		to, images := charts.slot(key, &pin)
+		*to = chart
+		for _, i := range images {
+			if *i.to, err = ParseImage(i.ref); err != nil {
+				return fmt.Errorf("pins.%s: %w", key, err)
+			}
+		}
+	}
+	return nil
+}
+
+// Charts are the charts the plugin pins, by their keys.
+func (p PluginPins) Charts() map[string]Chart {
+	var charts Charts
+	out := map[string]Chart{}
+	if p.Apply(&charts) != nil {
+		return out
+	}
+	for _, key := range pluginAddons[p.Name].pins {
+		pin := p.Pins[key]
+		to, _ := charts.slot(key, &pin)
+		out[key] = *to
+	}
+	return out
+}
+
+type pinnedImageTarget struct {
+	ref string
+	to  *Image
+}
+
+// slot says where a key's chart and images go.
+func (c *Charts) slot(key string, _ *plugin.Pin) (*Chart, []pinnedImageTarget) {
+	switch key {
+	case headlampAddon:
+		return &c.Headlamp, nil
+	case certManagerKey:
+		return &c.CertManager, nil
+	case "kyverno":
+		return &c.Kyverno, nil
+	case "kyvernoPolicies":
+		return &c.KyvernoPolicies, nil
+	}
+	return &Chart{}, nil
+}
+
+// pluginRelease is what a plugin says about one release of one cluster.
+type pluginRelease struct {
+	stamp   string
+	version string
+	waits   bool
 }
 
 func (r *Reconciler) chartsOf(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) Charts {
 	charts := r.Charts
-	if r.HeadlampChart == nil || !addons.Headlamp.Enabled {
+	addons.plugins, addons.pluginWaits = map[string]pluginRelease{}, nil
+	if r.PluginPins == nil {
 		return charts
 	}
-	chart, err := r.HeadlampChart(ctx, cluster)
-	if err != nil {
-		addons.pluginWaits = []addonWait{chartWait(headlampAddon, "the plugin "+plugin.ReservedPrefix+headlampAddon+", which cannot be read: "+err.Error())}
-	} else {
-		addons.headlampPin, addons.headlampVersion = fmt.Sprintf("%#v", chart), chart.PluginVersion
+	for _, name := range PluginNames() {
+		addon := pluginAddons[name]
+		if !addon.on(addons) {
+			continue
+		}
+		var release pluginRelease
+		pins, err := r.PluginPins(ctx, cluster, name)
+		if err == nil {
+			err = pins.Apply(&charts)
+		}
+		if err != nil {
+			release.waits = true
+			addons.pluginWaits = append(addons.pluginWaits, chartWait(name, "the plugin "+plugin.ReservedPrefix+name+", which cannot be read: "+err.Error()))
+		} else {
+			release.stamp, release.version = fmt.Sprintf("%#v", pins), pins.Version
+		}
+		for _, suffix := range addon.releases {
+			addons.plugins[suffix] = release
+		}
 	}
-	charts.Headlamp = chart
 	return charts
 }

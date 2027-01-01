@@ -43,8 +43,8 @@ func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config
 		logs:              logOptions{level: "info"},
 	}
 	for _, f := range []*string{
-		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.certManagerChart, &o.rancherChart,
-		&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.kyvernoChart, &o.kyvernoPolicies, &o.istioChart,
+		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.rancherChart,
+		&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.istioChart,
 		&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 		&o.argoCDChart, &o.fluxOperatorChart,
 	} {

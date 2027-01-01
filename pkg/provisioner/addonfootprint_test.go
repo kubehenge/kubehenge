@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,7 +21,6 @@ const (
 	docsFolder     = "../../docs"
 	clustersDoc    = "clusters.md"
 	chartValues    = "../../charts/kubehenge/values.yaml"
-	headlampPlugin = "../../charts/kubehenge/plugins/headlamp.yaml"
 	footprintStart = "<!-- addon-footprint:start -->"
 	footprintEnd   = "<!-- addon-footprint:end -->"
 	ownedStart     = "<!-- addon-owned:start -->"
@@ -109,12 +110,12 @@ func footprintCluster(t *testing.T) (*PodSecurityExempt, map[string][]string) {
 		t.Fatal(err)
 	}
 	registries := registriesOf(string(raw))
-	bundled, err := os.ReadFile(headlampPlugin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range depName.FindAllStringSubmatch(string(bundled), -1) {
-		registries[headlampAddon] = append(registries[headlampAddon], m[1])
+	for _, name := range PluginNames() {
+		bundled, readErr := os.ReadFile(filepath.Join(bundledPlugins, name+".yaml")) //nolint:gosec // the chart's own plugin files
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		maps.Copy(registries, registriesOf(string(bundled)))
 	}
 	return &values.PodSecurityExempt, registries
 }
@@ -129,7 +130,7 @@ func registriesOf(values string) map[string][]string {
 	in, key := false, ""
 	for line := range strings.SplitSeq(values, "\n") {
 		switch {
-		case line == "addons:":
+		case line == "addons:" || line == "pins:":
 			in = true
 		case in && line != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#"):
 			in = false

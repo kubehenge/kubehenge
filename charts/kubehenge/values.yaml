@@ -522,53 +522,6 @@ addons:
     image: docker.io/velero/velero:v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f
     # renovate: datasource=docker depName=docker.io/velero/velero-plugin-for-aws
     plugin: docker.io/velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750
-  # Kyverno and its Pod Security Standards policies, for clusters that have Kyverno enforce pod
-  # security.
-  kyverno:
-    repository: oci://ghcr.io/kyverno/charts
-    chart: kyverno
-    # renovate: datasource=docker depName=ghcr.io/kyverno/charts/kyverno
-    version: 3.10.0@sha256:290ff54d4b7d015ce2ffe5be84b60e2db5a59d8c5dcea772a8f6e32475c2eba2
-    values:
-      admissionController:
-        initContainer:
-          image:
-            # renovate: datasource=docker depName=reg.kyverno.io/kyverno/kyvernopre
-            tag: v1.20.0@sha256:339067e083430e0c97007541bef9cfdbac89bee13f7228772c77ae8aead14b8b
-        container:
-          image:
-            # renovate: datasource=docker depName=reg.kyverno.io/kyverno/kyverno
-            tag: v1.20.0@sha256:9de49c5416ea536f00a205527197ac048abdf32c5a75d633cd9afff8928f359d
-      backgroundController:
-        image:
-          # renovate: datasource=docker depName=reg.kyverno.io/kyverno/background-controller
-          tag: v1.20.0@sha256:c72df38320a48fc9de10f9d23d087a117853bb08207b7f60f6d1e8457fb3ddb7
-      cleanupController:
-        image:
-          # renovate: datasource=docker depName=reg.kyverno.io/kyverno/cleanup-controller
-          tag: v1.20.0@sha256:0f9ce0c203561c52499e871a987ff987371f57385fcafe7af1a01dfd6db1feee
-      reportsController:
-        image:
-          # renovate: datasource=docker depName=reg.kyverno.io/kyverno/reports-controller
-          tag: v1.20.0@sha256:f54e3cc106fadb1a615d0ec11c42f741f51d3580a5f70dfbe7bd7ec58864ef03
-      crds:
-        migration:
-          image:
-            # renovate: datasource=docker depName=reg.kyverno.io/kyverno/kyverno-cli
-            tag: v1.20.0@sha256:bd2b8b7c9d550ecf04e0bacaf351adce2f82ce67fd3f291075edcee7f8ab4ab4
-      webhooksCleanup:
-        image:
-          # renovate: datasource=docker depName=ghcr.io/kyverno/readiness-checker
-          tag: v1.20.0@sha256:6079a30d75fe7ba868a5a7e5dfa71ee92a3a8bae97adcea1c8cfb1009280ee6c
-      test:
-        image:
-          # renovate: datasource=docker depName=ghcr.io/kyverno/readiness-checker
-          tag: v1.20.0@sha256:6079a30d75fe7ba868a5a7e5dfa71ee92a3a8bae97adcea1c8cfb1009280ee6c
-  kyvernoPolicies:
-    repository: oci://ghcr.io/kyverno/charts
-    chart: kyverno-policies
-    # renovate: datasource=docker depName=ghcr.io/kyverno/charts/kyverno-policies
-    version: 3.10.0@sha256:ed0ffd21f9b33be50fcdc03a5574fc301edfc8c05c10e676db5323fa670df0e3
   # Istio in ambient mode, for clusters that switch it on: istiod, and its base, cni and ztunnel
   # charts at the same version.
   istio:
@@ -617,33 +570,6 @@ addons:
     values:
       # renovate: datasource=docker depName=docker.io/istio/ztunnel
       image: docker.io/istio/ztunnel:1.32.2@sha256:eb7b0c68a2697bf5f95736e3a08271b26d56469e6116f47ebd3a4c4b85b5d114
-  # Installed with Rancher, which makes its CA and certificate through it, and with monitoring,
-  # whose metrics proxies and Prometheus it gives their certificates.
-  certManager:
-    repository: oci://quay.io/jetstack/charts
-    chart: cert-manager
-    # renovate: datasource=docker depName=quay.io/jetstack/charts/cert-manager
-    version: v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb677935bcd5d999b02675d05ee57a7c134016
-    values:
-      image:
-        # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-controller
-        tag: v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802
-      webhook:
-        image:
-          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-webhook
-          tag: v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b
-      cainjector:
-        image:
-          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-cainjector
-          tag: v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca
-      startupapicheck:
-        image:
-          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-startupapicheck
-          tag: v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b
-      acmesolver:
-        image:
-          # renovate: datasource=docker depName=quay.io/jetstack/cert-manager-acmesolver
-          tag: v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb
   cloudControllerManager:
     repository: oci://ghcr.io/sergelogvinov/charts
     chart: proxmox-cloud-controller-manager

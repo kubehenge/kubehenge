@@ -102,7 +102,6 @@ type controllerOptions struct {
 	calicoChart       string
 	pluginDir         string
 	pluginIndex       provisioner.PluginIndexSource
-	certManagerChart  string
 	rancherChart      string
 	rancherKubernetes string
 	turtlesImage      string
@@ -115,8 +114,6 @@ type controllerOptions struct {
 	veleroChart       string
 	veleroImage       string
 	veleroPlugin      string
-	kyvernoChart      string
-	kyvernoPolicies   string
 	istioChart        string
 	istioBaseChart    string
 	istioCNIChart     string
@@ -246,7 +243,6 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.timeZone, "time-zone", provisioner.DefaultTimeZone, "the IANA time zone that schedules without one of their own run in, such as a cluster's etcd snapshots")
 	f.StringVar(&o.egressProxy, "egress-proxy", os.Getenv("HTTPS_PROXY"), "the proxy the add-ons of clusters that set none of their own go through (env HTTPS_PROXY)")
 	f.StringVar(&o.egressNoProxy, "egress-no-proxy", os.Getenv("NO_PROXY"), "the exceptions to --egress-proxy, comma-separated (env NO_PROXY)")
-	f.StringVar(&o.certManagerChart, "cert-manager-chart", "", "cert-manager chart, installed with Rancher, monitoring, logs and certificates, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.rancherChart, "rancher-chart", "", "Rancher chart, for the cluster that installs it, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.rancherKubernetes, "rancher-kubernetes", "", "Kubernetes minor versions the Rancher chart runs on, as MIN-MAX, such as 34-36")
 	f.StringVar(&o.turtlesImage, "rancher-turtles-image", "", "the image of the Turtles release Rancher installs, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
@@ -259,8 +255,6 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.veleroChart, "velero-chart", "", "Velero chart, for clusters that switch backups on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.veleroImage, "velero-image", "", "Velero image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
 	f.StringVar(&o.veleroPlugin, "velero-plugin-image", "", "image of Velero's plugin for S3, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
-	f.StringVar(&o.kyvernoChart, "kyverno-chart", "", "Kyverno chart, for clusters that have Kyverno enforce pod security, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.kyvernoPolicies, "kyverno-policies-chart", "", "Kyverno's Pod Security Standards policies chart, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.istioChart, "istio-chart", "", "Istio's istiod chart, for clusters that switch Istio on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.istioBaseChart, "istio-base-chart", "", "Istio's base chart, with its CRDs, at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.istioCNIChart, "istio-cni-chart", "", "Istio's cni chart at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
@@ -273,7 +267,7 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.argoCDChart, "argocd-chart", "", "Argo CD chart, for clusters whose GitOps engine is Argo CD, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.fluxOperatorChart, "flux-operator-chart", "", "Flux Operator chart, for clusters whose GitOps engine is Flux, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.r.Charts.FluxVersion, "flux-version", "", "Flux release the Flux Operator installs from its own image, as MAJOR.MINOR.PATCH")
-	for _, flag := range []string{"ccm-chart", "csi-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "cert-manager-chart", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "monitoring-chart", "kube-rbac-proxy-image", "loki-chart", "alloy-chart", "alloy-image", "velero-chart", "velero-image", "velero-plugin-image", "kyverno-chart", "kyverno-policies-chart", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
+	for _, flag := range []string{"ccm-chart", "csi-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "monitoring-chart", "kube-rbac-proxy-image", "loki-chart", "alloy-chart", "alloy-image", "velero-chart", "velero-image", "velero-plugin-image", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
 		_ = cobra.MarkFlagRequired(f, flag)
 	}
 }
@@ -536,14 +530,11 @@ func (o *controllerOptions) parseCharts() error {
 		{"--snapshot-controller-chart", o.snapshotChart, &o.r.Charts.SnapshotController},
 		{"--cilium-chart", o.ciliumChart, &o.r.Charts.Cilium},
 		{"--calico-chart", o.calicoChart, &o.r.Charts.Calico},
-		{"--cert-manager-chart", o.certManagerChart, &o.r.Charts.CertManager},
 		{"--rancher-chart", o.rancherChart, &o.r.Charts.Rancher},
 		{"--monitoring-chart", o.monitoringChart, &o.r.Charts.Monitoring},
 		{"--loki-chart", o.lokiChart, &o.r.Charts.Loki},
 		{"--alloy-chart", o.alloyChart, &o.r.Charts.Alloy},
 		{"--velero-chart", o.veleroChart, &o.r.Charts.Velero},
-		{"--kyverno-chart", o.kyvernoChart, &o.r.Charts.Kyverno},
-		{"--kyverno-policies-chart", o.kyvernoPolicies, &o.r.Charts.KyvernoPolicies},
 		{"--istio-chart", o.istioChart, &o.r.Charts.Istio},
 		{"--istio-base-chart", o.istioBaseChart, &o.r.Charts.IstioBase},
 		{"--istio-cni-chart", o.istioCNIChart, &o.r.Charts.IstioCNI},
@@ -566,7 +557,9 @@ func (o *controllerOptions) parseCharts() error {
 	if len(values) > 0 {
 		return fmt.Errorf("--chart-values: no chart is called %s", strings.Join(slices.Sorted(maps.Keys(values)), ", "))
 	}
-	o.r.HeadlampChart = func(context.Context, *clusterv1.Cluster) (provisioner.Chart, error) { return o.headlampPins() }
+	o.r.PluginPins = func(_ context.Context, _ *clusterv1.Cluster, name string) (provisioner.PluginPins, error) {
+		return o.bundledPlugin(name)
+	}
 	if err := o.parseMirrors(); err != nil {
 		return err
 	}
@@ -617,8 +610,13 @@ func (o *controllerOptions) parseMirrors() error {
 }
 
 func (o *controllerOptions) checkMirrors(mirrors provisioner.ChartMirrors) error {
-	headlamp, unreadable := o.headlampPins()
-	charts := append(o.r.Charts.Pinned(), headlamp)
+	charts := o.r.Charts.Pinned()
+	var unreadable error
+	for _, name := range provisioner.PluginNames() {
+		pins, err := o.bundledPlugin(name)
+		charts = slices.AppendSeq(charts, maps.Values(pins.Charts()))
+		unreadable = errors.Join(unreadable, err)
+	}
 	if unreadable != nil {
 		mirrors = o.judgeable(mirrors, charts, unreadable)
 	}
@@ -648,12 +646,12 @@ func (o *controllerOptions) judgeable(mirrors provisioner.ChartMirrors, charts [
 	return known
 }
 
-func (o *controllerOptions) headlampPins() (provisioner.Chart, error) {
-	chart, err := provisioner.BundledChart(o.pluginDir, "headlamp")
+func (o *controllerOptions) bundledPlugin(name string) (provisioner.PluginPins, error) {
+	pins, err := provisioner.BundledPlugin(o.pluginDir, name)
 	if err != nil {
-		return chart, fmt.Errorf("the bundled Headlamp plugin: %w", err)
+		return pins, fmt.Errorf("the bundled %s plugin: %w", name, err)
 	}
-	return chart, nil
+	return pins, nil
 }
 
 func (o *controllerOptions) parseReleaseMirror() error {
@@ -857,9 +855,7 @@ func (o *controllerOptions) addPlugins(mgr manager.Manager) error {
 		R: &o.r, Dir: o.pluginDir, Source: o.pluginIndex,
 		HTTP: httpClient, Mirror: o.releaseMirror.URL, Kubehenge: release.Version,
 	}
-	o.r.HeadlampChart = func(ctx context.Context, c *clusterv1.Cluster) (provisioner.Chart, error) {
-		return plugins.Chart(ctx, c, "headlamp")
-	}
+	o.r.PluginPins = plugins.Pins
 	if err = mgr.Add(plugins); err != nil {
 		return fmt.Errorf("the plugins: %w", err)
 	}
