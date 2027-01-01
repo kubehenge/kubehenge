@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useState, type JSX } from "react";
 
 import { api } from "./api";
-import { Submit } from "./blocked";
+import { Submit, GateButton, Unable } from "./blocked";
 import { Head } from "./NodeSettings";
 import type { ACMEProof, ACMERequest, ACMEView, InterfaceCertificateReplaced as Replaced } from "./types";
 import { dateTime, Dialog, ErrorBox, Field, Status, errorMessage, filled, type Health } from "./ui";
@@ -201,20 +201,20 @@ function Credentials({
               autoComplete="off"
               onChange={(e) => change(i, { ...row, value: e.target.value })}
             />
-            <button
-              type="button"
-              aria-label={`Remove variable ${i + 1}`}
+            <GateButton
+              ariaLabel={`Remove variable ${i + 1}`}
               disabled={disabled || rows.length === 1}
+              reason={rows.length === 1 ? "Keep one variable" : undefined}
               onClick={() => onChange(rows.filter((_, j) => j !== i))}
             >
               Remove
-            </button>
+            </GateButton>
           </fieldset>
         ))}
       </div>
-      <button type="button" disabled={disabled} onClick={() => onChange([...rows, emptyCredential])}>
+      <GateButton disabled={disabled} onClick={() => onChange([...rows, emptyCredential])}>
         Add variable
-      </button>
+      </GateButton>
     </fieldset>
   );
 }
@@ -253,7 +253,7 @@ interface AcmeProps {
   run: (call: () => Promise<Replaced>) => Promise<unknown>;
 }
 
-const offWhy = (waiting: boolean, locked: boolean): string | undefined => {
+export const offWhy = (waiting: boolean, locked: boolean): string | undefined => {
   if (locked) {
     return "You cannot change it.";
   }
@@ -301,8 +301,10 @@ export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeP
   const caSaved = view?.directoryCASet === true && f.ca === "";
   const hmacSaved = view?.externalAccountBinding?.hmacKeySet === true && f.hmacKey === "";
 
+  const why = offWhy(waiting, locked);
+
   return (
-    <>
+    <Unable.Provider value={why}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -487,15 +489,14 @@ export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeP
         <div className="actions">
           <Submit problem={offWhy(waiting, locked)}>{saveLabel}</Submit>
           {view !== undefined && (
-            <button
-              type="button"
+            <GateButton
               disabled={off}
               onClick={() => {
                 void orderNow();
               }}
             >
               {ordering ? "Ordering…" : "Order now"}
-            </button>
+            </GateButton>
           )}
         </div>
       </form>
@@ -507,7 +508,7 @@ export function Acme({ view, name, waiting, running, locked, inUse, run }: AcmeP
           void save();
         }}
       />
-    </>
+    </Unable.Provider>
   );
 }
 

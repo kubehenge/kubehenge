@@ -91,7 +91,7 @@ describe("the backup volume", () => {
     render(<ManagementBackups />);
     await user.click(await screen.findByRole("button", { name: "Recover…" }));
     const recover = screen.getByRole("button", { name: "Recover" });
-    expect(recover).toBeDisabled();
+    expect(recover).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByLabelText("State passphrase"), passphrase);
     await user.click(recover);
     await screen.findByRole("link", { name: "Follow the run" });

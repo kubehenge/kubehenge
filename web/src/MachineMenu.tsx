@@ -1,7 +1,7 @@
 import { useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
-import { blockOf, GateButton, Reason } from "./blocked";
+import { blockOf, GateButton, Reason, Unable } from "./blocked";
 import { controlPlaneReplaced, machineForgotten, machineRemoved, rebootText, workerReplaced } from "./consequences";
 import { poolLabel } from "./pool-machine";
 import { SilenceItems } from "./silence";
@@ -116,63 +116,65 @@ export function MachineActions({
           Boot log
         </button>
       )}
-      <MenuGroup heading="Acts at once">
-        {m.node !== undefined && (
-          <GateButton
-            disabled={going}
-            reason={can ? undefined : why}
-            ariaLabel={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
-            onClick={() =>
-              onAct(cordoned ? "Allow new pods" : "Stop new pods", cordoned ? api.uncordonMachine : api.cordonMachine)
-            }
-          >
-            {cordoned ? "Allow new pods" : "Stop new pods"}
-          </GateButton>
-        )}
-        {onForget !== undefined && (
-          <button type="button" className="danger" aria-label={`Forget ${name}`} onClick={onForget}>
-            Forget…
-          </button>
-        )}
-        {m.reboot === true && (
-          <button type="button" disabled={going} aria-label={`Reboot ${name}`} onClick={onReboot}>
-            Reboot…
-          </button>
-        )}
-        {m.replacing === true && !going ? (
-          <GateButton
-            reason={can ? undefined : why}
-            ariaLabel={`Keep ${name}`}
-            onClick={() => onAct("Keep", api.keepMachine)}
-          >
-            Keep
-          </GateButton>
-        ) : (
-          <GateButton
-            className="danger"
-            disabled={going}
-            reason={replace?.why}
-            ariaLabel={`Replace ${name}`}
-            onClick={onReplace}
-          >
-            Replace…
-          </GateButton>
-        )}
-        {m.role === "worker" && (
-          <GateButton
-            className="danger"
-            disabled={going}
-            reason={remove?.why}
-            ariaLabel={`Delete ${name}`}
-            onClick={onDelete}
-          >
-            Delete…
-          </GateButton>
-        )}
-        {notes.map((b) => (
-          <Reason key={b.why} block={b} />
-        ))}
-      </MenuGroup>
+      <Unable.Provider value={going ? "Being deleted" : undefined}>
+        <MenuGroup heading="Acts at once">
+          {m.node !== undefined && (
+            <GateButton
+              disabled={going}
+              reason={can ? undefined : why}
+              ariaLabel={`${cordoned ? "Allow new pods on" : "Stop new pods on"} ${name}`}
+              onClick={() =>
+                onAct(cordoned ? "Allow new pods" : "Stop new pods", cordoned ? api.uncordonMachine : api.cordonMachine)
+              }
+            >
+              {cordoned ? "Allow new pods" : "Stop new pods"}
+            </GateButton>
+          )}
+          {onForget !== undefined && (
+            <button type="button" className="danger" aria-label={`Forget ${name}`} onClick={onForget}>
+              Forget…
+            </button>
+          )}
+          {m.reboot === true && (
+            <GateButton disabled={going} ariaLabel={`Reboot ${name}`} onClick={onReboot}>
+              Reboot…
+            </GateButton>
+          )}
+          {m.replacing === true && !going ? (
+            <GateButton
+              reason={can ? undefined : why}
+              ariaLabel={`Keep ${name}`}
+              onClick={() => onAct("Keep", api.keepMachine)}
+            >
+              Keep
+            </GateButton>
+          ) : (
+            <GateButton
+              className="danger"
+              disabled={going}
+              reason={replace?.why}
+              ariaLabel={`Replace ${name}`}
+              onClick={onReplace}
+            >
+              Replace…
+            </GateButton>
+          )}
+          {m.role === "worker" && (
+            <GateButton
+              className="danger"
+              disabled={going}
+              reason={remove?.why}
+              ariaLabel={`Delete ${name}`}
+              onClick={onDelete}
+            >
+              Delete…
+            </GateButton>
+          )}
+          {notes.map((b) => (
+            <Reason key={b.why} block={b} />
+          ))}
+        </MenuGroup>
+      </Unable.Provider>
       {silence}
     </RowMenu>
   );

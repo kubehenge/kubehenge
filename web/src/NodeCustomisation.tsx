@@ -1,6 +1,6 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
 
-import { Submit } from "./blocked";
+import { Submit, GateButton } from "./blocked";
 import {
   argListNames,
   argLists,
@@ -276,9 +276,12 @@ function Files({ editor, can }: { editor: Editor<NodeFile[]>; can: Carries }): J
         ))}
       </div>
       {value.length === 0 && <p className="muted">No files</p>}
-      <button type="button" disabled={value.length >= maxFiles} onClick={() => onChange([...value, newFile()])}>
+      <GateButton
+        reason={value.length < maxFiles ? undefined : `At most ${maxFiles} files`}
+        onClick={() => onChange([...value, newFile()])}
+      >
         Add file
-      </button>
+      </GateButton>
     </fieldset>
   );
 }
@@ -339,13 +342,12 @@ function Commands({ editor }: { editor: Editor<NodeCommand[]> }): JSX.Element {
         ))}
       </div>
       {value.length === 0 && <p className="muted">No commands</p>}
-      <button
-        type="button"
-        disabled={value.length >= maxCommands}
+      <GateButton
+        reason={value.length < maxCommands ? undefined : `At most ${maxCommands} commands`}
         onClick={() => onChange([...value, { run: "", roles: "both" }])}
       >
         Add command
-      </button>
+      </GateButton>
     </fieldset>
   );
 }
@@ -402,13 +404,12 @@ function Args({ list, editor }: { list: ArgList; editor: Editor<NodeArg[]> }): J
         })}
       </div>
       {value.length === 0 && <p className="muted">No flags</p>}
-      <button
-        type="button"
-        disabled={value.length >= maxArgs}
+      <GateButton
+        reason={value.length < maxArgs ? undefined : `At most ${maxArgs} flags`}
         onClick={() => onChange([...value, { name: "", value: "" }])}
       >
         Add flag
-      </button>
+      </GateButton>
     </fieldset>
   );
 }

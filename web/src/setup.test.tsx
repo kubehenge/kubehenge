@@ -1383,7 +1383,7 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Network" })).toHaveAttribute("aria-current", "step");
     expect(addresses).toHaveAccessibleDescription("Enter 1, 3 or 5 addresses. In 192.0.2.0/24");
     expect(addresses).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Services" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Services" })).toHaveAttribute("aria-disabled", "true");
     await user.type(addresses, "192.0.2.11/24");
     await user.type(screen.getByLabelText("API address"), "192.0.2.10");
     await next(user);
@@ -1657,7 +1657,7 @@ describe("setup", () => {
 
     const create = screen.getByRole("button", { name: "Create management cluster" });
     await expect(screen.findByText(message)).resolves.toBeInTheDocument();
-    expect(create).toHaveProperty("disabled", disabled);
+    expect(create.matches('[aria-disabled="true"]')).toBe(disabled);
     expect(create).toHaveAccessibleDescription(reason);
   });
 

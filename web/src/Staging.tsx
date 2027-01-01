@@ -7,7 +7,7 @@ import { changeLines, effects, planRows, scaleText, settingsOfRow, shownChanges,
 import { DockContext, navigate, useQuery } from "./router";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass, Plan } from "./types";
-import { Dialog, ErrorBox, errorMessage, PlanTheirs, replacedBy } from "./ui";
+import { Dialog, ErrorBox, errorMessage, PlanTheirs, replacedBy, Submit } from "./ui";
 import { Accept, blocked, type Check, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
 
 const requestKeys = [
@@ -328,6 +328,14 @@ function PlanDialog({
   const accepted = acceptedFor === answers;
   const risky = needsAccepting(checks);
   const stopped = stillChecking(checks) || blocked(checks) || (risky && !accepted);
+  let notYet: string | undefined;
+  if (stillChecking(checks)) {
+    notYet = "Checks are running";
+  } else if (blocked(checks)) {
+    notYet = "Fix what is marked above";
+  } else if (stopped) {
+    notYet = "Tick the box above first";
+  }
   const drop = async (setting: string): Promise<void> => {
     setError(undefined);
     try {
@@ -367,9 +375,9 @@ function PlanDialog({
           <button type="button" onClick={onClose}>
             Keep in plan
           </button>
-          <button type="submit" className="primary" disabled={busy || stopped}>
+          <Submit busy={busy} problem={notYet}>
             Apply
-          </button>
+          </Submit>
         </>
       }
     >

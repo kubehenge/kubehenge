@@ -231,7 +231,9 @@ describe("vM templates", () => {
     expect(screen.getByText("Talos Linux, v1.12.0")).toBeInTheDocument();
     const old = within(screen.getByRole("row", { name: /9005/u }));
     expect(old.getByText("Old build, not used")).toBeInTheDocument();
-    expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).toBeEnabled();
+    expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
     expect(screen.getByText("Build by root@pam failed")).toBeInTheDocument();
     expect(screen.getByText("no import storage")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Automatic builds" })).getByText("Off")).toBeInTheDocument();
@@ -387,9 +389,12 @@ describe("vM templates", () => {
       "/runs/management-cluster",
     );
     blocked = undefined;
-    await waitFor(() => expect(screen.getByRole("button", { name: "Build template" })).toBeEnabled(), {
-      timeout: 8000,
-    });
+    await waitFor(
+      () => expect(screen.getByRole("button", { name: "Build template" })).not.toHaveAttribute("aria-disabled"),
+      {
+        timeout: 8000,
+      },
+    );
   }, 10_000);
 
   it("shows the weekly build and runs it now", async () => {
@@ -442,7 +447,7 @@ describe("vM templates", () => {
     await user.click(screen.getByRole("button", { name: "Rebuild all" }));
     await expect(builds.findByText("Starting within a minute")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Build template" }));
-    expect(screen.getByRole("button", { name: "Rebuild all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Rebuild all" })).toHaveAttribute("aria-disabled", "true");
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(1);
   });
 

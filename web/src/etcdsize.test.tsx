@@ -128,7 +128,10 @@ describe("etcd limit", () => {
     const ask = screen.getByRole("dialog", { name: "Defragment etcd now" });
     await user.click(within(ask).getByRole("button", { name: "Defragment now" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/clusters/clusters/web/etcd-defrag"));
-    await expect(screen.findByRole("button", { name: "Defragmenting…" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Defragmenting…" })).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("is lowered in a cluster's options and sent as typed, for the webhook to judge", async () => {

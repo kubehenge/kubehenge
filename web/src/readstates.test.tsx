@@ -153,11 +153,13 @@ describe("a read that failed or has not answered", () => {
     };
     fakeServer(routes);
     render(<ManagementBackups />);
-    await expect(screen.findByRole("button", { name: "Take snapshot" })).resolves.toBeEnabled();
+    await expect(screen.findByRole("button", { name: "Take snapshot" })).resolves.not.toHaveAttribute("aria-disabled");
     await expect(screen.findByText("Unknown")).resolves.toBeInTheDocument();
     routes["GET /api/appliance/etcd-backups"] = unreadable;
     await readAgain();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Take snapshot" })).toBeDisabled());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Take snapshot" })).toHaveAttribute("aria-disabled", "true"),
+    );
   });
 
   it("offers a retry when the notifications' last sendings are not read", async () => {

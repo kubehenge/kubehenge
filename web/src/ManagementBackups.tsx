@@ -31,6 +31,7 @@ import {
   useStatePassphrase,
   Toast,
   settingsWrites,
+  passphraseWhy,
 } from "./ui";
 
 const when = (iso: string | undefined): string => (iso === undefined ? "" : dateTime(iso));
@@ -87,6 +88,9 @@ const recipientLines = (text: string): string[] =>
 
 const exportable = (b: Backups, appliance: boolean): boolean =>
   appliance && (b.settings !== undefined || b.volume !== undefined);
+
+const snapshotWhy = (b: Backups, why: string | undefined): string | undefined =>
+  why ?? (b.taking === true ? "Snapshot running" : undefined);
 
 export function ManagementBackups({
   blocked,
@@ -158,9 +162,8 @@ export function ManagementBackups({
               <GateButton
                 type="button"
                 className="primary"
-                disabled={busy || b.taking === true || noRead !== undefined}
-                title={noRead}
-                reason={snapshotBlock?.why}
+                disabled={busy}
+                reason={snapshotWhy(b, snapshotBlock?.why ?? noRead)}
                 onClick={() => {
                   void act(api.takeManagementSnapshot);
                 }}
@@ -411,24 +414,12 @@ export function Snapshots({
               <td data-label="Kubernetes">{s.kubernetesVersion ?? ""}</td>
               <td data-label="Size">{s.size === undefined ? "" : bytes(s.size)}</td>
               <td className="row-action">
-                <button
-                  type="button"
-                  disabled={restoreWhy !== undefined}
-                  title={restoreWhy}
-                  aria-label={`Restore from ${s.name}`}
-                  onClick={() => setRestoring(s)}
-                >
+                <GateButton reason={restoreWhy} ariaLabel={`Restore from ${s.name}`} onClick={() => setRestoring(s)}>
                   Restore…
-                </button>
-                <button
-                  type="button"
-                  disabled={restoreWhy !== undefined}
-                  title={restoreWhy}
-                  aria-label={`Recreate from ${s.name}`}
-                  onClick={() => setRecreating(s)}
-                >
+                </GateButton>
+                <GateButton reason={restoreWhy} ariaLabel={`Recreate from ${s.name}`} onClick={() => setRecreating(s)}>
                   Recreate…
-                </button>
+                </GateButton>
               </td>
             </tr>
           ))}
@@ -821,9 +812,15 @@ export function ManagementRestoreDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || short}>
+          <Submit
+            busy={busy}
+            problem={
+              (ask ? passphraseWhy(passphrase) : undefined) ?? (short ? "Accept the busy clusters first" : undefined)
+            }
+            className="danger"
+          >
             Restore
-          </button>
+          </Submit>
         </>
       }
     >

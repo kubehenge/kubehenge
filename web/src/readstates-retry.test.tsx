@@ -58,7 +58,7 @@ describe("a retry under every failed read", () => {
     fakeServer({ "GET /api/templates": unreadable, "GET /api/release-pins": held().route });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} />);
     await expect(screen.findByText("Templates not read.")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Build template" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Build template" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("offers no retry of the appliance upgrades where Kubehenge runs outside the appliance", async () => {

@@ -3,7 +3,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX
 import { api, sendAgain } from "./api";
 import { policyLabel, pollReleases } from "./ApplianceUpgrades";
 import { targetSummary } from "./BackupTargets";
-import { Reason, blockOf, GateButton } from "./blocked";
+import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { Snapshots, VolumeBox } from "./ManagementBackups";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
 import { ManagementBehind } from "./ManagementUpgrade";
@@ -28,6 +28,7 @@ import {
   allSetupSteps,
   type SetupStep,
   advancedFields,
+  firstSentence,
 } from "./setup-form";
 import { StepBar, type StepState } from "./SetupParts";
 import type { Job, JobStage, ManagementSettings, TargetKeyChanges, SetupFindings, SetupStatus } from "./types";
@@ -53,6 +54,7 @@ import {
   useOpenAtTop,
   useStatePassphrase,
   logLines,
+  passphraseWhy,
 } from "./ui";
 import { vmIDRangeOf, vmIDRangeText } from "./VmidRange";
 
@@ -764,9 +766,9 @@ export function ApplyDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || short || unchanged}>
+          <Submit busy={busy} problem={ask ? passphraseWhy(passphrase) : undefined} unchanged={unchanged}>
             {action}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -1137,6 +1139,7 @@ function SetupWizard({ status, onStarted }: { status: SetupStatus; onStarted: ()
             busy={busy}
             blocked={blocked}
             blockedId={blockedId}
+            problem={stopText(findings?.errors[0])}
             label={submitLabel(following === undefined)}
           />
         </div>
@@ -1221,19 +1224,31 @@ function SetupSubmit({
   busy,
   blocked,
   blockedId,
+  problem,
   label,
 }: {
   busy: boolean;
   blocked: boolean;
   blockedId: string;
+  problem: string | undefined;
   label: string;
 }): JSX.Element {
   return (
-    <button type="submit" className="primary" disabled={busy || blocked} aria-describedby={blockedId}>
+    <GateButton
+      type="submit"
+      className="primary"
+      quiet
+      disabled={busy}
+      reason={blocked ? (problem ?? "Fix what is marked above") : undefined}
+      describedBy={blockedId}
+    >
       {label}
-    </button>
+    </GateButton>
   );
 }
+
+const stopText = (stop: string | undefined): string | undefined =>
+  stop === undefined ? undefined : firstSentence(stop).replace(/\s*\([^)]*\)/u, "");
 
 const submitLabel = (last: boolean): string => (last ? "Create management cluster" : "Next");
 

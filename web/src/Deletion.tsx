@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit, GateButton } from "./blocked";
 import type { Cluster } from "./types";
 import { Dialog, ErrorBox, Field, age, errorMessage, filled } from "./ui";
 
@@ -52,15 +53,13 @@ export function Deleting({
       )}
       {!abandoned && (
         <div className="callout-actions callout-end">
-          <button
-            type="button"
+          <GateButton
             className="danger"
-            disabled={!c.allowed.change}
-            title={c.allowed.change ? undefined : "Needs VM.Allocate"}
+            reason={c.allowed.change ? undefined : "Needs VM.Allocate"}
             onClick={() => setAbandoning(true)}
           >
             Abandon…
-          </button>
+          </GateButton>
         </div>
       )}
       {abandoning && (
@@ -113,9 +112,9 @@ function AbandonDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || typed.trim() !== c.name}>
+          <Submit busy={busy} problem={typed.trim() === c.name ? undefined : "Type the name first"} className="danger">
             Abandon
-          </button>
+          </Submit>
         </>
       }
     >

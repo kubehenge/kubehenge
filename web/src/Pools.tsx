@@ -2,7 +2,7 @@ import { useState, type JSX } from "react";
 
 import { AddPoolButton, AddPoolDialog, fallbackSize } from "./AddPool";
 import { poolText } from "./Autoscaling";
-import { Submit } from "./blocked";
+import { Submit, GateButton } from "./blocked";
 import { MachineFields, sizeOf } from "./MachineFields";
 import { leastSize, memoryText, poolLabel, poolSize, sizeProblem, useClass } from "./pool-machine";
 import { NodesDialog, NodeTags, poolNodes } from "./PoolNodes";
@@ -115,26 +115,25 @@ export function Pools({
               size={sizeOf(current.variables["controlPlaneMachine"])}
               staged={sizeOf(c.variables["controlPlaneMachine"])}
             />
+            {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the rule does not see the buttons' text inside RowMenu */}
             <td className="row-action">
               <RowMenu label="Control-plane actions" note={gate ?? "Added to the plan"}>
-                <button
-                  type="button"
-                  disabled={!can || gate !== undefined}
-                  title={gate}
-                  aria-label="Resize the control plane"
+                <GateButton
+                  disabled={!can}
+                  reason={gate}
+                  ariaLabel="Resize the control plane"
                   onClick={() => setAction({ kind: "resize" })}
                 >
                   Resize…
-                </button>
-                <button
-                  type="button"
-                  disabled={!can || gate !== undefined}
-                  title={gate}
-                  aria-label="Control plane timeouts"
+                </GateButton>
+                <GateButton
+                  disabled={!can}
+                  reason={gate}
+                  ariaLabel="Control plane timeouts"
                   onClick={() => setAction({ kind: "timeouts" })}
                 >
                   Timeouts…
-                </button>
+                </GateButton>
               </RowMenu>
             </td>
           </tr>
@@ -163,43 +162,39 @@ export function Pools({
                       label={`Actions for pool ${poolLabel(p.name, c.workerPools)}`}
                       note={gate ?? "Added to the plan"}
                     >
-                      <button
-                        type="button"
-                        disabled={!can || gate !== undefined}
-                        title={gate}
-                        aria-label={`Resize pool ${poolLabel(p.name, c.workerPools)}`}
+                      <GateButton
+                        disabled={!can}
+                        reason={gate}
+                        ariaLabel={`Resize pool ${poolLabel(p.name, c.workerPools)}`}
                         onClick={() => setAction({ kind: "resize", pool: p })}
                       >
                         Resize…
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!can || gate !== undefined}
-                        title={gate}
-                        aria-label={`Pool ${poolLabel(p.name, c.workerPools)} timeouts`}
+                      </GateButton>
+                      <GateButton
+                        disabled={!can}
+                        reason={gate}
+                        ariaLabel={`Pool ${poolLabel(p.name, c.workerPools)} timeouts`}
                         onClick={() => setAction({ kind: "timeouts", pool: p })}
                       >
                         Timeouts…
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!can || gate !== undefined}
-                        title={gate}
-                        aria-label={`Edit pool ${poolLabel(p.name, c.workerPools)} nodes`}
+                      </GateButton>
+                      <GateButton
+                        disabled={!can}
+                        reason={gate}
+                        ariaLabel={`Edit pool ${poolLabel(p.name, c.workerPools)} nodes`}
                         onClick={() => setAction({ kind: "nodes", pool: p })}
                       >
                         Labels and taints…
-                      </button>
-                      <button
-                        type="button"
+                      </GateButton>
+                      <GateButton
                         className="danger"
-                        disabled={!can || gate !== undefined}
-                        title={gate}
-                        aria-label={`Delete pool ${poolLabel(p.name, c.workerPools)}`}
+                        disabled={!can}
+                        reason={gate}
+                        ariaLabel={`Delete pool ${poolLabel(p.name, c.workerPools)}`}
                         onClick={() => setAction({ kind: "delete", pool: p })}
                       >
                         Delete…
-                      </button>
+                      </GateButton>
                     </RowMenu>
                   )}
                 </td>

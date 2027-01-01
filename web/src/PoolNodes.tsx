@@ -1,6 +1,6 @@
 import { useState, type JSX } from "react";
 
-import { Submit } from "./blocked";
+import { Submit, GateButton } from "./blocked";
 import {
   hasNodeSettings,
   labelText,
@@ -79,17 +79,16 @@ export function NodesDialog({
           setValue(v);
         }}
       />
-      <button
-        type="button"
+      <GateButton
         title="Same as the cluster"
-        disabled={inherit || (pool.nodes === undefined && !changed)}
+        reason={inherit || (pool.nodes === undefined && !changed) ? "Same as the cluster already" : undefined}
         onClick={() => {
           setInherit(true);
           setValue(nodesOf(c.variables["workerNodes"]));
         }}
       >
         Use the cluster's
-      </button>
+      </GateButton>
       <ErrorBox message={error} />
     </Dialog>
   );

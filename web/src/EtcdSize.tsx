@@ -13,6 +13,13 @@ export const defaultEtcdQuotaGiB = 8;
 
 const warnPercent = 60;
 
+function defragWait(sizes: EtcdSizes | undefined): string | undefined {
+  if (sizes === undefined) {
+    return "Reading the sizes";
+  }
+  return sizes.requested === true ? "Defragment running" : undefined;
+}
+
 export function etcdQuotaOf(v: unknown): number {
   return quantity(record(v)["quotaGiB"]) ?? defaultEtcdQuotaGiB;
 }
@@ -183,9 +190,8 @@ export function EtcdSizeView({
       <div className="actions">
         <GateButton
           type="button"
-          disabled={busy || !can || sizes === undefined || sizes.requested === true}
-          title={can ? undefined : "You cannot change it"}
-          reason={reasonOf(c.blocked, "etcdDefrag")}
+          disabled={busy || !can}
+          reason={reasonOf(c.blocked, "etcdDefrag") ?? defragWait(sizes)}
           onClick={() => setAsking(true)}
         >
           {sizes?.requested === true ? "Defragmenting…" : "Defragment now…"}

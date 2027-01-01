@@ -205,7 +205,10 @@ describe("a cluster's etcd snapshots", () => {
       "href",
       `/api/clusters/clusters/web/etcd-snapshots/${encodeURIComponent(snapshot.name)}`,
     );
-    expect(screen.getByRole("button", { name: "Restore from 20261021T000000Z-v1.35.2+rke2r1.db.age" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Restore from 20261021T000000Z-v1.35.2+rke2r1.db.age" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     await user.click(screen.getByRole("button", { name: "Take snapshot" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/clusters/clusters/web/etcd-snapshots"));
@@ -275,7 +278,7 @@ describe("a cluster's etcd snapshots", () => {
     expect(dialog).toHaveTextContent("losing later changes. Volume data stays.");
     expect(dialog).toHaveTextContent("Replaces all control-plane nodes but one. The API is down");
     const restore = within(dialog).getByRole("button", { name: "Restore" });
-    expect(restore).toBeDisabled();
+    expect(restore).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("Confirm name"), "web");
     await user.click(restore);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -337,7 +340,7 @@ describe("a cluster's etcd snapshots", () => {
     const download = screen.getByRole("button", { name: `Download ${snapshot.name}` });
     expect(download).toHaveAttribute("aria-disabled", "true");
     expect(download).toHaveAttribute("data-reason", expect.stringContaining("Sys.Modify"));
-    expect(screen.getByRole("button", { name: "Take snapshot" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Take snapshot" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("say why a restore took no snapshot of etcd as it was", async () => {

@@ -2,6 +2,7 @@ import { useRef, useState, type JSX, type ReactNode } from "react";
 
 import { adminPath } from "./admin-views";
 import { api } from "./api";
+import { Submit } from "./blocked";
 import { changesSinceLost } from "./consequences";
 import { Link } from "./router";
 import type { EtcdSnapshot, ManagementBackups, StaleState } from "./types";
@@ -19,6 +20,7 @@ import {
   usePoll,
   pollIdle,
   useStatePassphrase,
+  passphraseWhy,
 } from "./ui";
 
 const day = (iso: string): string => dateOnly(iso);
@@ -248,7 +250,6 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
   const ask = useStatePassphrase();
-  const invalid = (ask && passphraseShort(state)) || passphraseShort(exportPassphrase);
   const submit = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
@@ -293,9 +294,9 @@ function ExportDialog({ onClose }: { onClose: () => void }): JSX.Element {
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || invalid}>
+          <Submit busy={busy} problem={(ask ? passphraseWhy(state) : undefined) ?? passphraseWhy(exportPassphrase)}>
             Export
-          </button>
+          </Submit>
         </>
       }
     >
@@ -397,13 +398,9 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button
-              type="submit"
-              className="primary"
-              disabled={busy || file === undefined || passphraseShort(exportPassphrase)}
-            >
+            <Submit busy={busy} problem={file === undefined ? "Choose a file first" : passphraseWhy(exportPassphrase)}>
               Restore
-            </button>
+            </Submit>
           </>
         )
       }
@@ -487,9 +484,9 @@ export function RecoverDialog({ onClose }: { onClose: () => void }): JSX.Element
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || (ask && passphraseShort(passphrase))}>
+          <Submit busy={busy} problem={ask ? passphraseWhy(passphrase) : undefined} className="danger">
             Recover
-          </button>
+          </Submit>
         </>
       }
     >
@@ -551,9 +548,9 @@ export function RecreateDialog({ snapshot: s, onClose }: { snapshot: EtcdSnapsho
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || (ask && passphraseShort(passphrase))}>
+          <Submit busy={busy} problem={ask ? passphraseWhy(passphrase) : undefined} className="danger">
             Recreate
-          </button>
+          </Submit>
         </>
       }
     >
@@ -631,9 +628,13 @@ function TakeOverDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={!ready}>
+          <Submit
+            busy={busy}
+            problem={typed === "overwrite" ? ask && passphraseWhy(passphrase) : "Type overwrite first"}
+            className="danger"
+          >
             Take over
-          </button>
+          </Submit>
         </>
       }
     >

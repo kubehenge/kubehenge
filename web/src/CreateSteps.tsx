@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { WorkerFields } from "./Autoscaling";
+import { GateButton } from "./blocked";
 import {
   chosenNodeOS,
   controlPlaneSizes,
@@ -287,6 +288,12 @@ function TemplateAsk({
   const req = templateBuildRequest(asking, chosen, os);
   const key = requestKey(req);
   const asked = builds.requested.includes(key) || builds.building.includes(`kubehenge-${key}`);
+  let why: string | undefined;
+  if (asked) {
+    why = "Already requested";
+  } else if (!valid) {
+    why = "Pick a version first";
+  }
   const ask = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
@@ -310,15 +317,15 @@ function TemplateAsk({
       {field && <VersionField field={field} version={version} chosen={chosen} onChange={setVersion} />}
       <ErrorBox message={error} />
       <div className="actions">
-        <button
-          type="button"
-          disabled={busy || asked || !valid}
+        <GateButton
+          disabled={busy}
+          reason={why}
           onClick={() => {
             void ask();
           }}
         >
           Build template
-        </button>
+        </GateButton>
       </div>
     </fieldset>
   );

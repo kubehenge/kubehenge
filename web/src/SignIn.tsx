@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { api, isDemo } from "./api";
+import { GateButton } from "./blocked";
 import { reopen } from "./live";
 import logo from "./logo.svg";
 import type { Realm, SecondFactor, Session } from "./types";
@@ -61,11 +62,26 @@ function useHold(): [boolean, (message: string) => void] {
   return [held, holdFor];
 }
 
-function SubmitButton({ primary, busy, off }: { primary: boolean; busy: boolean; off: boolean }): JSX.Element {
+function signInWait(held: boolean, realms: number): string | undefined {
+  if (held) {
+    return "Wait before trying again";
+  }
+  return realms === 0 ? "Reading the realms" : undefined;
+}
+
+function SubmitButton({
+  primary,
+  busy,
+  off,
+}: {
+  primary: boolean;
+  busy: boolean;
+  off: string | undefined;
+}): JSX.Element {
   return (
-    <button type="submit" className={primary ? "primary" : undefined} disabled={busy || off}>
+    <GateButton type="submit" className={primary ? "primary" : ""} disabled={busy} reason={off}>
       {busy ? "Signing in…" : "Sign in"}
-    </button>
+    </GateButton>
   );
 }
 
@@ -258,7 +274,7 @@ export function SignIn({
             <button type="button" onClick={() => setByToken(true)}>
               Use API token
             </button>
-            {passwordForm && <SubmitButton primary={!lastWasSSO} busy={busy} off={held || realms.length === 0} />}
+            {passwordForm && <SubmitButton primary={!lastWasSSO} busy={busy} off={signInWait(held, realms.length)} />}
           </div>
         </form>
       )}

@@ -5,7 +5,7 @@ import { GateButton, Reason, Submit } from "./blocked";
 import { daysLeft, runsOutSoon } from "./certificate-expiry";
 import { installerCertificate, selfSignedCertificate } from "./consequences";
 import { fetchInstaller } from "./fault-steps";
-import { Acme } from "./InterfaceAcme";
+import { Acme, offWhy } from "./InterfaceAcme";
 import { LeaveGuard } from "./ManagementUpgrade";
 import type {
   ACMEView,
@@ -446,9 +446,13 @@ function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): 
               disabled={waiting || locked}
               onChange={choose}
             />
-            <button type="button" disabled={waiting || locked} onClick={() => picker.current?.click()}>
+            <GateButton
+              disabled={waiting || locked}
+              reason={offWhy(waiting, locked)}
+              onClick={() => picker.current?.click()}
+            >
               {files.length === 0 ? "Choose files" : "Add files"}
-            </button>
+            </GateButton>
           </div>
         )}
       </Field>
@@ -492,7 +496,7 @@ function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): 
           type="submit"
           className="primary"
           disabled={waiting || locked || problem !== undefined}
-          reason={files.length === 0 ? "Choose files first" : undefined}
+          reason={offWhy(waiting, locked) ?? (files.length === 0 ? "Choose files first" : problem)}
         >
           {running ? "Replacing…" : "Replace"}
         </GateButton>
@@ -539,14 +543,13 @@ function Confirmed({
     <>
       <ErrorBox message={error} />
       <div className="actions">
-        <button
-          type="button"
+        <GateButton
           className="primary"
-          disabled={waiting || locked || inUse}
+          reason={offWhy(waiting, locked) ?? (inUse ? "Already in use" : undefined)}
           onClick={() => setConfirming(true)}
         >
           {label}
-        </button>
+        </GateButton>
       </div>
       {confirming && (
         <Dialog

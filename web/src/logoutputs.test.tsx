@@ -136,9 +136,9 @@ describe("the log outputs fields", () => {
     expect(screen.getByRole("group", { name: "Output 2" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add output" }));
     await user.click(screen.getByRole("button", { name: "Add output" }));
-    expect(screen.getByRole("button", { name: "Add output" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add output" })).toHaveAttribute("aria-disabled", "true");
     await user.click(screen.getByRole("button", { name: "Remove Output 4" }));
-    expect(screen.getByRole("button", { name: "Add output" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add output" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("show every problem once the step was tried", async () => {

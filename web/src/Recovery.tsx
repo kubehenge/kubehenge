@@ -1,6 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { Submit, GateButton } from "./blocked";
 import { etcdResetToKept } from "./consequences";
 import { PlanSteps, restoreState } from "./EtcdSnapshots";
 import type { Cluster, Condition, ControlPlaneRecovery } from "./types";
@@ -65,15 +66,13 @@ export function RollStalled({
             </pre>
           )}
         </details>
-        <button
-          type="button"
+        <GateButton
           className="danger"
-          disabled={!allowed}
-          title={allowed ? undefined : (why ?? "Needs Sys.Modify")}
+          reason={allowed ? undefined : (why ?? "Needs Sys.Modify")}
           onClick={() => setRecovering(true)}
         >
           Recover…
-        </button>
+        </GateButton>
       </div>
       {recovering && (
         <RecoverDialog
@@ -143,15 +142,13 @@ export function QuorumLost({
             </pre>
           )}
         </details>
-        <button
-          type="button"
+        <GateButton
           className="danger"
-          disabled={!allowed}
-          title={allowed ? undefined : (why ?? "Needs Sys.Modify")}
+          reason={allowed ? undefined : (why ?? "Needs Sys.Modify")}
           onClick={() => setRecovering(true)}
         >
           Recover…
-        </button>
+        </GateButton>
       </div>
       {recovering && (
         <RecoverDialog
@@ -257,6 +254,14 @@ function RecoverDialog({
     .filter((m) => m.name !== keep)
     .map((m) => m.name);
   const automatic = how?.automatic === true;
+  let missing: string | undefined;
+  if (keep === "") {
+    missing = "Choose a machine first";
+  } else if (!automatic) {
+    missing = "Checking the machine";
+  } else if (typed !== c.name) {
+    missing = "Type the name first";
+  }
   return (
     <Dialog
       title={`Recover ${c.name}'s control plane`}
@@ -272,9 +277,9 @@ function RecoverDialog({
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="danger" disabled={busy || !automatic || typed !== c.name || keep === ""}>
+            <Submit busy={busy} problem={missing} className="danger">
               Recover
-            </button>
+            </Submit>
           </>
         ) : (
           <button type="button" onClick={onClose}>

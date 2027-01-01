@@ -449,7 +449,7 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("User name"), "alice");
     await user.type(screen.getByLabelText("Password"), "wrong{Enter}");
     await expect(screen.findByText(/Try again in 32 s/u)).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("offers the realm last signed in with, while Proxmox VE still has it", async () => {
@@ -648,7 +648,7 @@ describe("clusters", () => {
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     const dialog = screen.getByRole("dialog", { name: "Delete cluster web" });
     const confirm = within(dialog).getByRole("button", { name: "Delete cluster" });
-    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
     expect(dialog).not.toHaveTextContent("Rancher");
     expect(within(dialog).getByLabelText("Confirm name")).toHaveAccessibleDescription("Type web.");
     await user.type(within(dialog).getByLabelText("Confirm name"), "web");
@@ -1292,7 +1292,7 @@ describe("clusters", () => {
       "GET /api/clusters/default/web": () => ({ body: { ...web, allowed: { change: false, kubeconfig: false } } }),
     });
     render(<App />);
-    await expect(screen.findByRole("button", { name: "Delete" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Delete" })).resolves.toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("link", { name: "Kubeconfig" })).not.toBeInTheDocument();
   });
 });
@@ -2286,10 +2286,10 @@ describe("create", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<App />);
     await screen.findByRole("alert");
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveAttribute("aria-disabled", "true");
     routes["GET /api/realms"] = { body: [{ realm: "pve", type: "pve", default: true }] };
     await act(() => vi.advanceTimersByTimeAsync(6000));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).not.toHaveAttribute("aria-disabled"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     vi.useRealTimers();
   });
@@ -2639,7 +2639,7 @@ describe("create", () => {
       "Needs Sys.Modify on the workload pool",
     );
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByRole("button", { name: "Add identity provider" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add identity provider" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("Issuer URL")).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
