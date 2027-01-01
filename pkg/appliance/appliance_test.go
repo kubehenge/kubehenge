@@ -1378,6 +1378,41 @@ func TestTheStampIgnoresWhatARunWorksOutItself(t *testing.T) {
 	}
 }
 
+func TestTheStampStaysOverAnUpgradeThatDropsTheControllerImage(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	apply := func(s *Settings) {
+		t.Helper()
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if j := waitFor(t, a); j.State != "succeeded" {
+			t.Fatalf("job = %+v", j)
+		}
+	}
+	a.Release = "0.8.0"
+	s := settings("pve1")
+	s.ControllerImage = "registry.example/controller:mine"
+	apply(s)
+	before := a.SettingsStamp()
+	a.Release = "0.9.0"
+	for _, when := range []string{"the upgrade", "the run that follows it"} {
+		if got := a.SavedSettings().ControllerImage; got != "" {
+			t.Errorf("after %s the image of the older release is still used: %s", when, got)
+		}
+		if got := a.SettingsStamp(); got != before {
+			t.Errorf("%s moved the stamp from %s to %s", when, before, got)
+		}
+		apply(a.SavedSettings())
+	}
+	changed := a.SavedSettings()
+	changed.ControllerImage = "registry.example/controller:other"
+	apply(changed)
+	if a.SettingsStamp() == before {
+		t.Error("an image a person set did not move the stamp")
+	}
+}
+
 func TestSettingsAreUnappliedAfterARunThatStoredThemAndFailed(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)

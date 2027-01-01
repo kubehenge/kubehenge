@@ -361,6 +361,24 @@ func TestChangingTheManagementClusterKeepsTheSavedSettings(t *testing.T) {
 	}
 }
 
+func TestAChangeFromSettingsReadEarlierIsAskedAgain(t *testing.T) {
+	t.Parallel()
+	f := newFake()
+	f.answers = map[string]string{"GET /api/setup": `{"settings":{"mtu":9000,"dnsServers":["10.0.0.1"]},"settingsStamp":"now"}`}
+	if read := callTool(t, f, "get_appliance", map[string]any{"view": "setup"}); !strings.Contains(read.text, `"settingsStamp":"now"`) {
+		t.Fatalf("the assistant cannot read the version: %s", read.text)
+	}
+	sent := map[string]any{"mtu": 1500, "dnsServers": []any{"10.0.0.2"}}
+	got := callTool(t, f, "change_management_cluster", map[string]any{"settings": sent, "settingsStamp": "then"})
+	if !got.IsError || len(f.asked) != 0 || !strings.Contains(got.text, "dnsServers, mtu") || !strings.Contains(got.text, "Read get_appliance view setup again") {
+		t.Fatalf("%s, asked %+v", got.text, f.asked)
+	}
+	got = callTool(t, f, "change_management_cluster", map[string]any{"settings": map[string]any{"dnsServers": []any{"10.0.0.2"}}, "settingsStamp": "now"})
+	if got.IsError || len(f.asked) != 1 || string(f.asked[0].args.Body) != `{"dnsServers":["10.0.0.2"],"mtu":9000}` {
+		t.Errorf("%s, asked %+v", got.text, f.asked)
+	}
+}
+
 func TestPinningReadsTheDigestsOfTheRelease(t *testing.T) {
 	t.Parallel()
 	f := newFake()

@@ -114,22 +114,15 @@ func (a *Appliance) HasState() bool {
 }
 
 func (a *Appliance) SavedSettings() *Settings {
-	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
-	if err != nil {
-		return nil
-	}
-	var s Settings
-	if json.Unmarshal(raw, &s) != nil {
-		return nil
-	}
-	if s.ControllerImageRelease != a.Release {
+	s := a.storedSettings()
+	if s != nil && s.ControllerImageRelease != a.Release {
 		s.ControllerImage, s.ControllerImageRelease = "", ""
 	}
-	return &s
+	return s
 }
 
 func (a *Appliance) SettingsStamp() string {
-	s := a.SavedSettings()
+	s := a.storedSettings()
 	if s == nil {
 		return ""
 	}
@@ -696,4 +689,16 @@ var writeAtomicFrom = atomicfile.Write
 
 func WriteFileAtomic(path string, data []byte) error {
 	return writeAtomicFrom(path, bytes.NewReader(data), privateFile)
+}
+
+func (a *Appliance) storedSettings() *Settings {
+	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	if err != nil {
+		return nil
+	}
+	var s Settings
+	if json.Unmarshal(raw, &s) != nil {
+		return nil
+	}
+	return &s
 }

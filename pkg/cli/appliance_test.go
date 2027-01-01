@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/pem"
@@ -49,6 +50,7 @@ type fakeInterface struct {
 	signOuts         int
 	setups           int
 	moved            int
+	busy             string
 	stamps           []string
 	setupDown        bool
 	client           string
@@ -297,7 +299,7 @@ func (f *fakeInterface) setup(saved string) http.HandlerFunc {
 			answer(w, http.StatusInternalServerError, `{"error":"down"}`)
 			return
 		}
-		versioned := saved + `,"settingsStamp":"read-` + strconv.Itoa(f.setups) + `"`
+		versioned := saved + `,"settingsStamp":"read-` + strconv.Itoa(f.setups) + `","busyClusters":` + cmp.Or(f.busy, "[]")
 		if f.setups == 1 {
 			answer(w, http.StatusOK, `{`+versioned+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
 			return

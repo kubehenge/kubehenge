@@ -4,7 +4,7 @@ What each opt-in setting of the management cluster grants and risks. Backups, no
 
 An apply sets all the settings from the form it was made in. If another administrator has applied settings since the form opened, the apply is refused with "the management settings changed meanwhile. Reload and try again", and the form keeps what was typed. A script request without the `X-Kubehenge-Settings` header, the stamp of the settings it read, is not checked.
 
-An assistant's change that waits for approval keeps what others saved meanwhile. It needs asking again only if the same setting changed. `kubehenge appliance settings set` and `apply` read once more and repeat the change, so the values in a file win. Upgrade settings and management backup settings carry a version too, and a save that names an older one is refused.
+An assistant reads the settings' version and sends it with its change. If someone saved meanwhile, it reads again. An assistant's change that waits for approval keeps what others saved meanwhile. It needs asking again only if the same setting changed. `kubehenge appliance settings set` and `apply` read once more and repeat the change, so the values in a file win. Upgrade settings and management backup settings carry a version too, and a save that names an older one is refused.
 
 If a run stores the settings and then fails, `kubehenge appliance settings` says `Saved, not applied` until a run gets through.
 
