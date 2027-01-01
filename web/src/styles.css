@@ -3478,7 +3478,9 @@ button.info-toggle[aria-expanded="true"] {
   flex-wrap: wrap;
   gap: 8px;
   align-items: baseline;
+
   margin: -6px 0 12px;
+
   overflow-wrap: anywhere;
 }
 
