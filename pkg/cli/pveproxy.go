@@ -13,6 +13,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -87,12 +89,43 @@ func pveRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) 
 
 func relayProxy(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
-		Rewrite:   func(r *httputil.ProxyRequest) { r.SetURL(upstream) },
-		Transport: transport,
-		ErrorLog:  slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(upstream)
+			// The transport then unpacks a compressed answer, so a failure's text can be repeated.
+			r.Out.Header.Del("Accept-Encoding")
+		},
+		Transport:      transport,
+		ModifyResponse: failAsInternalError,
+		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			log.Warn("reaching Proxmox VE", "error", err.Error())
-			http.Error(w, "Proxmox VE did not answer the relay", http.StatusBadGateway)
+			http.Error(w, clientSafe("Proxmox VE did not answer the relay: "+err.Error()), http.StatusInternalServerError)
 		},
 	}
+}
+
+// go-proxmox, Cluster API's Proxmox provider's client, takes every status from 400 up but these for success.
+func failAsInternalError(resp *http.Response) error {
+	switch resp.StatusCode {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError, http.StatusNotImplemented:
+		return nil
+	}
+	if resp.StatusCode < http.StatusBadRequest {
+		return nil
+	}
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxRelayBody))
+	_ = resp.Body.Close()
+	if err != nil {
+		return fmt.Errorf("reading the answer %s: %w", resp.Status, err)
+	}
+	text := clientSafe("Proxmox VE answered " + resp.Status + ": " + string(answer))
+	resp.StatusCode = http.StatusInternalServerError
+	resp.Header = http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "Content-Length": {strconv.Itoa(len(text))}}
+	resp.Body, resp.ContentLength = io.NopCloser(strings.NewReader(text)), int64(len(text))
+	return nil
+}
+
+// Cluster API's Proxmox provider takes an error with these words to mean the VM is gone.
+func clientSafe(text string) string {
+	return strings.ReplaceAll(text, "does not exist", "is missing")
 }

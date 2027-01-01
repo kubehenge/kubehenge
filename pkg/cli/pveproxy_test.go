@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"compress/gzip"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,7 +20,7 @@ func TestPVERelayPassesACallOnUnchanged(t *testing.T) {
 	pveServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		method, path, query, auth, body = r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), string(raw)
-		w.WriteHeader(http.StatusTeapot)
+		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte("answer"))
 	}))
 	t.Cleanup(pveServer.Close)
@@ -39,7 +41,7 @@ func TestPVERelayPassesACallOnUnchanged(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	got, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusTeapot || string(got) != "answer" {
+	if resp.StatusCode != http.StatusAccepted || string(got) != "answer" {
 		t.Errorf("answer = %d %q", resp.StatusCode, got)
 	}
 	if method != http.MethodPost || path != "/api2/json/nodes/a/qemu" || query != "x=1" || auth != "PVEAPIToken=u@pve!t=s3cret" || body != "vmid=100" {
@@ -67,8 +69,8 @@ func TestPVERelayFailsOverBetweenAddresses(t *testing.T) {
 	}{
 		"a read":                    {true, http.MethodGet, "", http.StatusOK, "GET "},
 		"a write with a body":       {true, http.MethodPost, "vmid=100", http.StatusOK, "POST vmid=100"},
-		"every address down, read":  {false, http.MethodGet, "", http.StatusBadGateway, ""},
-		"every address down, write": {false, http.MethodPost, "vmid=100", http.StatusBadGateway, ""},
+		"every address down, read":  {false, http.MethodGet, "", http.StatusInternalServerError, ""},
+		"every address down, write": {false, http.MethodPost, "vmid=100", http.StatusInternalServerError, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -100,6 +102,58 @@ func TestPVERelayFailsOverBetweenAddresses(t *testing.T) {
 				t.Errorf("answer = %d %q, want %d %q", resp.StatusCode, got, c.wantStatus, c.wantBody)
 			}
 		})
+	}
+}
+
+func TestPVERelayAnswersAFailureAsAnInternalError(t *testing.T) {
+	t.Parallel()
+	const gone = `{"data":null,"message":"Configuration file does not exist"}`
+	pveServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		status, err := strconv.Atoi(r.URL.Query().Get("status"))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(status)
+		packed := gzip.NewWriter(w)
+		_, _ = packed.Write([]byte(gone))
+		_ = packed.Close()
+	}))
+	t.Cleanup(pveServer.Close)
+	upstream, err := url.Parse(pveServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := httptest.NewServer(pveRelay(upstream, http.DefaultTransport, slog.New(slog.DiscardHandler)))
+	t.Cleanup(relay.Close)
+	for status, failed := range map[int]bool{
+		400: false, 401: false, 403: false, 500: false, 501: false,
+		404: true, 429: true, 502: true, 503: true, 504: true, 595: true, 599: true,
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, relay.URL+"/api2/json/cluster/nextid?status="+strconv.Itoa(status), http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantStatus, wantType, want := status, "application/json", gone
+		if failed {
+			wantStatus, wantType = http.StatusInternalServerError, "text/plain; charset=utf-8"
+			want = "Proxmox VE answered " + strconv.Itoa(status) + " "
+		}
+		if resp.StatusCode != wantStatus || resp.Header.Get("Content-Type") != wantType || !strings.HasPrefix(string(got), want) ||
+			failed && (!strings.Contains(string(got), "Configuration file is missing") || strings.Contains(string(got), "does not exist")) {
+			t.Errorf("%d: answered %d %q %q", status, resp.StatusCode, resp.Header.Get("Content-Type"), got)
+		}
 	}
 }
 
