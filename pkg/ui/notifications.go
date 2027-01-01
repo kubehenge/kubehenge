@@ -153,7 +153,8 @@ type notifyFound struct {
 	problems []notify.Notice
 	runs     []notify.Notice
 	// read tells, for each cluster and for the management cluster (""), whether all of it was
-	// read. A problem of a cluster read only in part stays as it was.
+	// read. A problem of a cluster read only in part stays as it was, as does one whose own key
+	// is false.
 	read map[string]bool
 	// listed tells that the clusters were listed, so that a problem of one not among them, since
 	// deleted, goes without a word.
@@ -343,6 +344,9 @@ func (st *notifyState) stepResolved(now time.Time, found *notifyFound) []notify.
 		}
 		read, known := found.read[p.Cluster]
 		if (known && !read) || (!known && !found.listed) {
+			continue
+		}
+		if read, own := found.read[key]; own && !read {
 			continue
 		}
 		delete(st.Problems, key)
@@ -553,6 +557,7 @@ func (s *Server) findHeldRelease(ctx context.Context, found *notifyFound) {
 	settings, err := up.settings()
 	ix, _ := up.index(ctx, time.Hour)
 	if err != nil || ix == nil {
+		found.read[notifyUpgradeRebuildsKey] = false
 		return
 	}
 	if v := up.held(ix, settings); v != "" {

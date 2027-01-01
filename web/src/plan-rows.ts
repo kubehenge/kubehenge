@@ -119,15 +119,16 @@ function timeoutRows(c: Cluster, cls: ClusterClass | undefined, pools: Pools): S
 
 // settingRows are every setting of a cluster a change can set, as the page shows them.
 function settingRows(c: Cluster, cls: ClusterClass | undefined, pools: Pools): Setting[] {
+  const zone = cls === undefined ? "" : siteZone([cls]).inEffect;
   return [
     { label: "Kubernetes version", value: c.version },
     { label: "Control plane", value: String(c.controlPlane.desired) },
     { label: "Workers", value: workersText(c, pools) },
     { label: "Autoscaling", value: autoscalingText(c, pools) },
     ...timeoutRows(c, cls, pools),
-    ...optionRows<string>(c, everything, [
-      ...backupsRows(c, true, siteZone(cls ? [cls] : []).inEffect),
-      ...etcdSnapshotsRows(c, true, siteZone(cls ? [cls] : []).inEffect),
+    ...optionRows<string>(c, { ...everything, zone }, [
+      ...backupsRows(c, true, zone),
+      ...etcdSnapshotsRows(c, true, zone),
       { label: "Autoscaler", value: autoscalerText(c), group: "Nodes" },
     ]),
   ];

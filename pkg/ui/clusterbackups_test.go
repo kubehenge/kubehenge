@@ -777,6 +777,78 @@ func TestBackupRefusedForSSECNamesBothWaysOut(t *testing.T) {
 	}
 }
 
+// What Velero refuses it stamps with no start or completion time, only the object's creation.
+func TestARefusedBackupSaysWhy(t *testing.T) {
+	t.Parallel()
+	refused := func(kind, name, made string) *unstructured.Unstructured {
+		return velero(kind, name, map[string]string{"velero.io/schedule-name": provisioner.VeleroSchedule}, map[string]any{
+			"metadata": map[string]any{"creationTimestamp": made},
+			"spec":     map[string]any{"storageLocation": "default", "backupName": "good"},
+			"status":   map[string]any{"phase": veleroInvalid, "validationErrors": []any{"no namespace shpo", "no such location"}},
+		})
+	}
+	completed := func(started string) *unstructured.Unstructured {
+		return backupAt("good", "default", veleroCompleted, started)
+	}
+	failed := velero("Backup", "late", nil, map[string]any{
+		"spec": map[string]any{"storageLocation": "default"},
+		"status": map[string]any{
+			"phase": stateFailed, "startTimestamp": "2026-10-13T02:00:00Z", "failureReason": "the location is unavailable",
+		},
+	})
+	const why = "no namespace shpo. no such location"
+	for name, tc := range map[string]struct {
+		objects []runtime.Object
+		health  string
+	}{
+		"newer than a completed one": {[]runtime.Object{
+			completed("2026-10-12T02:00:00Z"), refused("Backup", "typo", "2026-10-13T02:00:00Z"),
+			refused("Restore", "back", "2026-10-13T03:00:00Z"),
+		}, why + "."},
+		"older than a completed one": {[]runtime.Object{
+			refused("Backup", "typo", "2026-10-12T22:00:00Z"), completed("2026-10-13T02:00:00Z"),
+		}, ""},
+		"failed once under way": {[]runtime.Object{completed("2026-10-12T02:00:00Z"), failed}, "the location is unavailable."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := backingUpHealth(t, tc.objects...)
+			b := h.browser()
+			b.signIn("viewer@pve")
+			v, _ := readHealthView(t, b)
+			said := ""
+			for _, a := range v.Attention {
+				if a.What == "Last backup failed" {
+					said = a.Message
+				}
+			}
+			if said != tc.health {
+				t.Errorf("health says %q, want %q", said, tc.health)
+			}
+			rec := b.do("GET", "/api/runs", "")
+			expect(t, rec, http.StatusOK)
+			var runs []runView
+			if err := json.Unmarshal(rec.Body.Bytes(), &runs); err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range tc.objects {
+				u, ok := o.(*unstructured.Unstructured)
+				if !ok {
+					t.Fatalf("%T", o)
+				}
+				if phase, _, _ := unstructured.NestedString(u.Object, "status", "phase"); phase != veleroInvalid {
+					continue
+				}
+				id := strings.ToLower(u.GetKind()) + "/default/one/" + u.GetName()
+				i := slices.IndexFunc(runs, func(r runView) bool { return r.ID == id })
+				if i < 0 || runs[i].Error != why || runs[i].Started == nil || !runs[i].Started.Equal(u.GetCreationTimestamp().Time) {
+					t.Errorf("no run %s saying why from its creation: %+v", id, runs)
+				}
+			}
+		})
+	}
+}
+
 func TestBackupsAttention(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)

@@ -956,7 +956,7 @@ export function CreateCluster({
                 namespaces={namespaces}
                 onChooseNamespace={chooseNamespace}
                 onTypeNamespace={typeNamespace}
-                starts={startable(clusters)}
+                starts={classes.length > 0 ? startable(clusters) : []}
                 onChooseFrom={chooseFrom}
                 growthWarning={room.growthWarning}
               />

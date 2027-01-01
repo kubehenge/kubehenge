@@ -4,7 +4,8 @@ import { backupFieldsOf } from "./Backups";
 import { fieldsOf } from "./ClusterUpgrades";
 import { newForm, withSiteZone } from "./create-form";
 import { etcdFieldsOf } from "./EtcdSnapshots";
-import type { ClusterClass } from "./types";
+import { planRows } from "./plan-rows";
+import type { Cluster, ClusterClass } from "./types";
 import { browserZone, siteZoneOf } from "./ui";
 
 const classWith = (annotations: Record<string, string>): ClusterClass => ({
@@ -50,5 +51,52 @@ describe("the site time zone", () => {
     expect(fieldsOf({ mode: "patch", window: { timeZone: "Asia/Tokyo" } }, "Europe/Zurich").timeZone).toBe(
       "Asia/Tokyo",
     );
+  });
+
+  it("is the one a plan names for a schedule that names none, and none without the class", () => {
+    const before: Cluster = {
+      namespace: "default",
+      name: "web",
+      class: "kubehenge-rke2",
+      distribution: "rke2",
+      version: "v1.36.5",
+      generation: 1,
+      created: "2026-10-01T00:00:00Z",
+      deleting: false,
+      phase: "Provisioned",
+      available: true,
+      conditions: [],
+      controlPlane: { desired: 1, ready: 1, available: 1, upToDate: 1 },
+      workers: { desired: 1, ready: 1, available: 1, upToDate: 1 },
+      workerPools: [],
+      variables: {},
+      pool: "/pool/kubehenge/default.web",
+      allowed: { change: true, kubeconfig: true },
+      machines: [],
+    };
+    const after = { ...before, variables: { upgrades: { mode: "patch" }, etcdSnapshots: { enabled: true } } };
+    const planned = (cls?: ClusterClass): string[] =>
+      planRows(
+        { before, after },
+        [
+          { setting: "upgrades", effect: "none" },
+          { setting: "etcdSnapshots", effect: "none" },
+        ],
+        cls,
+      ).map((r) => r.after);
+
+    const sited = planned(classWith({ "kubehenge.dev/time-zone": "Pacific/Chatham" }));
+    expect(sited[0]).toBe("Patch releases and node images, daily 02:00 for 4 h Pacific/Chatham");
+    expect(sited[1]).toContain("(Pacific/Chatham)");
+    const cleared = { ...after, variables: { upgrades: { mode: "patch", window: { timeZone: "" } } } };
+    const [row] = planRows(
+      { before, after: cleared },
+      [{ setting: "upgrades", effect: "none" }],
+      classWith({ "kubehenge.dev/time-zone": "Pacific/Chatham" }),
+    );
+    expect(row?.after).toBe("Patch releases and node images, daily 02:00 for 4 h Pacific/Chatham");
+    const unread = planned();
+    expect(unread[0]).toBe("Patch releases and node images, daily 02:00 for 4 h");
+    expect(unread[1]).not.toContain("UTC");
   });
 });

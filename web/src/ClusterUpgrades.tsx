@@ -110,8 +110,10 @@ export function ModeSelect({
 }
 
 /** inZone is a policy whose window names the zone it runs in: its own, else zone, the site's. */
-export const inZone = (p: UpgradePolicy, zone: string | undefined): UpgradePolicy =>
-  zone === undefined ? p : { ...p, window: { ...p.window, timeZone: p.window?.timeZone ?? zone } };
+export const inZone = (p: UpgradePolicy, zone: string | undefined): UpgradePolicy => {
+  const own = p.window?.timeZone ?? "";
+  return zone === undefined ? p : { ...p, window: { ...p.window, timeZone: own === "" ? zone : own } };
+};
 
 // describe says in words when a policy upgrades a cluster, and moves its nodes to new template
 // builds, or Talos patch releases, when nodeImages says the cluster's nodes may be.
@@ -132,7 +134,8 @@ export function describe(p: UpgradePolicy, nodeImages = false, distribution = ""
   const phrase = [...(upgrades ? [kubernetes] : []), ...(nodeImages ? [nodeUpdates(distribution)] : [])].join(" and ");
   const what = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   const when = days.length > 0 ? days.join(" and ") : "daily";
-  return `${what}, ${when} ${w.start ?? defaultStart} for ${hours} h ${w.timeZone ?? "UTC"}`;
+  const zone = w.timeZone ?? "UTC";
+  return `${what}, ${when} ${w.start ?? defaultStart} for ${hours} h${zone === "" ? "" : ` ${zone}`}`;
 }
 
 const splitDays = (monthDays: string): string[] => monthDays.split(/[\s,]+/u).filter(Boolean);

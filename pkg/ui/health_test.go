@@ -438,10 +438,10 @@ func TestHealthSaysWhyNoAlertsShow(t *testing.T) {
 	}
 }
 
-// A cluster that backs up needs attention once its last backup failed, here and in the fleet's rail,
-// read as the backups identity.
-func TestHealthSaysWhenBackupsFail(t *testing.T) {
-	t.Parallel()
+// backingUpHealth is the health harness with the cluster one backing up, its Velero holding a
+// nightly schedule and objects.
+func backingUpHealth(t *testing.T, objects ...runtime.Object) (*harness, *fakeWorkloads) {
+	t.Helper()
 	now := time.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
 	identity := &corev1.Secret{
 		Namespace: "default", Name: provisioner.IdentitySecretName("one", provisioner.IdentityBackups),
@@ -463,11 +463,19 @@ func TestHealthSaysWhenBackupsFail(t *testing.T) {
 		t.Fatal(err)
 	}
 	workloads.velero = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), veleroKinds,
-		velero("Schedule", provisioner.VeleroSchedule, nil, map[string]any{
+		append(objects, velero("Schedule", provisioner.VeleroSchedule, nil, map[string]any{
 			"metadata": map[string]any{"creationTimestamp": "2026-10-01T00:00:00Z"},
 			"spec":     map[string]any{"schedule": "CRON_TZ=UTC 0 2 * * *"},
 			"status":   map[string]any{"lastBackup": "2026-10-13T02:00:00Z"},
-		}),
+		}))...)
+	return h, workloads
+}
+
+// A cluster that backs up needs attention once its last backup failed, here and in the fleet's rail,
+// read as the backups identity.
+func TestHealthSaysWhenBackupsFail(t *testing.T) {
+	t.Parallel()
+	h, workloads := backingUpHealth(t,
 		backupAt("velero-scheduled-20261013020000", "default", "Failed", "2026-10-13T02:00:00Z"),
 		backupAt("velero-scheduled-20261012020000", "default", "Completed", "2026-10-12T02:00:00Z"),
 	)

@@ -745,7 +745,7 @@ func (s *Server) newWait(reason string) bool {
 
 // applyDueManagement starts an automatic apply of the management cluster when it is due: switched
 // on, behind the appliance's release, never beside another job or an upgrade of the appliance asked
-// for and not yet begun, and while every management node answers. The first for a release starts at once, later ones in the upgrade hour,
+// for or at work, and while every management node answers. The first for a release starts at once, later ones in the upgrade hour,
 // once a day. A run that fails is tried again the next day, not before.
 func (s *Server) applyDueManagement() {
 	a, up := s.Appliance, s.Upgrades
@@ -760,7 +760,7 @@ func (s *Server) applyDueManagement() {
 	mu := s.managementUpgrade()
 	first := a.Followed() != a.Release
 	due := first && !s.applying() || up.managementDue(s.applying())
-	if mu == nil || !mu.Behind || up.Spool.Pending() || !due {
+	if mu == nil || !mu.Behind || up.Spool.Pending() || up.Spool.Working() || !due {
 		return
 	}
 	if s.waitForManagementUpgrade() {

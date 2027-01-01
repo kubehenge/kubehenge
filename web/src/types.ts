@@ -1111,6 +1111,8 @@ export interface BackupRun {
   warnings: number;
   errors: number;
   failure?: string;
+  /** Why Velero refused it before it began. */
+  refused?: string[];
   /** The cluster whose backup it is, when it is not this cluster's own. */
   from?: string;
   /** Set from the moment its deletion is asked for until Velero has deleted it. */
@@ -1942,6 +1944,8 @@ export interface Upgrades {
   version: string;
   available: string[];
   error?: string;
+  /** The first look for releases is still going on. */
+  checking?: boolean;
   warning?: string;
   /** The patch release that waits for a click because it rebuilds cluster machines. */
   rebuilds?: string;

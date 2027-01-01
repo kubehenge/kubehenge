@@ -1,11 +1,11 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { newAlerting } from "./Alerting";
 import { App } from "./App";
 import { newForm, request, withSiteZone, type Form } from "./create-form";
-import { fakeServer, reads, type Route } from "./fake-server";
+import { fakeServer, held, reads, type Route } from "./fake-server";
 import { fromCluster, startKeys, withOfferedVersion } from "./start-from";
 import type { Cluster, ClusterClass } from "./types";
 import { quantity, record, text } from "./values";
@@ -174,9 +174,121 @@ const families: ClusterClass = {
 
 const zones = (f: Form): unknown => [f.backupFields.timeZone, f.etcdFields.timeZone, f.upgradeWindow?.timeZone];
 
+// A zone no browser or test machine sits in, and a browser zone that is neither it nor UTC.
+const siteZone = "Pacific/Chatham";
+const browser = "America/Lima";
+
+const scheduled: ClusterClass = {
+  ...rke2,
+  annotations: { "kubehenge.dev/time-zone": siteZone },
+  variables: [
+    ...rke2.variables.filter((v) => v.name !== "podSecurity"),
+    {
+      name: "podSecurity",
+      required: false,
+      schema: { type: "object", properties: { admission: { default: "baseline" } } },
+    },
+    { name: "etcdSnapshots", required: false, schema: object },
+    { name: "upgrades", required: false, schema: object },
+  ],
+};
+
+// sentCopy picks web in "Start from", or takes it from the address, as early as the page allows while
+// the classes' answer is held back, and gives what Create then sends.
+async function sentCopy(variables: Cluster["variables"], query = ""): Promise<Record<string, unknown>> {
+  const resolved = new Intl.DateTimeFormat().resolvedOptions();
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ ...resolved, timeZone: browser });
+  window.history.replaceState(null, "", `/clusters/new${query}`);
+  const classes = held();
+  const sent: unknown[] = [];
+  const source = {
+    ...web,
+    variables: {
+      network: { bridge: "vmbr0", gateway: "10.0.0.1", prefix: 24, dnsServers: ["10.0.0.53"] },
+      storage: "local-lvm",
+      ...variables,
+    },
+  };
+  const calls = fakeServer({
+    "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
+    "GET /api/classes": classes.route,
+    "GET /api/versions/rke2": () => ({ body: { versions: ["v1.36.5+rke2r1"], stable: "v1.36.5+rke2r1" } }),
+    "GET /api/clusters": () => ({ body: [source] }),
+    "GET /api/proxmox/storages": () => ({
+      body: [{ storage: "local-lvm", type: "lvmthin", content: "images", shared: false }],
+    }),
+    "GET /api/proxmox/nodes": () => ({ body: [{ node: "pve1", online: true }] }),
+    "GET /api/proxmox/nodes/pve1/bridges": () => ({
+      body: [
+        { bridge: "vmbr0", node: "pve1", vlanAware: false, usable: true, cidr: "10.0.0.5/24", gateway: "10.0.0.1" },
+      ],
+    }),
+    "GET /api/proxmox/nodes/pve1/dns": () => ({ body: { servers: ["10.0.0.53"], search: "" } }),
+    "POST /api/proxmox/nodes/pve1/bridges/vmbr0/free": () => ({
+      body: { network: "10.0.0.0/24", endpoint: "10.0.0.20", addresses: "10.0.0.21-10.0.0.29", answering: [] },
+    }),
+    "POST /api/clusters?dryRun=All": () => ({ body: web }),
+    "POST /api/clusters": (body) => {
+      sent.push(body);
+      return { body: web };
+    },
+  });
+  const user = userEvent.setup({ delay: null });
+  render(<App />);
+  await waitFor(() => expect(reads(calls, "GET /api/clusters")).toBeGreaterThan(0));
+  const early = await screen.findByLabelText("Start from", undefined, { timeout: 1000 }).catch(() => null);
+  if (early !== null && query === "") {
+    await user.selectOptions(early, "web");
+  }
+  classes.answer({ body: [scheduled] });
+  await screen.findByRole("option", { name: "RKE2" });
+  if (early === null && query === "") {
+    await user.selectOptions(screen.getByLabelText("Start from"), "web");
+  }
+  await user.type(screen.getByLabelText("Name"), "next");
+  await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5+rke2r1"));
+  const next = async (step: string): Promise<void> => {
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: step })).toHaveAttribute("aria-current", "step"));
+  };
+  await next("Network");
+  await waitFor(() => expect(screen.getByLabelText("API address")).toHaveValue("10.0.0.20"));
+  await next("Machines");
+  await next("Add-ons");
+  await next("Policies");
+  await next("Confirm");
+  await user.click(screen.getByRole("button", { name: /^Create$/u }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  return record(record(sent[0])["variables"]);
+}
+
 const cloneButton = (): HTMLElement => screen.getByRole("button", { name: "Clone…", hidden: true });
 
 describe("a new cluster started from another", () => {
+  it("runs schedules that name no zone in the site's, whenever it is picked", async () => {
+    const sent = await sentCopy({
+      etcdSnapshots: { enabled: true, schedule: "0 */6 * * *", keep: 5 },
+      upgrades: { mode: "patch", window: { start: "03:00", durationMinutes: 120 } },
+    });
+    expect(sent["etcdSnapshots"]).toMatchObject({ timeZone: siteZone });
+    expect(record(sent["upgrades"])["window"]).toMatchObject({ timeZone: siteZone });
+    expect(sent["podSecurity"]).toBeUndefined();
+  });
+
+  it("keeps the zones the other cluster names, UTC and the browser's too", async () => {
+    const sent = await sentCopy({
+      etcdSnapshots: { enabled: true, schedule: "0 */6 * * *", timeZone: "UTC", keep: 5 },
+      upgrades: { mode: "patch", window: { start: "03:00", durationMinutes: 120, timeZone: browser } },
+    });
+    expect(sent["etcdSnapshots"]).toMatchObject({ timeZone: "UTC" });
+    expect(record(sent["upgrades"])["window"]).toMatchObject({ timeZone: browser });
+  });
+
+  it("runs them in the site's zone when Clone… opened the wizard before the classes came", async () => {
+    const sent = await sentCopy({ etcdSnapshots: { enabled: true, schedule: "0 */6 * * *" } }, "?from=default%2Fweb");
+    expect(sent["etcdSnapshots"]).toMatchObject({ timeZone: siteZone });
+  });
+
   it("copies the level an older class gives a cluster that names none", () => {
     const cls: ClusterClass = {
       ...families,

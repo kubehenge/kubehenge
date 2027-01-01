@@ -109,6 +109,15 @@ func (s Spool) Pending() bool {
 	return err == nil
 }
 
+// Working tells whether the updater is at work, by the lock Run holds on the spool.
+func (s Spool) Working() bool {
+	unlock, err := tryLock(string(s))
+	if err == nil {
+		unlock()
+	}
+	return errors.Is(err, errLocked)
+}
+
 func (s Spool) requests() string { return filepath.Join(string(s), "requests") }
 
 // Updater replaces the appliance's software with a signed newer release. It runs as root, so it
@@ -144,6 +153,10 @@ type Updater struct {
 
 // Run takes one request from the spool, if any, and carries it out.
 func (u *Updater) Run(ctx context.Context) error {
+	// Locked before the request is taken, so Pending or Working holds throughout.
+	if unlock, err := tryLock(string(u.Spool)); err == nil {
+		defer unlock()
+	}
 	req, ok, err := u.take()
 	if err != nil {
 		return u.refuse(err)
