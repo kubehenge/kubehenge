@@ -129,11 +129,30 @@ task() {
         return 0
     }
     within 120 task_ended "${upid}" || true
-    pvesh get "/nodes/hw/tasks/${upid}/status" --output-format json | jq -r '.exitstatus // "still running"'
+    ended=$(pvesh get "/nodes/hw/tasks/${upid}/status" --output-format json | jq -r '.exitstatus // "still running"')
+    case ${ended} in
+        WARNINGS*)
+            warned=$(pvesh get "/nodes/hw/tasks/${upid}/log" --output-format json |
+                jq -r '[.[].t | select(test("warn"; "i"))] | join("; ")')
+            ended="${ended}, done with the warning: ${warned}"
+            ;;
+        *) ;;
+    esac
+    printf '%s\n' "${ended}"
 }
 task_ended() { pvesh get "/nodes/hw/tasks/$1/status" --output-format json | jq -e '.status == "stopped"' > /dev/null; }
-grant() { pveum acl modify "$1" --users hw@pve --roles "$2"; }
-revoke() { pveum acl delete "$1" --users hw@pve --roles "$2"; }
+# A step the proofs stand on: its failure is recorded, marks the run as not done, and the next one still runs.
+try() {
+    try_proof=$1 try_what=$2
+    shift 2
+    "$@" > /var/tmp/try.log 2>&1
+    try_status=$?
+    cat /var/tmp/try.log
+    [ "${try_status}" -eq 0 ] ||
+        could_not_run "${try_proof}" "${try_what}" "exit ${try_status}: $(tail -n 4 /var/tmp/try.log)"
+}
+grant() { try P6c "granting $2 on $1" pveum acl modify "$1" --users hw@pve --roles "$2"; }
+revoke() { try P6c "revoking $2 on $1" pveum acl delete "$1" --users hw@pve --roles "$2"; }
 attach() { task POST "nodes/hw/qemu/$1/config" --data-urlencode "hostpci0=mapping=gpu,pcie=1"; }
 # Logs in on the guest's serial console with the login cirros prints there, and lists its PCI devices.
 serial_client() {
@@ -155,37 +174,87 @@ def until(pattern, limit, nudge=False):
             got, seen = seen[: found.end()], seen[found.end() :]
             return got
         try:
-            seen += console.recv(4096)
+            chunk = console.recv(4096)
         except TimeoutError:
             if nudge:
                 console.sendall(b"\n")
-    sys.exit(f"no {pattern!r} on the console, last: {seen[-300:]!r}")
+            continue
+        if not chunk:
+            sys.exit(f"the console closed, last: {seen[-300:]!r}")
+        seen += chunk
+    return None
 
 
-until(rb"login: ", 300, True)
-console.sendall(b"cirros\n")
-until(rb"Password:", 60)
-console.sendall(b"gocubsgo\n")
-until(rb"\$ ", 60)
+def need(pattern, limit, nudge=False):
+    got = until(pattern, limit, nudge)
+    if got is None:
+        sys.exit(f"no {pattern!r} on the console, last: {seen[-300:]!r}")
+    return got
+
+
+for attempt in range(3):
+    need(rb"login: ", 300, True)
+    console.sendall(b"cirros\n")
+    if until(rb"Password:", 30) is None:
+        continue
+    console.sendall(b"gocubsgo\n")
+    if until(rb"\$ ", 30) is not None:
+        break
+else:
+    sys.exit(f"no shell after 3 logins, last: {seen[-300:]!r}")
 console.sendall(
-    b'for d in /sys/bus/pci/devices/*; do echo "GUEST-PCI $(cat $d/vendor):$(cat $d/device)"; done; echo GUEST-PCI-""DONE\n'
+    b'sudo dmesg -n 1; for d in /sys/bus/pci/devices/*; do echo "GUEST-PCI $(cat $d/vendor):$(cat $d/device)"; done; echo GUEST-PCI-""DONE\n'
 )
-print(until(rb"\nGUEST-PCI-DONE", 60).decode(errors="replace"))
+print(need(rb"\nGUEST-PCI-DONE", 60).decode(errors="replace"))
 EOF
 }
+# The guest's device lines, or a line starting "no answer".
 guest_pci() {
-    python3 /var/tmp/serial.py "/var/run/qemu-server/$1.serial0" 2>&1 | tr -d '\r' | grep -a -e '^GUEST-PCI 0x' -e 'on the console' || true
+    if python3 /var/tmp/serial.py "/var/run/qemu-server/$1.serial0" > /var/tmp/guest.log 2>&1; then
+        tr -d '\r' < /var/tmp/guest.log | grep -a '^GUEST-PCI 0x'
+    else
+        printf 'no answer: %s\n' "$(tail -n 1 /var/tmp/guest.log)"
+    fi
 }
 qemu_pci() {
-    pvesh create "/nodes/hw/qemu/$1/monitor" --command 'info pci' | grep -E 'PCI device|id "' || true
+    pvesh create "/nodes/hw/qemu/$1/monitor" --command 'info pci' 2>&1 | grep -E 'PCI device|id "|rror'
 }
 running() { qm status "$1" | grep -q running; }
+# Proxmox VE cleans up after a stopped guest under the guest's lock, so the next command has to wait for it.
+stopped() {
+    if running "$1"; then qm stop "$1" || return 1; fi
+    ! pgrep -f "qm cleanup $1( |\$)" > /dev/null
+}
+stop_guest() {
+    within 120 stopped "$1" > /var/tmp/stop.log 2>&1 ||
+        could_not_run P6d "stopping guest $1" "$(tail -n 3 /var/tmp/stop.log)"
+}
+# What the token's start said, and whether the guest runs afterwards.
+start_guest() {
+    if running "$1"; then
+        echo "not tried: the guest still runs from before"
+        return 0
+    fi
+    started_said=$(task POST "nodes/hw/qemu/$1/status/start")
+    if running "$1"; then
+        echo "the guest started (task: ${started_said})"
+    else
+        echo "the guest did not start (task: ${started_said})"
+    fi
+}
+make_guests() {
+    qm create 100 --name guest --pool hw --ostype l26 --memory 256 --machine q35 --scsihw virtio-scsi-pci --net0 virtio \
+        --scsi0 local:0,import-from=/var/tmp/cirros.img --boot order=scsi0 --serial0 socket --vga serial0 \
+        --ide2 local:cloudinit && qm template 100
+}
 
 node_proof() {
+    # A failing step records what it saw and the next one still runs.
+    set +e
     step "P6b: the emulated card in the node"
-    modprobe vfio-pci
+    try P6b "loading vfio-pci" modprobe vfio-pci
     groups=$(find /sys/kernel/iommu_groups -mindepth 1 -maxdepth 1 | wc -l)
-    remapping=$(dmesg | grep -iE 'DMAR|remapping' | grep -iE 'enabled|IOMMU|error' | tail -n 4 || true)
+    remapping=$(dmesg | grep -iE 'DMAR|remapping' | grep -iE 'enabled|IOMMU|error' | tail -n 4)
     if [ ! -e "/sys/bus/pci/devices/${card}/iommu_group" ]; then
         record P6b "a virtual IOMMU in the node" "no IOMMU group for the card; ${groups} groups; ${remapping}"
         return 0
@@ -194,8 +263,8 @@ node_proof() {
     group=${group##*/}
     members=$(ls "/sys/kernel/iommu_groups/${group}/devices")
     ids=
-    for f in vendor device subsystem_vendor subsystem_device; do
-        v=$(cat "/sys/bus/pci/devices/${card}/${f}")
+    for file in vendor device subsystem_vendor subsystem_device; do
+        v=$(cat "/sys/bus/pci/devices/${card}/${file}")
         ids="${ids} ${v#0x}"
     done
     # shellcheck disable=SC2086 # four ids, one word each.
@@ -203,23 +272,21 @@ node_proof() {
     record P6b "a virtual IOMMU in the node" "card $1:$2 in group ${group} of ${groups}, members: ${members}; ${remapping}"
 
     step "P6c: a resource mapping, and a token with capmox's rights and the design's two"
-    pvesm set local --content images,iso,vztmpl,import,rootdir
-    pvesh create /cluster/mapping/pci --id gpu --map "node=hw,path=${card},id=$1:$2,subsystem-id=$3:$4,iommugroup=${group}"
-    pveum pool add hw
-    pveum user add hw@pve
+    try P6c "allowing images on local" pvesm set local --content images,iso,vztmpl,import,rootdir
+    try P6c "the resource mapping" pvesh create /cluster/mapping/pci --id gpu --map "node=hw,path=${card},id=$1:$2,subsystem-id=$3:$4,iommugroup=${group}"
+    try P6c "the pool" pveum pool add hw
+    try P6c "the user" pveum user add hw@pve
     secret=$(pveum user token add hw@pve capmox --privsep 0 --output-format json | jq -r .value)
-    pveum role add hwbase --privs 'VM.Allocate VM.Audit VM.Clone VM.Config.CDROM VM.Config.CPU VM.Config.Disk VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit'
-    pveum role add hwmap --privs Mapping.Use
-    pveum role add hwtype --privs VM.Config.HWType
+    [ -n "${secret}" ] || could_not_run P6c "the token" "none was made"
+    try P6c "the base role" pveum role add hwbase --privs 'VM.Allocate VM.Audit VM.Clone VM.Config.CDROM VM.Config.CPU VM.Config.Disk VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit'
+    try P6c "the Mapping.Use role" pveum role add hwmap --privs Mapping.Use
+    try P6c "the VM.Config.HWType role" pveum role add hwtype --privs VM.Config.HWType
     grant /pool/hw hwbase
     grant /storage/local hwbase
-    qm create 100 --name guest --pool hw --ostype l26 --memory 256 --machine q35 --scsihw virtio-scsi-pci --net0 virtio \
-        --scsi0 local:0,import-from=/var/tmp/cirros.img --boot order=scsi0 --serial0 socket --vga serial0 \
-        --ide2 local:cloudinit
-    qm template 100
+    try P6c "the guest template" make_guests
     for id in 101 102; do
         said=$(task POST nodes/hw/qemu/100/clone --data "newid=${id}" --data pool=hw)
-        [ "${said}" = OK ] || record P6c "the token cloning guest ${id}" "${said}"
+        qm config "${id}" > /dev/null 2>&1 || could_not_run P6c "the token cloning guest ${id}" "${said}"
     done
 
     said=$(attach 101)
@@ -239,71 +306,84 @@ node_proof() {
 
     step "P6d: start, and what the guest sees"
     revoke /mapping/pci hwmap
-    said=$(task POST nodes/hw/qemu/101/status/start)
+    said=$(start_guest 101)
     record P6d "start without Mapping.Use" "${said}"
-    if running 101; then qm stop 101; fi
+    stop_guest 101
     grant /mapping/pci hwmap
     revoke /pool/hw hwtype
-    said=$(task POST nodes/hw/qemu/101/status/start)
+    said=$(start_guest 101)
     record P6d "start without VM.Config.HWType" "${said}"
-    if running 101; then qm stop 101; fi
+    stop_guest 101
     revoke /mapping/pci hwmap
-    said=$(task POST nodes/hw/qemu/101/status/start)
+    said=$(start_guest 101)
     record P6d "start with neither right" "${said}"
-    if running 101; then qm stop 101; fi
+    stop_guest 101
     grant /mapping/pci hwmap
     grant /pool/hw hwtype
     accel=KVM
-    said=$(task POST nodes/hw/qemu/101/status/start)
+    said=$(start_guest 101)
     if ! running 101; then
         record P6d "start under nested KVM" "${said}"
-        qm set 101 --kvm 0
-        qm set 102 --kvm 0
+        try P6d "emulation for guest 101" qm set 101 --kvm 0
+        try P6d "emulation for guest 102" qm set 102 --kvm 0
         accel=emulation
-        said=$(task POST nodes/hw/qemu/101/status/start)
-    fi
-    if ! running 101; then
-        said="${said}; $(dmesg | grep -i vfio | tail -n 4 || true)"
-        record P6d "the guest with the card (${accel})" "did not start: ${said}"
-        return 0
+        said=$(start_guest 101)
     fi
     serial_client
-    with=$(guest_pci 101)
-    with_qemu=$(qemu_pci 101)
-    driver=$(readlink "/sys/bus/pci/devices/${card}/driver" || true)
-    record P6d "the guest with the card (${accel}), its own devices" "${with:-no answer}"
-    record P6d "QEMU's view of the guest with the card" "${with_qemu:-no answer}"
-    said=$(task POST nodes/hw/qemu/102/status/start)
-    without='' without_qemu=''
-    if running 102; then
-        without=$(guest_pci 102)
-        without_qemu=$(qemu_pci 102)
-        qm stop 102
+    if running 101; then
+        with=$(guest_pci 101)
+        with_qemu=$(qemu_pci 101)
+        driver=$(readlink "/sys/bus/pci/devices/${card}/driver")
+        record P6d "the guest with the card (${accel}), its own devices" "${with:-no answer}"
+        record P6d "QEMU's view of the guest with the card" "${with_qemu:-no answer}"
+        without_said=$(start_guest 102)
+        without='' without_qemu=''
+        if running 102; then
+            without=$(guest_pci 102)
+            without_qemu=$(qemu_pci 102)
+            stop_guest 102
+        fi
+        record P6d "the same guest without the card, its own devices" "${without:-no answer: ${without_said}}"
+        record P6d "QEMU's view of the guest without the card" "${without_qemu:-no answer}"
+        case ${with} in
+            *"GUEST-PCI 0x$1:0x$2"*)
+                case ${without} in
+                    *"GUEST-PCI 0x$1:0x$2"*) verdict="NOT PROVEN: the guest without the card lists it too" ;;
+                    "GUEST-PCI 0x"*) verdict="the guest sees the card, and not without it" ;;
+                    *) verdict="" ;;
+                esac
+                ;;
+            "GUEST-PCI 0x"*) verdict="NOT SEEN: the guest listed its devices and the card is not among them" ;;
+            *) verdict="" ;;
+        esac
+        if [ -n "${verdict}" ]; then
+            record P6d "card $1:$2 passed through" "${verdict}; node driver ${driver##*/}"
+        else
+            could_not_run P6d "card $1:$2 passed through" "a guest's serial console gave no device list"
+        fi
+    else
+        record P6d "the guest with the card (${accel})" "${said}; $(dmesg | grep -i vfio | tail -n 4)"
     fi
-    record P6d "the same guest without the card, its own devices" "${without:-no answer, start said ${said}}"
-    record P6d "QEMU's view of the guest without the card" "${without_qemu:-no answer}"
-    verdict=INCONCLUSIVE
-    case ${with} in
-        *"0x$1:0x$2"*)
-            case ${without} in
-                *"0x$1:0x$2"*) verdict="NOT PROVEN: the guest without the card lists it too" ;;
-                *GUEST-PCI*) verdict="the guest sees the card, and not without it" ;;
-                *) verdict="seen with the card, the control without it gave no answer" ;;
-            esac
-            ;;
-        *GUEST-PCI*) verdict="NOT SEEN: the guest listed its devices and the card is not among them" ;;
-        *) ;;
-    esac
-    record P6d "card $1:$2 passed through" "${verdict}; node driver ${driver##*/}"
 
     step "P6e: a second guest on the taken device"
-    said=$(task POST nodes/hw/qemu/102/config --data-urlencode "hostpci0=mapping=gpu,pcie=1")
-    record P6e "configuring a second guest with the taken mapping" "${said}"
-    said=$(task POST nodes/hw/qemu/102/status/start)
-    record P6e "starting it" "${said}"
-    task POST nodes/hw/qemu/101/status/stop > /dev/null
-    said=$(task POST nodes/hw/qemu/102/status/start)
-    record P6e "starting it once the first stopped" "${said}"
+    running 101 || said=$(start_guest 101)
+    if running 101; then
+        said=$(task POST nodes/hw/qemu/102/config --data-urlencode "hostpci0=mapping=gpu,pcie=1")
+        record P6e "configuring a second guest with the taken mapping" "${said}"
+        said=$(start_guest 102)
+        record P6e "starting it" "${said}"
+        stop_guest 102
+        stop_guest 101
+        if running 101; then
+            could_not_run P6e "starting it once the first stopped" "the first guest did not stop"
+        else
+            said=$(start_guest 102)
+            record P6e "starting it once the first stopped" "${said}"
+        fi
+    else
+        could_not_run P6e "a second guest on the taken device" "the first guest does not run: ${said}"
+    fi
+    [ ! -e "${work}/hardware-proof.broken" ]
 }
 
 # ---- P5 ----
@@ -622,13 +702,15 @@ EOF
 
 case ${part} in
     p6)
+        { timeout -k 30 1800 sh "$0" p6-run "${work}" 2>&1 || echo "$?" > "${work}/p6.status"; } | tee "${work}/p6.log"
         status=0
-        timeout -k 30 1500 sh "$0" p6-run "${work}" || status=$?
+        [ ! -e "${work}/p6.status" ] || read -r status < "${work}/p6.status"
         grep '^PROOF ' "${work}/hardware-proof-node.log" >> "${out}" 2> /dev/null || true
-        [ "${status}" -eq 0 ] || could_not_run P6 "the passthrough" "stopped (exit ${status}), see the test log"
+        [ "${status}" -eq 0 ] || could_not_run P6 "the passthrough" "stopped (exit ${status}), last: $(grep -v '^PROOF ' "${work}/p6.log" | tail -n 4)"
         pve qm stop "${node_vm}" > /dev/null 2>&1 || true
         pve qm destroy "${node_vm}" --purge > /dev/null 2>&1 || true
         pve sh -c 'rm -f /var/lib/vz/debian-13-generic-*.qcow2 /var/lib/vz/cirros.img' || true
+        [ ! -e "${work}/hardware-proof.broken" ] || fail "a proof could not run"
         ;;
     p6-run) p6 ;;
     node-install) node_install "${work}" ;;
