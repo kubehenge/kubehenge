@@ -50,17 +50,17 @@ func TestAlloyToolIsTheChartsRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	values, err := os.ReadFile("../../charts/kubehenge/values.yaml")
+	values, err := os.ReadFile(bundledPlugins + "/logs.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	pinned := regexp.MustCompile(`(?m)^ALLOY=(\S+)$`).FindSubmatch(tools)
 	image := regexp.MustCompile(`grafana/alloy:(v[0-9.]+)@sha256`).FindSubmatch(values)
 	if pinned == nil || image == nil {
-		t.Fatalf("no Alloy pin in scripts/tools.sh (%q) or the chart's values (%q)", pinned, image)
+		t.Fatalf("no Alloy pin in scripts/tools.sh (%q) or the logs plugin (%q)", pinned, image)
 	}
 	if !bytes.Equal(pinned[1], image[1]) {
-		t.Errorf("scripts/tools.sh validates with Alloy %s, the chart runs %s", pinned[1], image[1])
+		t.Errorf("scripts/tools.sh validates with Alloy %s, the logs plugin runs %s", pinned[1], image[1])
 	}
 }
 

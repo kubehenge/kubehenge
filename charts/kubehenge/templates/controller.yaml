@@ -471,7 +471,7 @@ spec:
             {{- end }}
             - --boot-logs={{ .Values.proxmox.bootLogs }}
             - --image={{ .Values.image }}
-            {{- range $flag, $chart := dict "ccm-chart" .Values.addons.cloudControllerManager "csi-chart" .Values.addons.csiPlugin "snapshot-controller-chart" .Values.addons.snapshotController "cilium-chart" .Values.addons.cilium "calico-chart" .Values.addons.calico "rancher-chart" .Values.addons.rancher "monitoring-chart" .Values.addons.monitoring "loki-chart" .Values.addons.loki "alloy-chart" .Values.addons.alloy "velero-chart" .Values.addons.velero "istio-chart" .Values.addons.istio "istio-base-chart" .Values.addons.istioBase "istio-cni-chart" .Values.addons.istioCNI "istio-ztunnel-chart" .Values.addons.istioZtunnel "traefik-chart" .Values.addons.traefik "metallb-chart" .Values.addons.metallb "kube-vip-chart" .Values.addons.kubeVip "kube-vip-cloud-provider-chart" .Values.addons.kubeVipCloudProvider "argocd-chart" .Values.addons.argocd "flux-operator-chart" .Values.addons.fluxOperator }}
+            {{- range $flag, $chart := dict "ccm-chart" .Values.addons.cloudControllerManager "csi-chart" .Values.addons.csiPlugin "snapshot-controller-chart" .Values.addons.snapshotController "cilium-chart" .Values.addons.cilium "calico-chart" .Values.addons.calico "rancher-chart" .Values.addons.rancher "velero-chart" .Values.addons.velero "istio-chart" .Values.addons.istio "istio-base-chart" .Values.addons.istioBase "istio-cni-chart" .Values.addons.istioCNI "istio-ztunnel-chart" .Values.addons.istioZtunnel "traefik-chart" .Values.addons.traefik "metallb-chart" .Values.addons.metallb "kube-vip-chart" .Values.addons.kubeVip "kube-vip-cloud-provider-chart" .Values.addons.kubeVipCloudProvider "argocd-chart" .Values.addons.argocd "flux-operator-chart" .Values.addons.fluxOperator }}
             - --{{ $flag }}={{ $chart.repository }}/{{ $chart.chart }}:{{ $chart.version }}
             {{- with $chart.values }}
             {{- $_ := set $chartValues (trimSuffix "-chart" $flag) . }}
@@ -497,8 +497,6 @@ spec:
             - --rancher-kubernetes={{ .Values.addons.rancher.kubernetes }}
             - --rancher-turtles-image={{ .Values.addons.rancher.turtles.image }}
             - --rancher-cluster-api-image={{ .Values.addons.rancher.turtles.clusterAPI }}
-            - --kube-rbac-proxy-image={{ .Values.addons.monitoring.kubeRBACProxy }}
-            - --alloy-image={{ .Values.addons.alloy.image }}
             - --velero-image={{ .Values.addons.velero.image }}
             - --velero-plugin-image={{ .Values.addons.velero.plugin }}
             - --kube-vip-image={{ .Values.kubeVip }}

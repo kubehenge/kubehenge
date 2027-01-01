@@ -268,6 +268,10 @@ var testCharts = Charts{
 		Registry: "ghcr.io", Repository: "kube-rbac-proxy/kube-rbac-proxy", Tag: "v0.23.0",
 		Digest: "296fd0a10fb635414b4533b983f0d5a686ce0ce73567b7079b6595ba75034f1a",
 	},
+	LogsKubeRBACProxy: Image{
+		Registry: "ghcr.io", Repository: "kube-rbac-proxy/kube-rbac-proxy", Tag: "v0.23.0",
+		Digest: "296fd0a10fb635414b4533b983f0d5a686ce0ce73567b7079b6595ba75034f1a",
+	},
 	Loki: Chart{
 		Repository: "https://grafana-community.github.io/helm-charts", Name: "loki", Version: "19.0.3",
 		Digest: "bf3e8a09821c0f7aae095314fcbf16a20ee101e00523dcf0ddada2ae99821a99",

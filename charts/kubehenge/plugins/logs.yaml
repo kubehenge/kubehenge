@@ -1,0 +1,34 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.logs
+version: 1.0.0
+requires: ">=0.9.0"
+title: Logs
+description: The logs of one cluster, kept and searched.
+homepage: https://grafana.com/oss/loki
+license: AGPL-3.0-only
+pins:
+  # Loki, which keeps the logs of clusters that switch logs on, and Grafana Alloy, which collects
+  # them.
+  loki:
+    repository: oci://ghcr.io/grafana-community/helm-charts
+    chart: loki
+    # renovate: datasource=docker depName=ghcr.io/grafana-community/helm-charts/loki
+    version: 22.8.0@sha256:d9c85386ed81abac06747ae9c15e097b0a895086a2880b7d412e86095eb453b5
+    # In front of Loki.
+    # renovate: datasource=docker depName=ghcr.io/kube-rbac-proxy/kube-rbac-proxy
+    kubeRBACProxy: ghcr.io/kube-rbac-proxy/kube-rbac-proxy:v0.23.1@sha256:f723251bdd90a806b5331b6e9f9287cc2832d3dd9f9479378cdbbddb9856724f
+    values:
+      loki:
+        image:
+          # renovate: datasource=docker depName=docker.io/grafana/loki
+          tag: 3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+  alloy:
+    repository: oci://ghcr.io/grafana/helm-charts
+    chart: alloy
+    # renovate: datasource=docker depName=ghcr.io/grafana/helm-charts/alloy
+    version: 1.17.0@sha256:6210a850475c0e6aaba496b07c6b9c1f5413444fb29b40b7a39f21a02a8094d7
+    # The whole reference: the chart puts its tag into a label, where a digest cannot go.
+    # renovate: datasource=docker depName=docker.io/grafana/alloy
+    image: docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74

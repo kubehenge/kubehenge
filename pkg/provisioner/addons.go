@@ -111,6 +111,7 @@ type Charts struct {
 	TurtlesClusterAPI    Image
 	Monitoring           Chart
 	KubeRBACProxy        Image
+	LogsKubeRBACProxy    Image
 	Loki                 Chart
 	Alloy                Chart
 	AlloyImage           Image

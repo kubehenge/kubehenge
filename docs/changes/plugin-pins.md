@@ -1,7 +1,7 @@
 ### Before you upgrade
 
-- Remove any value you set under `addons.certManager`, `addons.kyverno` or `addons.kyvernoPolicies`. Kubehenge's chart now refuses them, since their pins moved into plugin files.
+- Remove any value you set under `addons.certManager`, `kyverno`, `kyvernoPolicies`, `monitoring`, `loki` or `alloy`. Their pins moved into plugin files, and the chart refuses them.
 
 ### Changed
 
-- cert-manager's and Kyverno's versions come from plugin files bundled with Kubehenge. Clusters keep the versions they run.
+- cert-manager, Kyverno, monitoring and logs take their versions from plugin files bundled with Kubehenge. Clusters keep the versions they run.

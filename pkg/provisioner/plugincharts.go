@@ -22,12 +22,19 @@ type pluginAddon struct {
 	on       func(*Addons) bool
 }
 
-const certManagerKey = "certManager"
+const (
+	certManagerKey = "certManager"
+	logsPlugin     = "logs"
+	lokiKey        = "loki"
+	alloyKey       = "alloy"
+)
 
 var pluginAddons = map[string]pluginAddon{
 	headlampAddon:    {[]string{headlampAddon}, []string{headlampAddon}, func(a *Addons) bool { return a.Headlamp.Enabled }},
 	certManagerAddon: {[]string{certManagerKey}, []string{certManagerAddon}, (*Addons).certManager},
 	kyvernoAddon:     {[]string{"kyverno", "kyvernoPolicies"}, []string{kyvernoAddon, kyvernoPolicies}, func(a *Addons) bool { return a.PodSecurity.kyvernoOn() }},
+	monitoringAddon:  {[]string{monitoringAddon}, []string{monitoringAddon}, func(a *Addons) bool { return a.Monitoring.Enabled }},
+	logsPlugin:       {[]string{lokiKey, alloyKey}, []string{lokiRelease, alloyRelease, alloyNodeRelease}, (*Addons).logsOn},
 }
 
 // PluginNames lists the official plugins without their prefix, which are also their file names.
@@ -102,7 +109,7 @@ type pinnedImageTarget struct {
 }
 
 // slot says where a key's chart and images go.
-func (c *Charts) slot(key string, _ *plugin.Pin) (*Chart, []pinnedImageTarget) {
+func (c *Charts) slot(key string, pin *plugin.Pin) (*Chart, []pinnedImageTarget) {
 	switch key {
 	case headlampAddon:
 		return &c.Headlamp, nil
@@ -112,6 +119,12 @@ func (c *Charts) slot(key string, _ *plugin.Pin) (*Chart, []pinnedImageTarget) {
 		return &c.Kyverno, nil
 	case "kyvernoPolicies":
 		return &c.KyvernoPolicies, nil
+	case monitoringAddon:
+		return &c.Monitoring, []pinnedImageTarget{{pin.KubeRBACProxy, &c.KubeRBACProxy}}
+	case lokiKey:
+		return &c.Loki, []pinnedImageTarget{{pin.KubeRBACProxy, &c.LogsKubeRBACProxy}}
+	case alloyKey:
+		return &c.Alloy, []pinnedImageTarget{{pin.Image, &c.AlloyImage}}
 	}
 	return &Chart{}, nil
 }

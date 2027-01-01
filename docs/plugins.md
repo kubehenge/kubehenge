@@ -32,7 +32,7 @@ The release names and namespaces of Kubehenge's own add-ons are reserved, as are
 
 The sections `pins` and `provider` take the place of `addon` in official plugins only.
 
-Kubehenge's chart bundles official plugins, which pin the charts and images of their add-ons: `kubehenge.cert-manager`, `kubehenge.headlamp` and `kubehenge.kyverno`. While one of these files is missing or damaged, clusters keep that add-on as it is, and **Add-ons wait** names the plugin.
+Kubehenge's chart bundles official plugins, which pin the charts and images of their add-ons: `kubehenge.cert-manager`, `kubehenge.headlamp`, `kubehenge.kyverno`, `kubehenge.logs` and `kubehenge.monitoring`. While one of these files is missing or damaged, clusters keep that add-on as it is, and **Add-ons wait** names the plugin.
 
 A field Kubehenge does not know is refused with its name and line. A file is at most 1 MiB.
 

@@ -106,11 +106,6 @@ type controllerOptions struct {
 	rancherKubernetes string
 	turtlesImage      string
 	turtlesCAPIImage  string
-	monitoringChart   string
-	kubeRBACProxy     string
-	lokiChart         string
-	alloyChart        string
-	alloyImage        string
 	veleroChart       string
 	veleroImage       string
 	veleroPlugin      string
@@ -247,11 +242,6 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.rancherKubernetes, "rancher-kubernetes", "", "Kubernetes minor versions the Rancher chart runs on, as MIN-MAX, such as 34-36")
 	f.StringVar(&o.turtlesImage, "rancher-turtles-image", "", "the image of the Turtles release Rancher installs, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
 	f.StringVar(&o.turtlesCAPIImage, "rancher-cluster-api-image", "", "the Cluster API controller image that Turtles runs, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
-	f.StringVar(&o.monitoringChart, "monitoring-chart", "", "kube-prometheus-stack chart, for clusters that switch monitoring on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.kubeRBACProxy, "kube-rbac-proxy-image", "", "kube-rbac-proxy image, in front of the metrics monitoring scrapes and of Loki, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
-	f.StringVar(&o.lokiChart, "loki-chart", "", "Loki chart, for clusters that switch logs on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.alloyChart, "alloy-chart", "", "Grafana Alloy chart, which collects the logs of clusters that switch logs on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.alloyImage, "alloy-image", "", "Grafana Alloy image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
 	f.StringVar(&o.veleroChart, "velero-chart", "", "Velero chart, for clusters that switch backups on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.veleroImage, "velero-image", "", "Velero image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
 	f.StringVar(&o.veleroPlugin, "velero-plugin-image", "", "image of Velero's plugin for S3, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
@@ -267,7 +257,7 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.argoCDChart, "argocd-chart", "", "Argo CD chart, for clusters whose GitOps engine is Argo CD, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.fluxOperatorChart, "flux-operator-chart", "", "Flux Operator chart, for clusters whose GitOps engine is Flux, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.r.Charts.FluxVersion, "flux-version", "", "Flux release the Flux Operator installs from its own image, as MAJOR.MINOR.PATCH")
-	for _, flag := range []string{"ccm-chart", "csi-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "monitoring-chart", "kube-rbac-proxy-image", "loki-chart", "alloy-chart", "alloy-image", "velero-chart", "velero-image", "velero-plugin-image", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
+	for _, flag := range []string{"ccm-chart", "csi-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "velero-chart", "velero-image", "velero-plugin-image", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
 		_ = cobra.MarkFlagRequired(f, flag)
 	}
 }
@@ -531,9 +521,6 @@ func (o *controllerOptions) parseCharts() error {
 		{"--cilium-chart", o.ciliumChart, &o.r.Charts.Cilium},
 		{"--calico-chart", o.calicoChart, &o.r.Charts.Calico},
 		{"--rancher-chart", o.rancherChart, &o.r.Charts.Rancher},
-		{"--monitoring-chart", o.monitoringChart, &o.r.Charts.Monitoring},
-		{"--loki-chart", o.lokiChart, &o.r.Charts.Loki},
-		{"--alloy-chart", o.alloyChart, &o.r.Charts.Alloy},
 		{"--velero-chart", o.veleroChart, &o.r.Charts.Velero},
 		{"--istio-chart", o.istioChart, &o.r.Charts.Istio},
 		{"--istio-base-chart", o.istioBaseChart, &o.r.Charts.IstioBase},
@@ -568,8 +555,6 @@ func (o *controllerOptions) parseCharts() error {
 		value string
 		image *provisioner.Image
 	}{
-		{"--kube-rbac-proxy-image", o.kubeRBACProxy, &o.r.Charts.KubeRBACProxy},
-		{"--alloy-image", o.alloyImage, &o.r.Charts.AlloyImage},
 		{"--velero-image", o.veleroImage, &o.r.Charts.VeleroImage},
 		{"--velero-plugin-image", o.veleroPlugin, &o.r.Charts.VeleroPlugin},
 		{"--kube-vip-image", o.kubeVipImage, &o.r.Charts.KubeVipImage},

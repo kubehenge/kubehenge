@@ -114,7 +114,7 @@ func logsOff(cluster *clusterv1.Cluster, addons *Addons) []string {
 
 func logsCharts(charts *Charts, distribution templates.Distribution, logs Logs) []chartProxy {
 	out := []chartProxy{
-		{lokiRelease, lokiRelease, logsNamespace, charts.Loki, lokiValues(charts.KubeRBACProxy, logs)},
+		{lokiRelease, lokiRelease, logsNamespace, charts.Loki, lokiValues(charts.LogsKubeRBACProxy, logs)},
 		{alloyRelease, alloyRelease, logsNamespace, charts.Alloy, alloyValues(charts.AlloyImage, logs.collector(), logs.Outputs)},
 	}
 	if logs.collector() == collectorNode {

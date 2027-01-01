@@ -301,16 +301,15 @@ func TestChartValuesGoToTheirCharts(t *testing.T) {
 	const digest = "@sha256:0805a5273118c436c9772bb9566d87ec558d8b25cc2ce5dc32918ecdd36f2c7c"
 	options := func(values string) *controllerOptions {
 		o := &controllerOptions{
-			kubeRBACProxy: "ghcr.io/example/proxy:v1" + digest, kubeVipImage: "ghcr.io/example/vip:v1" + digest,
+			kubeVipImage: "ghcr.io/example/vip:v1" + digest,
 			turtlesImage: "docker.io/example/turtles:v1" + digest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + digest,
-			alloyImage:  "docker.io/example/alloy:v1" + digest,
 			veleroImage: "docker.io/example/velero:v1" + digest, veleroPlugin: "docker.io/example/plugin:v1" + digest,
 			calicoImages: []string{"quay.io/calico/node:v3.33.0" + digest}, chartValues: values,
 			autoscalerImages: []string{"registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1" + digest},
 		}
 		for _, f := range []*string{
 			&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.rancherChart,
-			&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.istioChart,
+			&o.veleroChart, &o.istioChart,
 			&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 			&o.argoCDChart, &o.fluxOperatorChart,
 		} {

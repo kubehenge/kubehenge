@@ -83,7 +83,7 @@ func TestMonitoringSelectsEveryMonitorAndRule(t *testing.T) {
 
 func TestMonitoringUpgradesTheChartsCRDs(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("../../charts/kubehenge/values.yaml")
+	raw, err := os.ReadFile(bundledPlugins + "/monitoring.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestMonitoringUpgradesTheChartsCRDs(t *testing.T) {
 	if err = yaml.Unmarshal(raw, &chart); err != nil {
 		t.Fatal(err)
 	}
-	base := lookup[map[string]any](t, chart, "addons", "monitoring", "values")
+	base := lookup[map[string]any](t, chart, "pins", "monitoring", "values")
 	rendered := overlay(base, monitoringValues(templates.Kubeadm, testCharts.KubeRBACProxy, &Addons{Monitoring: Monitoring{Enabled: true}}))
 	job := lookup[map[string]any](t, rendered, "crds", "upgradeJob")
 	if !lookup[bool](t, job, "enabled") {
