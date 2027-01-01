@@ -1,3 +1,7 @@
+### Before you upgrade
+
+- **Dual-stack RKE2 and k3s:** the upgrade replaces the machines of existing dual-stack clusters.
+
 ### Added
 
 - **Dual-stack:** IPv4 and IPv6 clusters are now supported on kubeadm, RKE2, k3s and Talos, and tested in CI.
