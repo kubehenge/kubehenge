@@ -416,9 +416,10 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	}
 	timeServers := strings.Join(r.S.Node.timeServers(), ",")
 	var reason string
-	err = r.stage(out, "Start Kubehenge "+r.version+" and check that it serves", func() (err error) {
-		reason, err = r.inCT(ctx, "flock", "-n", "-E", "75", "/var/lib/kubehenge", "sh", "-c", upgradeScript, "sh", "", c.CTID, plan.insecure, units, plan.newURL, proxies, timeServers)
-		return err
+	err = r.stage(out, "Start Kubehenge "+r.version+" and check that it serves", func() error {
+		var runErr error
+		reason, runErr = r.inCT(ctx, "flock", "-n", "-E", "75", "/var/lib/kubehenge", "sh", "-c", upgradeScript, "sh", "", c.CTID, plan.insecure, units, plan.newURL, proxies, timeServers)
+		return runErr
 	})
 	if err != nil {
 		return nil, r.upgradeFailure(ctx, err, strings.TrimSpace(reason), installed)
@@ -509,7 +510,8 @@ func (r *Runner) prepareTofu(ctx context.Context, out io.Writer) (tofuPlan, erro
 			r.sayf(out, "keeping OpenTofu %s, newer than the installer's %s", have, r.TofuV)
 			return false, nil
 		}
-		if have == r.TofuV {
+		_, err := r.inCT(ctx, "test", "-e", "/usr/local/share/.kubehenge-rollback/shell-pending")
+		if have == r.TofuV && err != nil {
 			r.sayf(out, "ok   OpenTofu %s, already installed", have)
 			return false, nil
 		}
@@ -545,12 +547,28 @@ func (r *Runner) sayNext(ctx context.Context, out io.Writer) {
 		r.sayf(out, "Sign in at %s", address)
 		return
 	}
-	if _, err := r.inCT(ctx, "test", "-e", stateDir+"/unattended.json", "-a", "-e", keyDir+"/unattended.key"); err == nil {
-		r.sayf(out, "The management cluster is upgraded by itself next, once its nodes and clusters allow it. Watch it at %s", address)
+	_, err := r.inCT(ctx, "test", "-e", stateDir+"/unattended.json", "-a", "-e", keyDir+"/unattended.key")
+	kept := err == nil
+	raw, _ = r.inCT(ctx, "cat", stateDir+"/unattended-choice.json")
+	var choice appliance.UnattendedChoice
+	_ = json.Unmarshal([]byte(raw), &choice)
+	followed, _ := r.inCT(ctx, "cat", workdir+"/followed")
+	used := strings.TrimSpace(followed) == r.version
+	if kept && !choice.Off {
+		next := "next"
+		if used {
+			next = "in the next daily upgrade hour"
+		}
+		r.sayf(out, "The management cluster is upgraded by itself %s, once its nodes and clusters allow it. Watch it at %s", next, address)
 		return
 	}
+	choose := "To upgrade the management cluster, choose Upgrade… on the Administration page at " + address
 	if _, err := r.inCT(ctx, "test", "-e", workdir+"/state.key.age"); err == nil {
-		r.sayf(out, "To upgrade the management cluster, choose Upgrade… on the Administration page at %s. It needs the state's passphrase.", address)
+		r.sayf(out, "%s. It needs the state's passphrase.", choose)
+		return
+	}
+	if used || kept {
+		r.sayf(out, "%s", choose)
 		return
 	}
 	r.sayf(out, "The management cluster is upgraded when an administrator who may set it up next signs in at %s", address)

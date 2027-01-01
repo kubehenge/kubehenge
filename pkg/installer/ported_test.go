@@ -698,17 +698,23 @@ func TestUpgradeSaysWhatFollows(t *testing.T) {
 	t.Parallel()
 	const applied = "pct exec 100 -- cat /var/lib/kubehenge/management/applied.json"
 	const byItself = "pct exec 100 -- test -e /var/lib/kubehenge/unattended.json"
-	const passphrase = "pct exec 100 -- test -e /var/lib/kubehenge/management/state.key.age"
+	const sealedState = "pct exec 100 -- test -e /var/lib/kubehenge/management/state.key.age"
+	const choice = "pct exec 100 -- cat /var/lib/kubehenge/unattended-choice.json"
+	const followed = "pct exec 100 -- cat /var/lib/kubehenge/management/followed"
 	for _, tt := range []struct {
 		release string
 		failing []string
 		want    string
+		says    map[string]string
 	}{
-		{"", nil, "Go on with the set-up at https://192.0.2.40"},
-		{"9.9.9", nil, "Sign in at https://192.0.2.40"},
-		{"0.1.0", nil, "upgraded by itself next"},
-		{"0.1.0", []string{byItself}, "choose Upgrade… on the Administration page at https://192.0.2.40"},
-		{"0.1.0", []string{byItself, passphrase}, "when an administrator who may set it up next signs in at https://192.0.2.40"},
+		{"", nil, "Go on with the set-up at https://192.0.2.40", nil},
+		{"9.9.9", nil, "Sign in at https://192.0.2.40", nil},
+		{"0.1.0", nil, "upgraded by itself next", nil},
+		{"0.1.0", nil, "upgraded by itself in the next daily upgrade hour", map[string]string{followed: "9.9.9"}},
+		{"0.1.0", []string{sealedState}, "choose Upgrade… on the Administration page at https://192.0.2.40\n", map[string]string{choice: `{"off":true}`}},
+		{"0.1.0", []string{byItself}, "It needs the state's passphrase.", nil},
+		{"0.1.0", []string{byItself, sealedState}, "choose Upgrade… on the Administration page at https://192.0.2.40\n", map[string]string{followed: "9.9.9"}},
+		{"0.1.0", []string{byItself, sealedState}, "when an administrator who may set it up next signs in at https://192.0.2.40", map[string]string{followed: "0.1.0"}},
 	} {
 		h, r, out := upgradeHarness(t)
 		h.exec.on("pct exec 100 -- cat /etc/kubehenge/appliance.env", "KUBEHENGE_PUBLIC_URL=https://192.0.2.40\n")
@@ -716,6 +722,9 @@ func TestUpgradeSaysWhatFollows(t *testing.T) {
 			h.exec.fail(applied, 1)
 		} else {
 			h.exec.on(applied, `{"release":"`+tt.release+`"}`)
+		}
+		for call, answer := range tt.says {
+			h.exec.on(call, answer)
 		}
 		for _, call := range tt.failing {
 			h.exec.fail(call, 1)
@@ -733,13 +742,18 @@ func TestUpgradeSaysWhatFollows(t *testing.T) {
 
 func TestUpgradeKeepsTheSameOpenTofu(t *testing.T) {
 	t.Parallel()
-	h, r, out := upgradeHarness(t)
-	h.exec.on("pct exec 100 -- /usr/local/bin/tofu version", "OpenTofu v1.0.0\non linux_amd64\n")
-	if _, err := r.Upgrade(context.Background(), out); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if _, pushed := h.exec.pushed["/usr/local/bin/tofu.new"]; pushed || !strings.Contains(out.String(), "OpenTofu 1.0.0, already installed") {
-		t.Errorf("the same OpenTofu is copied again: %s", out)
+	for _, cutOff := range []bool{false, true} {
+		h, r, out := upgradeHarness(t)
+		h.exec.on("pct exec 100 -- /usr/local/bin/tofu version", "OpenTofu v1.0.0\non linux_amd64\n")
+		if !cutOff {
+			h.exec.fail("pct exec 100 -- test -e /usr/local/share/.kubehenge-rollback/shell-pending", 1)
+		}
+		if _, err := r.Upgrade(context.Background(), out); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if _, pushed := h.exec.pushed["/usr/local/bin/tofu.new"]; pushed != cutOff || strings.Contains(out.String(), "OpenTofu 1.0.0, already installed") == cutOff {
+			t.Errorf("after a cut-off upgrade %t, the same OpenTofu was sent %t: %s", cutOff, pushed, out)
+		}
 	}
 }
 
