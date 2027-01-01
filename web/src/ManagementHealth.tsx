@@ -168,7 +168,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       ),
     });
   }
-  for (const c of (h.controllers ?? []).filter(isShort)) {
+  for (const c of (h.controllers ?? []).filter((m) => isShort(m))) {
     found.push({
       key: `deploy/${c.namespace}/${c.name}`,
       severity: "warning",
@@ -450,7 +450,7 @@ function AnsweringHealth({
   const nodes = h.nodes ?? [];
   const controllers = h.controllers ?? [];
   const nodesDown = nodes.filter((n) => !n.ready).length;
-  const controllersShort = controllers.filter(isShort).length;
+  const controllersShort = controllers.filter((c) => isShort(c)).length;
   const controllersReady = controllers.filter((c) => c.ready >= c.wanted).length;
   const problems = problemsOf(h, useFleet()?.clusters, applyOff);
   const versions = [...new Set(nodes.map((n) => [n.kubelet, n.os].filter((v) => filled(v)).join(" on ")))]

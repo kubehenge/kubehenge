@@ -244,14 +244,15 @@ func deploymentStarting(d *appsv1.Deployment, pods []corev1.Pod, now time.Time) 
 	made, waiting := int32(0), 0
 	for i := range pods {
 		p := &pods[i]
-		if p.Namespace != d.Namespace || !selector.Matches(labels.Set(p.Labels)) || !p.DeletionTimestamp.IsZero() {
+		over := p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded
+		if over || p.Namespace != d.Namespace || !selector.Matches(labels.Set(p.Labels)) || !p.DeletionTimestamp.IsZero() {
 			continue
 		}
 		made++
 		restarted := slices.ContainsFunc(slices.Concat(p.Status.InitContainerStatuses, p.Status.ContainerStatuses),
 			func(cs corev1.ContainerStatus) bool { return cs.RestartCount > 0 })
 		switch {
-		case restarted || p.Status.Phase == corev1.PodFailed:
+		case restarted:
 			return false
 		case podReady(p):
 		case !young(p.CreationTimestamp):

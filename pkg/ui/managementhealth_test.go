@@ -104,6 +104,11 @@ func TestManagementHealthCountsAControllerOnItsFirstStartAsNoFault(t *testing.T)
 		}
 	}
 	const old, young = time.Hour, time.Second
+	over := func(name string, phase corev1.PodPhase) *corev1.Pod {
+		p := pod(old, 0, corev1.ConditionFalse)
+		p.Name, p.Status.Phase = name, phase
+		return p
+	}
 	pastDeadline := appsv1.DeploymentCondition{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse, Reason: "ProgressDeadlineExceeded"}
 	for name, tc := range map[string]struct {
 		objects    []client.Object
@@ -118,7 +123,11 @@ func TestManagementHealthCountsAControllerOnItsFirstStartAsNoFault(t *testing.T)
 		"an old pod stops being ready": {objects: []client.Object{deployment(old, young), pod(old, 0, corev1.ConditionFalse)}},
 		"not schedulable for too long": {objects: []client.Object{deployment(old, old), pod(old, 0, corev1.ConditionFalse)}},
 		"past its deadline":            {objects: []client.Object{deployment(young, young, pastDeadline), pod(young, 0, corev1.ConditionFalse)}},
-		"pods unreadable":              {objects: []client.Object{deployment(young, young), pod(young, 0, corev1.ConditionFalse)}, unreadable: true},
+		"beside evicted and finished pods": {objects: []client.Object{
+			deployment(old, young), pod(young, 0, corev1.ConditionFalse),
+			over("evicted", corev1.PodFailed), over("finished", corev1.PodSucceeded),
+		}, starting: true},
+		"pods unreadable": {objects: []client.Object{deployment(young, young), pod(young, 0, corev1.ConditionFalse)}, unreadable: true},
 	} {
 		h := newHarness(t, append(tc.objects, managementNodeObject("mgmt-1", corev1.ConditionTrue, ""))...)
 		kube, ok := h.kube.(client.WithWatch)
@@ -153,6 +162,49 @@ func TestManagementHealthCountsAControllerOnItsFirstStartAsNoFault(t *testing.T)
 		if notified == tc.starting {
 			t.Errorf("%s: notified %t, want %t", name, notified, !tc.starting)
 		}
+	}
+}
+
+func TestAReplacedPodLeavesTheControllersNoticeAsItIs(t *testing.T) {
+	t.Parallel()
+	now := newHarness(t).server.now()
+	labels := map[string]string{"app": "store"}
+	d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 1, 0)
+	d.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}
+	d.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now)}}
+	pod := func(name string, created time.Time) *corev1.Pod {
+		return &corev1.Pod{
+			Namespace: "kubehenge-system", Name: name, Labels: labels, CreationTimestamp: metav1.NewTime(created),
+			Status: corev1.PodStatus{Phase: corev1.PodPending},
+		}
+	}
+	old := pod("store-1", now.Add(-time.Hour))
+	h := newHarness(t, d, old)
+	namespaces, err := h.server.namespaces(t.Context(), h.kube)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state notifyState
+	told := func(at time.Time) []notify.Notice {
+		found := &notifyFound{read: map[string]bool{}}
+		h.server.findManagement(t.Context(), h.kube, namespaces, found)
+		return state.step(at, found)
+	}
+	told(now)
+	if got := told(now.Add(notifyHold)); len(got) != 1 || got[0].Severity != notify.Warning {
+		t.Fatalf("told %+v, want the warning", got)
+	}
+	if err := h.kube.Delete(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.kube.Create(t.Context(), pod("store-2", now)); err != nil {
+		t.Fatal(err)
+	}
+	if got := told(now.Add(2 * notifyHold)); len(got) != 0 {
+		t.Fatalf("told %+v while the replacement starts, want nothing", got)
+	}
+	if len(state.Problems) != 1 {
+		t.Fatalf("problems %+v, want the told one kept", state.Problems)
 	}
 }
 

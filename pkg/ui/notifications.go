@@ -572,9 +572,13 @@ func (s *Server) findManagement(ctx context.Context, kube client.Client, namespa
 		}
 	}
 	for _, c := range v.Controllers {
+		key := "management/controller/" + c.Namespace + "/" + c.Name
+		if c.Starting {
+			found.read[key] = false
+		}
 		if c.short() {
 			found.problems = append(found.problems, notify.Notice{
-				Key: "management/controller/" + c.Namespace + "/" + c.Name, Severity: notify.Warning,
+				Key: key, Severity: notify.Warning,
 				Title: c.Name + " not ready", Text: fmt.Sprintf("%d of %d replicas ready in %s.", c.Ready, c.Wanted, c.Namespace), Link: link,
 			})
 		}
