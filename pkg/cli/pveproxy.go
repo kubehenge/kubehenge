@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -25,6 +26,8 @@ func newPVEProxyCommand(conn *pve.Config) *cobra.Command {
 	var listen string
 	var errorsAs500 bool
 	var useFallbacks func() error
+	var locations string
+	var timeouts relayTimeouts
 	cmd := &cobra.Command{
 		Use:   "pve-proxy",
 		Short: "Pass calls on to the Proxmox VE API, moving to another node's address when one is down",
@@ -34,6 +37,9 @@ or the cloud controller manager, and gives that component failover between the n
 It holds no token and listens on loopback over plain HTTP.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if locations != "" {
+				return runLocationProxy(cmd.Context(), locations, listen, timeouts)
+			}
 			if err := useFallbacks(); err != nil {
 				return err
 			}
@@ -47,7 +53,20 @@ It holds no token and listens on loopback over plain HTTP.`,
 	useFallbacks = proxmoxFlags(cmd.Flags(), conn)
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8006", "address the component reaches the relay on. It must be a loopback address, since calls carry tokens over plain HTTP")
 	cmd.Flags().BoolVar(&errorsAs500, "errors-as-500", false, "answer every failure that Cluster API's Proxmox provider would take for success with 500 in plain text")
+	cmd.Flags().StringVar(&locations, "locations", "", "directory with <name>.url, .ca, .token and .secret per Proxmox VE, served on /location/<name> and signed with that token")
+	cmd.Flags().DurationVar(&timeouts.read, "read-timeout", 10*time.Second, "how long a read through a location may take")
+	cmd.Flags().DurationVar(&timeouts.write, "write-timeout", 30*time.Second, "how long a write through a location may take")
+	cmd.Flags().DurationVar(&timeouts.probe, "probe-every", 5*time.Second, "how often an unreachable location is asked again")
 	return cmd
+}
+
+func runLocationProxy(ctx context.Context, dir, listen string, timeouts relayTimeouts) error {
+	if !loopbackAddress(listen) {
+		return fmt.Errorf("--listen %q must be a loopback address and port, since calls reach every location without a token", listen)
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	log.Info("serving", "address", listen, "locations", dir)
+	return serveProxy(ctx, listen, &locationRelay{dir: dir, timeouts: timeouts, log: log, known: map[string]*location{}})
 }
 
 func loopbackAddress(listen string) bool {
