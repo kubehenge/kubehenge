@@ -23,6 +23,7 @@ import (
 
 func newPVEProxyCommand(conn *pve.Config) *cobra.Command {
 	var listen string
+	var errorsAs500 bool
 	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:   "pve-proxy",
@@ -36,11 +37,12 @@ It holds no token and listens on loopback over plain HTTP.`,
 			if err := useFallbacks(); err != nil {
 				return err
 			}
-			return runPVEProxy(cmd.Context(), conn, listen)
+			return runPVEProxy(cmd.Context(), conn, listen, errorsAs500)
 		},
 	}
 	useFallbacks = proxmoxFlags(cmd.Flags(), conn)
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8006", "address the component reaches the relay on. It must be a loopback address, since calls carry tokens over plain HTTP")
+	cmd.Flags().BoolVar(&errorsAs500, "errors-as-500", false, "answer every failure that Cluster API's Proxmox provider would take for success with 500 in plain text")
 	return cmd
 }
 
@@ -53,7 +55,7 @@ func loopbackAddress(listen string) bool {
 	return err == nil && ip.IsLoopback()
 }
 
-func runPVEProxy(ctx context.Context, conn *pve.Config, listen string) error {
+func runPVEProxy(ctx context.Context, conn *pve.Config, listen string, errorsAs500 bool) error {
 	if !loopbackAddress(listen) {
 		return fmt.Errorf("--listen %q must be a loopback address and port, since calls carry tokens over plain HTTP", listen)
 	}
@@ -63,21 +65,30 @@ func runPVEProxy(ctx context.Context, conn *pve.Config, listen string) error {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	log.Info("serving", "address", listen, "proxmox", upstream.String())
-	return serveProxy(ctx, listen, pveRelay(upstream, transport, log))
+	return serveProxy(ctx, listen, pveRelay(upstream, transport, log, errorsAs500))
 }
 
 const maxRelayBody = 1 << 20
 
-func pveRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) http.Handler {
+func pveRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger, errorsAs500 bool) http.Handler {
 	proxy := relayProxy(upstream, transport, log)
+	if errorsAs500 {
+		answerErrorsAs500(proxy, log)
+	}
+	refuse := func(w http.ResponseWriter, text string, status int) {
+		if errorsAs500 {
+			status = http.StatusInternalServerError
+		}
+		http.Error(w, text, status)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil && r.Body != http.NoBody {
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRelayBody))
 			if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-				http.Error(w, "the request is larger than the relay holds", http.StatusRequestEntityTooLarge)
+				refuse(w, "the request is larger than the relay holds", http.StatusRequestEntityTooLarge)
 				return
 			} else if err != nil {
-				http.Error(w, "the relay could not read the request", http.StatusBadRequest)
+				refuse(w, "the relay could not read the request", http.StatusBadRequest)
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
@@ -89,23 +100,32 @@ func pveRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) 
 
 func relayProxy(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(upstream)
-			// The transport then unpacks a compressed answer, so a failure's text can be repeated.
-			r.Out.Header.Del("Accept-Encoding")
-		},
-		Transport:      transport,
-		ModifyResponse: failAsInternalError,
-		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		Rewrite:   func(r *httputil.ProxyRequest) { r.SetURL(upstream) },
+		Transport: transport,
+		ErrorLog:  slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			log.Warn("reaching Proxmox VE", "error", err.Error())
-			http.Error(w, clientSafe("Proxmox VE did not answer the relay: "+err.Error()), http.StatusInternalServerError)
+			http.Error(w, "Proxmox VE did not answer the relay", http.StatusBadGateway)
 		},
 	}
 }
 
+func answerErrorsAs500(proxy *httputil.ReverseProxy, log *slog.Logger) {
+	rewrite := proxy.Rewrite
+	proxy.Rewrite = func(r *httputil.ProxyRequest) {
+		rewrite(r)
+		// The transport then unpacks a compressed answer, so a failure's text can be repeated.
+		r.Out.Header.Del("Accept-Encoding")
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error { return failAsInternalError(resp, log) }
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+		log.Warn("reaching Proxmox VE", "error", err.Error())
+		http.Error(w, clientSafe("Proxmox VE did not answer the relay: "+err.Error()), http.StatusInternalServerError)
+	}
+}
+
 // go-proxmox, Cluster API's Proxmox provider's client, takes every status from 400 up but these for success.
-func failAsInternalError(resp *http.Response) error {
+func failAsInternalError(resp *http.Response, log *slog.Logger) error {
 	switch resp.StatusCode {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError, http.StatusNotImplemented:
 		return nil
@@ -118,6 +138,7 @@ func failAsInternalError(resp *http.Response) error {
 	if err != nil {
 		return fmt.Errorf("reading the answer %s: %w", resp.Status, err)
 	}
+	log.Warn("Proxmox VE answered with an error", "status", resp.Status, "method", resp.Request.Method, "path", resp.Request.URL.Path)
 	text := clientSafe("Proxmox VE answered " + resp.Status + ": " + string(answer))
 	resp.StatusCode = http.StatusInternalServerError
 	resp.Header = http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "Content-Length": {strconv.Itoa(len(text))}}
