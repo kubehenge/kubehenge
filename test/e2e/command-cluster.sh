@@ -76,8 +76,12 @@ leaked=$(grep -rlF -f "${work}/bundle-secrets" "${work}/interface-bundle" || tru
 kh export "${name}" -f "${work}/spec.yaml"
 ! grep -qF -f "${work}/bundle-secrets" "${work}/spec.yaml" || fail "the exported spec holds a secret"
 free=${KUBEHENGE_E2E_GATEWAY%.*}
+ipv6=${KUBEHENGE_E2E_IPV6_GATEWAY:-none}
+ipv6_free=${ipv6%:*}
 sed -e "s/^  name: ${name}\$/  name: ${name}-copy/" -e "s/${KUBEHENGE_E2E_ENDPOINT}\$/${free}.60/" \
-    -e "s/^\( *- \)${KUBEHENGE_E2E_ADDRESSES%%,*}\$/\1${free}.61-${free}.69/" "${work}/spec.yaml" > "${work}/copy.yaml"
+    -e "s/^\( *- \)${KUBEHENGE_E2E_ADDRESSES%%,*}\$/\1${free}.61-${free}.69/" \
+    -e "s/${KUBEHENGE_E2E_IPV6_ENDPOINT:-none}\$/${ipv6_free}:60/" \
+    -e "s/^\( *- \)${KUBEHENGE_E2E_IPV6_ADDRESSES:-none}\$/\1${ipv6_free}:61-${ipv6_free}:69/" "${work}/spec.yaml" > "${work}/copy.yaml"
 grep -qx "  name: ${name}-copy" "${work}/copy.yaml" || fail "the exported spec names no cluster ${name}"
 jq -n --rawfile spec "${work}/copy.yaml" '{spec: $spec}' |
     curl -sS --fail-with-body --max-time 120 --cacert "${work}/interface.crt" -H "Authorization: PVEAPIToken=${token}" \
