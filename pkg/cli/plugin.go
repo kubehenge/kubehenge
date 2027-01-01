@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -42,6 +43,9 @@ func newPluginNewCommand() *cobra.Command {
 				return err //nolint:wrapcheck // names the field
 			}
 			f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, signatureMode) //nolint:gosec // the file the user names, public
+			if errors.Is(err, fs.ErrExist) {
+				return fmt.Errorf("%s exists already: name another file with --file", file)
+			}
 			if err != nil {
 				return fmt.Errorf("the plugin file: %w", err)
 			}
@@ -76,7 +80,11 @@ func checkPluginFile(cmd *cobra.Command, args []string) (checkedFile, error) {
 		c.name = args[0]
 	}
 	var err error
-	if c.raw, err = os.ReadFile(c.name); err != nil {
+	c.raw, err = os.ReadFile(c.name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return c, fmt.Errorf("there is no %s: write one with \"kubehenge plugin new\", or name your file", c.name)
+	}
+	if err != nil {
 		return c, fmt.Errorf("the plugin file: %w", err)
 	}
 	var faults []plugin.Fault
@@ -114,7 +122,7 @@ schema is checked and every image an add-on runs must carry a digest. --offline 
 			verdict := " passes the check of the file alone; its charts were not rendered"
 			if !offline {
 				if err = sayFaults(cmd, c.name, plugin.Render(cmd.Context(), c.file)); err != nil {
-					return fmt.Errorf("%w; --offline checks the file alone, without the network", err)
+					return err
 				}
 				verdict = " passes the check"
 			}
@@ -136,7 +144,7 @@ func newPluginSignCommand() *cobra.Command {
 does, write its signature beside it as <plugin.yaml>.sig and print the public key.
 
 The private key is an Ed25519 seed in base64, read from --key-file, or from standard input with
---key-file -. "openssl rand -base64 32" makes one. Keep it secret.`,
+--key-file -. "openssl rand -base64 -out plugin.key 32" makes one. Keep it secret.`,
 		Args: argsSay(cobra.MaximumNArgs(1), pluginFileUsage),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := checkPluginFile(cmd, args)
@@ -154,13 +162,13 @@ The private key is an Ed25519 seed in base64, read from --key-file, or from stan
 			}
 			key, err := signature.PrivateKey(trimNewline(seed))
 			if err != nil {
-				return fmt.Errorf("--key-file: %w", err)
+				return fmt.Errorf("--key-file: %w: make one with \"openssl rand -base64 -out plugin.key 32\"", err)
 			}
 			pub, ok := key.Public().(ed25519.PublicKey)
 			if !ok {
 				return errors.New("the private key has no Ed25519 public key")
 			}
-			if err = os.WriteFile(c.name+".sig", []byte(signature.Sign(c.raw, key)+"\n"), signatureMode); err != nil { //nolint:gosec // a public signature, published beside the file
+			if err = os.WriteFile(c.name+".sig", []byte(plugin.Sign(c.raw, key)+"\n"), signatureMode); err != nil { //nolint:gosec // a public signature, published beside the file
 				return fmt.Errorf("the signature: %w", err)
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), base64.StdEncoding.EncodeToString(pub))

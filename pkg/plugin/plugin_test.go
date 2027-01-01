@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -48,6 +49,14 @@ func TestNewPassesTheCheckOnceFilledIn(t *testing.T) {
 	}
 }
 
+func manyKeys(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "k%d: 1, ", i)
+	}
+	return b.String()
+}
+
 func TestCheckSaysEachFaultAtItsField(t *testing.T) {
 	t.Parallel()
 	settings := func(s string) [2]string { return [2]string{"values: {}", "values: {}\n  settings: " + s} }
@@ -72,9 +81,23 @@ func TestCheckSaysEachFaultAtItsField(t *testing.T) {
 			settings(`{type: object, properties: {a: {$ref: "https://example.com/s.json"}}}`),
 			"addon.settings.properties.a.$ref: ",
 		},
-		"ref to a file": {settings(`{type: object, allOf: [{$ref: "other.json"}]}`), "addon.settings.allOf[0].$ref: "},
-		"pins":          {[2]string{"addon:", "pins: {}\naddon:"}, "pins: only official plugins"},
-		"provider":      {[2]string{"addon:", "provider: {}\naddon:"}, "provider: only official plugins"},
+		"ref to a file":   {settings(`{type: object, allOf: [{$ref: "other.json"}]}`), "addon.settings.allOf[0].$ref: "},
+		"pins":            {[2]string{"addon:", "pins: {}\naddon:"}, "pins: only official plugins"},
+		"provider":        {[2]string{"addon:", "provider: {}\naddon:"}, "provider: only official plugins"},
+		"empty range":     {[2]string{">=0.9.0", ">=0.9.0 <0.9.0"}, "requires: "},
+		"version range":   {[2]string{"1.0.0@", "1.x@"}, "addon.charts[0].version: "},
+		"version word":    {[2]string{"1.0.0@", "latest@"}, "addon.charts[0].version: "},
+		"negative memory": {[2]string{"values: {}", "values: {}\n  resources: {memory: -1Gi}"}, "addon.resources.memory: "},
+		"too large":       {[2]string{"title:", "#" + strings.Repeat("x", maxFile) + "\ntitle:"}, "larger than 1 MiB"},
+		"aliased text": {
+			settings("{type: object, x: &s " + strings.Repeat("s", 100_000) + ", y: [" + strings.Repeat("*s, ", 100) + "]}"),
+			"aliases",
+		},
+		"aliased fields": {
+			[2]string{"values: {}", "values: {}\n    - &c {" + manyKeys(2000) + "}" + strings.Repeat("\n    - *c", 2000)},
+			"aliases",
+		},
+		"a cycle":       {settings("&a {type: object, x: *a}"), "aliases"},
 		"slot":          {[2]string{"values: {}", "values: {}\n  slot: dashboard"}, "addon.open: "},
 		"two documents": {[2]string{"values: {}", "values: {}\n---\na: 1"}, "one YAML document"},
 	} {
@@ -159,7 +182,10 @@ func TestReadTakesOnlyThePublishersSignature(t *testing.T) {
 	key, trusted := testKey(t)
 	_, others := testKey(t)
 	raw := []byte(filled(t))
-	signed := signature.Sign(raw, key)
+	signed := Sign(raw, key)
+	if _, err := Read(raw, signature.Sign(raw, key), trusted, Outside); !errors.Is(err, ErrSignature) {
+		t.Errorf("a signature made as a release's: %v", err)
+	}
 	if _, err := Read(raw, signed, trusted, Outside); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +213,7 @@ func TestIndex(t *testing.T) {
 	t.Parallel()
 	key, trusted := testKey(t)
 	read := func(raw string) (*Index, error) {
-		return ReadIndex([]byte(raw), signature.Sign([]byte(raw), key), trusted, Outside)
+		return ReadIndex([]byte(raw), Sign([]byte(raw), key), trusted, Outside)
 	}
 	held, err := read(index("2", digest64))
 	if err != nil {
@@ -224,6 +250,13 @@ func TestIndex(t *testing.T) {
 	if got.Serial != 3 || got.Plugins[0].Versions[0].SHA256 != digest64 || len(warnings) != 1 {
 		t.Errorf("a replaced version: %+v %v", got, warnings)
 	}
+	rekeyed, err := read(strings.Replace(index("3", digest64), "publicKey: A", "publicKey: B", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, warnings = Accept(held, rekeyed); len(warnings) != 1 || !strings.Contains(warnings[0], "key of acme.podview") {
+		t.Errorf("another key: %v", warnings)
+	}
 }
 
 func archive(tb testing.TB, files map[string]string) []byte {
@@ -253,6 +286,7 @@ func TestChartSchemasMayNotPointOutside(t *testing.T) {
 		"the chart":           {"c/values.schema.json": outside},
 		"a subchart":          {"c/charts/sub/values.schema.json": outside},
 		"a packed subchart":   {"c/charts/sub.tgz": string(sub)},
+		"backslashes":         {`c\values.schema.json`: outside},
 		"a different version": {"c/Chart.yaml": "version: 2.0.0"},
 	} {
 		var l faults
@@ -264,6 +298,27 @@ func TestChartSchemasMayNotPointOutside(t *testing.T) {
 	fine := map[string]string{"c/Chart.yaml": "version: 1.0.0", "c/values.schema.json": `{"$ref":"#/x"}`}
 	if err := l.schemas("x", "1.0.0", archive(t, fine)); err != nil || len(l) != 0 {
 		t.Error(l, err)
+	}
+}
+
+func TestAChartUnpacksToNoMoreThanItsLimit(t *testing.T) {
+	t.Parallel()
+	zeros := strings.Repeat("\x00", maxSubchart)
+	files := map[string]string{}
+	for i := range maxUnpacked/maxSubchart + 1 {
+		files[fmt.Sprintf("c/%d", i)] = zeros
+	}
+	var l faults
+	if err := l.schemas("x", "1.0.0", archive(t, files)); !errors.Is(err, errUnpacked) {
+		t.Errorf("error %v, want %v", err, errUnpacked)
+	}
+}
+
+func TestRenderedImagesBesideAKeyThatIsNoText(t *testing.T) {
+	t.Parallel()
+	found, err := rendered([]byte("---\nspec: {1: x, containers: [{image: a}]}\n---\n"))
+	if err != nil || !found["a"] {
+		t.Error(found, err)
 	}
 }
 

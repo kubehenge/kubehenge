@@ -22,7 +22,7 @@ This writes `plugin.yaml`. Replace `TITLE`, `DESCRIPTION`, `LICENSE` and the cha
 | `homepage` | optional, an `https://` address |
 | `addon.charts` | one or more charts: `release`, `namespace`, `repository` (`https://` or `oci://`), `chart`, `version` with its digest and optional `values` |
 | `addon.resources` | optional `memory` and `cpu` the add-on needs |
-| `addon.settings` | optional OpenAPI v3 schema of type `object`. A `$ref` may only start with `#` |
+| `addon.settings` | optional OpenAPI v3 schema of type `object`. A `$ref` must start with `#` |
 | `addon.slot` | optional, `dashboard` |
 | `addon.open` | the `service` and `port` the add-on opens at, required for a dashboard |
 
@@ -32,7 +32,7 @@ The release names and namespaces of Kubehenge's own add-ons are reserved, as are
 
 The sections `pins` and `provider` take the place of `addon` in official plugins only.
 
-A field Kubehenge does not know is refused with its name and line.
+A field Kubehenge does not know is refused with its name and line. A file is at most 1 MiB.
 
 ## Check it
 
@@ -53,7 +53,7 @@ kubehenge plugin check --offline
 Make a private key once and keep it secret:
 
 ```sh
-openssl rand -base64 32 > plugin.key
+openssl rand -base64 -out plugin.key 32
 ```
 
 ```sh

@@ -12,12 +12,28 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	maxFile  = 1 << 20
+	maxIndex = 8 << 20
+	// What aliases and nesting may make of a file, in times its size limit.
+	expansion = 4
+	maxPath   = 200
+	mebiShift = 20
+)
+
 type header struct {
 	APIVersion string `yaml:"apiVersion"`
 	Kind       string `yaml:"kind"`
 }
 
 func decode(raw []byte, kind string, out any) []Fault {
+	limit := maxFile
+	if kind == indexKind {
+		limit = maxIndex
+	}
+	if len(raw) > limit {
+		return []Fault{{Message: fmt.Sprintf("the file is larger than %d MiB", limit>>mebiShift)}}
+	}
 	d := yaml.NewDecoder(bytes.NewReader(raw))
 	var doc yaml.Node
 	if err := d.Decode(&doc); errors.Is(err, io.EOF) {
@@ -27,6 +43,10 @@ func decode(raw []byte, kind string, out any) []Fault {
 	}
 	if err := d.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
 		return []Fault{{Message: "the file must hold one YAML document"}}
+	}
+	left := expansion * limit
+	if !fits(&doc, 0, &left) {
+		return []Fault{{Message: "the file grows too large through its aliases or nesting: repeat less with * and nest less"}}
 	}
 	var h header
 	if err := doc.Decode(&h); err != nil {
@@ -49,6 +69,30 @@ func decode(raw []byte, kind string, out any) []Fault {
 }
 
 func oneLine(err error) string { return strings.Join(strings.Fields(err.Error()), " ") }
+
+// fits follows every alias and stops once the budget is spent, which also ends a cycle.
+func fits(n *yaml.Node, depth int, left *int) bool {
+	if n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	*left -= len(n.Value) + depth + 1
+	if *left < 0 {
+		return false
+	}
+	for _, below := range n.Content {
+		if !fits(below, depth+1, left) {
+			return false
+		}
+	}
+	return true
+}
+
+func clip(path string) string {
+	if len(path) <= maxPath {
+		return path
+	}
+	return strings.ToValidUTF8(path[:maxPath], "") + "..."
+}
 
 func shape(n *yaml.Node, t reflect.Type, path string) []Fault {
 	for t.Kind() == reflect.Pointer {
@@ -107,6 +151,7 @@ func mapShape(n *yaml.Node, t reflect.Type, path string) []Fault {
 		if path != "" {
 			at = path + "." + key.Value
 		}
+		at = clip(at)
 		var want reflect.Type
 		if t.Kind() == reflect.Map {
 			want = t.Elem()

@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/kubehenge/kubehenge/pkg/signature"
 )
 
 const indexKind = "PluginIndexFile"
@@ -36,7 +34,7 @@ type Version struct {
 }
 
 func ReadIndex(raw []byte, signatures string, keys []ed25519.PublicKey, from Publisher) (*Index, error) {
-	if !signature.Verify(raw, signatures, keys) {
+	if !verified(raw, signatures, keys) {
 		return nil, ErrSignature
 	}
 	var ix Index
@@ -93,7 +91,7 @@ func (ix *Index) Warning(now time.Time) string {
 	return fmt.Sprintf("The plugin index expired on %s. Newer plugins may be out.", ix.Expires.UTC().Format(time.DateOnly))
 }
 
-// Accept returns the index to hold after reading next, and what it did not take from it.
+// Accept returns the index to hold after reading next, and what the caller has to be told.
 func Accept(held, next *Index) (*Index, []string) {
 	if held == nil {
 		return next, nil
@@ -102,7 +100,9 @@ func Accept(held, next *Index) (*Index, []string) {
 		return held, []string{fmt.Sprintf("Ignored a plugin index with serial %d, older than %d.", next.Serial, held.Serial)}
 	}
 	published := map[string]Version{}
+	signers := map[string]string{}
 	for _, e := range held.Plugins {
+		signers[e.Name] = e.PublicKey
 		for _, v := range e.Versions {
 			published[e.Name+" "+v.Version] = v
 		}
@@ -122,6 +122,11 @@ func Accept(held, next *Index) (*Index, []string) {
 		}
 	}
 	var warnings []string
+	for _, e := range out.Plugins {
+		if old, ok := signers[e.Name]; ok && old != e.PublicKey {
+			warnings = append(warnings, fmt.Sprintf("The index changed the publisher's key of %s.", e.Name))
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(replaced)) {
 		warnings = append(warnings, fmt.Sprintf("Kept %s as first published: the index now names other content for it.", id))
 	}

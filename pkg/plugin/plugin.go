@@ -122,7 +122,7 @@ var (
 	pluginName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	label       = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 	requires    = regexp.MustCompile(`^>=(\S+)( <(\S+))?$`)
-	chartPin    = regexp.MustCompile(`^[0-9A-Za-z.+_-]+@sha256:[0-9a-f]{64}$`)
+	chartPin    = regexp.MustCompile(`^v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.+_-]*)?@sha256:[0-9a-f]{64}$`)
 	imagePin    = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
 	hexDigest   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	digest      = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -135,6 +135,9 @@ const (
 	maxName    = 63
 	maxRelease = 53
 	maxPort    = 65535
+	maxFaults  = 100
+	// A publisher's signature covers this too, so it never passes for one of a release index.
+	signedAs = "kubehenge.dev/plugin\n"
 )
 
 var reservedReleases = strings.Fields("alloy alloy-node argocd calico cert-manager cilium cni flux-operator headlamp istio-base " +
@@ -162,8 +165,17 @@ var (
 
 var ErrSignature = errors.New("the signature is not one by the publisher's key")
 
+// Sign signs a plugin file or a plugin index.
+func Sign(raw []byte, key ed25519.PrivateKey) string {
+	return signature.Sign(append([]byte(signedAs), raw...), key)
+}
+
+func verified(raw []byte, signatures string, keys []ed25519.PublicKey) bool {
+	return signature.Verify(append([]byte(signedAs), raw...), signatures, keys)
+}
+
 func Read(raw []byte, signatures string, keys []ed25519.PublicKey, from Publisher) (*File, error) {
-	if !signature.Verify(raw, signatures, keys) {
+	if !verified(raw, signatures, keys) {
 		return nil, ErrSignature
 	}
 	f, faults := Check(raw, from)
@@ -226,12 +238,25 @@ func isVersion(s string) bool {
 	return err == nil && v.String() == s
 }
 
+func isRange(s string) bool {
+	m := requires.FindStringSubmatch(s)
+	if len(m) == 0 || !isVersion(m[1]) {
+		return false
+	}
+	if m[3] == "" {
+		return true
+	}
+	low, _ := release.ParseVersion(m[1])
+	high, _ := release.ParseVersion(m[3])
+	return isVersion(m[3]) && low.Less(high)
+}
+
 func (l *faults) header(f *File, from Publisher) {
 	l.name("name", f.Name, from)
 	if !isVersion(f.Version) {
 		l.addf("version", "%q is not a version such as 1.2.3", f.Version)
 	}
-	if m := requires.FindStringSubmatch(f.Requires); len(m) == 0 || !isVersion(m[1]) || m[3] != "" && !isVersion(m[3]) {
+	if !isRange(f.Requires) {
 		l.addf("requires", "%q is not a range of Kubehenge versions such as \">=0.9.0\" or \">=0.9.0 <0.11.0\"", f.Requires)
 	}
 	for _, text := range [][2]string{{"title", f.Title}, {"description", f.Description}, {"license", f.License}} {
@@ -282,7 +307,7 @@ func (l *faults) addon(a *Addon) {
 		l.plain(at+".values", c.Values)
 	}
 	for _, q := range [][2]string{{"addon.resources.memory", a.Resources.Memory}, {"addon.resources.cpu", a.Resources.CPU}} {
-		if _, err := resource.ParseQuantity(q[1]); q[1] != "" && err != nil {
+		if n, err := resource.ParseQuantity(q[1]); q[1] != "" && (err != nil || n.Sign() < 0) {
 			l.addf(q[0], "%q is not a Kubernetes quantity such as 128Mi or 50m", q[1])
 		}
 	}
@@ -327,7 +352,7 @@ func (l *faults) chart(at, repository, name, version string) {
 		l.addf(at+".chart", "%q is not a chart name: lowercase letters, digits and dashes", name)
 	}
 	if !chartPin.MatchString(version) {
-		l.addf(at+".version", "%q has no digest: write the version as 1.2.3@sha256: and 64 hex digits", version)
+		l.addf(at+".version", "%q is not a version with its digest: write 1.2.3@sha256: and 64 hex digits", version)
 	}
 }
 
@@ -339,6 +364,10 @@ func (l *faults) plain(at string, v map[string]any) {
 
 // Helm and other validators fetch whatever a schema's reference names.
 func (l *faults) refs(at string, v any) {
+	if len(*l) >= maxFaults {
+		return
+	}
+	at = clip(at)
 	switch v := v.(type) {
 	case map[string]any:
 		for _, k := range slices.Sorted(maps.Keys(v)) {
@@ -377,7 +406,7 @@ func (l *faults) pins(pins map[string]Pin) {
 		l.addf("pins", "names no add-on")
 	}
 	for _, key := range slices.Sorted(maps.Keys(pins)) {
-		p, at := pins[key], "pins."+key
+		p, at := pins[key], clip("pins."+key)
 		if !slices.Contains(pinKeys, key) {
 			l.addf(at, "is not an add-on of Kubehenge's own")
 		}

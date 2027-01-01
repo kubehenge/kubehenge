@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
-
-	"github.com/kubehenge/kubehenge/pkg/signature"
 )
 
 func FuzzCheck(f *testing.F) {
@@ -22,7 +20,7 @@ func FuzzReadIndex(f *testing.F) {
 	f.Add([]byte(index("1", digest64)))
 	f.Add([]byte("apiVersion: kubehenge.dev/v1beta1\nkind: PluginIndexFile\nplugins: [null]"))
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		ix, err := ReadIndex(raw, signature.Sign(raw, key), trusted, Outside)
+		ix, err := ReadIndex(raw, Sign(raw, key), trusted, Outside)
 		if err == nil {
 			if got, warnings := Accept(ix, ix); got.Serial != ix.Serial || len(warnings) != 0 {
 				t.Errorf("an index read again: %v", warnings)
@@ -38,7 +36,7 @@ func FuzzSerial(f *testing.F) {
 	f.Fuzz(func(t *testing.T, a, b string) {
 		read := func(serial string) *Index {
 			raw := []byte(index(serial, digest64))
-			ix, err := ReadIndex(raw, signature.Sign(raw, key), trusted, Outside)
+			ix, err := ReadIndex(raw, Sign(raw, key), trusted, Outside)
 			if err != nil {
 				return nil
 			}
@@ -57,7 +55,7 @@ func FuzzSerial(f *testing.F) {
 func FuzzSignature(f *testing.F) {
 	key, trusted := testKey(f)
 	raw := []byte(filled(f))
-	f.Add(raw, signature.Sign(raw, key))
+	f.Add(raw, Sign(raw, key))
 	f.Add([]byte("x"), "not base64\n\n====")
 	f.Fuzz(func(t *testing.T, data []byte, sig string) {
 		if _, err := Read(data, sig, trusted, Outside); err == nil && !bytes.Equal(data, raw) {
