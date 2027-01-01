@@ -1909,36 +1909,67 @@ export const logFileName = (job: Job): string => `${job.kind ?? "apply"}-${job.s
 
 function LogActions({ job }: { job: Job }): JSX.Element {
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string>();
   const text = async (): Promise<string> => {
-    const whole = job.lines === undefined ? job : (await api.wholeRunLog()).job;
-    return `${(whole?.log ?? []).join("\n")}\n`;
+    let whole = job;
+    if (job.lines !== undefined) {
+      const status = await api.wholeRunLog();
+      if (status.job?.started === job.started) {
+        whole = status.job;
+      }
+    }
+    return `${(whole.log ?? []).join("\n")}\n`;
   };
+  const blob = async (): Promise<Blob> => new Blob([await text()], { type: "text/plain" });
   const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(await text());
-    setCopied(true);
+    setError(undefined);
+    try {
+      // Safari takes the clipboard only at the click, so the item gets the text as a promise.
+      if (typeof ClipboardItem === "undefined") {
+        await navigator.clipboard.writeText(await text());
+      } else {
+        const log = blob();
+        await Promise.all([log, navigator.clipboard.write([new ClipboardItem({ "text/plain": log })])]);
+      }
+      setCopied(true);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   };
   const download = async (): Promise<void> => {
-    saveFile(new Blob([await text()], { type: "text/plain" }), logFileName(job));
+    setError(undefined);
+    try {
+      saveFile(await blob(), logFileName(job));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   };
   return (
-    <div className="actions">
-      <button
-        type="button"
-        onClick={() => {
-          void copy();
-        }}
-      >
-        {copied ? "Copied" : "Copy log"}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          void download();
-        }}
-      >
-        Download log
-      </button>
-    </div>
+    <>
+      <div className="actions">
+        <button
+          type="button"
+          onClick={() => {
+            void copy();
+          }}
+        >
+          {copied ? "Copied" : "Copy log"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void download();
+          }}
+        >
+          Download log
+        </button>
+      </div>
+      {error !== undefined && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+    </>
   );
 }
 

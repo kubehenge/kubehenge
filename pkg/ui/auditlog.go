@@ -518,7 +518,8 @@ func (s *Server) writtenByKubehenge(line []byte) bool {
 	if json.Unmarshal(line, &ev) != nil || ev.User.Username != "admin" || ev.Impersonated != nil || len(ev.SourceIPs) == 0 {
 		return false
 	}
-	from := net.ParseIP(ev.SourceIPs[0])
+	// The API server puts what X-Forwarded-For claims first and the connection's own peer last.
+	from := net.ParseIP(ev.SourceIPs[len(ev.SourceIPs)-1])
 	if strings.HasPrefix(ev.UserAgent, "Talos/") {
 		return from.IsLoopback()
 	}

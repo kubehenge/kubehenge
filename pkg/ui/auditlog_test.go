@@ -679,6 +679,8 @@ func TestTheAuditLogLeavesOutWhatARunWroteItself(t *testing.T) {
 		{"after-the-run", "admin", "terraform-provider-helm/v0.0.0", own, later},
 		{"another-person", "bob", "Go-http-client/2.0", own, during},
 		{"admin-on-the-node", "admin", "kubectl/v1.35.0", node, during},
+		{"claims-to-be-the-run", "admin", "terraform-provider-helm/v0.0.0", own + `","` + other, during},
+		{"claims-to-be-talos", "admin", "Talos/v1.14.9", node + `","` + other, during},
 	} {
 		line := `{"kind":"Event","auditID":"` + c.name + `","stage":"ResponseComplete","verb":"patch","user":{"username":"` + c.user +
 			`"},"userAgent":"` + c.agent + `","sourceIPs":["` + c.from + `"],"stageTimestamp":"` + c.at +
@@ -696,7 +698,10 @@ func TestTheAuditLogLeavesOutWhatARunWroteItself(t *testing.T) {
 		got = append(got, strings.TrimPrefix(kept[i].What, "changed configmaps "))
 	}
 	slices.Sort(got)
-	want := []string{"admin-elsewhere", "admin-on-the-node", "after-the-run", "another-person", "kubectl-on-the-appliance"}
+	want := []string{
+		"admin-elsewhere", "admin-on-the-node", "after-the-run", "another-person",
+		"claims-to-be-talos", "claims-to-be-the-run", "kubectl-on-the-appliance",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("kept %v, want %v", got, want)
 	}

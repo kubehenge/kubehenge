@@ -220,6 +220,25 @@ const confirmApply = async (user: UserEvent): Promise<void> => {
   await user.click(within(ask).getByRole("button", { name: "Apply" }));
 };
 
+const copyALongLog = async (whole: Route): Promise<void> => {
+  const job = {
+    user: "root@pam",
+    kind: "apply",
+    started: "2026-01-01T10:20:30Z",
+    state: "running",
+    log: ["two"],
+    lines: 2,
+  };
+  fakeServer({
+    ...administrator,
+    "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+    "GET /api/setup?log=all": whole,
+  });
+  const user = userEvent.setup({ delay: null });
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "Copy log" }));
+};
+
 describe("setup", () => {
   it("builds the settings", () => {
     expect(settings({ ...form, vlan: "30" })).toStrictEqual({
@@ -2127,6 +2146,17 @@ describe("setup", () => {
     render(<App />);
     await user.click(await screen.findByRole("button", { name: "Copy log" }));
     await expect(navigator.clipboard.readText()).resolves.toBe("one\ntwo\n");
+  });
+
+  it("says why the whole log could not be read", async () => {
+    await copyALongLog({ status: 500, body: { error: "no log today" } });
+    await expect(screen.findByText("no log today")).resolves.toBeInTheDocument();
+  });
+
+  it("keeps the shown run's lines when a newer run has replaced it", async () => {
+    await copyALongLog({ body: { job: { started: "2026-01-02T00:00:00Z", log: ["newer"] } } });
+    await expect(screen.findByRole("button", { name: "Copied" })).resolves.toBeInTheDocument();
+    await expect(navigator.clipboard.readText()).resolves.toBe("two\n");
   });
 
   it("offers the log of a failed run, cancelled or not", async () => {

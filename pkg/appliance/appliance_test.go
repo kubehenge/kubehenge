@@ -1363,3 +1363,19 @@ func TestATruncatedStateIsNamedNotBlamedOnThePassphrase(t *testing.T) {
 		t.Fatalf("a truncated state with a good copy: %v", err)
 	}
 }
+
+func TestARunCutOffIsNotStillRunning(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	a := &Appliance{Dir: t.TempDir()}
+	a.job = &Job{Kind: "apply", State: StateRunning, Started: now.Add(-time.Hour)}
+	if !a.RanAt(now) {
+		t.Fatal("a run under way does not count")
+	}
+	a.saveLog(&a.job, &JobView{Kind: "apply", State: StateRunning, Started: now.Add(-time.Hour), Log: []string{}})
+	restarted := &Appliance{Dir: a.Dir}
+	restarted.LoadLast()
+	if restarted.RanAt(now) {
+		t.Error("a run cut off by a crash still counts as running")
+	}
+}

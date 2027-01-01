@@ -155,8 +155,21 @@ func (a *Appliance) WholeLog() []string {
 }
 
 func (a *Appliance) RanAt(at time.Time) bool {
-	v := a.Current()
-	return v != nil && !at.Before(v.Started.Add(-time.Minute)) && (v.Finished.IsZero() || at.Before(v.Finished.Add(time.Minute)))
+	a.mu.Lock()
+	j := a.job
+	a.mu.Unlock()
+	if j == nil {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if at.Before(j.Started.Add(-time.Minute)) {
+		return false
+	}
+	if j.Finished.IsZero() {
+		return j.State == StateRunning
+	}
+	return at.Before(j.Finished.Add(time.Minute))
 }
 
 func (a *Appliance) Apply(settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
