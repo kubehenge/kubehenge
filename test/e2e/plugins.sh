@@ -66,7 +66,9 @@ publish() {
 plugin_version 1.0.1 'podLabels: {e2e-plugin: "1.0.1"}'
 plugin_version 1.0.2 'replicaCount: -1'
 plugin_version 1.0.3 'podLabels: {e2e-plugin: "1.0.3"}'
-publish 1 index.key 1.0.1
+bundled=$(sed -n 's/^version: //p' "${repo}/charts/kubehenge/plugins/headlamp.yaml")
+cp "${repo}/charts/kubehenge/plugins/headlamp.yaml" "${work}/site/headlamp-${bundled}.yaml"
+publish 1 index.key "${bundled}"
 
 python3 -c '
 import http.server, ssl, sys, functools
