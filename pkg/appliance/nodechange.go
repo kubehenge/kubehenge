@@ -296,6 +296,24 @@ var (
 	moveDiskWait = 5 * time.Minute
 )
 
+type moveRecheck struct{}
+
+func (a *Appliance) recheckingMoves(ctx context.Context, j *Job, t *pve.Ticket, s, was *Settings, c *foundNodes) context.Context {
+	if !s.Moves(c.placed) {
+		return ctx
+	}
+	return context.WithValue(ctx, moveRecheck{}, func(ctx context.Context) error {
+		found, err := a.checkNodes(ctx, j, t, s, was)
+		if err != nil {
+			return err
+		}
+		for _, m := range s.nodeMoves(found.placed) {
+			j.Add(fmt.Sprintf("Moving %s to %s while it runs", MemberName(m.member), m.to))
+		}
+		return nil
+	})
+}
+
 type diskHeldError struct{ member string }
 
 func (e *diskHeldError) Error() string {
@@ -355,7 +373,7 @@ func (a *Appliance) readNodes(ctx context.Context, j *Job, t *pve.Ticket, s, was
 			return nil, fmt.Errorf("node %s is no longer in the Proxmox VE cluster. Choose the node that replaces it", gone[0])
 		}
 	}
-	if err = a.checkMover(ctx, j, t, s, vms, placed); err != nil {
+	if err = a.checkMover(ctx, t, s, vms, placed); err != nil {
 		return nil, err
 	}
 	return &foundNodes{members: members, placed: placed, vms: vms}, nil
@@ -507,7 +525,7 @@ func foreignDisk(volume string, id int) bool {
 	return !strings.Contains(volume, fmt.Sprintf("vm-%d-disk-", id)) && !strings.Contains(volume, fmt.Sprintf("vm-%d-cloudinit", id))
 }
 
-func (a *Appliance) checkMover(ctx context.Context, j *Job, t *pve.Ticket, s *Settings, vms []pve.Member, placed []string) error {
+func (a *Appliance) checkMover(ctx context.Context, t *pve.Ticket, s *Settings, vms []pve.Member, placed []string) error {
 	moves := s.nodeMoves(placed)
 	if len(moves) != 1 {
 		return nil
@@ -532,6 +550,5 @@ func (a *Appliance) checkMover(ctx context.Context, j *Job, t *pve.Ticket, s *Se
 			return &diskHeldError{MemberName(m.member)}
 		}
 	}
-	j.Add(fmt.Sprintf("Moving %s to %s while it runs", MemberName(m.member), m.to))
 	return nil
 }

@@ -131,6 +131,8 @@ type fakeReads struct {
 	err       error
 	// detachedAfter, where set, is how many reads of a VM's disks list a volume's before only its own.
 	detachedAfter, diskReads int
+	// afterFirstCheck changes what Proxmox VE lists once the first check has read the disks.
+	afterFirstCheck func(*fakeReads)
 }
 
 func (f *fakeReads) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
@@ -155,10 +157,14 @@ func (f *fakeReads) Privileges(context.Context, *pve.Ticket, string) (pve.Privil
 
 func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string, error) {
 	f.diskReads++
+	disks := f.disks
 	if f.detachedAfter > 0 && f.diskReads > f.detachedAfter {
-		return f.disks[:1], nil
+		disks = disks[:1]
 	}
-	return f.disks, nil
+	if f.afterFirstCheck != nil && f.diskReads == 1 {
+		f.afterFirstCheck(f)
+	}
+	return disks, nil
 }
 
 func stateOn(t *testing.T, a *Appliance) {
@@ -354,6 +360,44 @@ func TestAMemberWithAVolumesDiskDoesNotMove(t *testing.T) { //nolint:paralleltes
 	if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, "kubehenge-cp-2 holds a volume's disk. Try again when the backup is done") {
 		t.Errorf("job %s: %v", j.State, j.Log)
 	}
+}
+
+func TestAMoveIsCheckedAgainRightBeforeItIsApplied(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, 50*time.Millisecond)
+	for want, changed := range map[string]func(*fakeReads){
+		"kubehenge-cp-2 holds a volume's disk": func(f *fakeReads) {
+			f.disks = []string{"local-lvm:vm-102-disk-0", "local-lvm:vm-9-disk-1"}
+		},
+		"One management node moves at a time": func(f *fakeReads) {
+			f.vms = []pve.Member{f.vms[0], {VMID: 101, Node: "d", Name: "kubehenge-cp-1"}, f.vms[2]}
+		},
+		"node d is no longer in the Proxmox VE cluster": func(f *fakeReads) { f.members = []string{"a", "b", "c"} },
+	} {
+		reads := volumeDiskOnAMover()
+		reads.disks, reads.afterFirstCheck = reads.disks[:1], changed
+		a := appliedOn(t, reads)
+		before := len(applies(t, a))
+		moveOffA(t, a)
+		j := waitFor(t, a)
+		if j.State == "succeeded" || !strings.Contains(j.Error, want) || len(applies(t, a)) != before {
+			t.Errorf("%s: job %s: %q, %d applies, %d before: %v", want, j.State, j.Error, len(applies(t, a)), before, j.Log)
+		}
+	}
+}
+
+func applies(t *testing.T, a *Appliance) []string {
+	t.Helper()
+	log, err := os.ReadFile(filepath.Join(a.Dir, "fake-tofu.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run []string
+	for line := range strings.Lines(string(log)) {
+		if strings.Contains(line, `"args":["apply"`) && !strings.Contains(line, "-target=") {
+			run = append(run, line)
+		}
+	}
+	return run
 }
 
 func TestCancelEndsTheWaitForAVolumesDisk(t *testing.T) { //nolint:paralleltest // shortens package variables
