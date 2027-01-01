@@ -2,9 +2,13 @@ package kubehenge_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -195,6 +199,82 @@ func TestKubeadmAdvertisesAnAddressOfThePrimaryFamily(t *testing.T) {
 			worker := asMap(t, field(t, class.patched(t, "KubeadmConfigTemplate", variables), "spec", "template", "spec"))
 			if got := advertised(worker, "joinConfiguration", "controlPlane"); got != nil {
 				t.Errorf("a worker joins as a control-plane node: %v", got)
+			}
+		})
+	}
+}
+
+func TestDualStackKubeletsGetBothAddressesOnRKE2AndK3s(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh to run the nodes' commands with")
+	}
+	specs := map[string]map[string][]string{
+		"rke2": {
+			"RKE2ControlPlaneTemplate": {"spec", "template", "spec", "preRKE2Commands"},
+			"RKE2ConfigTemplate":       {"spec", "template", "spec", "preRKE2Commands"},
+		},
+		"k3s": {
+			"KThreesControlPlaneTemplate": {"spec", "template", "spec", "kthreesConfigSpec", "preK3sCommands"},
+			"KThreesConfigTemplate":       {"spec", "template", "spec", "preK3sCommands"},
+		},
+	}
+	for distribution, kinds := range specs {
+		t.Run(distribution, func(t *testing.T) {
+			t.Parallel()
+			class := renderClass(t, distribution+".yaml")
+			for kind, path := range kinds {
+				variables := map[string]any{"controlPlaneEndpoint": "10.0.0.5", "network": jsonValue(t, dualNet), "cni": "calico"}
+				commands, ok := field(t, class.patched(t, kind, variables), path...).([]any)
+				if !ok {
+					t.Fatalf("%s has no commands", kind)
+				}
+				config := filepath.ToSlash(filepath.Join(t.TempDir(), "node-ip.yaml"))
+				if err := os.WriteFile(config, []byte("node-ip: 10.0.0.10,2001:db8::10\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				written := "/etc/rancher/" + distribution + "/config.yaml.d/30-kubehenge-node-ip.yaml"
+				after := false
+				for _, c := range commands {
+					command := fmt.Sprint(c)
+					if after && strings.Contains(command, written) {
+						cmd := exec.CommandContext(t.Context(), sh, "-c", strings.ReplaceAll(command, written, config)) //nolint:gosec // the chart's own command on a temporary file
+						if out, err := cmd.CombinedOutput(); err != nil {
+							t.Fatalf("%s: %v: %s", command, err, out)
+						}
+					}
+					after = after || command == "/etc/kubehenge/node-ip.sh "+distribution
+				}
+				got, err := os.ReadFile(filepath.Clean(config))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := "node-ip: 10.0.0.10,2001:db8::10\nkubelet-arg+:\n- node-ip=10.0.0.10,2001:db8::10\n"; string(got) != want {
+					t.Errorf("%s: the node's configuration is %q, want %q", kind, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestOneFamilyNodesAreAsWithoutDualStack(t *testing.T) {
+	t.Parallel()
+	for _, file := range everyClass {
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+			class := renderClass(t, file)
+			without := class
+			without.patches = slices.DeleteFunc(slices.Clone(class.patches), func(p classPatch) bool {
+				return strings.HasSuffix(p.Name, "-dual-stack-node-ip")
+			})
+			for name, network := range map[string]string{"IPv4": ipv4Net, "IPv6 only": ipv6OnlyNet} {
+				variables := map[string]any{"controlPlaneEndpoint": "10.0.0.5", "network": jsonValue(t, network), "cni": "calico"}
+				for kind := range class.templates {
+					if got, want := class.patched(t, kind, variables), without.patched(t, kind, variables); !reflect.DeepEqual(got, want) {
+						t.Errorf("%s, %s: a node of one family changed", name, kind)
+					}
+				}
 			}
 		})
 	}

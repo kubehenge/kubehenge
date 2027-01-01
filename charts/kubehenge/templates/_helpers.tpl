@@ -1915,6 +1915,25 @@ take IPv4 alone without the list of families.
           value: /etc/kubehenge/node-ip.sh {{ $.distribution }}
         {{- end }}
     {{- end }}
+{{- if ne .distribution "kubeadm" }}
+# k3s and RKE2 with their own cloud controller off pass the kubelet no node-ip of two addresses, and
+# without it the Proxmox VE one finds none.
+- name: {{ .distribution }}-dual-stack-node-ip
+  enabledIf: {{ printf "{{ with .network }}{{ if eq (len (.ipFamilies | default (list \"IPv4\"))) 2 }}true{{ end }}{{ end }}" | quote }}
+  definitions:
+    {{- range $role := list "controlPlane" "worker" }}
+    - selector:
+        apiVersion: {{ get $api $role }}
+        kind: {{ get $target $role }}
+        matchResources:
+          {{- toYaml (get $selector $role) | nindent 10 }}
+      jsonPatches:
+        - op: add
+          path: {{ ternary $target.spec "/spec/template/spec" (eq $role "controlPlane") }}/{{ $target.commands }}/-
+          value: |-
+            sed -i 's/^node-ip: \(.*\)$/&\nkubelet-arg+:\n- node-ip=\1/' /etc/rancher/{{ $.distribution }}/config.yaml.d/30-kubehenge-node-ip.yaml
+    {{- end }}
+{{- end }}
 {{- end -}}
 
 {{/* The script that sets a node's IPs (kubehenge.nodeIPPatch). Call with the root context. */}}
