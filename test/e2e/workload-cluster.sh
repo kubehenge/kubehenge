@@ -31,6 +31,8 @@ ETCD_SHA256=c94423a71b2fd7ce4f291968ae7d7bc76194ee16b99d2d8a83001f25f64712b4
 . "$(dirname "$0")/interface-checks.sh"
 # shellcheck source=log-scan.sh
 . "$(dirname "$0")/log-scan.sh"
+# shellcheck source=services-proof.sh
+. "$(dirname "$0")/services-proof.sh"
 
 cis=${KUBEHENGE_E2E_CIS:-true}
 case ${cis} in
@@ -3575,6 +3577,11 @@ EOF
     check_restricted_pods "${work}/workload" ${exempt}
 fi
 
+if [ "${KUBEHENGE_E2E_SERVICES_PROOF:-}" = true ]; then
+    step "the services cluster proof"
+    services_proof
+fi
+
 if [ "${distribution}" = talos ]; then
     with_addons=", with ${addons} on"
     [ -n "${addons}" ] || with_addons=
@@ -3653,6 +3660,7 @@ if [ "${distribution}" = talos ]; then
     if on monitoring; then
         until_true 600 "monitoring reaches every component after the upgrade" all_up
     fi
+    services_proof_after_upgrade
     wl get nodes -o wide
 fi
 

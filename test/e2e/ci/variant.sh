@@ -89,6 +89,7 @@ variant() {
         case ${variant_option} in
             flannel | canal | calico | cilium) printf 'export KUBEHENGE_E2E_CNI=%s\n' "${variant_option}" ;;
             cis-off) echo 'export KUBEHENGE_E2E_CIS=false' ;;
+            services-proof) echo 'export KUBEHENGE_E2E_SERVICES_PROOF=true' ;;
             dual-stack) echo 'export KUBEHENGE_E2E_IP_FAMILIES=IPv4,IPv6' ;;
             ipv6-first) echo 'export KUBEHENGE_E2E_IP_FAMILIES=IPv6,IPv4' ;;
             github-releases)
