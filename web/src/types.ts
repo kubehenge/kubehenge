@@ -1219,7 +1219,7 @@ export interface ManagementHealth {
   error?: string;
   nodes?: { name: string; ready: boolean; message?: string; kubelet?: string; os?: string }[];
   backupWarning?: object;
-  controllers?: { namespace: string; name: string; ready: number; wanted: number }[];
+  controllers?: { namespace: string; name: string; ready: number; wanted: number; starting?: boolean }[];
   proxmox?: {
     ok: boolean;
     error?: string;
