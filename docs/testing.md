@@ -478,8 +478,8 @@ Also the [shared settings](#shared-settings).
 | `KUBEHENGE_E2E_EAST_ENDPOINT`, `KUBEHENGE_E2E_WEST_ENDPOINT` | Each cluster's virtual IP. | Required |
 | `KUBEHENGE_E2E_VERSION` | The k3s version of both clusters. | Required |
 | `KUBEHENGE_E2E_INDEX_ADDRESS` | The test machine's address as the management cluster reaches it. | Required |
-| `KUBEHENGE_E2E_INDEX_PORT` | The port the test serves the index on. | 8944 |
-| `KUBEHENGE_E2E_CLI` | The `kubehenge` command the test runs. | `bin/kubehenge` |
+| `KUBEHENGE_E2E_INDEX_PORT` | The port the test serves the index on. | 8945 |
+| `KUBEHENGE_E2E_CLI` | The `kubehenge` command the test runs. Built when it is missing. | `dist/kubehenge` |
 | `KUBEHENGE_E2E_CORES` | Cores of each node. | 3 |
 | `KUBEHENGE_E2E_MEMORY` | Memory of each node in MiB. | 5120 |
 
