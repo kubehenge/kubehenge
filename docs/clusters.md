@@ -464,7 +464,9 @@ The collector is chosen with them:
 - **OTLP over HTTP** sends to the receiver's base URL, such as `https://otlp.example.com:4318`. Alloy adds `/v1/logs`.
 - **Loki** sends to another Loki-compatible endpoint, such as Grafana Cloud. The endpoint is the whole push URL, which ends in `/loki/api/v1/push`.
 
-There is no plain `http` kind. Splunk and Elastic take OTLP, syslog or Loki-compatible input. Syslog uses an Alloy component at public-preview stability. Kubehenge starts that Alloy with `--stability.level=public-preview`.
+An output that is down for long loses lines once its queue is full. The cluster's own logs keep arriving.
+
+There is no plain `http` kind. Splunk and Elastic take OTLP, syslog or Loki-compatible input. Syslog uses an Alloy component at public-preview stability, and a Loki output an experimental queue setting. Kubehenge starts Alloy at the stability level its outputs need.
 
 ##### Log output credentials
 

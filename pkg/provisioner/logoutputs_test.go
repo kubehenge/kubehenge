@@ -173,13 +173,42 @@ func TestLogOutputsTLSAndStability(t *testing.T) {
 		!strings.Contains(blockOf(t, node, `otelcol.exporter.syslog "out_e"`), `network  = "udp"`) {
 		t.Error("plain tcp and udp syslog are not set up as such")
 	}
-	if lookup[string](t, values["web-alloy-node"], "alloy", "stabilityLevel") != "public-preview" ||
-		lookup[string](t, values["web-alloy"], "alloy", "stabilityLevel") != "public-preview" {
+	syslog, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: "node", Outputs: outputs[2:]}))
+	if lookup[string](t, syslog["web-alloy-node"], "alloy", "stabilityLevel") != "public-preview" ||
+		lookup[string](t, syslog["web-alloy"], "alloy", "stabilityLevel") != "public-preview" {
 		t.Error("otelcol.exporter.syslog needs the public-preview level")
 	}
-	loki, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: "node", Outputs: outputs[:2]}))
-	if _, set := lookup[map[string]any](t, loki["web-alloy-node"], "alloy")["stabilityLevel"]; set {
-		t.Error("a level is raised without syslog")
+	otlp, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: "node", Outputs: outputs[1:2]}))
+	for _, name := range []string{"web-alloy", "web-alloy-node"} {
+		if _, set := lookup[map[string]any](t, otlp[name], "alloy")["stabilityLevel"]; set {
+			t.Errorf("%s: a level is raised without syslog or a Loki output", name)
+		}
+		if strings.Contains(lookup[string](t, otlp[name], "alloy", "configMap", "content"), "queue_config") {
+			t.Errorf("%s: a queue is set without a Loki output", name)
+		}
+	}
+}
+
+func TestDeadLokiOutputDoesNotBlockTheClustersLoki(t *testing.T) {
+	t.Parallel()
+	for _, collector := range []string{collectorNode, collectorAPI} {
+		values, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: collector, Outputs: allOutputs}))
+		names := []string{"web-alloy"}
+		if collector == collectorNode {
+			names = append(names, "web-alloy-node")
+		}
+		for _, name := range names {
+			config := lookup[string](t, values[name], "alloy", "configMap", "content")
+			if !strings.Contains(blockOf(t, config, `loki.write "out_cloud"`), "queue_config {\n      block_on_overflow = false") {
+				t.Errorf("%s: a full queue of the output blocks:\n%s", name, config)
+			}
+			if strings.Contains(blockOf(t, config, `loki.write "loki"`), "block_on_overflow") {
+				t.Errorf("%s: the cluster's own Loki drops lines:\n%s", name, config)
+			}
+			if lookup[string](t, values[name], "alloy", "stabilityLevel") != "experimental" {
+				t.Errorf("%s: queue_config needs Alloy's experimental level", name)
+			}
+		}
 	}
 }
 
