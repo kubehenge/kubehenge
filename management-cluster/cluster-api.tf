@@ -444,8 +444,12 @@ resource "helm_release" "cluster_api_providers" {
 }
 
 locals {
+  plugin_files = "${path.module}/../charts/kubehenge/plugins"
   pinned_chart_repositories = distinct([
-    for a in values(yamldecode(file("${path.module}/../charts/kubehenge/values.yaml")).addons) : a.repository if try(a.repository, "") != ""
+    for a in concat(
+      values(yamldecode(file("${path.module}/../charts/kubehenge/values.yaml")).addons),
+      flatten([for f in fileset(local.plugin_files, "*.yaml") : values(yamldecode(file("${local.plugin_files}/${f}")).pins)]),
+    ) : a.repository if try(a.repository, "") != ""
   ])
   pinned_chart_hosts = { for host in distinct([for r in local.pinned_chart_repositories : regex("^[a-z]+://([^/]+)", r)[0]]) :
     host => anytrue([for r in local.pinned_chart_repositories : startswith(r, "oci://") && regex("^[a-z]+://([^/]+)", r)[0] == host])

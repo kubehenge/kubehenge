@@ -13,15 +13,16 @@ run "chart_mirrors_reach_the_controller_and_the_helm_provider" {
   variables {
     chart_repositories = {
       mirrors = {
-        "ghcr.io"        = "oci://registry.example.org/ghcr"
-        "docs.tigera.io" = "https://charts.example.org/tigera"
+        "ghcr.io"                   = "oci://registry.example.org/ghcr"
+        "docs.tigera.io"            = "https://charts.example.org/tigera"
+        "kubernetes-sigs.github.io" = "https://charts.example.org/headlamp"
       }
       ca_bundle = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     }
   }
 
   assert {
-    condition     = yamldecode(helm_release.kubehenge.values[0]).chartMirrors == { "ghcr.io" = "oci://registry.example.org/ghcr", "docs.tigera.io" = "https://charts.example.org/tigera" }
+    condition     = yamldecode(helm_release.kubehenge.values[0]).chartMirrors == { "ghcr.io" = "oci://registry.example.org/ghcr", "docs.tigera.io" = "https://charts.example.org/tigera", "kubernetes-sigs.github.io" = "https://charts.example.org/headlamp" }
     error_message = "the controller is told every mirror by its repository host"
   }
 

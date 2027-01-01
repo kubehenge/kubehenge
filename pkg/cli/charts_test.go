@@ -118,4 +118,13 @@ func TestControllerHoldsMirrorsToItsCharts(t *testing.T) {
 	if o.r.Egress.URL != "http://proxy.example.org:3128" || strings.Join(o.r.Egress.NoProxy, "|") != "pve.example.org|.corp.example" {
 		t.Errorf("the default proxy %+v", o.r.Egress)
 	}
+	o.pluginDir = t.TempDir()
+	o.chartMirrors = []string{"kubernetes-sigs.github.io=https://charts.example.org/headlamp"}
+	if err = o.parseMirrors(); err != nil || o.mirrorsUnchecked == nil {
+		t.Errorf("an unreadable plugin file gave %v, unchecked %v", err, o.mirrorsUnchecked)
+	}
+	o.chartMirrors = []string{"ghcr.io=https://charts.example.org/ghcr"}
+	if err = o.parseMirrors(); err == nil {
+		t.Error("an unreadable plugin file left the other charts' mirrors unchecked")
+	}
 }

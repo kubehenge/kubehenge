@@ -118,7 +118,7 @@ func stamp(parts ...string) string {
 }
 
 func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster, p *unstructured.Unstructured, addons *Addons) (bool, error) {
-	if specText(p.Object["spec"], "chartName") == "" {
+	if len(addons.pluginWaits) > 0 && p.GetName() == headlampProxy(cluster) {
 		return false, nil
 	}
 	g := addons.rollout

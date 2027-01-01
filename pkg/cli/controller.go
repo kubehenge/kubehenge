@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -128,6 +129,7 @@ type controllerOptions struct {
 	chartMirrors      []string
 	releaseMirror     provisioner.ReleaseMirror
 	releaseMirrorCA   string
+	mirrorsUnchecked  error
 	siteCAFile        string
 	timeZone          string
 	egressProxy       string
@@ -328,7 +330,7 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err != nil {
 		return err
 	}
-	setControllerLogger(logger)
+	o.startLogging(logger)
 	scheme, err := controllerScheme()
 	if err != nil {
 		return err
@@ -429,6 +431,13 @@ func (o *controllerOptions) releaseChecksums(reader client.Reader, writer client
 		Store:  &provisioner.PinStore{Reader: reader, Writer: writer, Namespace: o.r.ClassNamespace},
 		Mirror: func() provisioner.ReleaseMirror { return o.releaseMirror },
 		SiteCA: func() string { return o.r.SiteCA },
+	}
+}
+
+func (o *controllerOptions) startLogging(logger logr.Logger) {
+	setControllerLogger(logger)
+	if o.mirrorsUnchecked != nil {
+		ctrl.Log.Error(o.mirrorsUnchecked, "--chart-mirror")
 	}
 }
 
@@ -589,9 +598,8 @@ func (o *controllerOptions) parseCharts() error {
 
 func (o *controllerOptions) parseMirrors() error {
 	mirrors, err := provisioner.ParseChartMirrors(o.chartMirrors)
-	headlamp, unreadable := o.headlampPins()
-	if err == nil && unreadable == nil {
-		err = mirrors.Check(append(o.r.Charts.Pinned(), headlamp))
+	if err == nil {
+		err = o.checkMirrors(mirrors)
 	}
 	if err != nil {
 		return fmt.Errorf("--chart-mirror: %w", err)
@@ -599,6 +607,38 @@ func (o *controllerOptions) parseMirrors() error {
 	o.r.Charts.Mirrors = mirrors
 	o.r.Egress = provisioner.Egress{URL: o.egressProxy, NoProxy: provisioner.SplitNoProxy(o.egressNoProxy)}
 	return o.parseReleaseMirror()
+}
+
+func (o *controllerOptions) checkMirrors(mirrors provisioner.ChartMirrors) error {
+	headlamp, unreadable := o.headlampPins()
+	charts := append(o.r.Charts.Pinned(), headlamp)
+	if unreadable != nil {
+		mirrors = o.judgeable(mirrors, charts, unreadable)
+	}
+	if err := mirrors.Check(charts); err != nil {
+		return fmt.Errorf("the mirrors: %w", err)
+	}
+	return nil
+}
+
+func (o *controllerOptions) judgeable(mirrors provisioner.ChartMirrors, charts []provisioner.Chart, unreadable error) provisioner.ChartMirrors {
+	hosts := map[string]bool{}
+	for i := range charts {
+		if u, err := url.Parse(charts[i].Repository); err == nil {
+			hosts[u.Host] = true
+		}
+	}
+	known, unknown := maps.Clone(mirrors), []string{}
+	for _, host := range slices.Sorted(maps.Keys(mirrors)) {
+		if !hosts[host] {
+			delete(known, host)
+			unknown = append(unknown, host)
+		}
+	}
+	if len(unknown) > 0 {
+		o.mirrorsUnchecked = fmt.Errorf("the chart mirrors of %s are not checked: %w", strings.Join(unknown, ", "), unreadable)
+	}
+	return known
 }
 
 func (o *controllerOptions) headlampPins() (provisioner.Chart, error) {

@@ -365,6 +365,7 @@
       "additionalProperties": false,
       "required": ["rancher", "monitoring", "loki", "alloy", "velero", "kyverno", "kyvernoPolicies", "istio", "istioBase", "istioCNI", "istioZtunnel", "certManager", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator"],
       "properties": {
+        "headlamp": { "const": "Remove addons.headlamp from your values: the chart, image and values of Headlamp come from the plugin file in this chart" },
         "rancher": {
           "allOf": [{ "$ref": "#/$defs/chart" }],
           "required": ["kubernetes", "turtles"],
