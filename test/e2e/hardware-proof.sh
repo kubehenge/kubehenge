@@ -135,7 +135,50 @@ task_ended() { pvesh get "/nodes/hw/tasks/$1/status" --output-format json | jq -
 grant() { pveum acl modify "$1" --users hw@pve --roles "$2"; }
 revoke() { pveum acl delete "$1" --users hw@pve --roles "$2"; }
 attach() { task POST "nodes/hw/qemu/$1/config" --data-urlencode "hostpci0=mapping=gpu,pcie=1"; }
-guest_listed() { grep -q GUEST-PCI-DONE /var/tmp/serial.log; }
+# Logs in on the guest's serial console with the login cirros prints there, and lists its PCI devices.
+serial_client() {
+    cat > /var/tmp/serial.py << 'EOF'
+import re, socket, sys, time
+
+console = socket.socket(socket.AF_UNIX)
+console.connect(sys.argv[1])
+console.settimeout(5)
+seen = b""
+
+
+def until(pattern, limit, nudge=False):
+    global seen
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        found = re.search(pattern, seen)
+        if found:
+            got, seen = seen[: found.end()], seen[found.end() :]
+            return got
+        try:
+            seen += console.recv(4096)
+        except TimeoutError:
+            if nudge:
+                console.sendall(b"\n")
+    sys.exit(f"no {pattern!r} on the console, last: {seen[-300:]!r}")
+
+
+until(rb"login: ", 300, True)
+console.sendall(b"cirros\n")
+until(rb"Password:", 60)
+console.sendall(b"gocubsgo\n")
+until(rb"\$ ", 60)
+console.sendall(
+    b'for d in /sys/bus/pci/devices/*; do echo "GUEST-PCI $(cat $d/vendor):$(cat $d/device)"; done; echo GUEST-PCI-""DONE\n'
+)
+print(until(rb"\nGUEST-PCI-DONE", 60).decode(errors="replace"))
+EOF
+}
+guest_pci() {
+    python3 /var/tmp/serial.py "/var/run/qemu-server/$1.serial0" 2>&1 | tr -d '\r' | grep -a -e '^GUEST-PCI 0x' -e 'on the console' || true
+}
+qemu_pci() {
+    pvesh create "/nodes/hw/qemu/$1/monitor" --command 'info pci' | grep -E 'PCI device|id "' || true
+}
 running() { qm status "$1" | grep -q running; }
 
 node_proof() {
@@ -160,7 +203,7 @@ node_proof() {
     record P6b "a virtual IOMMU in the node" "card $1:$2 in group ${group} of ${groups}, members: ${members}; ${remapping}"
 
     step "P6c: a resource mapping, and a token with capmox's rights and the design's two"
-    pvesm set local --content images,iso,vztmpl,snippets,import,rootdir
+    pvesm set local --content images,iso,vztmpl,import,rootdir
     pvesh create /cluster/mapping/pci --id gpu --map "node=hw,path=${card},id=$1:$2,subsystem-id=$3:$4,iommugroup=${group}"
     pveum pool add hw
     pveum user add hw@pve
@@ -170,13 +213,9 @@ node_proof() {
     pveum role add hwtype --privs VM.Config.HWType
     grant /pool/hw hwbase
     grant /storage/local hwbase
-    mkdir -p /var/lib/vz/snippets
-    # shellcheck disable=SC2016 # the guest expands it.
-    printf '%s\n' '#!/bin/sh' 'for d in /sys/bus/pci/devices/*; do echo "GUEST-PCI $(cat $d/vendor):$(cat $d/device)" > /dev/ttyS0; done' \
-        'echo GUEST-PCI-DONE > /dev/ttyS0' > /var/lib/vz/snippets/lspci.sh
-    qm create 100 --name guest --pool hw --ostype l26 --memory 256 --machine q35 --scsihw virtio-scsi-pci \
+    qm create 100 --name guest --pool hw --ostype l26 --memory 256 --machine q35 --scsihw virtio-scsi-pci --net0 virtio \
         --scsi0 local:0,import-from=/var/tmp/cirros.img --boot order=scsi0 --serial0 socket --vga serial0 \
-        --ide2 local:cloudinit --cicustom user=local:snippets/lspci.sh
+        --ide2 local:cloudinit
     qm template 100
     for id in 101 102; do
         said=$(task POST nodes/hw/qemu/100/clone --data "newid=${id}" --data pool=hw)
@@ -208,6 +247,11 @@ node_proof() {
     said=$(task POST nodes/hw/qemu/101/status/start)
     record P6d "start without VM.Config.HWType" "${said}"
     if running 101; then qm stop 101; fi
+    revoke /mapping/pci hwmap
+    said=$(task POST nodes/hw/qemu/101/status/start)
+    record P6d "start with neither right" "${said}"
+    if running 101; then qm stop 101; fi
+    grant /mapping/pci hwmap
     grant /pool/hw hwtype
     accel=KVM
     said=$(task POST nodes/hw/qemu/101/status/start)
@@ -223,19 +267,34 @@ node_proof() {
         record P6d "the guest with the card (${accel})" "did not start: ${said}"
         return 0
     fi
-    : > /var/tmp/serial.log
-    timeout 420 socat -u UNIX-CONNECT:/var/run/qemu-server/101.serial0 - > /var/tmp/serial.log &
-    reader=$!
-    within 400 guest_listed || true
-    kill "${reader}" 2> /dev/null || true
-    seen=$(grep -a '^GUEST-PCI' /var/tmp/serial.log | tr -d '\r' || true)
+    serial_client
+    with=$(guest_pci 101)
+    with_qemu=$(qemu_pci 101)
     driver=$(readlink "/sys/bus/pci/devices/${card}/driver" || true)
-    verdict="NOT SEEN"
-    case ${seen} in
-        *"0x$1:0x$2"*) verdict=seen ;;
+    record P6d "the guest with the card (${accel}), its own devices" "${with:-no answer}"
+    record P6d "QEMU's view of the guest with the card" "${with_qemu:-no answer}"
+    said=$(task POST nodes/hw/qemu/102/status/start)
+    without='' without_qemu=''
+    if running 102; then
+        without=$(guest_pci 102)
+        without_qemu=$(qemu_pci 102)
+        qm stop 102
+    fi
+    record P6d "the same guest without the card, its own devices" "${without:-no answer, start said ${said}}"
+    record P6d "QEMU's view of the guest without the card" "${without_qemu:-no answer}"
+    verdict=INCONCLUSIVE
+    case ${with} in
+        *"0x$1:0x$2"*)
+            case ${without} in
+                *"0x$1:0x$2"*) verdict="NOT PROVEN: the guest without the card lists it too" ;;
+                *GUEST-PCI*) verdict="the guest sees the card, and not without it" ;;
+                *) verdict="seen with the card, the control without it gave no answer" ;;
+            esac
+            ;;
+        *GUEST-PCI*) verdict="NOT SEEN: the guest listed its devices and the card is not among them" ;;
         *) ;;
     esac
-    record P6d "the guest with the card (${accel})" "card ${verdict} in the guest; node driver ${driver##*/}; guest devices: ${seen:-$(tail -n 5 /var/tmp/serial.log)}"
+    record P6d "card $1:$2 passed through" "${verdict}; node driver ${driver##*/}"
 
     step "P6e: a second guest on the taken device"
     said=$(task POST nodes/hw/qemu/102/config --data-urlencode "hostpci0=mapping=gpu,pcie=1")
