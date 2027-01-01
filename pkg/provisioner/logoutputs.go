@@ -315,7 +315,7 @@ func (o *LogOutput) writeLoki(b *strings.Builder, bundle string) {
 	if bundle != "" {
 		fmt.Fprintf(b, "    tls_config {\n      ca_pem = `%s`\n    }\n", bundle)
 	}
-	b.WriteString("  }\n}\n")
+	b.WriteString("    queue_config {\n      block_on_overflow = false\n    }\n  }\n}\n")
 }
 
 func (o *LogOutput) writeOTLP(b *strings.Builder, bundle string) {
@@ -367,6 +367,10 @@ func (o *LogOutput) writeSyslog(b *strings.Builder, u *url.URL, bundle string) {
 
 func usesSyslog(outputs []LogOutput) bool {
 	return slices.ContainsFunc(outputs, func(o LogOutput) bool { return o.Kind == logOutputSyslog })
+}
+
+func usesLokiOutput(outputs []LogOutput) bool {
+	return slices.ContainsFunc(outputs, func(o LogOutput) bool { return o.Kind == logOutputLoki })
 }
 
 func outputVolume(outputs []LogOutput) ([]any, []any) {

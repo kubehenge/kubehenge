@@ -316,7 +316,8 @@ run "management_csi_plugin_gets_the_relay_with_fallbacks" {
   assert {
     condition = (
       yamldecode(base64decode(helm_release.storage.set_sensitive[0].value)).clusters[0].url == "http://127.0.0.1:8006/api2/json" &&
-      yamldecode(helm_release.proxmox_csi.values[0]).initContainers[0].args[0] == "pve-proxy"
+      yamldecode(helm_release.proxmox_csi.values[0]).initContainers[0].args[0] == "pve-proxy" &&
+      !contains(yamldecode(helm_release.proxmox_csi.values[0]).initContainers[0].args, "--errors-as-500")
     )
     error_message = "with fallback addresses the plugin must reach Proxmox VE through the relay on loopback"
   }
