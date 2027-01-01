@@ -202,7 +202,10 @@ done
 cat "${bundle}" "${KUBEHENGE_PROXMOX_CA}" > "${work}/ca-bundle.pem"
 export SSL_CERT_FILE="${work}/ca-bundle.pem"
 
-[ "${KUBEHENGE_E2E_HARDWARE_PROOF:-}" != true ] || sh "${repo}/test/e2e/hardware-proof.sh" p6 "${work}"
+if [ "${KUBEHENGE_E2E_HARDWARE_PROOF:-}" = true ]; then
+    sh "${repo}/test/e2e/hardware-proof.sh" p6 "${work}"
+    exit
+fi
 
 node_os=
 [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || node_os="--node-os ${KUBEHENGE_E2E_NODE_OS}"

@@ -77,14 +77,14 @@ p6() {
     for file in "${here}/hardware-proof.sh" "${here}/common.sh" "${here}/pve/no-kernel.pref"; do
         base=$(basename "${file}")
         docker exec -i kubehenge-e2e-pve sh -c "cat > /root/${base}" < "${file}"
-        docker exec kubehenge-e2e-pve sh -c "ssh -q -i /root/hwproof -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null debian@${node_ip} 'cat > /tmp/${base}' < /root/${base}"
+        docker exec kubehenge-e2e-pve sh -c "ssh -q -i /root/hwproof -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null debian@${node_ip} 'cat > /var/tmp/${base}' < /root/${base}"
     done
-    docker exec kubehenge-e2e-pve sh -c "ssh -q -i /root/hwproof -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null debian@${node_ip} 'cat > /tmp/cirros.img' < /var/lib/vz/cirros.img"
-    node "sudo sh /tmp/hardware-proof.sh node-install ${version}"
+    docker exec kubehenge-e2e-pve sh -c "ssh -q -i /root/hwproof -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null debian@${node_ip} 'cat > /var/tmp/cirros.img' < /var/lib/vz/cirros.img"
+    node "sudo sh /var/tmp/hardware-proof.sh node-install ${version}"
     node 'sudo systemctl reboot' || true
     sleep 20
     until_true 300 "the node back with its Proxmox VE" node 'sudo pvesh get /version > /dev/null 2>&1'
-    { node 'sudo sh /tmp/hardware-proof.sh node-proof /tmp' || : > "${work}/node-stopped"; } | tee "${work}/hardware-proof-node.log"
+    { node 'sudo sh /var/tmp/hardware-proof.sh node-proof /var/tmp' || : > "${work}/node-stopped"; } | tee "${work}/hardware-proof-node.log"
     [ ! -e "${work}/node-stopped" ] || fail "the proof inside the node stopped before its end"
 }
 
@@ -95,7 +95,7 @@ node_install() {
     hostnamectl set-hostname hw
     sed -i '/[[:space:]]hw\([[:space:]]\|$\)/d' /etc/hosts
     echo "${node_ip} hw" >> /etc/hosts
-    cp /tmp/no-kernel.pref /etc/apt/preferences.d/no-kernel.pref
+    cp /var/tmp/no-kernel.pref /etc/apt/preferences.d/no-kernel.pref
     apt-get update -qq
     apt-get install -y -qq ca-certificates curl jq socat > /dev/null
     curl -fsSL --proto '=https' --retry 5 -o /usr/share/keyrings/proxmox-archive-keyring.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
@@ -135,7 +135,7 @@ task_ended() { pvesh get "/nodes/hw/tasks/$1/status" --output-format json | jq -
 grant() { pveum acl modify "$1" --users hw@pve --roles "$2"; }
 revoke() { pveum acl delete "$1" --users hw@pve --roles "$2"; }
 attach() { task POST "nodes/hw/qemu/$1/config" --data-urlencode "hostpci0=mapping=gpu,pcie=1"; }
-guest_listed() { grep -q GUEST-PCI-DONE /tmp/serial.log; }
+guest_listed() { grep -q GUEST-PCI-DONE /var/tmp/serial.log; }
 running() { qm status "$1" | grep -q running; }
 
 node_proof() {
@@ -175,7 +175,7 @@ node_proof() {
     printf '%s\n' '#!/bin/sh' 'for d in /sys/bus/pci/devices/*; do echo "GUEST-PCI $(cat $d/vendor):$(cat $d/device)" > /dev/ttyS0; done' \
         'echo GUEST-PCI-DONE > /dev/ttyS0' > /var/lib/vz/snippets/lspci.sh
     qm create 100 --name guest --pool hw --ostype l26 --memory 256 --machine q35 --scsihw virtio-scsi-pci \
-        --scsi0 local:0,import-from=/tmp/cirros.img --boot order=scsi0 --serial0 socket --vga serial0 \
+        --scsi0 local:0,import-from=/var/tmp/cirros.img --boot order=scsi0 --serial0 socket --vga serial0 \
         --ide2 local:cloudinit --cicustom user=local:snippets/lspci.sh
     qm template 100
     for id in 101 102; do
@@ -223,19 +223,19 @@ node_proof() {
         record P6d "the guest with the card (${accel})" "did not start: ${said}"
         return 0
     fi
-    : > /tmp/serial.log
-    timeout 420 socat -u UNIX-CONNECT:/var/run/qemu-server/101.serial0 - > /tmp/serial.log &
+    : > /var/tmp/serial.log
+    timeout 420 socat -u UNIX-CONNECT:/var/run/qemu-server/101.serial0 - > /var/tmp/serial.log &
     reader=$!
     within 400 guest_listed || true
     kill "${reader}" 2> /dev/null || true
-    seen=$(grep -a '^GUEST-PCI' /tmp/serial.log | tr -d '\r' || true)
+    seen=$(grep -a '^GUEST-PCI' /var/tmp/serial.log | tr -d '\r' || true)
     driver=$(readlink "/sys/bus/pci/devices/${card}/driver" || true)
     verdict="NOT SEEN"
     case ${seen} in
         *"0x$1:0x$2"*) verdict=seen ;;
         *) ;;
     esac
-    record P6d "the guest with the card (${accel})" "card ${verdict} in the guest; node driver ${driver##*/}; guest devices: ${seen:-$(tail -n 5 /tmp/serial.log)}"
+    record P6d "the guest with the card (${accel})" "card ${verdict} in the guest; node driver ${driver##*/}; guest devices: ${seen:-$(tail -n 5 /var/tmp/serial.log)}"
 
     step "P6e: a second guest on the taken device"
     said=$(task POST nodes/hw/qemu/102/config --data-urlencode "hostpci0=mapping=gpu,pcie=1")
