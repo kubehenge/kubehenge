@@ -1,0 +1,103 @@
+# The official plugins' Plugin objects hold what an admin chose for each; the controller creates one
+# per plugin and writes what it runs into its status. They stay when the chart is uninstalled.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: plugins.kubehenge.dev
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  group: kubehenge.dev
+  scope: Namespaced
+  names:
+    kind: Plugin
+    listKind: PluginList
+    plural: plugins
+    singular: plugin
+  versions:
+    - name: v1beta1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Version, type: string, jsonPath: .status.version}
+        - {name: Available, type: string, jsonPath: .status.available}
+        - {name: Trying, type: string, jsonPath: .status.candidate}
+        - {name: Step, type: string, jsonPath: .status.step}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                version:
+                  type: string
+                  pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+                  description: Run this version and no other.
+                automatic:
+                  type: boolean
+                  description: Take minor and patch versions without a click. Unset means true.
+                order:
+                  type: array
+                  items: {type: string}
+                  description: The clusters that try a new version first, as NAME or NAMESPACE/NAME.
+            status:
+              type: object
+              properties:
+                observedGeneration: {type: integer, format: int64}
+                version: {type: string}
+                previous: {type: string}
+                candidate: {type: string}
+                step: {type: string, enum: ["", first, others, held]}
+                firstCluster: {type: string}
+                since: {type: string, format: date-time}
+                held:
+                  type: array
+                  items:
+                    type: object
+                    required: [version, cluster, release, reason]
+                    properties:
+                      version: {type: string}
+                      cluster: {type: string}
+                      release: {type: string}
+                      reason: {type: string}
+                available: {type: string}
+                message: {type: string}
+                checked: {type: string, format: date-time}
+                look: {type: string}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: pluginindexes.kubehenge.dev
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  group: kubehenge.dev
+  scope: Namespaced
+  names:
+    kind: PluginIndex
+    listKind: PluginIndexList
+    plural: pluginindexes
+    singular: pluginindex
+  versions:
+    - name: v1beta1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [url, publicKey]
+              properties:
+                url:
+                  type: string
+                  pattern: '^https://'
+                publicKey:
+                  type: string
+                  minLength: 1
