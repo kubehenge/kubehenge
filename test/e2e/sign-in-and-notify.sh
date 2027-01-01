@@ -126,6 +126,7 @@ mail_text | grep -qF -- "Subject: Kubehenge test" || fail "no test mail arrived 
 
 step "sign-in with a second factor and with an API token, sign-out, the realms"
 totp_user=kubehenge-e2e-totp@pve
+until [ $(($(date +%s) % 30)) -lt 15 ]; do sleep 1; done
 pvesh create /access/users --userid "${totp_user}" --password "${password}" > /dev/null
 head -c 20 /dev/urandom > "${work}/totp"
 totp_hex=$(od -An -tx1 "${work}/totp" | tr -d ' \n')
