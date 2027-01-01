@@ -435,9 +435,10 @@ func (s *Server) headlampVisibleOf(ctx context.Context, u user, clusters []map[s
 func (s *Server) syncHeadlamp(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	var refused appliance.Refusal
 	for {
 		kube := s.currentKube()
-		if err := s.writeHeadlampKubeconfig(ctx, kube); err != nil && ctx.Err() == nil {
+		if err := s.writeHeadlampKubeconfig(ctx, kube); !refused.Passing(err, s.now()) && err != nil && ctx.Err() == nil {
 			s.Log.ErrorContext(ctx, "headlamp's kubeconfig", "error", err)
 		}
 		if err := s.readHeadlampActions(ctx, kube); err != nil && ctx.Err() == nil {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -18,18 +19,37 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-const addressesCheckEvery = 15 * time.Second
+const (
+	addressesCheckEvery = 15 * time.Second
+	refusalGrace        = time.Minute
+)
+
+// Refusal tells an API server that does not authorise anyone yet, just after it
+// starts, from a right that is missing.
+type Refusal struct{ since time.Time }
+
+func (r *Refusal) Passing(err error, now time.Time) bool {
+	if !apierrors.IsForbidden(err) {
+		r.since = time.Time{}
+		return false
+	}
+	if r.since.IsZero() {
+		r.since = now
+	}
+	return now.Sub(r.since) < refusalGrace
+}
 
 func (a *Appliance) KeepAddresses(ctx context.Context) {
 	t := time.NewTicker(addressesCheckEvery)
 	defer t.Stop()
 	failing := ""
+	var refused Refusal
 	for {
 		err := a.recordAddresses(ctx, nil)
 		if ctx.Err() != nil {
 			return
 		}
-		failing = a.logAddressesOutcome(failing, err)
+		failing = a.logAddressesOutcome(failing, &refused, err)
 		select {
 		case <-ctx.Done():
 			return
@@ -38,8 +58,10 @@ func (a *Appliance) KeepAddresses(ctx context.Context) {
 	}
 }
 
-func (a *Appliance) logAddressesOutcome(failing string, err error) string {
+func (a *Appliance) logAddressesOutcome(failing string, refused *Refusal, err error) string {
 	switch {
+	case refused.Passing(err, time.Now()):
+		return failing
 	case err != nil && err.Error() != failing:
 		a.Log.Error("recording the appliance's addresses in the management cluster", "error", err)
 		return err.Error()

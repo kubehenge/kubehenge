@@ -54,7 +54,7 @@ func (v *managementHealthView) verdictOf() string {
 		return managementDown
 	}
 	short := slices.ContainsFunc(v.Nodes, func(n managementNode) bool { return !n.Ready }) ||
-		slices.ContainsFunc(v.Controllers, func(c managementController) bool { return c.Ready < c.Wanted }) ||
+		slices.ContainsFunc(v.Controllers, managementController.short) ||
 		v.Proxmox.short() ||
 		(v.Etcd != nil && v.Etcd.Healthy < v.Etcd.Members) ||
 		(v.Backups != nil && v.Backups.Error != "") ||
@@ -84,6 +84,7 @@ type managementController struct {
 	Name      string `json:"name"`
 	Ready     int32  `json:"ready"`
 	Wanted    int32  `json:"wanted"`
+	Starting  bool   `json:"starting,omitempty"`
 }
 
 func (s *Server) managementUsage(ctx context.Context, u user) *usageView {
@@ -106,7 +107,7 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), managementHealthTimeout)
 	defer cancel()
-	v, err := readManagementHealth(ctx, kube)
+	v, err := readManagementHealth(ctx, kube, s.now())
 	if err != nil {
 		s.Log.Warn("reading the management cluster's health", "error", err)
 		v = managementHealthView{Error: err.Error()}
@@ -219,7 +220,23 @@ func (s *Server) proxmoxReach(ctx context.Context, kube client.Client) *proxmoxR
 	return &proxmoxReachView{OK: r.OK, Error: r.Error, Blind: r.Blind, Tokens: tokenProblems(r.Tokens), Unreachable: r.Unreachable, NoQuorum: r.NoQuorum, Checked: r.Checked}
 }
 
-func readManagementHealth(ctx context.Context, kube client.Client) (managementHealthView, error) {
+func (c managementController) short() bool { return c.Ready < c.Wanted && !c.Starting }
+
+func deploymentStarting(d *appsv1.Deployment, now time.Time) bool {
+	young := d.Status.ObservedGeneration < d.Generation
+	for _, c := range d.Status.Conditions {
+		switch {
+		case c.Type == appsv1.DeploymentProgressing && c.Status == corev1.ConditionFalse:
+			return false
+		case c.Type == appsv1.DeploymentProgressing && c.Reason != "NewReplicaSetAvailable",
+			c.Type == appsv1.DeploymentAvailable && c.Status == corev1.ConditionFalse && now.Sub(c.LastTransitionTime.Time) < startupGrace:
+			young = true
+		}
+	}
+	return young
+}
+
+func readManagementHealth(ctx context.Context, kube client.Client, now time.Time) (managementHealthView, error) {
 	var nodes corev1.NodeList
 	if err := kube.List(ctx, &nodes); err != nil {
 		return managementHealthView{}, fmt.Errorf("listing the nodes: %w", err)
@@ -244,12 +261,14 @@ func readManagementHealth(ctx context.Context, kube client.Client) (managementHe
 	}
 	for i := range deployments.Items {
 		d := &deployments.Items[i]
-		v.Controllers = append(v.Controllers, managementController{
+		c := managementController{
 			Namespace: d.Namespace,
 			Name:      d.Name,
 			Ready:     d.Status.ReadyReplicas,
 			Wanted:    deref(d.Spec.Replicas),
-		})
+		}
+		c.Starting = c.Ready < c.Wanted && deploymentStarting(d, now)
+		v.Controllers = append(v.Controllers, c)
 	}
 	slices.SortFunc(v.Nodes, func(a, b managementNode) int { return cmp.Compare(a.Name, b.Name) })
 	slices.SortFunc(v.Controllers, func(a, b managementController) int {

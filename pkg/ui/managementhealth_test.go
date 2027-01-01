@@ -8,9 +8,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
@@ -75,6 +77,39 @@ func TestManagementHealthListsNodesAndControllers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("health %+v, want %+v", got, want)
+	}
+}
+
+func TestManagementHealthDoesNotCountAStartingController(t *testing.T) {
+	t.Parallel()
+	now := newHarness(t).server.now()
+	unavailable := func(since time.Duration) appsv1.DeploymentCondition {
+		return appsv1.DeploymentCondition{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now.Add(-since))}
+	}
+	progressing := func(status corev1.ConditionStatus, reason string) appsv1.DeploymentCondition {
+		return appsv1.DeploymentCondition{Type: appsv1.DeploymentProgressing, Status: status, Reason: reason}
+	}
+	for name, tc := range map[string]struct {
+		conditions []appsv1.DeploymentCondition
+		generation int64
+		starting   bool
+	}{
+		"just wanted":    {[]appsv1.DeploymentCondition{unavailable(time.Second), progressing(corev1.ConditionTrue, "NewReplicaSetAvailable")}, 0, true},
+		"not yet seen":   {nil, 2, true},
+		"rolling out":    {[]appsv1.DeploymentCondition{progressing(corev1.ConditionTrue, "ReplicaSetUpdated")}, 0, true},
+		"short too long": {[]appsv1.DeploymentCondition{unavailable(time.Hour), progressing(corev1.ConditionTrue, "NewReplicaSetAvailable")}, 0, false},
+		"given up":       {[]appsv1.DeploymentCondition{unavailable(time.Second), progressing(corev1.ConditionFalse, "ProgressDeadlineExceeded")}, 0, false},
+	} {
+		d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 1, 0)
+		d.Generation, d.Status.Conditions = tc.generation, tc.conditions
+		got := readHealth(t, newHarness(t, managementNodeObject("mgmt-1", corev1.ConditionTrue, ""), d), "admin@pve", http.StatusOK)
+		want := managementDegraded
+		if tc.starting {
+			want = managementHealthy
+		}
+		if len(got.Controllers) != 1 || got.Controllers[0].Starting != tc.starting || got.Verdict != want {
+			t.Errorf("%s: %+v, verdict %s, want starting %t", name, got.Controllers, got.Verdict, tc.starting)
+		}
 	}
 }
 
