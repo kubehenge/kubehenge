@@ -46,7 +46,7 @@ groups() {
                     *) ;;
                 esac
                 ;;
-            k3s | k3s-* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes) echo k3s ;;
+            k3s | k3s-* | rancher | cluster-mesh | node-image-refresh | autoscaler | plugins | control-plane-ha | two-nodes) echo k3s ;;
             *) ;;
         esac
     done | sort -u

@@ -32,6 +32,7 @@ Every `tofu` the `Makefile` and the end-to-end tests run installs the module's p
 | `make e2e-rancher` | A one-node k3s cluster installs Rancher at a name the test resolves to the cluster's virtual IP, `rancher.kubehenge.test` by default. curl's `--resolve` does so on the test machine and k3s's CoreDNS in the registered cluster. No DNS record or outside service is involved. Another one-node k3s cluster registers on its own (agent pinned to Rancher's CA), leaves with Rancher cleaning up inside it, and registers again. Rancher's cluster is held at the Kubernetes versions Rancher runs on. The registered cluster, which has no identity provider, switches GitOps on with Argo CD, whose local admin signs in with the generated password. Deleting the registered cluster removes it from Rancher first, and nothing is left. Both run without workers, at the least memory and cores that allow it. | a running management cluster (`KUBECONFIG`), the k3s template. [Settings](#teste2eranchersh). |
 | `make e2e-cluster-mesh` | Two one-node k3s clusters run Cilium, each listing the other. They get Cilium cluster ids of their own and are linked through their clustermesh-apiservers on the virtual IPs. A pod of one reaches a pod of the other by address and through a global service. Both back up to an S3 store the test serves. The second shares the first's Kopia password and reads its backups from the start. A namespace with a Secret and a volume, backed up in the first, is restored into the second through the interface's identities, data included. Once one stops listing the other the link goes, with an event saying why. Once one leaves the mesh, its clustermesh-apiserver, peers and certificates go. Nothing is left. It prints the clustermesh-apiserver's memory. | a running management cluster (`KUBECONFIG`), the k3s template. A backup target served from the test machine, as for the workload cluster test. Settings in [cluster-mesh.sh](#teste2ecluster-meshsh) and [backups.sh](#teste2ebackupssh). |
 | `make e2e-autoscaler` | A one-node k3s cluster has one pool autoscaled from 0 to 2 workers by node label. The autoscaler of the cluster's Kubernetes minor runs in the management cluster, pinned by digest and named by the admission policy. The pool carries its capacity and labels, while the control plane stays tainted. A pod waiting for room brings a worker up from none, a second pod a second worker. With both gone, the pool goes back to none after a minute. Switching autoscaling off removes the autoscaler's Deployment, Secret, account, rights and policy entry in the management cluster. In the cluster it removes its account, rights and status. The pool loses its capacity and is fixed at 0, and the control plane is untainted. Delete, check nothing is left. It prints the most VMs at once, three, and the autoscaler's memory. | a running management cluster (`KUBECONFIG`), the k3s template. [Settings](#teste2eautoscalersh). |
+| `make e2e-plugins` | Two one-node k3s clusters with Headlamp take a plugin index and key of the test's own, served over HTTPS from the test machine. A newer pin waits while the upgrade windows are closed. It goes to one cluster in its window, then to the other in its own. A broken version stops at the first cluster and is rolled back. An index signed with another key is refused, and with the index and files gone the releases stay. The command and kubectl hold a version alike. Delete the clusters. | a running management cluster (`KUBECONFIG`), the k3s template, openssl, Python 3, `make build`'s `bin/kubehenge`. [Settings](#teste2epluginssh). |
 | `make e2e-control-plane-ha` | A k3s cluster's control plane grows from one server to three, each a ready etcd member. The server holding the cluster's virtual IP is stopped, and another takes the address within the lease. The API there takes writes on two of three etcd members. The control plane's health check then replaces the dead server and removes its VM. The control plane shrinks back to one server and keeps what was written. The firewall checks ([below](#the-firewall-checks)) run on the same cluster. | a running management cluster (`KUBECONFIG`), the k3s template, six node addresses. [Settings](#teste2econtrol-plane-hash). |
 | `make e2e-change-mix` | The nightly run only. A cluster of one distribution starts without CIS hardening and takes three of the changes a user makes to a running cluster, drawn from a seed ([steps](#the-change-mix-test)). Each is waited for until the cluster is settled, and each that can be undone is undone. The health the interface shows is read every 15 seconds meanwhile. | a running management cluster (`KUBECONFIG`), the template of the drawn distribution, four node addresses. [Settings](#teste2echange-mixsh). |
 | `make e2e-two-nodes` | On a Proxmox VE cluster of two nodes sharing a storage. A cluster on an SDN VNet that only the second node has is accepted there and refused on the first, naming the VNet, in a server-side dry run with `kubectl`. A k3s cluster kept to the second node (`allowedNodes`) is cloned there from a template on the shared storage. It comes up across the nodes' network. Kept to the first and rolled out, every machine replaced moves there. The cluster's node list, read as the controller's token reads it, names both nodes, and still does with one down. With the second node out of the Proxmox VE cluster, Kubehenge leaves it out of the cluster's placement within seconds. The cluster, let onto every node again, keeps to the first and grows there. With the first node's API not answering and the cluster's calls going to the second node's address, the cluster grows by a worker with a volume, on the first node. With the second node back, a StorageClass on storage local to each node takes the control plane out of HA. A worker moved live to the second node then takes its zone and its new volumes. With the class removed, the control plane is in HA again. Delete, check nothing is left. | a running management cluster (`KUBECONFIG`) on the first node, the k3s template on the shared storage, such a VNet in the management cluster's `workload_bridges`, commands that take the second node out and back, and the first node's API down and up, with the second node's API address. [Settings](#teste2etwo-nodessh). |
@@ -467,6 +468,21 @@ Also the [shared settings](#shared-settings) and the [backup store](#teste2eback
 | `KUBEHENGE_E2E_CORES` | Cores of each node. | 3 |
 | `KUBEHENGE_E2E_MEMORY` | Memory of each node in MiB. | 5120 |
 
+### `test/e2e/plugins.sh`
+
+Also the [shared settings](#shared-settings).
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `KUBEHENGE_E2E_EAST_ADDRESSES`, `KUBEHENGE_E2E_WEST_ADDRESSES` | Each cluster's node addresses, four. | Required |
+| `KUBEHENGE_E2E_EAST_ENDPOINT`, `KUBEHENGE_E2E_WEST_ENDPOINT` | Each cluster's virtual IP. | Required |
+| `KUBEHENGE_E2E_VERSION` | The k3s version of both clusters. | Required |
+| `KUBEHENGE_E2E_INDEX_ADDRESS` | The test machine's address as the management cluster reaches it. | Required |
+| `KUBEHENGE_E2E_INDEX_PORT` | The port the test serves the index on. | 8944 |
+| `KUBEHENGE_E2E_CLI` | The `kubehenge` command the test runs. | `bin/kubehenge` |
+| `KUBEHENGE_E2E_CORES` | Cores of each node. | 3 |
+| `KUBEHENGE_E2E_MEMORY` | Memory of each node in MiB. | 5120 |
+
 ### `test/e2e/autoscaler.sh`
 
 Also the [shared settings](#shared-settings).
@@ -848,7 +864,7 @@ Any Linux machine with Docker, `/dev/kvm` and about 16 GB of free memory can do 
 ```sh
 scripts/tools.sh ~/.local/kubehenge-tools && export PATH=~/.local/kubehenge-tools:$PATH
 test/e2e/ci/up.sh /tmp/e2e          # Proxmox VE in a container, a registry beside it
-test/e2e/ci/run.sh /tmp/e2e rke2    # or management-cluster, management-cluster-upgrade, appliance, appliance-upgrade, management-grow, kubeadm, k3s, talos, rke2-etcd, rke2-machines, k3s-etcd, k3s-machines, kubeadm-addons-a, kubeadm-addons-b, kubeadm-addons-c, rke2-addons-a, rke2-addons-b, rke2-addons-c, rke2-addons-d, k3s-addons-a, k3s-addons-b, talos-addons-a, talos-addons-b, talos-addons-c, rancher, cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, change-mix, two-nodes
+test/e2e/ci/run.sh /tmp/e2e rke2    # or management-cluster, management-cluster-upgrade, appliance, appliance-upgrade, management-grow, kubeadm, k3s, talos, rke2-etcd, rke2-machines, k3s-etcd, k3s-machines, kubeadm-addons-a, kubeadm-addons-b, kubeadm-addons-c, rke2-addons-a, rke2-addons-b, rke2-addons-c, rke2-addons-d, k3s-addons-a, k3s-addons-b, talos-addons-a, talos-addons-b, talos-addons-c, rancher, cluster-mesh, node-image-refresh, autoscaler, plugins, control-plane-ha, change-mix, two-nodes
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+rocky-10+cis-off   # a workload test or an add-on part with its CNI, node OS or no CIS hardening
 test/e2e/ci/run.sh /tmp/e2e management-cluster-upgrade+management-3584   # any test but the appliance's three, its management node at 3584 MiB
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+dual-stack   # IPv4 and IPv6, IPv4 first, or +ipv6-first (up.sh then needs KUBEHENGE_E2E_IPV6=1)
@@ -950,7 +966,7 @@ These tests outgrow 12 GiB as well. Only the RKE2 ones read back from swap past 
 | `kubeadm` | 10240 | 14336 | a control plane replaced |
 | `k3s-etcd`, `k3s-machines` | 9280 | 13376 | a control plane replaced |
 | `talos` | 9536 | 13632 | a control plane replaced |
-| `cluster-mesh`, `rancher` | 14336 | 14336 | two one-node clusters |
+| `cluster-mesh`, `plugins`, `rancher` | 14336 | 14336 | two one-node clusters |
 | `node-image-refresh` | 9216 | 14336 | the node replaced |
 | `autoscaler` | 9216 | 13312 | two workers |
 | `control-plane-ha` | 9216 | 17408 | three servers |
@@ -960,7 +976,7 @@ The guard names every run whose guests outgrew the memory (below).
 
 #### Lanes of two
 
-A pull request runs 23 lanes, 16 at once, the longest first. That leaves four of a run's 20 jobs free for the tries that hand a lane to a fresh runner. Three pairs of tests share a lane, the second test after the first (`scope.sh`):
+A pull request runs 24 lanes, 16 at once, the longest first. That leaves four of a run's 20 jobs free for the tries that hand a lane to a fresh runner. Three pairs of tests share a lane, the second test after the first (`scope.sh`):
 
 | Lane | Guests at the peak (MiB) | Time (min) |
 | --- | --- | --- |

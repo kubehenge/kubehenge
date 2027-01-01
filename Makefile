@@ -587,6 +587,11 @@ e2e-node-image-refresh:
 e2e-autoscaler:
 	test/e2e/autoscaler.sh
 
+# Against the management cluster in KUBECONFIG; settings in test/e2e/plugins.sh.
+.PHONY: e2e-plugins
+e2e-plugins:
+	test/e2e/plugins.sh
+
 # Against the management cluster in KUBECONFIG; settings in test/e2e/control-plane-ha.sh.
 .PHONY: e2e-control-plane-ha
 e2e-control-plane-ha:

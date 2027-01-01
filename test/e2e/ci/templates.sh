@@ -5,7 +5,7 @@ templates_of() {
     case "$1" in
         rke2*) echo "rke2 ${node_os}" ;;
         k3s*) echo "k3s ${node_os}" ;;
-        rancher | cluster-mesh | autoscaler | control-plane-ha | two-nodes) echo k3s ;;
+        rancher | cluster-mesh | autoscaler | plugins | control-plane-ha | two-nodes) echo k3s ;;
         change-mix)
             # shellcheck source=change-mix-draw.sh
             command -v change_mix_draw > /dev/null || . "$(dirname "$0")/change-mix-draw.sh"

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2310 # each helper used in a condition ends in the command whose status is the answer.
 set -eu
 
 : "${KUBECONFIG:?KUBECONFIG must point at the management cluster}"
@@ -14,7 +15,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 kubehenge=${KUBEHENGE_E2E_CLI:-${repo}/bin/kubehenge}
 work=$(mktemp -d)
 ns=e2e-plugins-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
-system=kubehenge-system
+system='kubehenge-system'
 plugin=kubehenge.headlamp
 port=${KUBEHENGE_E2E_INDEX_PORT:-8944}
 index_url="https://${KUBEHENGE_E2E_INDEX_ADDRESS}:${port}"
@@ -201,7 +202,7 @@ step "a wrong signature is refused"
 publish 4 other.key 1.0.1 1.0.3
 look_again
 until_true 120 "the status says why" plugin_says .status.look signature
-cluster_runs east 1.0.1 && cluster_runs west 1.0.1 || fail "an index with a wrong signature changed a cluster"
+{ cluster_runs east 1.0.1 && cluster_runs west 1.0.1; } || fail "an index with a wrong signature changed a cluster"
 
 step "the index and the files vanish, and the releases stay"
 rm "${work}"/site/*
@@ -211,7 +212,7 @@ kubectl -n "${system}" rollout restart deployment/kubehenge-controller
 kubectl -n "${system}" rollout status deployment/kubehenge-controller --timeout=10m
 sleep 90
 for c in east west; do
-    cluster_runs "${c}" 1.0.1 && release_ready "${c}" || fail "${c}'s Headlamp did not stay as it was"
+    { cluster_runs "${c}" 1.0.1 && release_ready "${c}"; } || fail "${c}'s Headlamp did not stay as it was"
 done
 
 step "the command and kubectl hold a version alike"

@@ -98,6 +98,11 @@ expect test/e2e/cluster-mesh.sh k3s-machines no
 expect test/e2e/autoscaler.sh autoscaler yes
 expect test/e2e/autoscaler.sh k3s-addons-b yes
 expect test/e2e/autoscaler.sh k3s-addons-a no
+expect test/e2e/plugins.sh plugins yes
+expect test/e2e/plugins.sh k3s-etcd no
+expect pkg/provisioner/pluginrollout.go plugins yes
+expect pkg/provisioner/pluginrollout.go k3s-machines yes
+expect pkg/provisioner/pluginrollout_test.go plugins no
 expect test/e2e/appliance.sh appliance yes
 expect test/e2e/appliance.sh management-cluster yes
 expect test/e2e/management-cluster.sh appliance yes
@@ -297,7 +302,7 @@ checks=$(
       (if type == "array" then "" else "not-a-list " end),
       (if index("rancher") == null then "" else "rancher " end),
       (if index("appliance-upgrade") == null then "" else "appliance-upgrade " end),
-      (if length <= 23 then "" else "over-23 " end),
+      (if length <= 24 then "" else "over-24 " end),
       (["appliance,management-cluster", "k3s-etcd,cluster-mesh", "k3s-addons-b,autoscaler"][] as $p
         | if index($p) == null then "no-lane:\($p) " else "" end),
       (if [.[] | split(",")[]] | length == (unique | length) then "" else "twice " end),
@@ -370,7 +375,7 @@ for problem in ${problems}; do
     case ${problem} in
         rancher) echo 'FAIL: --all lists rancher' ;;
         appliance-upgrade) echo 'FAIL: --all lists appliance-upgrade' ;;
-        over-23) printf 'FAIL: --all has over 23 lanes: %s\n' "${all}" ;;
+        over-24) printf 'FAIL: --all has over 24 lanes: %s\n' "${all}" ;;
         no-lane:*) printf 'FAIL: --all has no lane %s: %s\n' "${problem#no-lane:}" "${all}" ;;
         twice) printf 'FAIL: --all runs a test in two lanes: %s\n' "${all}" ;;
         *) printf 'FAIL: --all is not a list of lanes: %s\n' "${all}" ;;

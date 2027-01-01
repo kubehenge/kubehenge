@@ -58,7 +58,7 @@ case "${test}" in
     kubeadm-addons-a | kubeadm-addons-b | kubeadm-addons-c) ;;
     rke2-addons-a | rke2-addons-b | rke2-addons-c | rke2-addons-d) ;;
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
-    rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
+    rancher | cluster-mesh | node-image-refresh | autoscaler | plugins) ;;
     control-plane-ha | two-nodes | change-mix) ;;
     offline-templates | templates-talos | templates-os-a | templates-os-b | host-networks) ;;
     *)
@@ -217,7 +217,7 @@ if [ "${test}" = node-image-refresh ]; then
     export KUBEHENGE_E2E_ROCKY_TEMPLATE="sh '${repo}/test/e2e/ci/templates.sh' made '${work}' 2 k3s --node-os rocky-10"
 fi
 case "${test}" in
-    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes | change-mix)
+    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | plugins | control-plane-ha | two-nodes | change-mix)
         [ "${built}" = true ] || make -s -C "${repo}" build
         {
             waited=0
@@ -680,6 +680,12 @@ case "${test}" in
         export KUBEHENGE_E2E_ENDPOINT=172.20.99.20 KUBEHENGE_E2E_ADDRESSES=172.20.99.21-172.20.99.24
         export KUBEHENGE_E2E_VERSION="${k3s_from}"
         e2e e2e-autoscaler
+        ;;
+    plugins)
+        export KUBEHENGE_E2E_EAST_ENDPOINT=172.20.99.20 KUBEHENGE_E2E_EAST_ADDRESSES=172.20.99.21-172.20.99.24
+        export KUBEHENGE_E2E_WEST_ENDPOINT=172.20.99.25 KUBEHENGE_E2E_WEST_ADDRESSES=172.20.99.26-172.20.99.29
+        export KUBEHENGE_E2E_VERSION="${k3s_from}" KUBEHENGE_E2E_INDEX_ADDRESS=172.20.99.1
+        e2e e2e-plugins
         ;;
     control-plane-ha)
         export KUBEHENGE_E2E_VERSION="${from}+k3s1"
