@@ -289,8 +289,19 @@ jobs:
         run: >-
           test/e2e/ci/guard.sh run "$RUNNER_TEMP/test.pid" "$RUNNER_TEMP/guard.txt"
           test/e2e/ci/run.sh "$RUNNER_TEMP/e2e" "$TEST" 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && env.E2E_RUN == 'true' && startsWith(inputs.test, 'sites-proof') }}
+        with:
+          name: sites-proof-${{ inputs.test }}
+          path: |
+            ${{ runner.temp }}/e2e/sites-proof.txt
+            ${{ runner.temp }}/e2e/sitesrelay.log
+            ${{ runner.temp }}/e2e/relay.log
+            ${{ runner.temp }}/e2e/sites/cut-machines.txt
+          if-no-files-found: ignore
+          retention-days: 7
       - name: The log scan
-        if: ${{ !cancelled() && env.E2E_RUN == 'true' }}
+        if: ${{ !cancelled() && env.E2E_RUN == 'true' && !startsWith(inputs.test, 'sites-proof') }}
         env:
           TEST: ${{ inputs.test }}
           KUBEHENGE_E2E_WORKLOAD_KUBECONFIG: ${{ runner.temp }}/workload.kubeconfig

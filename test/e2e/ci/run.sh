@@ -59,7 +59,7 @@ case "${test}" in
     rke2-addons-a | rke2-addons-b | rke2-addons-c | rke2-addons-d) ;;
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
-    control-plane-ha | two-nodes | change-mix) ;;
+    control-plane-ha | two-nodes | change-mix | sites-proof) ;;
     offline-templates | templates-talos | templates-os-a | templates-os-b | host-networks) ;;
     *)
         echo "unknown test ${test}" >&2
@@ -326,7 +326,7 @@ if [ "${built}" != true ]; then
 fi
 
 case "${test}+${KUBEHENGE_E2E_CNI:-}" in
-    kubeadm-addons-a+calico | k3s-addons-b+calico | talos-addons-a+calico | rke2-addons-b+cilium | two-nodes+*) : "${KUBEHENGE_E2E_MANAGEMENT_MEMORY:=3584}" ;;
+    kubeadm-addons-a+calico | k3s-addons-b+calico | talos-addons-a+calico | rke2-addons-b+cilium | two-nodes+* | sites-proof+*) : "${KUBEHENGE_E2E_MANAGEMENT_MEMORY:=3584}" ;;
     *) ;;
 esac
 if [ -n "${KUBEHENGE_E2E_MANAGEMENT_MEMORY:-}" ]; then
@@ -349,6 +349,10 @@ esac
 e2e() { make -C "${repo}" OUTPUT_SYNC=none "$@"; }
 
 case "${test}" in
+    sites-proof)
+        export TF_VAR_node_cores=2
+        exec sh "${repo}/test/e2e/sites-proof.sh" "${work}"
+        ;;
     management-cluster)
         export KUBEHENGE_E2E_LOCAL_STORAGE=local
         export TF_VAR_mtu=1450
