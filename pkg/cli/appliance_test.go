@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,8 @@ type fakeInterface struct {
 	signIns          int
 	signOuts         int
 	setups           int
+	moved            int
+	stamps           []string
 	setupDown        bool
 	client           string
 	form             certificateForm
@@ -254,7 +257,13 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	}))
 	const saved = `"appliance":true,"allowed":true,"settings":{"bridge":"vmbr0","timeZone":"Europe/Zurich","siteBundle":"stale","proxy":{"url":"http://p.example:3128","user":"u","passwordSet":true}}`
 	mux.HandleFunc("GET /api/setup", f.admin(f.setup(saved)))
-	mux.HandleFunc("POST /api/setup", f.admin(func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /api/setup", f.admin(func(w http.ResponseWriter, r *http.Request) {
+		f.stamps = append(f.stamps, r.Header.Get(settingsHeader))
+		if f.moved > 0 {
+			f.moved--
+			answer(w, http.StatusPreconditionFailed, `{"error":"the management settings changed meanwhile. Reload and try again"}`)
+			return
+		}
 		if strings.Contains(field(savedBody(f), "siteCA"), "UNCHAINED") {
 			answer(w, http.StatusUnprocessableEntity, `{"error":"Site CA: host.example: no chain from the certificate CN=host.example to the Site CA, as CN=Inspect Intermediate is unknown. Add the intermediates the host does not present."}`)
 			return
@@ -288,11 +297,12 @@ func (f *fakeInterface) setup(saved string) http.HandlerFunc {
 			answer(w, http.StatusInternalServerError, `{"error":"down"}`)
 			return
 		}
+		versioned := saved + `,"settingsStamp":"read-` + strconv.Itoa(f.setups) + `"`
 		if f.setups == 1 {
-			answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
+			answer(w, http.StatusOK, `{`+versioned+`,"job":{"kind":"etcd-restore","state":"running","log":["Restoring"],"lines":1}}`)
 			return
 		}
-		answer(w, http.StatusOK, `{`+saved+`,"job":{"kind":"etcd-restore","state":"succeeded","log":["The snapshot matches its checksum","etcd runs"],"lines":3}}`)
+		answer(w, http.StatusOK, `{`+versioned+`,"job":{"kind":"etcd-restore","state":"succeeded","log":["The snapshot matches its checksum","etcd runs"],"lines":3}}`)
 	}
 }
 

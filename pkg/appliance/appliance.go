@@ -129,7 +129,15 @@ func (a *Appliance) SavedSettings() *Settings {
 }
 
 func (a *Appliance) SettingsStamp() string {
-	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	s := a.SavedSettings()
+	if s == nil {
+		return ""
+	}
+	return Stamp(s.withoutWorkedOut())
+}
+
+func Stamp(v any) string {
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return ""
 	}

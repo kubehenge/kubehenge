@@ -38,6 +38,7 @@ type Replay struct {
 	Body    json.RawMessage
 	Confirm string
 	Stamp   string
+	Opened  json.RawMessage
 }
 
 var ErrNoReplay = errors.New("this cannot be asked for by an assistant")

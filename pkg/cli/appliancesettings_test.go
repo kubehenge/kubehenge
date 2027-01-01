@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestPrintSettingsWarnsOfAMirrorBehindTheProxy(t *testing.T) {
 		Proxy:         &appliance.Proxy{URL: "http://proxy.example.org:3128"},
 		ReleaseMirror: &appliance.ReleaseMirror{URL: "https://10.1.1.1/releases"},
 	}
-	if err := printSettings(cmd, s, setupView{}); err != nil {
+	if err := printSettings(cmd, s, &setupView{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Warning: ") || !strings.Contains(out.String(), "10.1.1.1") {
@@ -39,7 +40,7 @@ func TestApplianceSettingsSayWhatEtcdRestoresRun(t *testing.T) {
 		"Off, on with the next apply": {view: setupView{EtcdRestoreOff: true}},
 		"Off, needs VM.GuestAgent.Unrestricted on /": {view: setupView{EtcdRestoreOff: true, EtcdRestoreLeftOff: true}},
 	} {
-		if got := restoresSummary(&appliance.Settings{EtcdRestore: c.set}, c.view); got != want {
+		if got := restoresSummary(&appliance.Settings{EtcdRestore: c.set}, &c.view); got != want {
 			t.Errorf("restoresSummary = %q, want %q", got, want)
 		}
 	}
@@ -198,6 +199,43 @@ func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
 	}
 	if _, err = f.run("appliance", "notifications", "set", "pager"); err == nil {
 		t.Error("an unknown target was accepted")
+	}
+}
+
+func TestApplianceSettingsReadAgainWhenTheSettingsChangedMeanwhile(t *testing.T) {
+	t.Parallel()
+	f := newFakeInterface(t)
+	file, err := f.run(f.args("admin@pve", "settings", "get")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range [][]string{
+		{"appliance", "settings", "set", "--mtu", "1400", "--no-wait"},
+		{"appliance", "settings", "apply", "-f", writeTemp(t, file), "--no-wait"},
+	} {
+		f.moved, f.stamps = 1, nil
+		if _, err = f.run(command...); err != nil || len(f.stamps) != 2 || f.stamps[0] == "" || f.stamps[0] == f.stamps[1] {
+			t.Errorf("%v: %v, sent the stamps %q, want a second send with the stamp read again", command, err, f.stamps)
+		}
+		f.moved, f.stamps = 2, nil
+		if _, err = f.run(command...); !errors.Is(err, errSettingsChanged) || len(f.stamps) != 2 {
+			t.Errorf("%v: %v after %d sends, want to give up after two", command, err, len(f.stamps))
+		}
+	}
+}
+
+func TestPrintSettingsSaysWhenTheyWereSavedAndNotApplied(t *testing.T) {
+	t.Parallel()
+	for want, view := range map[bool]setupView{true: {SettingsUnapplied: true}, false: {}} {
+		cmd := &cobra.Command{}
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := printSettings(cmd, &appliance.Settings{}, &view); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(out.String(), "Saved, not applied"); got != want {
+			t.Errorf("unapplied %v, printed\n%s", view.SettingsUnapplied, out.String())
+		}
 	}
 }
 

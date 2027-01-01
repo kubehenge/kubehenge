@@ -114,7 +114,25 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	if d.Code == assist.CodeReadOnly {
 		wanted.Held = d.Reason
 	}
+	if wanted.Opened, err = s.openedFor(&rep); err != nil {
+		return none, err
+	}
 	return s.submit(ctx, store, wanted, u)
+}
+
+func (s *Server) openedFor(rep *assist.Replay) (json.RawMessage, error) {
+	if rep.Route != routeSetup || s.Appliance == nil {
+		return nil, nil
+	}
+	saved := s.Appliance.SavedSettings()
+	if saved == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(saved.Redacted())
+	if err != nil {
+		return nil, fmt.Errorf("keeping the settings the request was read with: %w", err)
+	}
+	return raw, nil
 }
 
 func (s *Server) submit(ctx context.Context, store *assist.Store, wanted *assist.Request, u user) (assist.Request, error) {
@@ -443,7 +461,9 @@ func replayOfRequest(q *assist.Request) (assist.Replay, error) {
 	if err := json.Unmarshal(q.Args, &args); err != nil {
 		return assist.Replay{}, fmt.Errorf("reading the request: %w", err)
 	}
-	return assist.ReplayOf(q.Action, &args) //nolint:wrapcheck // the replay's own words
+	rep, err := assist.ReplayOf(q.Action, &args)
+	rep.Opened = q.Opened
+	return rep, err //nolint:wrapcheck // the replay's own words
 }
 
 func clusterBusy(ctx context.Context, u user, clusters []string) bool {
@@ -655,7 +675,7 @@ func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Repla
 		p, no = withSettings(rep.Body, func(req *UpgradeSettings) (*preview, *previewRefusal) {
 			return s.previewUpgradeSettings(ctx, u, *req)
 		})
-	case "POST /api/setup":
+	case routeSetup:
 		return s.previewSetup(ctx, u, rep)
 	case "POST /api/templates":
 		p, no = withSettings(rep.Body, func(req *templateRequest) (*preview, *previewRefusal) {
@@ -697,7 +717,11 @@ func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (
 	}
 	if s.Appliance != nil {
 		rep.Stamp = s.Appliance.SettingsStamp()
+		if no := s.rebaseSetup(rep, &req.Settings); no != nil {
+			return nil, nil, no
+		}
 	}
+	proxy = req.Settings.Proxy
 	p, no := s.previewManagementChange(ctx, u, &req.Settings)
 	if no != nil {
 		return nil, nil, no
@@ -710,6 +734,32 @@ func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (
 		secrets = append(secrets, cardProxyLogin)
 	}
 	return p, secrets, nil
+}
+
+func (s *Server) rebaseSetup(rep *assist.Replay, settings *appliance.Settings) *previewRefusal {
+	saved := s.Appliance.SavedSettings()
+	if rep.Opened == nil || saved == nil {
+		return nil
+	}
+	failed := func(err error) *previewRefusal {
+		return &previewRefusal{Status: http.StatusInternalServerError, Message: err.Error()}
+	}
+	var opened appliance.Settings
+	if err := json.Unmarshal(rep.Opened, &opened); err != nil {
+		return failed(err)
+	}
+	merged, clashes, err := appliance.Rebase(&opened, settings, saved.Redacted())
+	if err != nil {
+		return failed(err)
+	}
+	if len(clashes) > 0 {
+		return &previewRefusal{Status: http.StatusConflict, Message: strings.Join(clashes, ", ") + " changed meanwhile in the management settings. Ask again"}
+	}
+	*settings = *merged
+	if rep.Body, err = json.Marshal(map[string]any{"settings": merged}); err != nil {
+		return failed(err)
+	}
+	return nil
 }
 
 func (p *preview) classified(changes []assist.Change, action string) ([]string, *previewRefusal) {
@@ -838,7 +888,7 @@ func (s *Server) viewRequest(q *assist.Request) requestView {
 		}
 		v.Confirm, v.Input = rep.Confirm, changingInput(q, assist.InputOf(&rep))
 	}
-	v.Args = nil
+	v.Args, v.Opened = nil, nil
 	return v
 }
 
