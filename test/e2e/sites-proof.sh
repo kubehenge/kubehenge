@@ -115,7 +115,7 @@ spec:
       - name: network
         value:
           bridge: vmbr0
-          addresses: ["${c_net}.$((c_first + 1))-${c_net}.$((c_first + 4))"]
+          addresses: ["${c_net}.$((c_first + 1))-${c_net}.$((c_first + 7))"]
           prefix: 24
           gateway: ${c_net}.1
           dnsServers: ["${c_net}.1"]
@@ -215,17 +215,29 @@ relay_log() {
         -c kubehenge-location-relay --tail=-1 > "${work}/relay.log" 2>&1 || true
 }
 
-proof1() {
-    started=$(now)
+make_one() {
     cluster sites-one k3s "${K3S_VERSION}" 99 20 local '      - name: cni
         value: flannel'
+}
+make_two() {
+    pool_on_second sites-two
+    cluster sites-two k3s "${K3S_VERSION}" 98 20 second '      - name: cni
+        value: flannel'
+}
+# Each proof runs alone: it makes whatever an earlier one did not.
+ensure_cluster() {
+    k get "cluster/sites-$1" > /dev/null 2>&1 || "make_$1"
+    available "sites-$1" 20m
+}
+
+proof1() {
+    started=$(now)
+    make_one
     available sites-one 20m
     foreign=$(qm_tasks two "${started}" | one_line)
     result 1 "create on the first" "ok, on the first: $(names_on one sites-one | one_line) on the second: $(names_on two sites-one | one_line) qm tasks on the second meanwhile: ${foreign:-none}"
     started=$(now)
-    pool_on_second sites-two
-    cluster sites-two k3s "${K3S_VERSION}" 98 20 second '      - name: cni
-        value: flannel'
+    make_two
     available sites-two 20m
     foreign=$(qm_tasks one "${started}" | one_line)
     result 1 "create on the second" "ok, on the second: $(names_on two sites-two | one_line) on the first: $(names_on one sites-two | one_line) qm tasks on the first meanwhile: ${foreign:-none}"
@@ -273,6 +285,8 @@ measure() {
     scale sites-one 1
 }
 proof3() {
+    ensure_cluster one
+    ensure_cluster two
     measure normal
     cut_second
     set_replicas sites-two 2
@@ -313,6 +327,7 @@ unchanged_since() {
     fi
 }
 proof4() {
+    ensure_cluster two
     webhook_retried k patch cluster/sites-two --type=json -p '[{"op":"replace","path":"/spec/topology/controlPlane/replicas","value":3}]'
     if (until_true 900 "three control planes on the second" control_planes_are 3); then
         planes="3 control planes"
@@ -445,7 +460,7 @@ proof2() {
         make_template one "${release}" ${options}
         until_true 300 "the ${type} class offering its template" class_offers "${type}"
         cluster "upg-${type}" "${type}" "$(upgrade_version "${type}" "${release}")" 99 "${first}" local "${extra}"
-        first=$((first + 5))
+        first=$((first + 10))
     done
     for type in ${KUBEHENGE_E2E_SITES_UPGRADE}; do
         available "upg-${type}" 25m
@@ -480,6 +495,13 @@ proof2() {
     vms one
 }
 
+image_digest() {
+    pull=$(curl -fsS "https://ghcr.io/token?scope=repository:kubehenge/kubehenge:pull" | jq -r .token)
+    curl -fsSI -H "Authorization: Bearer ${pull}" -H "Accept: application/vnd.oci.image.index.v1+json" \
+        "https://ghcr.io/v2/kubehenge/kubehenge/manifests/$1" |
+        tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }'
+}
+
 upgrade() {
     step "the newest 0.8 release"
     tag=$(git -C "${repo}" ls-remote --tags origin 'v0.8.*' | sed -n 's|.*refs/tags/\(v0\.8\.[0-9]*\)$|\1|p' | sort -V | tail -n 1)
@@ -487,8 +509,13 @@ upgrade() {
     git -C "${repo}" fetch -q --depth 1 origin "refs/tags/${tag}:refs/tags/${tag}"
     git -C "${repo}" worktree add -q --detach "${work}/release" "${tag}"
     make -s -C "${work}/release" build capi-operator-chart providers
-    # The release runs its own images, not this tree's.
-    apply_module "${work}/release" '/controller_image *= var.controller_image/d'
+    # A release's chart names its image, a checkout of its tag names none.
+    (
+        TF_VAR_controller_image=ghcr.io/kubehenge/kubehenge@$(image_digest "${tag}")
+        export TF_VAR_controller_image
+        apply_module "${work}/release" ''
+    )
+    "${tofu}" -chdir="${work}/mgmt" output -raw kubeconfig > "${KUBECONFIG}"
     new_namespace kubectl "${ns}"
     bounded 2 3900 proof2
     result 2 "release" "${tag}"
@@ -502,6 +529,7 @@ case "${phase}" in
         if [ -n "${KUBEHENGE_E2E_SITES_UPGRADE:-}" ]; then upgrade; else sites; fi
         step "the results"
         cat "${results}"
+        ! grep -qE '= (not concluded|could not run)' "${results}" || fail "a proof could not run"
         ;;
     proof1) proof1 ;;
     proof2) proof2 ;;

@@ -202,6 +202,10 @@ func (h *Hooks) BeforeClusterCreate(ctx context.Context, req *runtimehooksv1.Bef
 			return
 		}
 	}
+	// The controller makes no token on another location.
+	if locationOf(cluster) != localLocation {
+		return
+	}
 	s := &corev1.Secret{}
 	err = h.Reader.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: credentialsSecretName(cluster)}, s)
 	switch {
