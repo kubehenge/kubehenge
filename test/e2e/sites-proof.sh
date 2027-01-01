@@ -425,6 +425,23 @@ upgrade_version() {
             ;;
     esac
 }
+worker_of() {
+    k get machines -l "cluster.x-k8s.io/cluster-name=$1,cluster.x-k8s.io/deployment-name" -o json |
+        jq -r '.items[] | select(.status.phase == "Running") | .metadata.name'
+}
+worker_replaced() {
+    seen=$(worker_of "$1")
+    [ -n "${seen}" ] && [ "${seen}" != "$2" ]
+}
+# Scaling to no worker is refused for control planes of this size, so the worker's Machine goes
+# instead, undrained, and its set makes another.
+replace_worker() {
+    old=$(worker_of "$1")
+    [ -n "${old}" ] &&
+        k annotate machine "${old}" machine.cluster.x-k8s.io/exclude-node-draining= &&
+        k delete machine "${old}" --timeout=12m &&
+        until_true 900 "$1 with a new worker" worker_replaced "$1" "${old}"
+}
 all_referenced() {
     seen=$(kubectl get proxmoxclusters -A -o json |
         jq -r '.items[] | "\(.metadata.namespace) \(.spec.credentialsRef.name // "none")"')
@@ -446,11 +463,25 @@ compare() {
 proof2() {
     release=${work}/release
     first=20
+    # The two clusters are more than the runner holds, so their balloons may give memory back
+    # (ci/guests.sh), workers first in each pair since the first pattern that matches counts.
+    floors=${RUNNER_TEMP:-/tmp}/balloon.txt
+    : > "${floors}"
     for type in ${KUBEHENGE_E2E_SITES_UPGRADE}; do
+        case "${type}" in
+            kubeadm) printf 'upg-kubeadm-md-* 1536\nupg-kubeadm-* 3776\n' >> "${floors}" ;;
+            rke2) printf 'upg-rke2-md-* 2048\nupg-rke2-* 3520\n' >> "${floors}" ;;
+            k3s) printf 'upg-k3s-md-* 1536\nupg-k3s-* 2432\n' >> "${floors}" ;;
+            *) printf 'upg-talos-md-* 1536\nupg-talos-* 2800\n' >> "${floors}" ;;
+        esac
         extra=
         options=${type}
         case "${type}" in
-            kubeadm) options="kubeadm --kubernetes-version ${from}" ;;
+            kubeadm)
+                options="kubeadm --kubernetes-version ${from}"
+                # Of the CNIs the class requires one of, Cilium takes the least control plane memory.
+                extra=$(printf '      - name: cni\n        value: cilium')
+                ;;
             talos)
                 talos=$(sed -n 's/^\(const \)\{0,1\}[[:space:]]*DefaultTalosVersion = "\(v[^"]*\)".*/\2/p' "${release}/pkg/templates/plan.go")
                 options="talos --talos-version ${talos}"
@@ -487,7 +518,7 @@ proof2() {
     sleep 420
     compare "own sign-in removed"
     for type in ${KUBEHENGE_E2E_SITES_UPGRADE}; do
-        if (scale "upg-${type}" 0 && scale "upg-${type}" 1); then
+        if (replace_worker "upg-${type}"); then
             planes=$(machines "upg-${type}" | grep -v -- '-md-0' | one_line)
             result 2 "${type}, capmox through the relay" "a worker deleted and created, control plane now ${planes}"
         else
@@ -520,7 +551,7 @@ upgrade() {
     )
     "${tofu}" -chdir="${work}/mgmt" output -raw kubeconfig > "${KUBECONFIG}"
     new_namespace kubectl "${ns}"
-    bounded 2 3900 proof2
+    bounded 2 7200 proof2
     result 2 "release" "${tag}"
 }
 
