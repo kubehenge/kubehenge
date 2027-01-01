@@ -573,6 +573,110 @@ func (w *pluginWorld) damageStored() {
 	}
 }
 
+// proxyOptions is the Helm options the add-on reconcile writes for the cluster's Headlamp.
+func (w *pluginWorld) proxyOptions(name string) map[string]any {
+	w.t.Helper()
+	chart, err := w.p.Chart(context.Background(), w.cluster(name), headlampAddon)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	proxies, err := chartProxyObjects(w.cluster(name), []chartProxy{{suffix: headlampAddon, chart: chart}}, ChartMirrors{})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	options, _, err := unstructured.NestedMap(proxies[0].Object, "spec", "options")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return options
+}
+
+func TestACrashLoopingVersionIsHeldAndTheOtherClustersKeepTheirs(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "small", "large")
+	w.publish("1.0.1")
+	w.tomorrow()
+	if o := w.proxyOptions("small"); o["wait"] == nil || o["timeout"] != "5m0s" {
+		t.Errorf("Helm does not wait for the pods of the version on trial: %v", o)
+	}
+	if o := w.proxyOptions("large"); o["wait"] != nil {
+		t.Errorf("the other clusters change: %v", o)
+	}
+	w.try("small", metav1.ConditionFalse)
+	w.now = w.now.Add(pastReady)
+	w.pass()
+	if s := w.status(); s.Step != PluginStepHeld || s.Version != "1.0.0" {
+		t.Errorf("not held: %+v", s)
+	}
+	w.expect(map[string]string{"large": "1.0.0"})
+}
+
+func TestACandidateWithdrawnInItsTrialGoesBack(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "small", "large")
+	w.publish("1.0.1")
+	w.tomorrow()
+	w.try("small", metav1.ConditionFalse)
+	w.publish()
+	w.tomorrow()
+	if s := w.status(); s.Candidate != "" || s.Step != "" {
+		t.Errorf("the trial goes on: %+v", s)
+	}
+	w.expect(map[string]string{"small": "1.0.0", "large": "1.0.0"})
+}
+
+func TestAWithdrawnVersionThatRunsStays(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "web")
+	w.publish("1.0.1")
+	w.tomorrow()
+	w.try("web", metav1.ConditionTrue)
+	w.publish()
+	w.tomorrow()
+	w.expect(map[string]string{"web": "1.0.1"})
+}
+
+func TestAStoredFileWithoutAnIndexIsNeverTakenUp(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "web")
+	raw := pluginFileOf(t, "1.0.9")
+	name := pluginConfigMapName(testHeadlamp, "1.0.9", sha256Of(raw))
+	if err := w.p.keep(context.Background(), name, map[string]string{pluginFileLabel: testHeadlamp}, map[string]string{pluginFileKey: string(raw)}); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	if s := w.status(); s.Candidate != "" || s.Available != "" {
+		t.Errorf("an unsigned file is taken up: %+v", s)
+	}
+}
+
+func TestAPluginIndexTooLargeToStoreIsSaid(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "web")
+	w.publish("1.0.1")
+	ix := w.server.files["/index.yaml"]
+	ix = append(ix, "#"+strings.Repeat("x", pluginMaxBytes-len(ix)-100)+"\n"...)
+	w.server.set("/index.yaml", ix)
+	w.server.set("/index.yaml.sig", []byte(plugin.Sign(ix, w.key)))
+	w.tomorrow()
+	if s := w.status(); s.Candidate != "" || !strings.Contains(s.Look, "more than a ConfigMap holds") {
+		t.Errorf("status %+v", s)
+	}
+}
+
+func TestAClockSetBackDoesNotStopTheLook(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "web")
+	w.publish()
+	w.tomorrow()
+	w.publish("1.0.1")
+	w.now = w.now.Add(-2 * nextDay)
+	w.pass()
+	if s := w.status(); s.Candidate != "1.0.1" {
+		t.Errorf("not read: %+v", s)
+	}
+}
+
 func TestPluginIndexFaultsKeepWhatRuns(t *testing.T) {
 	t.Parallel()
 	for name, tt := range map[string]struct {

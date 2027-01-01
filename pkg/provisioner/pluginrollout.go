@@ -26,6 +26,7 @@ import (
 const (
 	pluginPassEvery = 30 * time.Second
 	pluginReadyIn   = 15 * time.Minute
+	pluginTrialWait = "5m0s"
 )
 
 // Plugins runs the versions of the official plugins: it reads the signed index, keeps the accepted
@@ -57,7 +58,7 @@ func (p *Plugins) Start(ctx context.Context) error {
 }
 
 // Chart is the pin a cluster runs of an official plugin: the version on trial for the first cluster,
-// the proven one for every other.
+// the proven one for every other, and what it already runs when that one cannot be installed.
 func (p *Plugins) Chart(ctx context.Context, cluster *clusterv1.Cluster, addon string) (Chart, error) {
 	name := plugin.ReservedPrefix + addon
 	obj, err := ReadPlugin(ctx, p.R.Reader, p.R.ClassNamespace, name)
@@ -69,17 +70,27 @@ func (p *Plugins) Chart(ctx context.Context, cluster *clusterv1.Cluster, addon s
 		return Chart{}, err
 	}
 	version := obj.Status.Version
-	if obj.Status.Candidate != "" && obj.Status.FirstCluster == client.ObjectKeyFromObject(cluster).String() {
+	trial := obj.Status.Candidate != "" && obj.Status.FirstCluster == client.ObjectKeyFromObject(cluster).String()
+	if trial {
 		version = obj.Status.Candidate
 	}
 	if version == "" {
 		return Chart{}, errors.New(strings.Join(append(k.problems, "no version is chosen yet"), " "))
 	}
 	if why := p.unusable(&k, name, version); why != "" {
-		return Chart{}, errors.New(strings.Join(append(k.problems, why), " "))
+		proxy, unread := p.release(ctx, cluster, addon)
+		if unread != nil {
+			return Chart{}, unread
+		}
+		runs := (&pluginUser{proxy: proxy}).runs()
+		if _, stored := k.versions[runs]; !stored {
+			return Chart{}, errors.New(strings.Join(append(k.problems, why), " "))
+		}
+		version = runs
 	}
 	chart, err := PinnedChart(k.versions[version].raw, addon)
-	chart.PluginVersion = version
+	// Helm's wait makes a version whose pods never start fail its release, which holds it.
+	chart.PluginVersion, chart.Trial = version, trial
 	return chart, err
 }
 
@@ -163,6 +174,20 @@ func (u *pluginUser) runs() string {
 	return u.proxy.GetAnnotations()[pluginVersionAnnotation]
 }
 
+// release is the cluster's HelmChartProxy of an add-on, or nil.
+func (p *Plugins) release(ctx context.Context, c *clusterv1.Cluster, addon string) (*unstructured.Unstructured, error) {
+	proxy := &unstructured.Unstructured{}
+	proxy.SetGroupVersionKind(helmChartProxyGVK)
+	err := p.R.Reader.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-" + addon}, proxy)
+	if apierrors.IsNotFound(err) {
+		return nil, nil //nolint:nilnil // not installed
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the release of %s in cluster %s: %w", addon, c.Name, err)
+	}
+	return proxy, nil
+}
+
 // users are the live clusters that have the add-on switched on, with its release.
 func (p *Plugins) users(ctx context.Context, addon string) ([]pluginUser, error) {
 	clusters := &clusterv1.ClusterList{}
@@ -181,13 +206,9 @@ func (p *Plugins) users(ctx context.Context, addon string) ([]pluginUser, error)
 		if err != nil || !on.Enabled {
 			continue
 		}
-		proxy := &unstructured.Unstructured{}
-		proxy.SetGroupVersionKind(helmChartProxyGVK)
-		err = p.R.Reader.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-" + addon}, proxy)
-		if apierrors.IsNotFound(err) {
-			proxy = nil
-		} else if err != nil {
-			return nil, fmt.Errorf("reading the release of %s in cluster %s: %w", addon, c.Name, err)
+		proxy, err := p.release(ctx, c, addon)
+		if err != nil {
+			return nil, err
 		}
 		users = append(users, pluginUser{cluster: c, proxy: proxy})
 	}
@@ -248,11 +269,12 @@ func (p *Plugins) proven(t *pluginTrial) string {
 	return p.newest(t, release.SemVer{})
 }
 
-// newest is the highest usable version above base that is not held, or nothing.
+// newest is the highest usable version above base that is not held, or nothing. It is bundled or
+// signed: a stored file without an index only serves what already runs it.
 func (p *Plugins) newest(t *pluginTrial, base release.SemVer) string {
 	found := ""
 	for version, v := range t.known.versions {
-		if base.Less(v.semver) && p.unusable(&t.known, t.obj.Metadata.Name, version) == "" && !t.obj.Status.holds(version) {
+		if (v.bundled || v.fetched) && base.Less(v.semver) && p.unusable(&t.known, t.obj.Metadata.Name, version) == "" && !t.obj.Status.holds(version) {
 			base, found = v.semver, version
 		}
 	}
@@ -302,7 +324,7 @@ func (p *Plugins) decide(ctx context.Context, t *pluginTrial, try string) error 
 // unless this Kubehenge bundles it.
 func (p *Plugins) choose(t *pluginTrial, try string) {
 	s, name := &t.obj.Status, t.obj.Metadata.Name
-	if s.Candidate != "" && s.Since == nil && p.unusable(&t.known, name, s.Candidate) != "" {
+	if s.Candidate != "" && p.unusable(&t.known, name, s.Candidate) != "" {
 		s.endTrial()
 	}
 	proven, err := release.ParseVersion(s.Version)
@@ -403,9 +425,6 @@ func (p *Plugins) first(ctx context.Context, t *pluginTrial) (*pluginUser, error
 
 func (p *Plugins) trial(ctx context.Context, t *pluginTrial) error {
 	s := &t.obj.Status
-	if p.unusable(&t.known, t.obj.Metadata.Name, s.Candidate) != "" {
-		return nil
-	}
 	if len(t.users) == 0 {
 		s.take(s.Candidate)
 		s.endTrial()

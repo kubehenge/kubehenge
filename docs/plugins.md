@@ -70,9 +70,9 @@ The management cluster holds one `Plugin` object per official plugin in `kubehen
 
 Once a day the controller reads the signed index of official plugins, through your proxy, GitHub mirror and site CA where you set them. It keeps each accepted file in the management cluster. Kubehenge's chart bundles a version of each, which needs no download.
 
-A newer version goes to one cluster first, in its upgrade window: the one with the fewest nodes, or the first in `spec.order`. Once its release is Ready there, the others take it. If it is not Ready within 15 minutes, the version stops at that cluster and the others keep theirs. A major version waits for you.
+A newer version goes to one cluster first, in its upgrade window: the one with the fewest nodes, or the first in `spec.order`. Once its release is Ready there, the others take it. On that cluster Helm waits up to 5 minutes for the pods. If it is not Ready within 15 minutes, the version stops there and the others keep theirs. A major version waits for you. A version you hold with `hold` or `spec.version` goes to every cluster at once, without a trial.
 
-A version that cannot be read or does not fit changes no running cluster. Only switching the add-on off removes its release.
+A version that cannot be read or does not fit changes no running cluster. A cluster that runs a withdrawn or unfitting version keeps it, and your settings still reach it. A withdrawn version on trial leaves its first cluster for the proven one. Only switching the add-on off removes its release.
 
 ### Commands
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 const pluginNameUsage = "give the plugin's name, such as headlamp"
@@ -100,7 +101,18 @@ func retryPlugin(p *provisioner.Plugin) (string, error) {
 	}
 	version := held[len(held)-1].Version
 	try(p, version)
+	for _, newer := range []string{p.Status.Candidate, p.Status.Version} {
+		if newerVersion(newer, version) {
+			return p.Metadata.Name + " " + version + " is no longer stopped, but " + newer + " replaced it, so it is not tried again", nil
+		}
+	}
 	return "trying " + p.Metadata.Name + " " + version + " again", nil
+}
+
+func newerVersion(a, b string) bool {
+	av, aerr := release.ParseVersion(a)
+	bv, berr := release.ParseVersion(b)
+	return aerr == nil && berr == nil && bv.Less(av)
 }
 
 func updatePlugin(p *provisioner.Plugin) (string, error) {

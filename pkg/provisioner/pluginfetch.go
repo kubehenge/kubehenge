@@ -192,6 +192,13 @@ func (p *Plugins) fetchVersion(ctx context.Context, name, version string, got *f
 		return false, nil
 	}
 	data := map[string]string{pluginFileKey: string(raw), pluginIndexKey: string(got.raw), pluginSignatureKey: got.signature}
+	size := 0
+	for key, value := range data {
+		size += len(key) + len(value)
+	}
+	if size > pluginMaxBytes {
+		return false, errors.New("the file and the index are together over 1 MiB, more than a ConfigMap holds")
+	}
 	return true, p.keep(ctx, pluginConfigMapName(name, version, digest), map[string]string{pluginFileLabel: name}, data)
 }
 
@@ -202,7 +209,11 @@ func (p *Plugins) due(ctx context.Context, objects []*Plugin) bool {
 		return false
 	}
 	for _, o := range objects {
-		if o.Status.Checked == nil || p.R.now().Sub(o.Status.Checked.Time) >= pluginLookEvery {
+		if o.Status.Checked == nil {
+			return true
+		}
+		// A look dated ahead of the clock is from before the clock was set back.
+		if age := p.R.now().Sub(o.Status.Checked.Time); age < 0 || age >= pluginLookEvery {
 			return true
 		}
 		if o.Spec.Version == "" || o.Metadata.Generation == o.Status.ObservedGeneration {

@@ -285,6 +285,7 @@ type Chart struct {
 	Digest        string
 	Values        map[string]any
 	PluginVersion string
+	Trial         bool
 }
 
 func ParseChart(s string) (Chart, error) {
@@ -1032,6 +1033,10 @@ func chartProxyObjects(cluster *clusterv1.Cluster, wanted []chartProxy, mirrors 
 		u.SetGroupVersionKind(helmChartProxyGVK)
 		u.SetName(cluster.Name + "-" + p.suffix)
 		u.SetNamespace(cluster.Namespace)
+		options := map[string]any{"install": map[string]any{"createNamespace": true}, "upgrade": map[string]any{"maxHistory": addonHelmHistory}}
+		if p.chart.Trial {
+			options["wait"], options["timeout"] = true, pluginTrialWait
+		}
 		u.Object["spec"] = map[string]any{
 			"clusterSelector": map[string]any{matchLabelsKey: map[string]any{clusterv1.ClusterNameLabel: cluster.Name}},
 			"repoURL":         mirrors.Repository(p.chart.Repository),
@@ -1039,7 +1044,7 @@ func chartProxyObjects(cluster *clusterv1.Cluster, wanted []chartProxy, mirrors 
 			"version":         p.chart.pinnedVersion(),
 			"releaseName":     p.release,
 			"namespace":       p.namespace,
-			"options":         map[string]any{"install": map[string]any{"createNamespace": true}, "upgrade": map[string]any{"maxHistory": addonHelmHistory}},
+			"options":         options,
 			"valuesTemplate":  strings.ReplaceAll(string(values), "{{", `{{"{{"}}`),
 		}
 		proxies = append(proxies, u)

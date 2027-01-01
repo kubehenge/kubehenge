@@ -43,6 +43,20 @@ func TestPluginHoldRollBackAndRetry(t *testing.T) {
 	}
 }
 
+func TestPluginRetryOfAReplacedVersionSaysSo(t *testing.T) {
+	t.Parallel()
+	p := &provisioner.Plugin{}
+	p.Metadata.Name = "kubehenge.headlamp"
+	p.Status = provisioner.PluginStatus{
+		Version: "1.0.0", Candidate: "1.0.2", Step: provisioner.PluginStepFirst,
+		Held: []provisioner.PluginHold{{Version: "1.0.1", Cluster: "default/a", Release: "headlamp", Reason: "x"}},
+	}
+	said, err := retryPlugin(p)
+	if err != nil || !strings.Contains(said, "1.0.2 replaced it") {
+		t.Errorf("said %q, %v", said, err)
+	}
+}
+
 func TestPluginListShowsTheStep(t *testing.T) {
 	t.Parallel()
 	p := &provisioner.Plugin{}
