@@ -143,7 +143,13 @@ describe("the fleet", () => {
     window.history.replaceState(null, "", "/");
     sessionStorage.setItem(
       "kubehenge-plan-clusters/web",
-      JSON.stringify({ req: {}, plan: { cluster, changes: [] }, generation: 1 }),
+      JSON.stringify({
+        req: {},
+        plan: { cluster, changes: [] },
+        generation: 1,
+        seen: {},
+        clashes: [],
+      }),
     );
     fakeServer({
       "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
