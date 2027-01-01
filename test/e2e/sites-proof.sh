@@ -383,6 +383,8 @@ bounded() {
 sites() {
     proof5_start
     step "the management cluster, and a second Proxmox VE of its own"
+    TF_VAR_capmox_own_sign_in=false
+    export TF_VAR_capmox_own_sign_in
     apply_module "${repo}" ''
     start_second
     pve2 pvesh create /pools --poolid kubehenge-templates
