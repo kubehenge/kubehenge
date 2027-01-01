@@ -2506,7 +2506,7 @@ describe("setup", () => {
     await expect(screen.findByRole("heading", { name: "Management cluster" })).resolves.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Administration" })).toHaveAttribute("aria-current", "page");
     expect(document.title).toBe("Administration: Management cluster · Kubehenge");
-    expect(screen.getByText("192.0.2.11/24")).toBeInTheDocument();
+    await expect(screen.findByText("192.0.2.11/24")).resolves.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Apply again…" }));
     const dialog = screen.getByRole("dialog", { name: "Apply settings again" });
@@ -2569,7 +2569,7 @@ describe("setup", () => {
     expect(screen.getByRole("heading", { name: /^State passphrase/u })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    await screen.findByRole("heading", { name: "Edit settings" });
+    await screen.findByRole("heading", { level: 2, name: "Edit settings" });
     expect(screen.queryByRole("heading", { name: "Health" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Danger zone" })).not.toBeInTheDocument();

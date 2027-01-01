@@ -133,7 +133,6 @@ export function Notifications(): JSX.Element {
 
   return (
     <div className="box fields">
-      <h3>Notifications</h3>
       {noTest === "No target set." && (
         <p>
           <Status state="warning" text="Off" />

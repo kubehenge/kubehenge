@@ -1496,7 +1496,7 @@ function summaryGroups(
       "Network",
       [
         ...networkRows(s),
-        ["Time zone", s.timeZone ?? "UTC"],
+        ["Nodes' time zone", s.timeZone ?? "UTC"],
         ["MTU", s.mtu !== undefined && s.mtu > 0 ? String(s.mtu) : "Bridge's"],
         ["Search domains", searchDomainsOf(s)],
         ["Time servers", timeServersOf(s)],
@@ -1546,13 +1546,14 @@ function summaryGroups(
 export const pageRows = {
   proxmoxChoices: ["Cluster storages", "Cluster bridges", "VM ID range"],
   proxmoxOptions: ["Proxmox VE HA", "HA rule placements", "HA rule labels", "Nodes' boot logs"],
-  naming: ["DNS servers", "Search domains", "Time servers", "Time zone"],
+  naming: ["DNS servers", "Search domains", "Time servers", "Nodes' time zone"],
   company: ["Proxy", "Registry mirrors", "Chart mirrors", "Release mirror"],
   certificates: ["Site CA"],
   headlamp: ["Headlamp sign-in", "Headlamp actions"],
   activity: ["kubectl changes"],
   restores: ["etcd restores"],
-  ownBox: ["Identity providers", "Backup targets", "Template refresh"],
+  templates: ["Template refresh"],
+  ownBox: ["Identity providers", "Backup targets"],
 } as const;
 
 const shownElsewhere: ReadonlySet<string> = new Set(Object.values(pageRows).flat());
@@ -1828,7 +1829,6 @@ function ManagedSummary({
   return (
     <section className="panel">
       <div className="box">
-        <h3>Management cluster</h3>
         <ManagementBehind status={status} onStarted={onStarted} />
         <LastRun status={status} manage onTakenOver={onStarted} onRetry={() => setApplying(true)} />
         <div className="summary-head">
@@ -2972,7 +2972,7 @@ function ManageHeading({
     return null;
   }
   return (
-    <h3 id={id} ref={headingRef} tabIndex={-1}>
+    <h3 id={id} className="visually-hidden" ref={headingRef} tabIndex={-1}>
       {status.settings ? "Edit settings" : "Management cluster"}
     </h3>
   );

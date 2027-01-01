@@ -116,7 +116,15 @@ export function ManagementBackups({
     }
   };
   if (!b) {
-    return error === undefined ? <p className="loading">Loading…</p> : <ReadError read={read} />;
+    return (
+      <>
+        <div className="box">
+          <h3>Management cluster etcd</h3>
+          {error === undefined ? <p className="loading">Loading…</p> : <ReadError read={read} />}
+        </div>
+        {targetsEditor}
+      </>
+    );
   }
   return (
     <>

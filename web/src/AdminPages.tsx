@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import type { JSX } from "react";
 
 import { AccessRights, SignInTimes } from "./AccessPage";
 import { ApplianceActivity } from "./Activity";
@@ -13,7 +13,7 @@ import { ManagementBackups } from "./ManagementBackups";
 import { ManagementHealthCard } from "./ManagementHealth";
 import { Notifications } from "./Notifications";
 import { DangerZone } from "./RemoveManagement";
-import { Link, navigate } from "./router";
+import { navigate } from "./router";
 import { RunsProgress } from "./RunPage";
 import { CertificateCheck, SettingsFacts } from "./SettingsFacts";
 import { BackupTargetsSection, IdentityProvidersSection } from "./SettingsLists";
@@ -65,6 +65,9 @@ export function AdminPage({
       );
     }
     case "network": {
+      if (status.settings === undefined) {
+        return <NoSettings status={status} />;
+      }
       return (
         <section className="panel">
           <SettingsFacts
@@ -76,15 +79,7 @@ export function AdminPage({
           <SettingsFacts
             status={status}
             title="Company network"
-            rows={[
-              ...settingRows(status, pageRows.company),
-              ...settingRows(status, pageRows.certificates).map(([name, value]): [string, ReactNode] => [
-                name,
-                <Link key={name} to={adminPath("certificates")}>
-                  {value}
-                </Link>,
-              ]),
-            ]}
+            rows={settingRows(status, [...pageRows.company, ...pageRows.certificates])}
             section="Network"
           />
         </section>
@@ -153,6 +148,12 @@ export function AdminPage({
               void reload();
             }}
           />
+          <SettingsFacts
+            status={status}
+            title="Build settings"
+            rows={settingRows(status, pageRows.templates)}
+            section="Clusters"
+          />
         </section>
       );
     }
@@ -205,6 +206,21 @@ export function AdminPage({
       reload={reload}
       onSetupChanged={onSetupChanged}
     />
+  );
+}
+
+function NoSettings({ status }: { status: SetupStatus }): JSX.Element {
+  return (
+    <section className="panel">
+      <div className="box">
+        <p className="muted">{status.ready ? "No saved settings" : "No management cluster yet"}</p>
+        <div className="actions">
+          <button type="button" onClick={() => navigate(adminPath("management"))}>
+            Set up
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 

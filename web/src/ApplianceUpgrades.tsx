@@ -528,7 +528,7 @@ function AutomaticUpgrades({
               </select>
             )}
           </Field>
-          <Field label="Time zone">
+          <Field label="Upgrade time zone">
             {(id) => (
               <select
                 id={id}

@@ -46,7 +46,7 @@ describe("appliance upgrades", () => {
     await expect(screen.findByText("Saved")).resolves.toBeInTheDocument();
     await user.selectOptions(await screen.findByLabelText("Hour"), "4");
     await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 4, timeZone: browser }));
-    await user.selectOptions(screen.getByLabelText("Time zone"), "Asia/Tokyo");
+    await user.selectOptions(screen.getByLabelText("Upgrade time zone"), "Asia/Tokyo");
     await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 4, timeZone: "Asia/Tokyo" }));
   });
 

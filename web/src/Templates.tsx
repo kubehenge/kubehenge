@@ -127,7 +127,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
   return (
     <div className="box">
       <div className="section-head">
-        <h3>VM templates</h3>
+        <h3 className="visually-hidden">VM templates</h3>
         <GateButton
           type="button"
           className="primary"

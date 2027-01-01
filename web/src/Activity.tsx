@@ -47,7 +47,7 @@ function FinishedRuns({ cluster }: { cluster?: { namespace: string; name: string
   return (
     <div className="box scroll">
       <h3>Finished runs</h3>
-      <table className="grid">
+      <table className="grid stack">
         <thead>
           <tr>
             <th>Finished</th>
@@ -60,13 +60,15 @@ function FinishedRuns({ cluster }: { cluster?: { namespace: string; name: string
           {runs.map((r) => (
             <tr key={r.id} className={r.state === "failed" ? "attention" : ""}>
               <When at={r.finished} absolute />
-              <td>
+              <td data-label="Run">
                 <Link to={runPath(r.id)}>{runTitle(r)}</Link>
               </td>
               {cluster === undefined && (
-                <td>{filled(r.cluster) && <ClusterLink at={`${r.namespace ?? ""}/${r.cluster}`} />}</td>
+                <td data-label="Cluster">
+                  {filled(r.cluster) && <ClusterLink at={`${r.namespace ?? ""}/${r.cluster}`} />}
+                </td>
               )}
-              <td>
+              <td data-label="Result">
                 <Status state={r.state === "failed" ? "error" : "ok"} text={r.state === "failed" ? "Failed" : "Done"} />
               </td>
             </tr>

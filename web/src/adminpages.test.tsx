@@ -44,20 +44,26 @@ describe("the Administration pages", () => {
   });
 
   it.each([
-    ["/administration", "/administration/updates", true],
-    ["/administration/appliance", "/administration/updates", true],
-    ["/administration/management#identity-providers", "/administration/access#identity-providers", true],
-    ["/administration", "/administration/management", false],
-    ["/administration/updates", "/administration/management", false],
-  ])("leads %s to %s, appliance %s", async (from, to, appliance) => {
-    open(from, appliance);
+    ["/administration", "/administration/updates"],
+    ["/administration/appliance", "/administration/updates"],
+    ["/administration/management#identity-providers", "/administration/access#identity-providers"],
+  ])("leads %s to %s", async (from, to) => {
+    open(from);
     await waitFor(() => expect(`${window.location.pathname}${window.location.hash}`).toBe(to));
   });
 
-  it("offers no Updates page without the appliance", async () => {
-    open("/administration/management", false);
-    const list = await pageList();
-    await waitFor(() => expect(within(list).queryByRole("link", { name: "Updates" })).not.toBeInTheDocument());
+  it("keeps Updates, whatever the upgrades read says", async () => {
+    open("/administration", false);
+    const link = within(await pageList()).getByRole("link", { name: "Updates" });
+    await waitFor(() => expect(link).toHaveAttribute("aria-current", "page"));
+    expect(window.location.pathname).toBe("/administration/updates");
+  });
+
+  it("says there are no settings to show, with the way on", async () => {
+    open("/administration/network");
+    await expect(screen.findByText("No saved settings")).resolves.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Set up" }));
+    expect(window.location.pathname).toBe("/administration/management");
   });
 
   it("goes to a page picked in the narrow screen's select, grouped like the list", async () => {

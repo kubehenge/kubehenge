@@ -1,6 +1,6 @@
 import { lazy, useEffect, type JSX, type ReactNode } from "react";
 
-import { adminPath, adminViews, managementEditPath, type AdminView } from "./admin-views";
+import { adminName, adminPath, adminViews, managementEditPath, type AdminView } from "./admin-views";
 import { clusterPath, views, type View } from "./cluster-paths";
 import { ClusterList } from "./ClusterList";
 import { Link, match, usePath } from "./router";
@@ -72,7 +72,7 @@ function adminAt(path: string, canManage: boolean | undefined): At | undefined {
   }
   return {
     route,
-    title: admin.path === "" ? "Administration" : `Administration: ${editing ? "Edit settings" : admin.label}`,
+    title: admin.path === "" ? "Administration" : `Administration: ${adminName(admin.path, editing)}`,
     key: "/administration",
   };
 }

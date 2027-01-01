@@ -57,6 +57,13 @@ export const adminViews = [
 
 export type AdminView = (typeof adminViews)[number]["path"];
 
+export const adminName = (view: AdminView | "", editing: boolean): string => {
+  if (editing) {
+    return "Edit settings";
+  }
+  return adminViews.find((v) => v.path === view)?.label ?? "Administration";
+};
+
 export const targetKeyAnchor = "backup-targets";
 
 export const adminPath = (view: AdminView): string => `/administration/${view}`;

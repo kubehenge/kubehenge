@@ -27,12 +27,14 @@ export function SignInTimes({ status }: { status: SetupStatus }): JSX.Element | 
   return (
     <div className="box">
       <h3>Sign-in</h3>
-      <p>
-        {`Ends after ${idle === undefined ? "" : `${span(idle)} unused or `}${span(max)} in all. `}
-        <a href={signInDocs} target="_blank" rel="noreferrer">
-          Change
-        </a>
-      </p>
+      <div className="summary-head">
+        <p>{`Ends after ${idle === undefined ? "" : `${span(idle)} unused or `}${span(max)} in all.`}</p>
+        <div className="actions">
+          <a className="button" href={signInDocs} target="_blank" rel="noreferrer">
+            Change
+          </a>
+        </div>
+      </div>
     </div>
   );
 }

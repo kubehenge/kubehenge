@@ -1,6 +1,6 @@
 import { useEffect, useId, type JSX } from "react";
 
-import { adminGroups, adminPath, adminViews, type AdminView } from "./admin-views";
+import { adminGroups, adminName, adminPath, adminViews, type AdminView } from "./admin-views";
 import { AdminPage } from "./AdminPages";
 import { api } from "./api";
 import { anyBlocked } from "./blocked";
@@ -16,21 +16,20 @@ const runningWhat: Partial<Record<NonNullable<Job["kind"]>, string>> = {
 
 interface ListProps {
   view: AdminView | "";
-  appliance: boolean;
   running: boolean;
   upgrades: Upgrades | undefined;
 }
 
 function AdminList({ list }: { list: ListProps }): JSX.Element {
-  const { view, appliance, running, upgrades } = list;
+  const { view, running, upgrades } = list;
   const ids = useId();
   const verdict = useManagementVerdict(undefined);
+  const newest = upgrades?.available.at(-1);
   const marks: Partial<Record<AdminView, ReturnType<typeof useManagementVerdict>>> = {
     management: running ? { state: "progress", text: "Applying" } : verdict,
-    updates: (upgrades?.available.length ?? 0) > 0 ? { state: "warning", text: "Update" } : undefined,
+    updates: newest === undefined ? undefined : { state: "warning", text: newest },
   };
-  const shown = adminViews.filter((v) => v.path !== "updates" || appliance);
-  const groups = adminGroups.map((group) => ({ group, views: shown.filter((v) => v.group === group) }));
+  const groups = adminGroups.map((group) => ({ group, views: adminViews.filter((v) => v.group === group) }));
   return (
     <>
       <nav className="admin-list" aria-label="Administration pages">
@@ -65,7 +64,7 @@ function AdminList({ list }: { list: ListProps }): JSX.Element {
         aria-label="Administration page"
         value={view}
         onChange={(e) => {
-          const chosen = shown.find((v) => v.path === e.target.value);
+          const chosen = adminViews.find((v) => v.path === e.target.value);
           if (chosen !== undefined) {
             navigate(adminPath(chosen.path));
           }
@@ -85,17 +84,19 @@ function AdminList({ list }: { list: ListProps }): JSX.Element {
   );
 }
 
-function AdminFrame({ list, children }: { list: ListProps; children: JSX.Element }): JSX.Element {
+function AdminFrame({ list, name, children }: { list: ListProps; name: string; children: JSX.Element }): JSX.Element {
   return (
     <section className="page">
-      <div className="page-head">
-        <div className="page-title">
-          <h2>Administration</h2>
-        </div>
-      </div>
       <div className="admin-layout">
         <AdminList list={list} />
-        <div className="admin-main">{children}</div>
+        <div className="admin-main">
+          <div className="page-head">
+            <div className="page-title">
+              <h2>{name}</h2>
+            </div>
+          </div>
+          {children}
+        </div>
       </div>
     </section>
   );
@@ -103,9 +104,9 @@ function AdminFrame({ list, children }: { list: ListProps; children: JSX.Element
 
 const providersHash = "#identity-providers";
 
-function movedTo(view: AdminView | "", appliance: boolean): AdminView | undefined {
-  if (view === "" || (view === "updates" && !appliance)) {
-    return appliance ? "updates" : "management";
+function movedTo(view: AdminView | ""): AdminView | undefined {
+  if (view === "") {
+    return "updates";
   }
   return view === "management" && window.location.hash === providersHash ? "access" : undefined;
 }
@@ -124,7 +125,8 @@ export function Administration({
   );
   const { data: status, error, reload } = read;
   const gone =
-    status !== undefined && !status.ready && status.job?.kind === "remove" && status.job.state === "succeeded";
+    status !== undefined &&
+    (!status.allowed || (!status.ready && status.job?.kind === "remove" && status.job.state === "succeeded"));
   useEffect(() => {
     if (gone) {
       onSetupChanged();
@@ -132,8 +134,7 @@ export function Administration({
   }, [gone, onSetupChanged]);
 
   const upgrades = usePoll(api.upgrades, () => pollIdle);
-  const appliance = upgrades.data?.appliance !== false;
-  const moved = movedTo(view, appliance);
+  const moved = movedTo(view);
   useEffect(() => {
     if (moved !== undefined) {
       navigate(`${adminPath(moved)}${window.location.search}${window.location.hash}`, true);
@@ -141,10 +142,11 @@ export function Administration({
   }, [moved]);
 
   const running = status?.job?.state === "running";
-  const list = { view, appliance, running, upgrades: upgrades.data };
+  const list = { view, running, upgrades: upgrades.data };
+  const name = adminName(view, editing);
   if (!status || view === "") {
     return (
-      <AdminFrame list={list}>
+      <AdminFrame list={list} name={name}>
         <section className="panel">
           <ReadError read={read} />
           {error === undefined && <Skeleton rows={6} />}
@@ -153,7 +155,7 @@ export function Administration({
     );
   }
   return (
-    <AdminFrame list={list}>
+    <AdminFrame list={list} name={name}>
       <>
         <ReadError read={read} />
         {running && view !== "management" && (

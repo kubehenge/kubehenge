@@ -867,7 +867,11 @@ button.go {
 .rail-group h3,
 .runs-group h3 {
   margin: 12px 16px 4px;
+}
 
+.rail-group h3,
+.runs-group h3,
+.admin-group {
   font-size: 11px;
   font-weight: 700;
   color: var(--dim);
@@ -1512,7 +1516,7 @@ button.go {
   flex-direction: column;
   gap: 16px;
 
-  min-inline-size: 220px;
+  inline-size: 17rem;
 
   white-space: nowrap;
 }
@@ -1525,9 +1529,6 @@ button.go {
 
 .admin-group {
   padding-inline: 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--dim);
 }
 
 .admin-list li > a {
@@ -1556,7 +1557,7 @@ button.go {
   display: none;
 }
 
-@media (width < 900px) {
+@media (width < 1100px) {
   .admin-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
@@ -2743,6 +2744,12 @@ fieldset.group {
     align-self: center;
     padding: 0;
   }
+
+  .grid.stack-wide.templates td.row-action:has(> button) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    padding-block-start: 6px;
+  }
 }
 
 .row-menu-toggle svg {
@@ -2815,6 +2822,10 @@ fieldset.group {
 }
 
 .admin-view .summary-head > .actions {
+  margin-block-start: -6px;
+}
+
+:where(.admin-view .box, .admin-view .summary-head) > p:first-child {
   margin-block-start: 0;
 }
 
@@ -3626,6 +3637,10 @@ details.values > summary {
 details.fold {
   display: block;
   margin-block-start: 12px;
+}
+
+.admin-view .box > details.fold:first-child {
+  margin-block-start: 0;
 }
 
 details.detail > dl {
