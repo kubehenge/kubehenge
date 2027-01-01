@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin file is one YAML file that describes an add-on: its Helm charts, each pinned by digest, and the settings it asks for. Its publisher signs it. You can write, check and sign plugin files with the `kubehenge` command. Kubehenge does not install them yet.
+A plugin file is one YAML file that describes an add-on: its Helm charts, each pinned by digest, and the settings it asks for. Its publisher signs it. You can write, check and sign plugin files with the `kubehenge` command. Kubehenge does not install your own yet. Its official plugins get newer versions without a Kubehenge release ([below](#official-plugins-and-their-versions)).
 
 ## Start a file
 
@@ -63,3 +63,65 @@ kubehenge plugin sign --key-file plugin.key
 ```
 
 The command makes the offline check, writes the signature to `plugin.yaml.sig` and prints your public key. Publish the file and its signature together. `--key-file -` reads the key from standard input.
+
+## Official plugins and their versions
+
+The management cluster holds one `Plugin` object per official plugin in `kubehenge-system`. The controller makes it, with an empty `spec`.
+
+Once a day the controller reads the signed index of official plugins, through your proxy, GitHub mirror and site CA where you set them. It keeps each accepted file in the management cluster. Kubehenge's chart bundles a version of each, which needs no download.
+
+A newer version goes to one cluster first, in its upgrade window: the one with the fewest nodes, or the first in `spec.order`. Once its release is Ready there, the others take it. If it is not Ready within 15 minutes, the version stops at that cluster and the others keep theirs. A major version waits for you.
+
+A version that cannot be read or does not fit changes no running cluster. Only switching the add-on off removes its release.
+
+### Commands
+
+The commands use the management cluster's kubeconfig in `KUBECONFIG`.
+
+```sh
+kubehenge plugin list
+```
+
+```sh
+kubehenge plugin show headlamp
+```
+
+| Command | What |
+| --- | --- |
+| `kubehenge plugin hold headlamp [VERSION]` | keeps one version, the one it runs unless you name another |
+| `kubehenge plugin unhold headlamp` | takes newer versions again |
+| `kubehenge plugin rollback headlamp` | goes back to the version before and holds it |
+| `kubehenge plugin retry headlamp` | tries a stopped version again |
+| `kubehenge plugin update headlamp` | takes a version that waits for you, one cluster first |
+
+### With kubectl or GitOps
+
+```yaml
+apiVersion: kubehenge.dev/v1beta1
+kind: Plugin
+metadata:
+  name: kubehenge.headlamp
+  namespace: kubehenge-system
+spec:
+  version: "1.0.0"
+  automatic: false
+  order: [default/staging]
+```
+
+| Field | What |
+| --- | --- |
+| `spec.version` | the version to keep. Empty takes newer versions |
+| `spec.automatic` | `false` makes every newer version wait for you |
+| `spec.order` | clusters to try a new version on first, as `name` or `namespace/name` |
+
+The status shows the version in use, the step of a rollout and why one stopped:
+
+```sh
+kubectl -n kubehenge-system get plugins.kubehenge.dev kubehenge.headlamp -o yaml
+```
+
+To try a stopped or waiting version, name it:
+
+```sh
+kubectl -n kubehenge-system annotate plugins.kubehenge.dev kubehenge.headlamp kubehenge.dev/try=1.1.0
+```
