@@ -4,6 +4,32 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 
 ## [Unreleased]
 
+## [0.8.2] - 2027-01-01
+
+### Before you upgrade
+
+- From 0.8.0 or 0.8.1 with the management cluster upgrade to 0.8.0 done, no machine is replaced. From 0.7.2 or older, or with that upgrade still to run, read 0.8.0's **Before you upgrade** first.
+
+### Highlights
+
+- **RKE2 on AlmaLinux and Rocky Linux** starts again after a node reboots. Kubehenge repairs running nodes by itself where etcd restores are on, the appliance's default.
+- **Automatic upgrades** of Kubehenge and of the management cluster no longer get in each other's way.
+- **Backups:** when Velero refuses a backup before it starts, the page now says why.
+
+### Fixed
+
+- **RKE2 after a reboot:** on AlmaLinux and Rocky Linux nodes, RKE2 did not start again. Nodes from new template builds start it ([node image refresh](clusters.md#node-image-refresh)).
+- **Running RKE2 clusters:** with [etcd restores](install-settings.md#etcd-restores) on, the appliance's default, each node is repaired in place. A node already down comes back if its VM runs.
+- **RKE2 without etcd restores:** until new machines replace the old ones, run `systemctl daemon-reload` and `systemctl start rke2-server` on a rebooted node. On a worker, start `rke2-agent`.
+- **Blocked buttons:** only one tip shows at a time. Hovering another blocked button hides the focused one's tip until the pointer leaves.
+- **Review plan:** upgrade windows name the site's time zone, not UTC, when they name none of their own.
+- **Automatic upgrades:** the management cluster's upgrade now waits while Kubehenge upgrades itself. Before, Kubehenge's own upgrade could be lost for that night.
+- **Notifications:** after a restart, a slow release index no longer reports a waiting release as resolved and then warns of it again.
+- **Upgrades:** while the first check for releases is still running, the page shows **Checking** instead of **Check failed**.
+- **AI assistants:** the list of etcd snapshots now says why a snapshot was not taken. Before, the request vanished without a reason.
+- **Start from:** picking a cluster while the page was still loading could give the new cluster schedules in UTC, not the site's time zone.
+- **Backups:** a backup that Velero refuses before it starts now shows why, on the page, in the API and to AI assistants.
+
 ## [0.8.1] - 2026-12-31
 
 ### Before you upgrade
