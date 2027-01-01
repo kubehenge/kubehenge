@@ -28,7 +28,7 @@ func TestPVERelayPassesACallOnUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay := httptest.NewServer(pveRelay(upstream, http.DefaultTransport, slog.New(slog.DiscardHandler), false))
+	relay := httptest.NewServer(pveRelay(upstream, http.DefaultTransport, slog.New(slog.DiscardHandler)))
 	t.Cleanup(relay.Close)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, relay.URL+"/api2/json/nodes/a/qemu?x=1", strings.NewReader("vmid=100"))
 	if err != nil {
@@ -86,7 +86,7 @@ func TestPVERelayFailsOverBetweenAddresses(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			relay := httptest.NewServer(pveRelay(upstream, transport, slog.New(slog.DiscardHandler), false))
+			relay := httptest.NewServer(pveRelay(upstream, transport, slog.New(slog.DiscardHandler)))
 			t.Cleanup(relay.Close)
 			req, err := http.NewRequestWithContext(t.Context(), c.method, relay.URL+"/api2/json/version", strings.NewReader(c.body))
 			if err != nil {
@@ -130,12 +130,12 @@ func TestPVERelayAnswersAFailureAsAnInternalErrorOnlyForClusterAPI(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay := func(to *url.URL, errorsAs500 bool) string {
-		s := httptest.NewServer(pveRelay(to, http.DefaultTransport, slog.New(slog.DiscardHandler), errorsAs500))
+	relay := func(to *url.URL, handler func(*url.URL, http.RoundTripper, *slog.Logger) http.Handler) string {
+		s := httptest.NewServer(handler(to, http.DefaultTransport, slog.New(slog.DiscardHandler)))
 		t.Cleanup(s.Close)
 		return s.URL
 	}
-	capi, other, unreached := relay(upstream, true), relay(upstream, false), relay(down, true)
+	capi, other, unreached := relay(upstream, clusterAPIRelay), relay(upstream, pveRelay), relay(down, clusterAPIRelay)
 	call := func(base string, status int, body string) (int, string, string) {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, base+"/api2/json/nodes/a/qemu?status="+strconv.Itoa(status), strings.NewReader(body))
 		if err != nil {
@@ -189,7 +189,7 @@ func TestPVERelayRefusesALargeBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	relay := httptest.NewServer(pveRelay(upstream, http.DefaultTransport, slog.New(slog.DiscardHandler), false))
+	relay := httptest.NewServer(pveRelay(upstream, http.DefaultTransport, slog.New(slog.DiscardHandler)))
 	t.Cleanup(relay.Close)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, relay.URL, strings.NewReader(strings.Repeat("x", maxRelayBody+1)))
 	if err != nil {
@@ -212,7 +212,7 @@ func TestPVEProxyRefusesAListenAddressThatIsNotLoopback(t *testing.T) {
 			t.Errorf("%s: loopbackAddress = %v, want %v", listen, got, ok)
 		}
 	}
-	if err := runPVEProxy(t.Context(), nil, "0.0.0.0:8006", false); err == nil {
+	if err := runPVEProxy(t.Context(), nil, "0.0.0.0:8006", pveRelay); err == nil {
 		t.Error("a listen address on every interface was accepted")
 	}
 }

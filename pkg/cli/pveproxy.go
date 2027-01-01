@@ -37,7 +37,11 @@ It holds no token and listens on loopback over plain HTTP.`,
 			if err := useFallbacks(); err != nil {
 				return err
 			}
-			return runPVEProxy(cmd.Context(), conn, listen, errorsAs500)
+			relay := pveRelay
+			if errorsAs500 {
+				relay = clusterAPIRelay
+			}
+			return runPVEProxy(cmd.Context(), conn, listen, relay)
 		},
 	}
 	useFallbacks = proxmoxFlags(cmd.Flags(), conn)
@@ -55,7 +59,7 @@ func loopbackAddress(listen string) bool {
 	return err == nil && ip.IsLoopback()
 }
 
-func runPVEProxy(ctx context.Context, conn *pve.Config, listen string, errorsAs500 bool) error {
+func runPVEProxy(ctx context.Context, conn *pve.Config, listen string, relay func(*url.URL, http.RoundTripper, *slog.Logger) http.Handler) error {
 	if !loopbackAddress(listen) {
 		return fmt.Errorf("--listen %q must be a loopback address and port, since calls carry tokens over plain HTTP", listen)
 	}
@@ -65,22 +69,24 @@ func runPVEProxy(ctx context.Context, conn *pve.Config, listen string, errorsAs5
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	log.Info("serving", "address", listen, "proxmox", upstream.String())
-	return serveProxy(ctx, listen, pveRelay(upstream, transport, log, errorsAs500))
+	return serveProxy(ctx, listen, relay(upstream, transport, log))
 }
 
 const maxRelayBody = 1 << 20
 
-func pveRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger, errorsAs500 bool) http.Handler {
+func pveRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) http.Handler {
+	return relayHandler(relayProxy(upstream, transport, log), http.Error)
+}
+
+func clusterAPIRelay(upstream *url.URL, transport http.RoundTripper, log *slog.Logger) http.Handler {
 	proxy := relayProxy(upstream, transport, log)
-	if errorsAs500 {
-		answerErrorsAs500(proxy, log)
-	}
-	refuse := func(w http.ResponseWriter, text string, status int) {
-		if errorsAs500 {
-			status = http.StatusInternalServerError
-		}
-		http.Error(w, text, status)
-	}
+	answerErrorsAs500(proxy, log)
+	return relayHandler(proxy, func(w http.ResponseWriter, text string, _ int) {
+		http.Error(w, text, http.StatusInternalServerError)
+	})
+}
+
+func relayHandler(proxy http.Handler, refuse func(w http.ResponseWriter, text string, status int)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil && r.Body != http.NoBody {
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRelayBody))
