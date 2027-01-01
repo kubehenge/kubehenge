@@ -1597,19 +1597,24 @@ export function Dialog({
 
 export { stageLabel } from "./staging-context";
 
-export function useUnchangedSince(read: unknown, clash: string): (theirs: unknown, mine: unknown) => void {
-  const known = useRef([JSON.stringify(read)]);
-  return (theirs, mine) => {
-    const [now, next] = [JSON.stringify(theirs), JSON.stringify(mine)];
-    const seen = now === next || known.current.includes(now);
-    known.current = [now, next];
-    if (!seen) {
-      throw new Error(clash);
-    }
-  };
+export function Theirs({ now, onUse }: { now: string | undefined; onUse: () => void }): JSX.Element | null {
+  const said = useId();
+  if (now === undefined) {
+    return null;
+  }
+  return (
+    <p className="theirs">
+      <span id={said} role="alert">
+        Now: {now}
+      </span>
+      <button type="button" aria-describedby={said} onClick={onUse}>
+        Use theirs
+      </button>
+    </p>
+  );
 }
 
-function replacedBy(c: Cluster, req: ChangeRequest): string {
+export function replacedBy(c: Cluster, req: ChangeRequest): string {
   const pools = new Set([req.pools, req.workerPools, req.autoscaling].flatMap((p) => Object.keys(p ?? {})));
   return JSON.stringify([
     req.version === undefined ? null : c.version,

@@ -59,9 +59,7 @@ describe("a list applied after someone else saved", () => {
   it("stops where the same list changed, and applies on the next press", async () => {
     const calls = newest({ ...shown, backupTargets: [offsite, onsite] });
     const user = await deleteAndApply(shown);
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "Backup targets changed meanwhile. Apply again to keep yours.",
-    );
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent("Now: offsite, onsite");
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

@@ -1,7 +1,8 @@
 import { useState, type JSX, type ReactNode } from "react";
 
-import { api } from "./api";
+import { api, sendAgain } from "./api";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
+import { useDraft } from "./draft";
 import { SameHostWarning } from "./ManagementHealth";
 import { BackupWarning, RecoverDialog, RecreateDialog, SnapshotKey } from "./ManagementRecovery";
 import { Link } from "./router";
@@ -14,6 +15,7 @@ import {
   Field,
   ReadError,
   Status,
+  Theirs,
   age,
   bytes,
   errorMessage,
@@ -544,6 +546,20 @@ function useKeyChoice(b: Backups, target: string): KeyChoice {
   };
 }
 
+const formOf = (b: Backups): { target: string; everyHours: number; keep: number; recipients: string } => ({
+  target: b.settings?.target ?? (b.targets.length === 1 ? (b.targets[0] ?? "") : ""),
+  everyHours: b.settings?.everyHours ?? defaults.everyHours,
+  keep: b.settings?.keep ?? defaults.keep,
+  recipients: recipientText(b.settings),
+});
+
+const keyCount = (n: number): string => {
+  if (n === 0) {
+    return "None";
+  }
+  return n === 1 ? "1 key" : `${n} keys`;
+};
+
 function SetUpDialog({
   backups: b,
   onClose,
@@ -554,13 +570,12 @@ function SetUpDialog({
   onDone: () => Promise<void>;
 }): JSX.Element {
   const s = b.settings;
-  const [target, setTarget] = useState(s?.target ?? (b.targets.length === 1 ? (b.targets[0] ?? "") : ""));
-  const [everyHours, setEveryHours] = useState(s?.everyHours ?? defaults.everyHours);
-  const [keep, setKeep] = useState(s?.keep ?? defaults.keep);
+  const draft = useDraft(formOf(b));
+  const { target, everyHours, keep, recipients } = draft.values;
+  const { theirs } = draft;
   const key = useKeyChoice(b, target);
   const { accessKeyID, secretAccessKey } = key;
   const [passphrase, setPassphrase] = useState("");
-  const [recipients, setRecipients] = useState(recipientText(s));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
@@ -577,15 +592,30 @@ function SetUpDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.configureManagementBackups({
-        target,
-        everyHours,
-        keep,
-        ...key.sent,
-        passphrase,
-        specRecipients: recipientLines(recipients),
+      const saved = await sendAgain(async () => {
+        const newest = await api.managementBackups();
+        const merged = draft.check(formOf(newest));
+        if (merged === undefined) {
+          return false;
+        }
+        await api.configureManagementBackups(
+          {
+            target: merged.target,
+            everyHours: merged.everyHours,
+            keep: merged.keep,
+            ...key.sent,
+            passphrase,
+            specRecipients: recipientLines(merged.recipients),
+          },
+          newest.settingsStamp,
+        );
+        return true;
       });
-      await onDone();
+      if (saved) {
+        await onDone();
+      } else {
+        setBusy(false);
+      }
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -609,7 +639,10 @@ function SetUpDialog({
         </>
       }
     >
-      <Field label="Target">{(id) => <Choice id={id} value={target} options={b.targets} onChoose={setTarget} />}</Field>
+      <Field label="Target">
+        {(id) => <Choice id={id} value={target} options={b.targets} onChoose={(v) => draft.set({ target: v })} />}
+      </Field>
+      <Theirs now={theirs.target} onUse={() => draft.takeTheirs("target")} />
       <Field label="Hours between backups" error={shown("every")}>
         {(id) => (
           <input
@@ -618,11 +651,15 @@ function SetUpDialog({
             min={1}
             max={limits.everyHours}
             value={shownNumber(everyHours)}
-            onChange={(e) => setEveryHours(typedNumber(e.target.value))}
+            onChange={(e) => draft.set({ everyHours: typedNumber(e.target.value) })}
             onBlur={touch("every")}
           />
         )}
       </Field>
+      <Theirs
+        now={theirs.everyHours === undefined ? undefined : String(theirs.everyHours)}
+        onUse={() => draft.takeTheirs("everyHours")}
+      />
       <Field label="Backups to keep" error={shown("keep")}>
         {(id) => (
           <input
@@ -631,11 +668,15 @@ function SetUpDialog({
             min={1}
             max={limits.keep}
             value={shownNumber(keep)}
-            onChange={(e) => setKeep(typedNumber(e.target.value))}
+            onChange={(e) => draft.set({ keep: typedNumber(e.target.value) })}
             onBlur={touch("keep")}
           />
         )}
       </Field>
+      <Theirs
+        now={theirs.keep === undefined ? undefined : String(theirs.keep)}
+        onUse={() => draft.takeTheirs("keep")}
+      />
       <KeyFields
         taken={key.taken}
         stored={key.stored}
@@ -675,10 +716,14 @@ function SetUpDialog({
             spellCheck={false}
             autoComplete="off"
             value={recipients}
-            onChange={(e) => setRecipients(e.target.value)}
+            onChange={(e) => draft.set({ recipients: e.target.value })}
           />
         )}
       </Field>
+      <Theirs
+        now={theirs.recipients === undefined ? undefined : keyCount(recipientLines(theirs.recipients).length)}
+        onUse={() => draft.takeTheirs("recipients")}
+      />
       <ErrorBox message={error} />
     </Dialog>
   );

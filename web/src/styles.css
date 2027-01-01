@@ -3469,6 +3469,15 @@ button.info-toggle[aria-expanded="true"] {
   --label: 140px;
 }
 
+.theirs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  margin: -6px 0 12px;
+  overflow-wrap: anywhere;
+}
+
 .appliance-grid h3 {
   display: flex;
   align-items: center;

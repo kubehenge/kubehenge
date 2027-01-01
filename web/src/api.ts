@@ -237,6 +237,22 @@ export const httpPreconditionFailed = 412;
 
 export type ClusterShown = Pick<Cluster, "namespace" | "name" | "generation">;
 
+const resends = 3;
+
+export async function sendAgain<R>(write: () => Promise<R>, left = resends): Promise<R> {
+  try {
+    return await write();
+  } catch (err) {
+    if (left === 0 || !(err instanceof ApiError) || err.status !== httpPreconditionFailed) {
+      throw err;
+    }
+    return sendAgain(write, left - 1);
+  }
+}
+
+const settingsVersion = (stamp: string | undefined): Record<string, string> =>
+  stamp === undefined ? {} : { "X-Kubehenge-Settings": stamp };
+
 interface Sent {
   body?: unknown;
   form?: FormData;
@@ -506,7 +522,7 @@ export interface Api {
   managementHealth: () => Promise<ManagementHealth>;
   rebootReady: () => Promise<RebootReadiness>;
   managementBackups: () => Promise<ManagementBackups>;
-  configureManagementBackups: (req: ManagementBackupRequest) => Promise<ManagementBackups>;
+  configureManagementBackups: (req: ManagementBackupRequest, stamp?: string) => Promise<ManagementBackups>;
   stopManagementBackups: () => Promise<void>;
   managementSnapshots: () => Promise<ManagementSnapshots>;
   takeManagementSnapshot: () => Promise<ManagementBackups>;
@@ -541,7 +557,7 @@ export interface Api {
   templateBuilds: () => Promise<TemplateBuilds>;
   requestTemplateBuild: (req: TemplateBuildRequest) => Promise<void>;
 
-  upgradeSettings: (settings: Upgrades["settings"]) => Promise<Upgrades["settings"]>;
+  upgradeSettings: (settings: Upgrades["settings"], stamp?: string) => Promise<Upgrades["settings"]>;
   automaticManagement: (passphrase: string) => Promise<ManagementAutomatic>;
   stopAutomaticManagement: () => Promise<ManagementAutomatic>;
   replaceUpgradeToken: () => Promise<ManagementAutomatic>;
@@ -641,7 +657,7 @@ export const api: Api = {
     answerOf(
       await send("POST", "/api/setup", {
         body: { settings, passphrase, targetKeys },
-        headers: stamp === undefined ? {} : { "X-Kubehenge-Settings": stamp },
+        headers: settingsVersion(stamp),
       }),
     ),
   setupCheck: (settings) => request("POST", "/api/setup/check", { settings }),
@@ -744,7 +760,8 @@ export const api: Api = {
   managementHealth: () => request("GET", "/api/setup/health"),
   rebootReady: () => request("GET", "/api/appliance/reboot-ready"),
   managementBackups: () => request("GET", "/api/appliance/etcd-backups"),
-  configureManagementBackups: (req) => request("PUT", "/api/appliance/etcd-backups", req),
+  configureManagementBackups: async (req, stamp) =>
+    answerOf(await send("PUT", "/api/appliance/etcd-backups", { body: req, headers: settingsVersion(stamp) })),
   stopManagementBackups: () => act("DELETE", "/api/appliance/etcd-backups"),
   managementSnapshots: () => request("GET", "/api/appliance/etcd-backups/snapshots"),
   takeManagementSnapshot: () => request("POST", "/api/appliance/etcd-backups/snapshots"),
@@ -794,7 +811,10 @@ export const api: Api = {
   templateBuilds: () => request("GET", "/api/template-builds"),
   requestTemplateBuild: (req) => act("POST", "/api/template-builds", req),
 
-  upgradeSettings: (settings) => request("PUT", "/api/appliance/upgrades/settings", settings),
+  upgradeSettings: async (settings, stamp) =>
+    answerOf(
+      await send("PUT", "/api/appliance/upgrades/settings", { body: settings, headers: settingsVersion(stamp) }),
+    ),
   automaticManagement: (passphrase) => request("PUT", "/api/appliance/upgrades/management", { passphrase }),
   stopAutomaticManagement: () => request("DELETE", "/api/appliance/upgrades/management"),
   replaceUpgradeToken: () => request("POST", "/api/appliance/upgrades/management/token"),

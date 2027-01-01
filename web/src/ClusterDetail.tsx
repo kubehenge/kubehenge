@@ -47,7 +47,7 @@ import { Link, navigate, useQuery } from "./router";
 import { RunsProgress } from "./RunPage";
 import { useListedRun } from "./Runs";
 import { SilenceLine, SilenceMenu } from "./silence";
-import { DroppedNote, StagedBar, StagingProvider } from "./Staging";
+import { StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
 import type { Block, Cluster, ClusterBackups, FleetHealth, Machine, Severity, Versions } from "./types";
@@ -623,7 +623,6 @@ export function ClusterDetail({
 
         <ClusterViews cluster={c} view={view} />
         <AttentionStrip cluster={c} view={view} />
-        <DroppedNote />
         <div className="object">
           <div className="object-view">
             {view === "" && (

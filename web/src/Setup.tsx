@@ -13,7 +13,7 @@ import {
   type RefObject,
 } from "react";
 
-import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
+import { ApiError, api, bridgesOf, dnsOf, timeZoneOf, sendAgain } from "./api";
 import { policyLabel, pollReleases, SetupUpgrades } from "./ApplianceUpgrades";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
@@ -1868,7 +1868,7 @@ export function ApplyDialog({
   title: string;
   action: string;
   settings: ManagementSettings;
-  merge?: ((newest: ManagementSettings) => ManagementSettings) | undefined;
+  merge?: ((newest: ManagementSettings) => ManagementSettings | undefined) | undefined;
   targetKeys?: TargetKeyChanges | undefined;
   busy?: string[] | undefined;
   unchanged?: boolean;
@@ -1888,9 +1888,20 @@ export function ApplyDialog({
     setBusy(true);
     setError(undefined);
     try {
-      const { settings: newest = s, settingsStamp } = await api.setupStatus();
-      await api.setup(merge(newest), passphrase, { stamp: settingsStamp, targetKeys });
-      onStarted();
+      const started = await sendAgain(async () => {
+        const { settings: newest = s, settingsStamp } = await api.setupStatus();
+        const next = merge(newest);
+        if (next === undefined) {
+          return false;
+        }
+        await api.setup(next, passphrase, { stamp: settingsStamp, targetKeys });
+        return true;
+      });
+      if (started) {
+        onStarted();
+      } else {
+        setBusy(false);
+      }
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);

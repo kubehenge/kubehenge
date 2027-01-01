@@ -42,12 +42,38 @@ describe("appliance upgrades", () => {
     expect(screen.queryByRole("button", { name: /Upgrade to/u })).not.toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Kubehenge"), "patch");
+    expect(saved()).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 3, timeZone: browser }));
     await expect(screen.findByText("Saved")).resolves.toBeInTheDocument();
     await user.selectOptions(await screen.findByLabelText("Hour"), "4");
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 4, timeZone: browser }));
     await user.selectOptions(screen.getByLabelText("Time zone"), "Asia/Tokyo");
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(saved()).toStrictEqual({ policy: "patch", hour: 4, timeZone: "Asia/Tokyo" }));
+  });
+
+  it("keeps what someone else saved, and asks only where the same field changed", async () => {
+    const opened = { policy: "patch", hour: 3, timeZone: "UTC" };
+    const routes: Record<string, Route> = {
+      "GET /api/appliance/upgrades": upgrades(opened),
+      "PUT /api/appliance/upgrades/settings": (settings) => ({ body: settings }),
+    };
+    const calls = fakeServer(routes);
+    const sent = (): unknown[] =>
+      calls.filter((c) => c.key === "PUT /api/appliance/upgrades/settings").map((c) => c.body);
+    const user = userEvent.setup({ delay: null });
+    render(<ApplianceUpgrades />);
+
+    await user.selectOptions(await screen.findByLabelText("Hour"), "4");
+    routes["GET /api/appliance/upgrades"] = upgrades({ ...opened, hour: 5, timeZone: "Asia/Tokyo" });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent("Now: 05:00");
+    expect(sent()).toStrictEqual([]);
+    expect(screen.getByLabelText("Hour")).toHaveValue("4");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent()).toStrictEqual([{ ...opened, hour: 4, timeZone: "Asia/Tokyo" }]));
   });
 
   it("says a release waits because it may rebuild machines", async () => {

@@ -86,10 +86,11 @@ describe("settings saved by someone else meanwhile", () => {
       </StatePassphrase>,
     );
     await user.click(screen.getByRole("button", { name: "Switch on" }));
+    await user.selectOptions(screen.getByLabelText("Day"), "Sat");
     await user.click(screen.getByRole("button", { name: "Save" }));
     return user;
   };
-  const refresh = { enabled: true, weekday: "Sun", time: "01:00" };
+  const refresh = { enabled: true, weekday: "Sat", time: "01:00" };
 
   it("stay when the refresh schedule is saved", async () => {
     const calls = savedSince({ ...saved, mtu: 1450 });
@@ -106,9 +107,7 @@ describe("settings saved by someone else meanwhile", () => {
   it("stop a save over another schedule once", async () => {
     const calls = savedSince({ ...saved, templateRefresh: { ...refresh, weekday: "Mon" } });
     const user = await schedule();
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "The schedule changed meanwhile. Save again to keep yours.",
-    );
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent("Now: Monday");
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sentBy(calls)?.body).toMatchObject({ settings: { templateRefresh: refresh } }));
