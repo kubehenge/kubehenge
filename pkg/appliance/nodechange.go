@@ -296,13 +296,17 @@ var (
 	moveDiskWait = 5 * time.Minute
 )
 
-type moveRecheck struct{}
+type moveCheck func(context.Context) error
 
-func (a *Appliance) recheckingMoves(ctx context.Context, j *Job, t *pve.Ticket, s, was *Settings, c *foundNodes) context.Context {
+func (a *Appliance) moveCheck(j *Job, t *pve.Ticket, s, was *Settings, c *foundNodes) moveCheck {
 	if !s.Moves(c.placed) {
-		return ctx
+		return nil
 	}
-	return context.WithValue(ctx, moveRecheck{}, func(ctx context.Context) error {
+	return func(ctx context.Context) error {
+		now, _, err := a.placedNodes(ctx, t, s, was)
+		if err != nil || !s.Moves(now.placed) {
+			return err
+		}
 		found, err := a.checkNodes(ctx, j, t, s, was)
 		if err != nil {
 			return err
@@ -311,7 +315,7 @@ func (a *Appliance) recheckingMoves(ctx context.Context, j *Job, t *pve.Ticket, 
 			j.Add(fmt.Sprintf("Moving %s to %s while it runs", MemberName(m.member), m.to))
 		}
 		return nil
-	})
+	}
 }
 
 type diskHeldError struct{ member string }
@@ -348,20 +352,11 @@ func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, wa
 }
 
 func (a *Appliance) readNodes(ctx context.Context, j *Job, t *pve.Ticket, s, was *Settings) (*foundNodes, error) {
-	members, err := a.Reads.ClusterMembers(ctx, t)
-	unreadable := errors.Is(err, pve.ErrForbidden)
-	if err != nil && !unreadable {
-		return nil, fmt.Errorf("reading the Proxmox VE cluster's nodes: %w", err)
-	}
-	vms, err := a.Reads.PoolMembers(ctx, t, modulePools[0])
+	c, unreadable, err := a.placedNodes(ctx, t, s, was)
 	if err != nil {
-		return nil, fmt.Errorf("reading the management VMs: %w", err)
+		return nil, err
 	}
-	known := s.NodeCount()
-	if was != nil {
-		known = was.NodeCount()
-	}
-	placed := Placement(vms, members, known)
+	members, vms, placed := c.members, c.vms, c.placed
 	if err = a.recheckRules(ctx, t, s, was, vms, members, unreadable, placed); err != nil {
 		return nil, err
 	}
@@ -376,7 +371,24 @@ func (a *Appliance) readNodes(ctx context.Context, j *Job, t *pve.Ticket, s, was
 	if err = a.checkMover(ctx, t, s, vms, placed); err != nil {
 		return nil, err
 	}
-	return &foundNodes{members: members, placed: placed, vms: vms}, nil
+	return c, nil
+}
+
+func (a *Appliance) placedNodes(ctx context.Context, t *pve.Ticket, s, was *Settings) (*foundNodes, bool, error) {
+	members, err := a.Reads.ClusterMembers(ctx, t)
+	unreadable := errors.Is(err, pve.ErrForbidden)
+	if err != nil && !unreadable {
+		return nil, false, fmt.Errorf("reading the Proxmox VE cluster's nodes: %w", err)
+	}
+	vms, err := a.Reads.PoolMembers(ctx, t, modulePools[0])
+	if err != nil {
+		return nil, false, fmt.Errorf("reading the management VMs: %w", err)
+	}
+	known := s.NodeCount()
+	if was != nil {
+		known = was.NodeCount()
+	}
+	return &foundNodes{members: members, placed: Placement(vms, members, known), vms: vms}, unreadable, nil
 }
 
 func (a *Appliance) recheckEtcd(ctx context.Context, j *Job, s, was *Settings, placed []string) error {

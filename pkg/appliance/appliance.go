@@ -314,7 +314,7 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 			return err
 		}
 		j.Add("Destroying the management cluster")
-		if err := a.applyPlanned(ctx, j, env, ticket, "-destroy"); err != nil {
+		if err := a.applyPlanned(ctx, j, env, ticket, nil, "-destroy"); err != nil {
 			return err
 		}
 		if err := forget(); err != nil {

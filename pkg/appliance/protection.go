@@ -88,13 +88,13 @@ func everyDiagnostic(err error, is func(string) bool) bool {
 	return !slices.ContainsFunc(f.diagnostics, func(d string) bool { return !is(d) })
 }
 
-func (a *Appliance) applyPlanned(ctx context.Context, j *Job, env []string, t *pve.Ticket, args ...string) error {
+func (a *Appliance) applyPlanned(ctx context.Context, j *Job, env []string, t *pve.Ticket, check moveCheck, args ...string) error {
 	pause := etcdStallPause
 	if a.stallPause != 0 {
 		pause = a.stallPause
 	}
 	for attempt := 1; ; attempt++ {
-		err := a.applyOnce(ctx, j, env, t, args...)
+		err := a.applyOnce(ctx, j, env, t, check, args...)
 		var why string
 		switch {
 		case err == nil:
@@ -132,7 +132,7 @@ type plannedVM struct {
 
 const csiLiftedMarker = "proxmox-csi-plugin lifted this VM's protection to detach a volume and sets it again."
 
-func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.Ticket, args ...string) error {
+func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.Ticket, check moveCheck, args ...string) error {
 	defer func() { _ = os.Remove(filepath.Join(a.workdir(), planFile)) }()
 	shown, err := a.planAndShow(ctx, j, env, args...)
 	if err != nil {
@@ -154,8 +154,8 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 	if err != nil {
 		return err
 	}
-	if recheck, moving := ctx.Value(moveRecheck{}).(func(context.Context) error); moving {
-		if err := recheck(ctx); err != nil {
+	if check != nil {
+		if err := check(ctx); err != nil {
 			return err
 		}
 	}

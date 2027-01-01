@@ -132,7 +132,7 @@ type fakeReads struct {
 	// detachedAfter, where set, is how many reads of a VM's disks list a volume's before only its own.
 	detachedAfter, diskReads int
 	// afterFirstCheck changes what Proxmox VE lists once the first check has read the disks.
-	afterFirstCheck func(*fakeReads)
+	afterFirstCheck, afterSecondCheck func(*fakeReads)
 }
 
 func (f *fakeReads) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
@@ -163,6 +163,9 @@ func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string
 	}
 	if f.afterFirstCheck != nil && f.diskReads == 1 {
 		f.afterFirstCheck(f)
+	}
+	if f.afterSecondCheck != nil && f.diskReads == 2 {
+		f.afterSecondCheck(f)
 	}
 	return disks, nil
 }
@@ -382,6 +385,29 @@ func TestAMoveIsCheckedAgainRightBeforeItIsApplied(t *testing.T) { //nolint:para
 		if j.State == "succeeded" || !strings.Contains(j.Error, want) || len(applies(t, a)) != before {
 			t.Errorf("%s: job %s: %q, %d applies, %d before: %v", want, j.State, j.Error, len(applies(t, a)), before, j.Log)
 		}
+	}
+}
+
+func TestAnApplyRunAgainAfterTheMoveIsNotCheckedAgain(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, 50*time.Millisecond)
+	reads := volumeDiskOnAMover()
+	reads.disks = reads.disks[:1]
+	reads.afterSecondCheck = func(f *fakeReads) {
+		f.vms = []pve.Member{f.vms[0], f.vms[1], {VMID: 102, Node: "d", Name: "kubehenge-cp-2"}}
+		f.members = []string{"a", "c", "d"}
+	}
+	a := appliedOn(t, reads)
+	a.stallPause = time.Millisecond
+	if err := os.WriteFile(filepath.Join(a.Dir, "stalls"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := threeNodes("a", "b", "d")
+	s.ControllerImage = "stall"
+	if err := a.Apply(s, []string{"a", "b", "a"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" || !strings.Contains(strings.Join(j.Log, "\n"), "Running again in") {
+		t.Errorf("job %s: %q: %v", j.State, j.Error, j.Log)
 	}
 }
 
