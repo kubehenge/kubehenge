@@ -39,6 +39,7 @@ type managementHealthView struct {
 	ProxmoxNote   string                       `json:"proxmoxNote,omitempty"`
 	Verdict       string                       `json:"verdict"`
 	Usage         *usageView                   `json:"usage,omitempty"`
+	ApplianceNode string                       `json:"applianceNode,omitempty"`
 }
 
 const (
@@ -120,6 +121,9 @@ func (s *Server) managementHealth(w http.ResponseWriter, r *http.Request, u user
 		v.Unowned = s.unownedVMs(ctx, kube)
 		v.SlowStorage = s.slowStorage(ctx)
 		v.Usage = s.managementUsage(ctx, u)
+		if v.Proxmox != nil && slices.ContainsFunc(v.Proxmox.Tokens, func(t tokenProblemView) bool { return t.Problem == provisioner.TokenCertificate }) {
+			v.ApplianceNode = s.applianceNode(ctx, u)
+		}
 	}
 	if s.Appliance != nil {
 		v.ProxmoxNote = pinnedLeafNote(s.Appliance.ProxmoxCA)

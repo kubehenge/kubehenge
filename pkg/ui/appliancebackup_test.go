@@ -20,7 +20,7 @@ func TestAddingTheAppliancesBackupJobEndsTheWarning(t *testing.T) {
 	}
 	a := h.browser()
 	a.signIn("admin@pve")
-	if got := a.do("GET", "/api/setup", "").Body.String(); !strings.Contains(got, `"backup":false`) {
+	if got := a.do("GET", "/api/setup", "").Body.String(); !strings.Contains(got, `"backup":false`) || !strings.Contains(got, `"managementVM":{"cores":4,"memoryMiB":4096,"diskGiB":32}`) {
 		t.Fatalf("setup = %s", got)
 	}
 	if rec := a.do("POST", "/api/appliance/backup-job", ""); rec.Code != http.StatusNoContent || len(h.accounts.backedUp) != 1 || h.accounts.backedUp[0] != 151 {

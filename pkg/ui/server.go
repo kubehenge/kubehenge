@@ -43,6 +43,7 @@ type Accounts interface {
 	Disks
 	Firewalls
 	Guests
+	ApplianceGuests
 	VMIDPool
 	Removals
 	Upgraders
@@ -98,12 +99,16 @@ type Guests interface {
 	ManagementRuns(ctx context.Context, t *pve.Ticket) (bool, error)
 	VMLoad(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]pve.LoadPoint, error)
 	Templates(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
-	BackupCovers(ctx context.Context, t *pve.Ticket, vmid int) (bool, error)
-	AddApplianceBackup(ctx context.Context, t *pve.Ticket, vmid int) (string, error)
-	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 	NodeTime(ctx context.Context, t *pve.Ticket, node string) (time.Time, error)
 	NodeTimeZone(ctx context.Context, t *pve.Ticket, node string) (string, error)
 	VMMACs(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]string, error)
+}
+
+type ApplianceGuests interface {
+	BackupCovers(ctx context.Context, t *pve.Ticket, vmid int) (bool, error)
+	AddApplianceBackup(ctx context.Context, t *pve.Ticket, vmid int) (string, error)
+	GuestNode(ctx context.Context, t *pve.Ticket, vmid int) (string, error)
+	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 }
 
 type Removals interface {

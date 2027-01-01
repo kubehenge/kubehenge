@@ -98,6 +98,9 @@
 .switch-row > .hint,
 .switch-row > .info-text {
   margin-block: 6px 0;
+}
+
+.switch-row > .hint {
   padding-inline-start: 24px;
 }
 
@@ -396,6 +399,9 @@
 :is(.wizard.setup, .setup-manage) .switch-row > :is(.hint, .info-text) {
   margin-block-start: 8px;
   margin-inline-start: 0;
+}
+
+:is(.wizard.setup, .setup-manage) .switch-row > .hint {
   padding-inline-start: 38px;
 }
 

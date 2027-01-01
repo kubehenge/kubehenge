@@ -483,6 +483,7 @@ export interface FiringAlert {
 
 export interface ClusterHealth {
   read: string;
+  applianceNode?: string;
   verdict: "healthy" | "changing" | "degraded" | "unreachable";
   attention: Attention[];
   workload?: string;
@@ -1194,6 +1195,7 @@ export interface SetupStatus {
   activityFollows?: boolean;
   siteCAPlaces?: SitePlace[];
   siteFault?: string;
+  managementVM?: { cores: number; memoryMiB: number; diskGiB: number };
   timeServers?: string[];
   managementMembers?: ManagementMember[];
   busyClusters?: string[];
@@ -1214,6 +1216,7 @@ export interface SitePlace {
 
 export interface ManagementHealth {
   usage?: Usage;
+  applianceNode?: string;
   answers: boolean;
   verdict: "Healthy" | "Degraded" | "Down" | "Not answering";
   error?: string;

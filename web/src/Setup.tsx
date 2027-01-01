@@ -14,10 +14,11 @@ import {
 } from "react";
 
 import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
-import { SetupUpgrades } from "./ApplianceUpgrades";
+import { policyLabel, pollReleases, SetupUpgrades } from "./ApplianceUpgrades";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { settingsApplied } from "./consequences";
+import { mibPerGiB } from "./create-form";
 import { useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
@@ -1659,11 +1660,42 @@ function SkipToReview({
   );
 }
 
+function vmSize({ cores, memoryMiB, diskGiB }: NonNullable<SetupStatus["managementVM"]>): string {
+  return `${cores} vCPU, ${memoryMiB / mibPerGiB} GiB memory, ${diskGiB} GiB disk`;
+}
+
+const eachVM = (vm: SetupStatus["managementVM"]): string | undefined =>
+  vm === undefined ? undefined : `Each VM: ${vmSize(vm)}`;
+
+function ReviewRuns({ vm, count }: { vm: SetupStatus["managementVM"]; count: number }): JSX.Element {
+  const { data } = usePoll(api.upgrades, pollReleases);
+  return (
+    <dl className="summary">
+      {vm !== undefined && (
+        <>
+          <dt>Management VMs</dt>
+          <dd>
+            {count} × {vmSize(vm)}
+          </dd>
+        </>
+      )}
+      {data?.appliance === true && (
+        <>
+          <dt>Automatic upgrades</dt>
+          <dd>{policyLabel(data.settings.policy, data.version)}</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
 function ReviewSettings({
   settings: s,
   ranges,
   onGo,
+  children,
 }: {
+  children: ReactNode;
   settings: ManagementSettings;
   ranges?: { pods: string[]; services: string[] } | undefined;
   onGo: (step: SetupStep) => void;
@@ -1715,6 +1747,7 @@ function ReviewSettings({
           </Fragment>
         );
       })}
+      {children}
       {kept.length > 0 && (
         <details className="advanced">
           <summary>Defaults</summary>
@@ -3166,6 +3199,7 @@ function SetupWizard({
     missing,
     sameHost: sharesHost(storages, nodes, form.vmDatastore),
     ranges: review.ranges,
+    vm: status.managementVM,
   });
 
   return (
@@ -3868,6 +3902,7 @@ function setupFields({
   missing: { images: string | undefined; isos: string | undefined };
   sameHost: boolean;
   ranges: { pods: string[]; services: string[] } | undefined;
+  vm: SetupStatus["managementVM"];
 }): Record<SetupStep, ReactNode> {
   const { nodes, toggle, fixed, members = [] } = more;
   const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
@@ -4008,7 +4043,7 @@ function setupFields({
               set("families", choice);
             }}
           />
-          <Field label="Node count">
+          <Field label="Node count" hint={eachVM(more.vm)}>
             {(id) => (
               <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
                 {[...nodeCounts].map((n) => (
@@ -4168,7 +4203,11 @@ function setupFields({
       </>
     ),
     Passphrase: <PassphraseFields form={form} set={set} shown={shown} />,
-    Review: <ReviewSettings settings={more.review} ranges={more.ranges} onGo={more.handleGo} />,
+    Review: (
+      <ReviewSettings settings={more.review} ranges={more.ranges} onGo={more.handleGo}>
+        <ReviewRuns vm={more.vm} count={more.nodeCount} />
+      </ReviewSettings>
+    ),
   };
 }
 

@@ -69,13 +69,19 @@ func TestDemoWarningsNameListedMachinesAndFutureDates(t *testing.T) {
 
 func TestDemoHealthShowsARefusedToken(t *testing.T) {
 	t.Parallel()
-	_, b := newDemo(t)
+	s, b := newDemo(t)
+	s.ApplianceVMID = 100
 	b.signIn()
 	rows := demoHealthOf(t, b, "legacy").Attention
 	if !slices.ContainsFunc(rows, func(a attentionView) bool {
 		return a.What == "Proxmox VE certificate not trusted" && a.Severity == severityError && strings.Contains(a.Message, "--proxmox-ca")
 	}) {
 		t.Errorf("legacy's health: %+v", rows)
+	}
+	var h struct{ ApplianceNode string }
+	decodeDemo(t, b.do("GET", "/api/clusters/"+demoNamespace+"/legacy/health", ""), &h)
+	if h.ApplianceNode != "pve1" {
+		t.Errorf("the appliance's node = %q, want pve1", h.ApplianceNode)
 	}
 }
 

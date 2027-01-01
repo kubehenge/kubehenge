@@ -1561,6 +1561,8 @@ func (a *demoAccounts) Templates(context.Context, *pve.Ticket, string) ([]pve.Me
 	return a.fleet.templates, nil
 }
 
+func (*demoAccounts) GuestNode(context.Context, *pve.Ticket, int) (string, error) { return "pve1", nil }
+
 func (*demoAccounts) BackupCovers(context.Context, *pve.Ticket, int) (bool, error) { return true, nil }
 
 func (*demoAccounts) AddApplianceBackup(context.Context, *pve.Ticket, int) (string, error) {

@@ -83,7 +83,7 @@ function privilegeRemedy(message: string, applyOff: boolean): string | undefined
 
 type ProxmoxToken = NonNullable<NonNullable<ManagementHealth["proxmox"]>["tokens"]>[number];
 
-function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
+function tokenProblem(t: ProxmoxToken, applyOff: boolean, node: string | undefined): Problem {
   return {
     key: `token/${t.name}`,
     severity: "error",
@@ -91,7 +91,7 @@ function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
     subject: tokenSubject[t.problem] ?? "token",
     detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
     ...tokenFix[t.problem],
-    ...(t.problem === "Certificate" ? caFix() : {}),
+    ...(t.problem === "Certificate" ? caFix(node) : {}),
     ...(t.problem === "Privileges" ? { remedy: privilegeRemedy(t.message ?? "", applyOff) } : {}),
   };
 }
@@ -120,7 +120,7 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
     found.push(unreachableProblem(n.node, n.reason, clusters));
   }
   const cut = (p?.unreachable ?? []).length > 0;
-  found.push(...(p?.tokens ?? []).map((t) => tokenProblem(t, applyOff || cut)));
+  found.push(...(p?.tokens ?? []).map((t) => tokenProblem(t, applyOff || cut, h.applianceNode)));
   if (filled(p?.blind)) {
     found.push({
       key: "blind",
