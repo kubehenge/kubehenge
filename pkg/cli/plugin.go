@@ -24,10 +24,13 @@ const (
 func newPluginCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "plugin",
-		Short: "Write, check and sign plugin files",
-		Long:  `Write, check and sign plugin files. A plugin file is one YAML file, signed with its publisher's key.`,
+		Short: "Manage plugin versions, and write, check and sign plugin files",
+		Long: `See and choose the versions the official plugins run, through the management cluster's API
+(KUBECONFIG), and write, check and sign plugin files. A plugin file is one YAML file, signed with
+its publisher's key.`,
 	}
 	cmd.AddCommand(newPluginNewCommand(), newPluginCheckCommand(), newPluginSignCommand())
+	cmd.AddCommand(newPluginStateCommands()...)
 	return cmd
 }
 
