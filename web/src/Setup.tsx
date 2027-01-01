@@ -1543,6 +1543,41 @@ function summaryGroups(
   return groups;
 }
 
+export const pageRows = {
+  proxmoxChoices: ["Cluster storages", "Cluster bridges", "VM ID range"],
+  proxmoxOptions: ["Proxmox VE HA", "HA rule placements", "HA rule labels", "Nodes' boot logs"],
+  naming: ["DNS servers", "Search domains", "Time servers", "Time zone"],
+  company: ["Proxy", "Registry mirrors", "Chart mirrors", "Release mirror"],
+  certificates: ["Site CA"],
+  headlamp: ["Headlamp sign-in", "Headlamp actions"],
+  activity: ["kubectl changes"],
+  restores: ["etcd restores"],
+  ownBox: ["Identity providers", "Backup targets", "Template refresh"],
+} as const;
+
+const shownElsewhere: ReadonlySet<string> = new Set(Object.values(pageRows).flat());
+
+export function settingRows(status: SetupStatus, names: readonly string[]): [string, ReactNode][] {
+  if (status.settings === undefined) {
+    return [];
+  }
+  const rows = new Map(summaryGroups(status.settings, undefined, restoresOff(status)).flatMap(([, r]) => r));
+  return names.map((name): [string, ReactNode] => [name, rows.get(name)]);
+}
+
+export function extraNamespaceRows(status: SetupStatus): [string, ReactNode][] {
+  const extra = status.settings?.extraClusterNamespaces ?? [];
+  return extra.length === 0 ? [] : [["Cluster namespaces", ["clusters", ...extra].join(", ")]];
+}
+
+const managementGroups = (status: SetupStatus, s: ManagementSettings): ReturnType<typeof summaryGroups> =>
+  summaryGroups(s, undefined, restoresOff(status))
+    .map(([group, rows]): ReturnType<typeof summaryGroups>[number] => [
+      group,
+      rows.filter(([name]) => !shownElsewhere.has(name)),
+    ])
+    .filter(([, rows]) => rows.length > 0);
+
 function SummaryGroups({ groups }: { groups: [string, [string, ReactNode][]][] }): JSX.Element {
   return (
     <>
@@ -1786,7 +1821,7 @@ function ManagedSummary({
   const [applying, setApplying] = useState(false);
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
-  const groups = summaryGroups(s, undefined, restoresOff(status));
+  const groups = managementGroups(status, s);
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
   const nodeWhy = cut.length === 0 ? undefined : silentNodes(cut);
   const againWhy = applyWhy ?? nodeWhy;
@@ -1808,8 +1843,6 @@ function ManagedSummary({
             <dd>{s.nodes.join(", ")}</dd>
             <dt>API address</dt>
             <dd>{s.apiAddress}</dd>
-            <dt>Cluster storages</dt>
-            <dd>{s.workloadDatastores.join(", ")}</dd>
           </dl>
           <div className="actions">
             <GateButton type="button" reason={applyWhy} onClick={onEdit}>
@@ -2959,7 +2992,8 @@ function ManageSections({
   useEffect(() => {
     const at = window.location.hash.slice(1);
     if (at !== "") {
-      document.querySelector(`#${CSS.escape(at)}`)?.scrollIntoView({ block: "start" });
+      const named = CSS.escape(at);
+      document.querySelector(`#${named}, .setup-section[aria-label="${named}"]`)?.scrollIntoView({ block: "start" });
     }
   }, []);
   return (

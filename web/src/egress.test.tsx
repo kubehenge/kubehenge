@@ -71,7 +71,7 @@ describe("the egress proxy settings", () => {
     const accepted = urls.filter((url) => egressProblems(own({ url })).url !== wrong);
     expect(accepted).toStrictEqual([]);
     const credentials = egressProblems(own({ url: "http://alice:hunter2@proxy.example" }));
-    expect(credentials.url).toBe(`${wrong}. A proxy with a password is set under Administration, Management cluster.`);
+    expect(credentials.url).toBe(`${wrong}. A proxy with a password is set under Administration, Network.`);
     expect(JSON.stringify(credentials)).not.toContain("hunter2");
   });
 

@@ -2413,18 +2413,19 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     const { unmount } = render(<App />);
     const pages = await screen.findByRole("navigation", { name: "Administration pages" });
-    await user.click(within(pages).getByRole("link", { name: "Appliance" }));
-    await expect(screen.findByRole("heading", { name: "Proxmox VE API" })).resolves.toBeInTheDocument();
-    expect(window.location.pathname).toBe("/administration");
+    await user.click(within(pages).getByRole("link", { name: "Proxmox VE" }));
+    await expect(screen.findByRole("heading", { name: "Connection" })).resolves.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/administration/proxmox");
     expect(screen.getByText("Certificate check").nextElementSibling).toHaveTextContent("Off");
     expect(screen.getByText("sh install.sh --upgrade --proxmox-ca <file>")).toBeInTheDocument();
     unmount();
 
     routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/proxmox");
     render(<App />);
-    await expect(screen.findByRole("heading", { name: /^Admin credentials/u })).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Proxmox VE API" })).not.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Connection" })).resolves.toBeInTheDocument();
+    expect(screen.getByText("Certificate check").nextElementSibling).toHaveTextContent("On");
+    expect(screen.queryByText(/--proxmox-ca/u)).not.toBeInTheDocument();
   });
 
   it("asks about the setup every few seconds only while a run goes on", async () => {
@@ -2459,7 +2460,7 @@ describe("setup", () => {
     [{ etcdRestoreOff: true }, "By hand, on with the next apply"],
     [{ etcdRestoreLeftOff: true }, "By hand, needs VM.GuestAgent.Unrestricted on /"],
   ])("says that etcd restores do not run: %o", async (flags, shown) => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/backups");
     const saved = {
       nodes: ["pve1"],
       nodeAddresses: ["192.0.2.11/24"],
@@ -2700,7 +2701,7 @@ describe("setup", () => {
   });
 
   it("shows a saved proxy password as set, and replaces or removes it without ever holding it", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/network");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2727,10 +2728,10 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await screen.findByRole("heading", { name: "Management cluster" });
+    await screen.findByRole("heading", { name: "Company network" });
     expect(screen.getByText("http://proxy.example:3128, user alice, password set")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Change Company network" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     expect(wizard.getByLabelText("Proxy user")).toBeVisible();
     expect(wizard.getByLabelText("Proxy user")).toHaveValue("alice");
@@ -2751,7 +2752,7 @@ describe("setup", () => {
   });
 
   it("loads saved chart mirrors into the form and sends them back", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/network");
     const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
     const saved = {
       nodes: ["pve1"],
@@ -2779,10 +2780,10 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await screen.findByRole("heading", { name: "Management cluster" });
+    await screen.findByRole("heading", { name: "Company network" });
     expect(screen.getByText("ghcr.io=oci://registry.example.org/ghcr")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Change Company network" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const mirrors = wizard.getByLabelText("Chart mirrors");
     expect(mirrors).toHaveValue("ghcr.io=oci://registry.example.org/ghcr");
@@ -2808,7 +2809,7 @@ describe("setup", () => {
   });
 
   it("switches restores through the guest agent on only once what they grant is confirmed", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/backups");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2853,7 +2854,7 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await expect(screen.findByText("By hand")).resolves.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Change etcd in clusters" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const choice = wizard.getByLabelText("Restore through guest agent");
 

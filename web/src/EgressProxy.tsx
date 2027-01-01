@@ -73,9 +73,7 @@ const exception = /^[A-Za-z0-9._*:/[\]-]+$/u;
 
 function addressProblem(address: string): string {
   const wrong = "Enter an http:// or https:// address without credentials or path";
-  return address.includes("@")
-    ? `${wrong}. A proxy with a password is set under Administration, Management cluster.`
-    : wrong;
+  return address.includes("@") ? `${wrong}. A proxy with a password is set under Administration, Network.` : wrong;
 }
 
 export function egressProblems(e: EgressChoice): Partial<Record<EgressField, string>> {

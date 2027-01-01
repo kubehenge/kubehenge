@@ -281,7 +281,7 @@ describe("the console", () => {
     expect(screen.queryByText(/available$/u)).not.toBeInTheDocument();
   });
 
-  it("links the newest release to the appliance page for those who may set Kubehenge up", async () => {
+  it("links the newest release to the updates page for those who may set Kubehenge up", async () => {
     window.history.replaceState(null, "", "/");
     const routes = serve();
     routes["GET /api/session"] = { body: { user: "alice@pve", csrf: "c1", version: "0.5.9" } };
@@ -291,7 +291,7 @@ describe("the console", () => {
     };
     renderOpen();
     const note = await screen.findByRole("link", { name: "0.6.1 available" });
-    expect(note).toHaveAttribute("href", "/administration");
+    expect(note).toHaveAttribute("href", "/administration/updates");
     expect(screen.getByText("Version 0.5.9")).toBeInTheDocument();
   });
 
@@ -498,7 +498,7 @@ describe("the console", () => {
     await user.click(failed);
     await expect(screen.findByRole("heading", { name: /^Upgrade appliance to 0\.3\.1/u })).resolves.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Errorthe release's checksum does not match");
-    expect(screen.getByRole("link", { name: "Open upgrades" })).toHaveAttribute("href", "/administration");
+    expect(screen.getByRole("link", { name: "Open upgrades" })).toHaveAttribute("href", "/administration/updates");
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 

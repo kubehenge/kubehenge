@@ -47,7 +47,7 @@ const places: Partial<Record<RunInfo["kind"], string>> = {
 const adminPlaces: Partial<Record<RunInfo["kind"], { view: AdminView; place: string }>> = {
   template: { view: "templates", place: "Open templates" },
   "template-refresh": { view: "templates", place: "Open templates" },
-  "appliance-upgrade": { view: "", place: "Open upgrades" },
+  "appliance-upgrade": { view: "updates", place: "Open upgrades" },
 };
 
 export const runPath = (id: string): string => `/runs/${id}`;

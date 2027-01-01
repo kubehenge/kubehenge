@@ -219,7 +219,7 @@ interface Verdict {
   text: string;
 }
 
-function useManagementVerdict(run: { phase?: string | undefined } | undefined): Verdict | undefined {
+export function useManagementVerdict(run: { phase?: string | undefined } | undefined): Verdict | undefined {
   const { data: h, error } = usePoll(api.managementHealth, pollIdle, managementKept);
   if (!h) {
     return undefined;

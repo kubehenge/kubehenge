@@ -463,11 +463,13 @@ export function Copy({
   text,
   label,
   className,
+  ariaLabel,
   onCopied,
 }: {
   text: string;
   label: string;
   className?: string;
+  ariaLabel?: string;
   onCopied?: () => void;
 }): JSX.Element {
   const [copied, setCopied] = useState(false);
@@ -480,6 +482,7 @@ export function Copy({
     <button
       type="button"
       className={className}
+      aria-label={ariaLabel}
       onClick={() => {
         void copy();
       }}

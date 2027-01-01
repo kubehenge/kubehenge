@@ -1,6 +1,7 @@
 const docsBase = "https://kubehenge.dev/docs/clusters#";
 
 export const signInDocs = "https://kubehenge.dev/docs/install#sign-in";
+export const rightsDocs = "https://kubehenge.dev/docs/clusters#who-may-do-what";
 
 export const settingsDocs: Record<string, string> = {
   "Edit autoscaler": "autoscaling",

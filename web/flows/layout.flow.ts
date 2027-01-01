@@ -182,6 +182,10 @@ layout("layout of the fleet, the run, the sign-in and a missing page", async (pa
 });
 
 for (const [label, path] of [
+  ["updates", "/administration/updates"],
+  ["Proxmox VE", "/administration/proxmox"],
+  ["network", "/administration/network"],
+  ["access", "/administration/access"],
   ["management", "/administration/management"],
   ["backups", "/administration/backups"],
   ["templates", "/administration/templates"],
@@ -189,7 +193,7 @@ for (const [label, path] of [
   ["notifications", "/administration/notifications"],
   ["activity", "/administration/activity"],
   ["API tokens", "/administration/tokens"],
-  ["the appliance outside the appliance", "/administration"],
+  ["updates outside the appliance", "/administration/updates"],
 ] as const) {
   layout(`layout of administration ${label}`, async (page, width) => {
     expect(

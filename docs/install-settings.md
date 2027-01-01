@@ -99,7 +99,7 @@ A snapshot holds every Secret of the management cluster, so the appliance encryp
 
 The key that opens the snapshots is kept in the target as `<prefix>/management/identity.age`, encrypted with the state's key. The appliance holds a copy, encrypted the same way, so that the key stays downloadable after the target is switched off.
 
-**Download snapshot key**, under **Administration, Backups** and under **Administration, Appliance**, or `kubehenge appliance etcd-backups key`, saves the keys as a file: the current target's, and the backup volume's. Keep it apart from the appliance and like a password. Each target has its own key, so download it again after changing the target. Should the appliance and its exports be lost, it opens the snapshots of that target and of the volume with age 1.3 or newer: `age -d -i kubehenge-snapshot-key.txt -o snapshot.db <snapshot>.db.age`.
+**Download snapshot key**, under **Administration, Backups**, or `kubehenge appliance etcd-backups key`, saves the keys as a file: the current target's, and the backup volume's. Keep it apart from the appliance and like a password. Each target has its own key, so download it again after changing the target. Should the appliance and its exports be lost, it opens the snapshots of that target and of the volume with age 1.3 or newer: `age -d -i kubehenge-snapshot-key.txt -o snapshot.db <snapshot>.db.age`.
 
 An appliance set up later on the same target with another state's key cannot open the key and is refused. Deleting `<prefix>/management` in the bucket starts afresh. The snapshots taken so far then stay unreadable.
 
@@ -109,7 +109,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Appliance**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase, with [age](https://age-encryption.org). The dialog fills in a generated one to copy, and stays open with it until you close it. `kubehenge appliance export` prints one on standard error when given none. You can set your own of 16 characters or more. Keep it, since the file opens only with it. It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Backups**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase, with [age](https://age-encryption.org). The dialog fills in a generated one to copy, and stays open with it until you close it. `kubehenge appliance export` prints one on standard error when given none. You can set your own of 16 characters or more. Keep it, since the file opens only with it. It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 
@@ -266,7 +266,7 @@ Once the management cluster exists, and until a backup job includes the applianc
 
 The installer sets the container's protection, so Proxmox VE refuses to destroy it or restore a backup over it. Take it off with `pct set <ctid> --protection 0` first.
 
-Backups leave out the key of automatic upgrades. After a restore, the next sign-in of a user with the [setup privileges](install.md#who-may-set-it-up) renews their token. Where a passphrase is required, press **Renew token** on the Administration page ([details](upgrading.md#where-they-are-kept)).
+Backups leave out the key of automatic upgrades. After a restore, the next sign-in of a user with the [setup privileges](install.md#who-may-set-it-up) renews their token. Where a passphrase is required, press **Renew token** under **Administration**, **Updates** ([details](upgrading.md#where-they-are-kept)).
 
 ### Test a backup
 
@@ -287,7 +287,7 @@ Use this when the appliance's container is lost or broken. The management cluste
 1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days holds a token the management cluster refuses. The appliance gets a new one by itself. With a required passphrase, press **Reconnect…** ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
 2. Where the container still exists, stop it and take its protection off with `pct set <ctid> --protection 0`, or restore to a new ID.
 3. Restore the backup with `pct restore <ctid> <backup> --storage <storage>`. On another node, give a storage and a bridge that exist there, since the installer's choice may have been on the lost node. Keep the old address, and keep the old container off.
-4. Start it and sign in, which renews the token of automatic upgrades. Where a passphrase is required, press **Renew token** on the Administration page.
+4. Start it and sign in, which renews the token of automatic upgrades. Where a passphrase is required, press **Renew token** under **Administration**, **Updates**.
 5. Expect a refusal that the state is older than the management cluster, and take over ([below](#a-state-older-than-the-management-cluster)).
 
 Without a backup or an [export](#export-for-a-new-appliance) the appliance's state is lost for good.

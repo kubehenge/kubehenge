@@ -52,6 +52,11 @@ function ListSection({
   children: ReactNode;
 }): JSX.Element {
   const [applying, setApplying] = useState(false);
+  useEffect(() => {
+    if (window.location.hash === `#${id}`) {
+      document.querySelector(`#${id}`)?.scrollIntoView();
+    }
+  }, [id]);
   const block = blockOf(status.blocked, "apply");
   let why = block;
   if (problem !== undefined && !held) {
@@ -113,12 +118,6 @@ export function BackupTargetsSection({
     cleanTargets(saved?.backupTargets ?? []),
     "Backup targets changed meanwhile. Apply again to keep yours.",
   );
-  const shown = saved !== undefined;
-  useEffect(() => {
-    if (shown && window.location.hash === `#${targetKeyAnchor}`) {
-      document.querySelector(`#${targetKeyAnchor}`)?.scrollIntoView();
-    }
-  }, [shown]);
   if (saved === undefined) {
     return null;
   }

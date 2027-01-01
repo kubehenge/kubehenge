@@ -154,7 +154,8 @@
         "src/viewtabs.test.ts",
         "src/layout.test.ts",
         "src/docs.test.tsx",
-        "src/a11ystyles.test.ts"
+        "src/a11ystyles.test.ts",
+        "src/adminpages.test.tsx"
       ],
       "rules": {
         "import/no-nodejs-modules": "off"

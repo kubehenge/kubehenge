@@ -3,7 +3,7 @@ import { useState, type JSX, type ReactNode } from "react";
 import { api } from "./api";
 import { blockOf, GateButton, Reason, reasonOf, Submit } from "./blocked";
 import { SameHostWarning } from "./ManagementHealth";
-import { BackupWarning, RecoverDialog, RecreateDialog, SnapshotKey } from "./ManagementRecovery";
+import { BackupWarning, ExportBox, RecoverDialog, RecreateDialog, SnapshotKey } from "./ManagementRecovery";
 import { Link } from "./router";
 import type { Blocked, EtcdSnapshot, ManagementBackups as Backups, ManagementBackupSettings } from "./types";
 import {
@@ -82,14 +82,19 @@ const recipientLines = (text: string): string[] =>
     .map((line) => line.trim())
     .filter((line) => line !== "");
 
+const exportable = (b: Backups, appliance: boolean): boolean =>
+  appliance && (b.settings !== undefined || b.volume !== undefined);
+
 export function ManagementBackups({
   blocked,
   targetsEditor,
   busy: busyClusters,
+  appliance = false,
 }: {
   blocked?: Blocked | undefined;
   targetsEditor?: ReactNode;
   busy?: string[] | undefined;
+  appliance?: boolean;
 }): JSX.Element {
   const read = usePoll(api.managementBackups, (v) => (v?.taking === true ? pollRunning : pollIdle));
   const { data: b, error, reload } = read;
@@ -174,6 +179,14 @@ export function ManagementBackups({
       </div>
       {b.settings !== undefined && <Snapshots blocked={blocked} busy={busyClusters} />}
       {targetsEditor}
+      {exportable(b, appliance) && (
+        <ExportBox
+          backups={b}
+          onChanged={() => {
+            void reload();
+          }}
+        />
+      )}
       {editing && (
         <SetUpDialog
           backups={b}

@@ -279,7 +279,7 @@ var reads = map[string][]view{
 		{name: "kubeconfig", path: clusterPath + "/kubeconfig", spec: "kubeconfig!", plainText: true},
 		{name: "talosconfig", path: clusterPath + "/talosconfig", spec: "talosconfig!", plainText: true},
 		{name: "management_credential", path: "/administration/management", spec: keyLink, link: true},
-		{name: "export", path: "/administration", spec: keyLink, link: true},
+		{name: "export", path: "/administration/backups", spec: keyLink, link: true},
 		{name: "etcd_snapshot", path: "/clusters/{namespace}/{cluster}/backups", spec: keyLink, link: true},
 	},
 	"get_boot_log": {

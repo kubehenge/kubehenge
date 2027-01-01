@@ -12,7 +12,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 ### From the Administration page
 
-**Administration** in the top bar opens the Administration page, for those with the [setup privileges](install.md#who-may-set-it-up) on `/`. Its **Kubehenge** box shows:
+**Administration** in the top bar opens **Updates**, for those with the [setup privileges](install.md#who-may-set-it-up) on `/`. Its **Kubehenge** box shows:
 
 - **Installed** is the running release.
 - Beside it, **Up to date**, or the newest newer release with **All n newer** to list the rest. When the release index could not be fetched or checked, it says **Check failed** with the reason, and **Check again** tries once more.
@@ -115,7 +115,7 @@ Applying again runs with your Proxmox VE session like the first run and takes ab
 
 #### When it is behind
 
-The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of the Administration page says `Running 0.1.0. 0.2.0 is ready.`
+The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of **Administration**, **Management cluster** says `Running 0.1.0. 0.2.0 is ready.`
 
 **Upgrade…** beside it lists the components whose versions change, from the old to the new (Kubehenge's ClusterClasses and controller by its chart's version). It then applies the settings as they are, as **Apply again…** does.
 

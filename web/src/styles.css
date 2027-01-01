@@ -1496,6 +1496,91 @@ button.go {
   color: inherit;
 }
 
+.admin-layout {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.admin-main {
+  min-inline-size: 0;
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  min-inline-size: 220px;
+
+  white-space: nowrap;
+}
+
+.admin-list ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-group {
+  padding-inline: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.admin-list li > a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+
+  padding: 6px 10px;
+  border-radius: 6px;
+
+  color: var(--text);
+}
+
+.admin-list a:hover {
+  text-decoration: none;
+  background: var(--hover);
+}
+
+.admin-list a[aria-current="page"] {
+  font-weight: 600;
+  background: var(--selected);
+}
+
+.admin-pick {
+  display: none;
+}
+
+@media (width < 900px) {
+  .admin-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .admin-list {
+    display: none;
+  }
+
+  .admin-pick {
+    display: block;
+    inline-size: 100%;
+  }
+}
+
+.right + .right {
+  margin-block-start: 16px;
+}
+
+.right h4,
+.right p {
+  margin: 0 0 4px;
+}
+
 .attention-strip > a:first-of-type {
   margin-inline-start: auto;
 }
@@ -2727,6 +2812,10 @@ fieldset.group {
 
 .backups-off .actions {
   justify-content: flex-start;
+}
+
+.admin-view .summary-head > .actions {
+  margin-block-start: 0;
 }
 
 .actions-sticky {
@@ -5507,12 +5596,12 @@ fieldset.group > .actions:not(:has(.primary)) {
   margin-block-start: 8px;
 }
 
-.page:has(> nav[aria-label="Administration pages"]) .actions:not(.actions-sticky, dialog *) {
+.admin-layout > .admin-main .actions:not(.actions-sticky, dialog *) {
   justify-content: flex-start;
 }
 
 @media (width > 600px) {
-  .page:has(> nav[aria-label="Administration pages"]) form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
+  .admin-layout > .admin-main form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
     padding-inline-start: 200px;
   }
 }
