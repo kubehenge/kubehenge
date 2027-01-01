@@ -296,25 +296,43 @@ var (
 	moveDiskWait = 5 * time.Minute
 )
 
-type moveCheck func(context.Context) error
+type moveCheck func(context.Context) (waited bool, err error)
+
+func (c moveCheck) run(ctx context.Context) (bool, error) {
+	if c == nil {
+		return false, nil
+	}
+	return c(ctx)
+}
 
 func (a *Appliance) moveCheck(j *Job, t *pve.Ticket, s, was *Settings, c *foundNodes) moveCheck {
 	if !s.Moves(c.placed) {
 		return nil
 	}
-	return func(ctx context.Context) error {
-		now, _, err := a.placedNodes(ctx, t, s, was)
-		if err != nil || !s.Moves(now.placed) {
-			return err
+	said := false
+	return func(ctx context.Context) (bool, error) {
+		var moves []nodeMove
+		waited, err := awaitDisk(ctx, j, func() error {
+			now, _, err := a.placedNodes(ctx, t, s, was)
+			if err != nil {
+				return err
+			}
+			moves = s.nodeMoves(now.placed)
+			return a.checkMover(ctx, t, s, now.vms, now.placed)
+		})
+		var held *diskHeldError
+		switch {
+		case ctx.Err() != nil || errors.As(err, &held):
+			return waited, err
+		case err != nil:
+			j.Add("The move could not be checked again, so the run goes on: " + err.Error())
+		case !waited && !said:
+			for _, m := range moves {
+				said = true
+				j.Add(fmt.Sprintf("Moving %s to %s while it runs", MemberName(m.member), m.to))
+			}
 		}
-		found, err := a.checkNodes(ctx, j, t, s, was)
-		if err != nil {
-			return err
-		}
-		for _, m := range s.nodeMoves(found.placed) {
-			j.Add(fmt.Sprintf("Moving %s to %s while it runs", MemberName(m.member), m.to))
-		}
-		return nil
+		return waited, nil
 	}
 }
 
@@ -328,14 +346,23 @@ func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, wa
 	if a.Reads == nil {
 		return &foundNodes{}, nil
 	}
+	var found *foundNodes
+	_, err := awaitDisk(ctx, j, func() error {
+		var err error
+		found, err = a.readNodes(ctx, j, t, s, was)
+		return err
+	})
+	return found, err
+}
+
+func awaitDisk(ctx context.Context, j *Job, read func() error) (bool, error) {
 	var (
-		found   *foundNodes
 		held    *diskHeldError
 		err     error
 		waiting bool
 	)
 	waitErr := wait.PollUntilContextTimeout(ctx, moveDiskPoll, moveDiskWait, true, func(context.Context) (bool, error) {
-		found, err = a.readNodes(ctx, j, t, s, was)
+		err = read()
 		if !errors.As(err, &held) {
 			return true, nil
 		}
@@ -346,9 +373,9 @@ func (a *Appliance) checkNodes(ctx context.Context, j *Job, t *pve.Ticket, s, wa
 		return false, nil
 	})
 	if waitErr != nil && ctx.Err() != nil {
-		return nil, fmt.Errorf("checking the management nodes: %w", ctx.Err())
+		return waiting, fmt.Errorf("checking the management nodes: %w", ctx.Err())
 	}
-	return found, err
+	return waiting, err
 }
 
 func (a *Appliance) readNodes(ctx context.Context, j *Job, t *pve.Ticket, s, was *Settings) (*foundNodes, error) {

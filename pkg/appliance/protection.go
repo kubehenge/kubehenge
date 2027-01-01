@@ -154,10 +154,12 @@ func (a *Appliance) applyOnce(ctx context.Context, j *Job, env []string, t *pve.
 	if err != nil {
 		return err
 	}
-	if check != nil {
-		if err := check(ctx); err != nil {
-			return err
-		}
+	waited, err := check.run(ctx)
+	if err != nil {
+		return err
+	}
+	if waited {
+		return a.applyOnce(ctx, j, env, t, check, args...)
 	}
 	for _, vm := range unprotectedVMs {
 		j.Add(fmt.Sprintf("Setting the protection of VM %d (%s), found without it, again", vm.ID, vm.Name))
