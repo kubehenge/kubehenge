@@ -1076,6 +1076,7 @@ export interface JobStage {
   state: "done" | "running" | "waiting" | "failed";
   done?: number;
   total?: number;
+  awaits?: string;
 }
 
 export type InterfaceCertificateSource = "installer" | "uploaded" | "self-signed" | "appliance-ca" | "acme";

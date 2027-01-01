@@ -125,6 +125,9 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.Blocked = s.applianceBlocks(v.Ready)
 	v.TargetUsers, _ = s.targetUsers(r.Context())
 	v.TargetKeys = s.targetKeyStates(r.Context())
+	if job != nil && r.URL.Query().Get("log") == "all" {
+		job.Log, job.Lines = a.WholeLog(), 0
+	}
 	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
 	run := appliance.Settings{}
