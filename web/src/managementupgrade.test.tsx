@@ -86,10 +86,11 @@ describe("settings saved by someone else meanwhile", () => {
       </StatePassphrase>,
     );
     await user.click(screen.getByRole("button", { name: "Switch on" }));
+    await user.selectOptions(screen.getByLabelText("Day"), "Sat");
     await user.click(screen.getByRole("button", { name: "Save" }));
     return user;
   };
-  const refresh = { enabled: true, weekday: "Sun", time: "01:00" };
+  const refresh = { enabled: true, weekday: "Sat", time: "01:00" };
 
   it("stay when the refresh schedule is saved", async () => {
     const calls = savedSince({ ...saved, mtu: 1450 });
@@ -106,9 +107,7 @@ describe("settings saved by someone else meanwhile", () => {
   it("stop a save over another schedule once", async () => {
     const calls = savedSince({ ...saved, templateRefresh: { ...refresh, weekday: "Mon" } });
     const user = await schedule();
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "The schedule changed meanwhile. Save again to keep yours.",
-    );
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent("Changed to Monday meanwhile");
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sentBy(calls)?.body).toMatchObject({ settings: { templateRefresh: refresh } }));
@@ -246,14 +245,17 @@ describe("automatic upgrades of the management cluster", () => {
     expect(screen.queryByLabelText("Hour")).not.toBeInTheDocument();
 
     await user.selectOptions(select, "on");
-    expect(screen.getByRole("button", { name: "Switch on" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(select, "off");
     expect(screen.queryByLabelText("State passphrase")).not.toBeInTheDocument();
     expect(calls.map((c) => c.key)).not.toContain("PUT /api/appliance/upgrades/management");
 
     await user.selectOptions(select, "on");
     await user.type(screen.getByLabelText("State passphrase"), "correct horse battery staple");
-    await user.click(screen.getByRole("button", { name: "Switch on" }));
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving).toHaveProperty("defaultPrevented", true);
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "PUT /api/appliance/upgrades/management")?.body).toStrictEqual({
         passphrase: "correct horse battery staple",
@@ -273,6 +275,8 @@ describe("automatic upgrades of the management cluster", () => {
     expect(screen.getByLabelText("Hour")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Management cluster"), "off");
+    expect(calls.map((c) => c.key)).not.toContain("DELETE /api/appliance/upgrades/management");
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("DELETE /api/appliance/upgrades/management"));
     await waitFor(() => expect(screen.getByLabelText("Management cluster")).toHaveValue("off"));
   });
@@ -289,6 +293,7 @@ describe("automatic upgrades of the management cluster", () => {
       </StatePassphrase>,
     );
     await user.selectOptions(await screen.findByLabelText("Management cluster"), "on");
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "PUT /api/appliance/upgrades/management")?.body).toStrictEqual({
         passphrase: "",
@@ -309,10 +314,12 @@ describe("automatic upgrades of the management cluster", () => {
     render(<ApplianceUpgrades />);
     await user.selectOptions(await screen.findByLabelText("Management cluster"), "on");
     await user.type(screen.getByLabelText("State passphrase"), "the wrong passphrase entirely");
-    await user.click(screen.getByRole("button", { name: "Switch on" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await expect(
       screen.findByText("the passphrase does not open the management cluster's state", { exact: false }),
     ).resolves.toBeInTheDocument();
+    expect(screen.getByLabelText("Management cluster")).toHaveValue("on");
+    expect(screen.getByLabelText("State passphrase")).toHaveValue("the wrong passphrase entirely");
   });
 
   it("say why an apply could not switch them on", async () => {

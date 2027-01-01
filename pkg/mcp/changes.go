@@ -238,9 +238,10 @@ func applianceChanges() map[string]change {
 		"upgrade_appliance": {path: []string{argVersion}, optional: []string{argVersion}},
 		toolManagement: {
 			body: schema{
-				argSettings: described(typed(typeObject), `Only the settings to change, such as {"timeServers":["ntp.example.com"]}. With backups: target, everyHours, keep, useTargetKey of the etcd backups. useTargetKey false: a person enters a key`),
-				"required":  described(boolean(), "With state_passphrase: whether changes ask for it"),
-				"bundle":    described(text(), "With import: the export file, in base64"),
+				argSettings:      described(typed(typeObject), `Only the settings to change, such as {"timeServers":["ntp.example.com"]}. With backups: target, everyHours, keep, useTargetKey of the etcd backups. useTargetKey false: a person enters a key`),
+				argSettingsStamp: described(text(), "With settings: the settingsStamp of the get_appliance view setup you read them from"),
+				"required":       described(boolean(), "With state_passphrase: whether changes ask for it"),
+				"bundle":         described(text(), "With import: the export file, in base64"),
 			},
 			need: []string{argSettings}, unless: argStep,
 			steps: []string{"take_over", "cancel", "state_passphrase", "spec_key", "import", stepBackups},
@@ -343,6 +344,7 @@ const (
 	argFile          = "file"
 	argScript        = "script"
 	argSettings      = "settings"
+	argSettingsStamp = "settingsStamp"
 	argSpec          = "spec"
 
 	toolChangeAccess = "change_access"
@@ -442,7 +444,7 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 func (c *change) settings(action string, args arguments, a *assist.Args) ([]byte, error) {
 	body := schema{}
 	for name := range c.body {
-		if value, given := args[name]; given && (name != argVersion || action == assist.ActionCreate) {
+		if value, given := args[name]; given && (name != argVersion || action == assist.ActionCreate) && (name != argSettingsStamp || a.Step == "") {
 			body[name] = value
 		}
 	}
@@ -536,7 +538,7 @@ func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a
 		if _, ok := body[argSettings].(map[string]any); !ok {
 			return nil
 		}
-		body, stopped = s.wholeSettings(ctx, g, asType[map[string]any](body[argSettings]))
+		body, stopped = s.wholeSettings(ctx, g, asType[map[string]any](body[argSettings]), asType[string](body[argSettingsStamp]))
 	case toolReleasePin:
 		if a.Undo || a.Version == "" || body[argFile] != nil && body[argScript] != nil {
 			return nil
@@ -556,9 +558,10 @@ func (s *server) complete(ctx context.Context, g *assist.Grant, action string, a
 	return nil
 }
 
-func (s *server) wholeSettings(ctx context.Context, g *assist.Grant, change map[string]any) (schema, *sdk.CallToolResult) {
+func (s *server) wholeSettings(ctx context.Context, g *assist.Grant, change map[string]any, read string) (schema, *sdk.CallToolResult) {
 	var saved struct {
-		Settings map[string]any `json:"settings"`
+		Settings      map[string]any `json:"settings"`
+		SettingsStamp string         `json:"settingsStamp"`
 	}
 	if stopped := s.fetch(ctx, g, http.MethodGet, "/api/setup", nil, &saved); stopped != nil {
 		return nil, stopped
@@ -567,10 +570,27 @@ func (s *server) wholeSettings(ctx context.Context, g *assist.Grant, change map[
 	if stopped := stillHidden(map[string]any{argSettings: change}); stopped != nil {
 		return nil, stopped
 	}
+	if read != "" && read != saved.SettingsStamp {
+		return nil, settingsMoved(change, saved.Settings)
+	}
 	body := schema{}
 	maps.Copy(body, saved.Settings)
 	maps.Copy(body, change)
 	return body, nil
+}
+
+func settingsMoved(change, saved map[string]any) *sdk.CallToolResult {
+	var differ []string
+	for _, name := range slices.Sorted(maps.Keys(change)) {
+		if !reflect.DeepEqual(change[name], saved[name]) {
+			differ = append(differ, name)
+		}
+	}
+	why := "the management settings changed since you read them"
+	if len(differ) > 0 {
+		why += ". What you sent differs from what is saved now in " + strings.Join(differ, ", ")
+	}
+	return failed(codeConflict, why, "Read get_appliance view setup again and ask again")
 }
 
 func (s *server) wholeBackups(ctx context.Context, g *assist.Grant, change map[string]any) (schema, *sdk.CallToolResult) {

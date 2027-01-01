@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 
-import { api } from "./api";
+import { api, sendAgain } from "./api";
+import { Submit } from "./blocked";
 import { interfaceRestarts } from "./consequences";
-import { AutomaticManagement } from "./ManagementUpgrade";
+import { sameValue, useDraft } from "./draft";
+import { AutomaticManagement, LeaveGuard, useManagementSwitch } from "./ManagementUpgrade";
 import { RunStages, type Stage } from "./RunStages";
 import type { UpgradePolicy, Upgrades } from "./types";
 import {
@@ -23,7 +25,9 @@ import {
   usePoll,
   Skeleton,
   ReadError,
+  Theirs,
   Toast,
+  settingsWrites,
 } from "./ui";
 import { oneOf } from "./values";
 
@@ -32,6 +36,33 @@ const policies: readonly UpgradePolicy[] = ["off", "keep-machines", "patch"];
 export const pollReleases = 60_000;
 
 const hoursPerDay = 24;
+
+const hourLabel = (h: number): string => `${String(h).padStart(2, "0")}:00`;
+
+type Settings = Upgrades["settings"];
+
+type Change = (newest: Upgrades) => Settings | undefined;
+
+interface Automatic {
+  settings: Settings;
+  management?: Upgrades["management"] | undefined;
+}
+
+const timed = (u: Automatic): boolean => u.settings.policy !== "off" || u.management?.on === true;
+
+const shownSettings = (u: Automatic): Settings => (timed(u) ? u.settings : { ...u.settings, timeZone: browserZone() });
+
+async function writeSettings(change: Change): Promise<boolean> {
+  return sendAgain(async () => {
+    const newest = await api.upgrades();
+    const settings = change(newest);
+    if (settings === undefined) {
+      return false;
+    }
+    await api.upgradeSettings(settings, newest.settingsStamp);
+    return true;
+  });
+}
 
 function series(version: string): string {
   const [major, minor] = version.replace(/^v/u, "").split(".");
@@ -143,8 +174,13 @@ function Release({
       setBusy(false);
     }
   };
-  const save = async (settings: Upgrades["settings"]): Promise<void> => {
-    setSaved(await run(() => api.upgradeSettings(settings)));
+  const save = async (change: Change): Promise<boolean> => {
+    let written = false;
+    const ok = await run(async () => {
+      written = await writeSettings(change);
+    });
+    setSaved(ok && written);
+    return ok && written;
   };
   const upgrade = async (to: string): Promise<void> => {
     if (await run(() => api.upgrade(to))) {
@@ -176,9 +212,7 @@ function Release({
           settings={data.settings}
           management={data.management}
           busy={busy}
-          onSave={(settings) => {
-            void save(settings);
-          }}
+          onSave={save}
           onManagementChanged={reload}
         />
       </div>
@@ -461,7 +495,7 @@ export function SetupUpgrades(): JSX.Element {
     setBusy(true);
     setError(undefined);
     try {
-      await api.upgradeSettings({ ...data.settings, policy, timeZone: browserZone() });
+      await writeSettings((newest) => ({ ...newest.settings, policy, timeZone: browserZone() }));
       await read.reload();
     } catch (err) {
       setError(errorMessage(err));
@@ -494,49 +528,75 @@ function AutomaticUpgrades({
   onManagementChanged,
 }: {
   version: string;
-  settings: Upgrades["settings"];
+  settings: Settings;
   management: Upgrades["management"];
   busy: boolean;
-  onSave: (settings: Upgrades["settings"]) => void;
+  onSave: (change: Change) => Promise<boolean>;
   onManagementChanged: () => Promise<void>;
 }): JSX.Element {
-  const timed = settings.policy !== "off" || management?.on === true;
-  const timeZone = (): string => (timed ? settings.timeZone : browserZone());
+  const saved = shownSettings({ settings, management });
+  const draft = useDraft(saved);
+  const { values, theirs } = draft;
+  const switched = useManagementSwitch(management);
+  const scheduled = values.policy !== "off" || switched.on;
+  const typed = !sameValue(values, saved);
+  const save = async (): Promise<void> => {
+    const first = switched.switching && switched.on && !timed({ settings, management });
+    if (typed || first) {
+      if (!(await onSave((newest) => draft.check(shownSettings(newest))))) {
+        return;
+      }
+      draft.reset();
+    }
+    if (switched.switching) {
+      await switched.apply(onManagementChanged);
+    }
+  };
   return (
     <div className="settings-rows">
       <PolicyField
         version={version}
-        policy={settings.policy}
+        policy={values.policy}
         disabled={busy}
-        onChange={(policy) => onSave({ ...settings, policy, timeZone: timeZone() })}
+        onChange={(policy) => draft.set({ policy })}
       />
-      {timed && (
+      <Theirs
+        value={theirs.policy && policyLabel(theirs.policy, version)}
+        what={settingsWrites.upgrades}
+        onUse={() => draft.takeTheirs("policy")}
+      />
+      {scheduled && (
         <>
           <Field label="Hour">
             {(id) => (
               <select
                 id={id}
-                value={settings.hour}
+                value={values.hour}
                 disabled={busy}
-                onChange={(e) => onSave({ ...settings, hour: Number(e.target.value) })}
+                onChange={(e) => draft.set({ hour: Number(e.target.value) })}
               >
                 {Array.from({ length: hoursPerDay }, (_, h) => (
                   <option key={h} value={h}>
-                    {String(h).padStart(2, "0")}:00
+                    {hourLabel(h)}
                   </option>
                 ))}
               </select>
             )}
           </Field>
+          <Theirs
+            value={theirs.hour === undefined ? undefined : hourLabel(theirs.hour)}
+            what={settingsWrites.upgrades}
+            onUse={() => draft.takeTheirs("hour")}
+          />
           <Field label="Upgrade time zone">
             {(id) => (
               <select
                 id={id}
-                value={settings.timeZone}
+                value={values.timeZone}
                 disabled={busy}
-                onChange={(e) => onSave({ ...settings, timeZone: e.target.value })}
+                onChange={(e) => draft.set({ timeZone: e.target.value })}
               >
-                {timeZones(settings.timeZone).map((z) => (
+                {timeZones(values.timeZone).map((z) => (
                   <option key={z} value={z}>
                     {z}
                   </option>
@@ -544,21 +604,32 @@ function AutomaticUpgrades({
               </select>
             )}
           </Field>
+          <Theirs value={theirs.timeZone} what={settingsWrites.upgrades} onUse={() => draft.takeTheirs("timeZone")} />
         </>
       )}
       {management && (
         <AutomaticManagement
           management={management}
           hour={settings.hour}
-          timeZone={timeZone()}
-          onChanged={async () => {
-            if (!timed && !management.on) {
-              onSave({ ...settings, timeZone: timeZone() });
-            }
-            await onManagementChanged();
-          }}
+          timeZone={saved.timeZone}
+          draft={switched}
+          onChanged={onManagementChanged}
         />
       )}
+      <div className="actions">
+        <Submit
+          type="button"
+          busy={busy || switched.busy}
+          unchanged={!typed && !switched.switching}
+          problem={switched.problem}
+          onClick={() => {
+            void save();
+          }}
+        >
+          Save
+        </Submit>
+      </div>
+      <LeaveGuard held={typed || switched.switching} />
     </div>
   );
 }

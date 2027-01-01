@@ -4,10 +4,11 @@ import { targetKeyAnchor } from "./admin-views";
 import { api } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, type TargetKeys } from "./BackupTargets";
 import { blockOf, GateButton, Reason } from "./blocked";
+import { useListDraft, type EntryClash } from "./draft";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { ApplyDialog } from "./Setup";
-import type { BackupTarget, ManagementSettings, SetupStatus, TargetKeyChanges } from "./types";
-import { ErrorBox, errorMessage, useUnchangedSince } from "./ui";
+import type { BackupTarget, ManagementSettings, OIDCProvider, SetupStatus, TargetKeyChanges } from "./types";
+import { EntryTheirs, ErrorBox, errorMessage, settingsWrites } from "./ui";
 
 const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): ManagementSettings => {
   const rest = { ...s };
@@ -16,6 +17,15 @@ const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): M
 };
 
 const listed = (list: BackupTarget[]): string => JSON.stringify(cleanTargets(list));
+
+const clashNotes = <T extends object>(clashes: EntryClash<T>[], use: (clash: EntryClash<T>) => void): ReactNode =>
+  clashes.map((c) => (
+    <EntryTheirs key={c.key} name={c.key} change={c.change} what={settingsWrites.apply} onUse={() => use(c)} />
+  ));
+
+const targetName = (t: BackupTarget): string => t.name;
+
+const issuer = (p: OIDCProvider): string => p.issuerURL;
 
 async function storeKey(name: string, values: TargetKeyChanges[string]): Promise<string> {
   if (values === null) {
@@ -37,18 +47,20 @@ function ListSection({
   unchanged,
   onStarted,
   targetKeys,
+  theirs,
   children,
 }: {
   id: string;
   title: string;
   status: SetupStatus;
   settings: ManagementSettings;
-  merge: (newest: ManagementSettings) => ManagementSettings;
+  merge: (newest: ManagementSettings) => ManagementSettings | undefined;
   problem: string | undefined;
   held?: boolean;
   unchanged: boolean;
   onStarted: () => void;
   targetKeys?: TargetKeyChanges | undefined;
+  theirs: ReactNode;
   children: ReactNode;
 }): JSX.Element {
   const [applying, setApplying] = useState(false);
@@ -66,6 +78,7 @@ function ListSection({
     <div className="box" id={id}>
       <h3>{title}</h3>
       {children}
+      {!applying && theirs}
       {!unchanged && (
         <div className="actions">
           <GateButton
@@ -95,11 +108,15 @@ function ListSection({
           }}
         >
           <p>Saves the list and applies the management cluster. Clusters keep running.</p>
+          {theirs}
         </ApplyDialog>
       )}
     </div>
   );
 }
+
+const withTargets = (s: ManagementSettings, list: BackupTarget[]): ManagementSettings =>
+  list.length === 0 ? without(s, "backupTargets") : { ...s, backupTargets: list };
 
 export function BackupTargetsSection({
   status,
@@ -109,15 +126,17 @@ export function BackupTargetsSection({
   onStarted: () => void;
 }): JSX.Element | null {
   const saved = status.settings;
-  const [targets, setTargets] = useState(saved?.backupTargets ?? []);
   const [editing, setEditing] = useState(false);
+  const draft = useListDraft({
+    saved: saved?.backupTargets ?? [],
+    held: editing,
+    clean: cleanTargets,
+    keyOf: targetName,
+  });
+  const targets = draft.list;
   const [pending, setPending] = useState<TargetKeyChanges>({});
   const [refused, setRefused] = useState<string>();
   const [error, setError] = useState<string>();
-  const unchangedSince = useUnchangedSince(
-    cleanTargets(saved?.backupTargets ?? []),
-    "Backup targets changed meanwhile. Apply again to keep yours.",
-  );
   if (saved === undefined) {
     return null;
   }
@@ -146,8 +165,6 @@ export function BackupTargetsSection({
     },
   };
   const unapplied = Object.fromEntries(Object.entries(pending).filter(([n]) => cleaned.some((t) => t.name === n)));
-  const put = (s: ManagementSettings): ManagementSettings =>
-    cleaned.length === 0 ? without(s, "backupTargets") : { ...s, backupTargets: cleaned };
   return (
     <ListSection
       id={targetKeyAnchor}
@@ -155,25 +172,26 @@ export function BackupTargetsSection({
       status={status}
       settings={saved}
       merge={(newest) => {
-        unchangedSince(cleanTargets(newest.backupTargets ?? []), cleaned);
-        return put(newest);
+        const merged = draft.check(newest.backupTargets ?? []);
+        return merged && withTargets(newest, merged);
       }}
+      theirs={clashNotes(draft.clashes, draft.takeTheirs)}
       problem={targetProblems(targets)[0]}
-      unchanged={
-        editing || (listed(targets) === listed(saved.backupTargets ?? []) && Object.keys(unapplied).length === 0)
-      }
+      unchanged={editing || (draft.unchanged && Object.keys(unapplied).length === 0)}
       targetKeys={Object.keys(unapplied).length === 0 ? undefined : unapplied}
       onStarted={() => {
         setPending({});
+        draft.sent();
         onStarted();
       }}
     >
       <BackupTargets
-        initial={targets}
+        key={draft.shown}
+        initial={draft.initial}
         usedBy={status.targetUsers}
         keys={keys}
         onForm={setEditing}
-        onChange={setTargets}
+        onChange={(list) => draft.set(list)}
       />
       {refused !== undefined && (
         <p>
@@ -193,17 +211,19 @@ export function IdentityProvidersSection({
   onStarted: () => void;
 }): JSX.Element | null {
   const saved = status.settings;
-  const [providers, setProviders] = useState(saved?.clusterOIDC ?? []);
-  const unchangedSince = useUnchangedSince(
-    cleanProviders(saved?.clusterOIDC ?? []),
-    "Identity providers changed meanwhile. Apply again to keep yours.",
-  );
+  const draft = useListDraft({
+    saved: saved?.clusterOIDC ?? [],
+    held: false,
+    clean: cleanProviders,
+    keyOf: issuer,
+  });
+  const providers = draft.list;
   if (saved === undefined) {
     return null;
   }
   const cleaned = cleanProviders(providers);
-  const put = (s: ManagementSettings): ManagementSettings =>
-    cleaned.length === 0 ? without(s, "clusterOIDC") : { ...s, clusterOIDC: cleaned };
+  const put = (s: ManagementSettings, list: typeof cleaned): ManagementSettings =>
+    list.length === 0 ? without(s, "clusterOIDC") : { ...s, clusterOIDC: list };
   return (
     <ListSection
       id="identity-providers"
@@ -211,15 +231,19 @@ export function IdentityProvidersSection({
       status={status}
       settings={saved}
       merge={(newest) => {
-        unchangedSince(cleanProviders(newest.clusterOIDC ?? []), cleaned);
-        return put(newest);
+        const merged = draft.check(newest.clusterOIDC ?? []);
+        return merged && put(newest, merged);
       }}
+      theirs={clashNotes(draft.clashes, draft.takeTheirs)}
       problem={oidcProblems(providers)[0]}
       held={providers.some((p) => p.issuerURL === "" && p.clientID === "" && Object.keys(p).length === 2)}
-      unchanged={JSON.stringify(cleaned) === JSON.stringify(cleanProviders(saved.clusterOIDC ?? []))}
-      onStarted={onStarted}
+      unchanged={draft.unchanged}
+      onStarted={() => {
+        draft.sent();
+        onStarted();
+      }}
     >
-      <OIDCProviders initial={providers} onChange={setProviders} />
+      <OIDCProviders key={draft.shown} initial={draft.initial} onChange={(list) => draft.set(list)} />
     </ListSection>
   );
 }

@@ -56,19 +56,40 @@ describe("a list applied after someone else saved", () => {
     expect(sent?.headers.get("X-Kubehenge-Settings")).toBe("b");
   });
 
-  it("stops where the same list changed, and applies on the next press", async () => {
+  it("takes over a target someone else added, without asking", async () => {
     const calls = newest({ ...shown, backupTargets: [offsite, onsite] });
-    const user = await deleteAndApply(shown);
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "Backup targets changed meanwhile. Apply again to keep yours.",
-    );
-    expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }));
+    await deleteAndApply(shown);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls.findLast((c) => c.key === "POST /api/setup")?.body).toStrictEqual({
-      settings: minimalSettings,
+      settings: { ...minimalSettings, backupTargets: [onsite] },
       passphrase: "",
     });
+  });
+
+  it("names who removed an edited target, and takes that on request", async () => {
+    const entry = { at: new Date().toISOString(), user: "anna@pve", what: "management cluster apply started" };
+    const calls = fakeServer({
+      "GET /api/setup": {
+        body: { appliance: true, ready: true, allowed: true, settings: minimalSettings, settingsStamp: "b" },
+      },
+      "GET /api/activity?days=1": { body: { since: entry.at, entries: [entry], events: [] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(
+      <StatePassphrase value={false}>
+        <BackupTargetsSection status={statusOf(shown)} onStarted={none} />
+      </StatePassphrase>,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit offsite" }));
+    await user.type(screen.getByLabelText("Bucket"), "-new");
+    await user.click(screen.getByRole("button", { name: "Update target" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }));
+    await expect(screen.findByText(/^anna@pve removed offsite \d+s ago$/u)).resolves.toBeVisible();
+    expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
+    await user.click(screen.getByRole("button", { name: "Use theirs" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("offsite: backups-new at AWS S3")).not.toBeInTheDocument();
   });
 });
 

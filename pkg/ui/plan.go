@@ -102,6 +102,7 @@ func classNamespace(ref, cluster string) string {
 const (
 	settingVersion      = "version"
 	settingNetwork      = "network"
+	routeSetup          = "POST /api/setup"
 	routeCreateCluster  = "POST /api/clusters"
 	routeCreateFromSpec = "POST /api/cluster-specs"
 	settingWorkerPools  = "workerPools"

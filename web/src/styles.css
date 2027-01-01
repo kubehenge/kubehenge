@@ -1908,6 +1908,10 @@ button.go {
   white-space: nowrap;
 }
 
+.grid.plan tr.clashed {
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+}
+
 .grid.plan td.plan-replaces {
   color: var(--warning);
 }
@@ -3567,6 +3571,17 @@ button.info-toggle[aria-expanded="true"] {
 
 .settings-rows {
   --label: 140px;
+}
+
+.theirs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+
+  margin: -6px 0 12px;
+
+  overflow-wrap: anywhere;
 }
 
 .appliance-grid h3 {

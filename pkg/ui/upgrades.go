@@ -28,6 +28,7 @@ type Upgrades struct {
 	SiteZone func() string
 
 	mu        sync.Mutex
+	saving    sync.Mutex
 	cached    *release.Index
 	fetched   time.Time
 	failed    time.Time
@@ -160,6 +161,7 @@ type upgradesView struct {
 	Checked       time.Time               `json:"checked,omitzero"`
 	Steps         []string                `json:"steps"`
 	Settings      UpgradeSettings         `json:"settings"`
+	SettingsStamp string                  `json:"settingsStamp"`
 	SettingsError string                  `json:"settingsError,omitempty"`
 	Status        *appliance.UpdateStatus `json:"status,omitempty"`
 	Rebuilds      string                  `json:"rebuilds,omitempty"`
@@ -191,7 +193,7 @@ func (s *Server) upgradesStatus(w http.ResponseWriter, r *http.Request, u user) 
 		settingsErr = settingsProblem.Error()
 	}
 	v := upgradesView{
-		Appliance: true, Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: settings, SettingsError: settingsErr, Status: aboutRelease(up.Spool.Status(), up.Current),
+		Appliance: true, Version: up.Current, Available: []string{}, Steps: appliance.UpdateSteps, Settings: settings, SettingsStamp: appliance.Stamp(settings), SettingsError: settingsErr, Status: aboutRelease(up.Spool.Status(), up.Current),
 		Management: s.managementAutomatic(r.Context()),
 	}
 	ix, errText := up.index(r.Context(), shownIndexAge)
@@ -368,6 +370,12 @@ func (s *Server) upgradeSettings(w http.ResponseWriter, r *http.Request, u user)
 		return
 	}
 	if !s.upgradeSettingsAllowed(w, r, u, &req) {
+		return
+	}
+	up.saving.Lock()
+	defer up.saving.Unlock()
+	was, _ := up.settings()
+	if changedSince(w, r, appliance.Stamp(was), "the upgrade settings changed meanwhile. Reload and try again") {
 		return
 	}
 	raw, err := json.Marshal(req)

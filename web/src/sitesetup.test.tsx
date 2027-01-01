@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { newForm } from "./create-form";
 import { fakeServer } from "./fake-server";
-import { SiteFields, formOf, settings, setupFieldProblems, useTimeZoneProblem, type SetupForm } from "./Setup";
+import { SiteFields } from "./setup-fields-company";
+import { formOf, settings, setupFieldProblems, useTimeZoneProblem, type SetupForm } from "./setup-form";
 import { fromCluster } from "./start-from";
 import type { Cluster } from "./types";
 

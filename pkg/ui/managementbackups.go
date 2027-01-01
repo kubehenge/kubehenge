@@ -19,6 +19,7 @@ const etcdBackupLook = time.Minute
 type managementBackupsView struct {
 	*appliance.EtcdBackupStatus
 
+	SettingsStamp   string         `json:"settingsStamp"`
 	Targets         []string       `json:"targets"`
 	KeysStored      bool           `json:"keysStored"`
 	FollowsTarget   bool           `json:"followsTarget"`
@@ -63,6 +64,7 @@ func (s *Server) managementBackups(w http.ResponseWriter, r *http.Request, u use
 func (s *Server) managementBackupsOf(ctx context.Context) managementBackupsView {
 	a := s.Appliance
 	v := managementBackupsView{EtcdBackupStatus: a.EtcdBackups(), Targets: []string{}, KeysStored: a.EtcdBackupKeysStored()}
+	v.SettingsStamp = backupsStamp(v.Settings)
 	v.SpecsUnstored = s.specFailures.shown()
 	v.FollowsTarget, v.LastKey = a.EtcdBackupKey(ctx)
 	v.TargetKeys = slices.Sorted(maps.Keys(s.targetKeys(ctx)))
@@ -72,6 +74,14 @@ func (s *Server) managementBackupsOf(ctx context.Context) managementBackupsView 
 		}
 	}
 	return v
+}
+
+func backupsStamp(saved *appliance.EtcdBackupSettings) string {
+	var set appliance.EtcdBackupSettings
+	if saved != nil {
+		set = appliance.EtcdBackupSettings{Target: saved.Target, EveryHours: saved.EveryHours, Keep: saved.Keep, SpecRecipients: saved.SpecRecipients}
+	}
+	return appliance.Stamp(set)
 }
 
 func (s *Server) managementSnapshots(w http.ResponseWriter, r *http.Request, u user) {
@@ -134,6 +144,11 @@ func (s *Server) configureManagementBackups(w http.ResponseWriter, r *http.Reque
 	settings := appliance.EtcdBackupSettings{
 		Target: req.Target, EveryHours: req.EveryHours, Keep: req.Keep, By: u.ticket.Username, Since: time.Now(),
 		SpecRecipients: req.SpecRecipients,
+	}
+	s.backupsSaving.Lock()
+	defer s.backupsSaving.Unlock()
+	if changedSince(w, r, backupsStamp(a.EtcdBackups().Settings), "the backup settings changed meanwhile. Reload and try again") {
+		return
 	}
 	done, ok := s.reservePassphrase(w, u)
 	if !ok {

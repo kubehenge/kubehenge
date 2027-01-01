@@ -1,13 +1,13 @@
 import { useContext, useEffect, useState, type JSX, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { api, ApiError, httpPreconditionFailed } from "./api";
+import { api, ApiError, httpPreconditionFailed, sendAgain } from "./api";
 import { clusterPath } from "./cluster-paths";
 import { changeLines, effects, planRows, scaleText, settingsOfRow, shownChanges, worstEffect } from "./plan-rows";
 import { DockContext, navigate, useQuery } from "./router";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
-import type { ChangeRequest, Cluster, ClusterClass } from "./types";
-import { Dialog, ErrorBox, errorMessage } from "./ui";
+import type { ChangeRequest, Cluster, ClusterClass, Plan } from "./types";
+import { Dialog, ErrorBox, errorMessage, PlanTheirs, replacedBy } from "./ui";
 import { Accept, blocked, type Check, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
 
 const requestKeys = [
@@ -79,7 +79,55 @@ export function merged(a: ChangeRequest, b: ChangeRequest): ChangeRequest {
   return out;
 }
 
-const changedMeanwhile = "Someone changed the cluster meanwhile, so the plan is gone.";
+type Staged = NonNullable<Staging["staged"]>;
+
+const settingsIn = (req: ChangeRequest): string[] => [
+  ...requestKeys.filter((k) => req[k] !== undefined),
+  ...Object.keys(req.variables ?? {}),
+];
+
+const onlySetting = (req: ChangeRequest, setting: string): ChangeRequest =>
+  settingsIn(req)
+    .filter((s) => s !== setting)
+    .reduce<ChangeRequest>((r, s) => without(r, s) ?? {}, req);
+
+const seenOn = (shown: Cluster, req: ChangeRequest): Record<string, string> =>
+  Object.fromEntries(settingsIn(req).map((s) => [s, replacedBy(shown, onlySetting(req, s))]));
+
+function stagedOn(
+  { shown, c, was }: { shown: Cluster; c: Cluster; was: Staged | undefined },
+  req: ChangeRequest,
+  plan: Plan,
+): Staged | undefined {
+  if (plan.changes.length === 0) {
+    return undefined;
+  }
+  const now = seenOn(shown, req);
+  const before = Object.fromEntries(Object.entries(seenOn(c, req)).map(([s, value]) => [s, was?.seen[s] ?? value]));
+  const changing = new Set(plan.changes.map((change) => change.setting));
+  const clashes = new Set(was?.clashes);
+  for (const [setting, value] of Object.entries(now)) {
+    if (shown !== c && before[setting] !== value) {
+      clashes.add(setting);
+    }
+  }
+  return {
+    req,
+    plan,
+    generation: shown.generation,
+    seen: shown === c ? before : now,
+    clashes: [...clashes].filter((s) => changing.has(s)),
+  };
+}
+
+const sawAll = (was: Staged, next: Staged): boolean =>
+  next.plan.changes.every(
+    (n) =>
+      next.seen[n.setting] === was.seen[n.setting] &&
+      was.plan.changes.some((w) => w.setting === n.setting && w.effect === n.effect),
+  );
+
+const outdated = (err: unknown): boolean => err instanceof ApiError && err.status === httpPreconditionFailed;
 
 export function StagingProvider({
   cluster: c,
@@ -95,58 +143,61 @@ export function StagingProvider({
     keep(c, next);
     setStaged(next);
   };
-  const [dropped, setDropped] = useState<string>();
-  const outdated = (err: unknown): boolean => {
-    if (!(err instanceof ApiError) || err.status !== httpPreconditionFailed) {
-      return false;
-    }
-    replaceStaged(undefined);
-    setDropped(changedMeanwhile);
-    onApplied();
-    return true;
-  };
-  const replan = async (all: ChangeRequest | undefined, generation: number): Promise<void> => {
-    setDropped(undefined);
+  const caughtUp = (req: ChangeRequest, was: Staged | undefined): Promise<Staged | undefined> =>
+    sendAgain(async () => {
+      const newest = await api.cluster(c.namespace, c.name);
+      const plan = await api.plan(newest, req);
+      onApplied();
+      return stagedOn({ shown: newest, c, was }, req, plan);
+    });
+  const replan = async (all: ChangeRequest | undefined, was: Staged | undefined): Promise<void> => {
     if (all === undefined) {
       replaceStaged(undefined);
       return;
     }
     try {
-      const plan = await api.plan({ ...c, generation }, all);
-      replaceStaged(plan.changes.length === 0 ? undefined : { req: all, plan, generation });
+      const plan = await api.plan({ ...c, generation: was?.generation ?? c.generation }, all);
+      const next = stagedOn({ shown: c, c, was }, all, plan);
+      replaceStaged(next && { ...next, generation: was?.generation ?? c.generation });
     } catch (err) {
-      outdated(err);
-      throw err;
+      if (!outdated(err)) {
+        throw err;
+      }
+      replaceStaged(await caughtUp(all, was));
     }
   };
   const staging: Staging = {
     staged,
-    dropped,
-    stage: (req) => replan(merged(staged?.req ?? {}, req), staged?.generation ?? c.generation),
-    remove: (setting) =>
-      staged === undefined ? Promise.resolve() : replan(withoutRow(staged.req, setting), staged.generation),
+    stage: (req) => replan(merged(staged?.req ?? {}, req), staged),
+    remove: (setting) => (staged === undefined ? Promise.resolve() : replan(withoutRow(staged.req, setting), staged)),
     discard: () => replaceStaged(undefined),
     apply: async () => {
       if (staged === undefined) {
-        return;
+        return true;
       }
-      try {
-        await api.change({ ...c, generation: staged.generation }, staged.req);
-      } catch (err) {
-        if (outdated(err)) {
-          return;
+      let current = staged;
+      return sendAgain(async () => {
+        try {
+          await api.change({ ...c, generation: current.generation }, current.req);
+        } catch (err) {
+          if (!outdated(err)) {
+            throw err;
+          }
+          const next = await caughtUp(current.req, current);
+          replaceStaged(next);
+          if (next !== undefined && sawAll(current, next)) {
+            current = next;
+            throw err;
+          }
+          return next === undefined;
         }
-        throw err;
-      }
-      replaceStaged(undefined);
-      onApplied();
+        replaceStaged(undefined);
+        onApplied();
+        return true;
+      });
     },
   };
   return <StagingContext value={staging}>{children}</StagingContext>;
-}
-
-export function DroppedNote(): JSX.Element {
-  return <ErrorBox message={useStaging()?.dropped} />;
 }
 
 export function StagedBar({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
@@ -281,6 +332,9 @@ function PlanDialog({
     setError(undefined);
     try {
       await staging.remove(setting);
+      if (rows.length === 1) {
+        onClose();
+      }
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -292,8 +346,9 @@ function PlanDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await staging.apply();
-      onClose();
+      if (await staging.apply()) {
+        onClose();
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -332,10 +387,23 @@ function PlanDialog({
           <tbody>
             {rows.flatMap((change) =>
               planRows({ before: c, after: plan.cluster }, [change], cls).map((r, i) => (
-                // oxlint-disable-next-line react/no-array-index-key
-                <tr key={`${change.setting}-${r.label}-${i}`}>
+                <tr
+                  // oxlint-disable-next-line react/no-array-index-key
+                  key={`${change.setting}-${r.label}-${i}`}
+                  className={staged.clashes.includes(change.setting) ? "clashed" : undefined}
+                >
                   <th scope="row">{r.label}</th>
-                  <td data-label="Now">{r.now}</td>
+                  <td data-label="Now">
+                    {r.now}
+                    {staged.clashes.includes(change.setting) && (
+                      <PlanTheirs
+                        cluster={c}
+                        onUse={() => {
+                          void drop(change.setting);
+                        }}
+                      />
+                    )}
+                  </td>
                   <td data-label="After">{r.after}</td>
                   <td data-label="Machines" className={r.effect === "none" ? "muted" : "plan-replaces"}>
                     {r.machines ?? (r.effect === undefined ? "" : effects[r.effect])}

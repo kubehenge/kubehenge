@@ -3,12 +3,19 @@ import { createContext, use } from "react";
 import type { ChangeRequest, Cluster, Plan } from "./types";
 
 export interface Staging {
-  staged: { req: ChangeRequest; plan: Plan; generation: number } | undefined;
-  dropped: string | undefined;
+  staged:
+    | {
+        req: ChangeRequest;
+        plan: Plan;
+        generation: number;
+        seen: Record<string, string>;
+        clashes: string[];
+      }
+    | undefined;
   stage: (req: ChangeRequest) => Promise<void>;
   remove: (setting: string) => Promise<void>;
   discard: () => void;
-  apply: () => Promise<void>;
+  apply: () => Promise<boolean>;
 }
 
 export const stageLabel = "Add to plan";
@@ -22,7 +29,15 @@ export function useStaging(): Staging | null {
 const keptKey = (c: Cluster): string => `kubehenge-plan-${c.namespace}/${c.name}`;
 
 function isKept(v: unknown): v is NonNullable<Staging["staged"]> {
-  return typeof v === "object" && v !== null && "req" in v && "plan" in v && "generation" in v;
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    "req" in v &&
+    "plan" in v &&
+    "generation" in v &&
+    "seen" in v &&
+    "clashes" in v
+  );
 }
 
 export function readKept(c: Cluster): Staging["staged"] {

@@ -1,7 +1,8 @@
 import { useState, type JSX, type ReactNode } from "react";
 
-import { api } from "./api";
+import { api, sendAgain } from "./api";
 import { GateButton, Reason, Submit, blockOf } from "./blocked";
+import { useDraft } from "./draft";
 import type { SetupStatus, TemplateRefresh } from "./types";
 import {
   ErrorBox,
@@ -9,14 +10,22 @@ import {
   errorMessage,
   revealed,
   passphraseMissing,
+  Theirs,
   useStatePassphrase,
-  useUnchangedSince,
   weekdayName,
   weekdays,
+  settingsWrites,
 } from "./ui";
 
 const defaultDay = "Sun";
 const defaultTime = "01:00";
+
+type Times = { weekday?: string | undefined; time?: string | undefined } | undefined;
+
+const scheduleOf = (saved: Times, shown: Times): { weekday: string; time: string } => ({
+  weekday: saved?.weekday ?? shown?.weekday ?? defaultDay,
+  time: saved?.time ?? shown?.time ?? defaultTime,
+});
 
 function ScheduleForm({
   status,
@@ -29,14 +38,12 @@ function ScheduleForm({
   onClose: () => void;
   onStarted: () => void;
 }): JSX.Element | null {
-  const saved = status.settings?.templateRefresh;
-  const [day, setDay] = useState(saved?.weekday ?? refresh?.weekday ?? defaultDay);
-  const [time, setTime] = useState(saved?.time ?? refresh?.time ?? defaultTime);
+  const draft = useDraft(scheduleOf(status.settings?.templateRefresh, refresh));
+  const { weekday: day, time } = draft.values;
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
-  const unchangedSince = useUnchangedSince(saved, "The schedule changed meanwhile. Save again to keep yours.");
   const { settings } = status;
   if (settings === undefined) {
     return null;
@@ -47,11 +54,21 @@ function ScheduleForm({
     setBusy(true);
     setError(undefined);
     try {
-      const { settings: newest = settings, settingsStamp } = await api.setupStatus();
-      const templateRefresh = { ...newest.templateRefresh, enabled: true, weekday: day, time };
-      unchangedSince(newest.templateRefresh, templateRefresh);
-      await api.setup({ ...newest, templateRefresh }, passphrase, { stamp: settingsStamp });
-      onStarted();
+      const started = await sendAgain(async () => {
+        const { settings: newest = settings, settingsStamp } = await api.setupStatus();
+        const merged = draft.check(scheduleOf(newest.templateRefresh, refresh));
+        if (merged === undefined) {
+          return false;
+        }
+        const templateRefresh = { ...newest.templateRefresh, enabled: true, ...merged };
+        await api.setup({ ...newest, templateRefresh }, passphrase, { stamp: settingsStamp });
+        return true;
+      });
+      if (started) {
+        onStarted();
+      } else {
+        setBusy(false);
+      }
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -68,7 +85,7 @@ function ScheduleForm({
     >
       <Field label="Day">
         {(id) => (
-          <select id={id} value={day} onChange={(e) => setDay(e.target.value)}>
+          <select id={id} value={day} onChange={(e) => draft.set({ weekday: e.target.value })}>
             {weekdays.map((d) => (
               <option key={d} value={d}>
                 {weekdayName(d)}
@@ -77,9 +94,22 @@ function ScheduleForm({
           </select>
         )}
       </Field>
+      <Theirs
+        value={draft.theirs.weekday === undefined ? undefined : weekdayName(draft.theirs.weekday)}
+        what={settingsWrites.apply}
+        onUse={() => draft.takeTheirs("weekday")}
+      />
       <Field label="Time">
-        {(id) => <input id={id} type="time" value={time} onChange={(e) => setTime(e.target.value || defaultTime)} />}
+        {(id) => (
+          <input
+            id={id}
+            type="time"
+            value={time}
+            onChange={(e) => draft.set({ time: e.target.value || defaultTime })}
+          />
+        )}
       </Field>
+      <Theirs value={draft.theirs.time} what={settingsWrites.apply} onUse={() => draft.takeTheirs("time")} />
       {ask && (
         <Field label="State passphrase">
           {(id) => (

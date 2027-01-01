@@ -40,7 +40,7 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 				if o.output != "" {
 					return printAnswer(cmd, view.Settings, o.output)
 				}
-				return printSettings(cmd, saved, view)
+				return printSettings(cmd, saved, &view)
 			})
 		},
 	}
@@ -49,7 +49,7 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 	return cmd
 }
 
-func printSettings(cmd *cobra.Command, s *appliance.Settings, view setupView) error {
+func printSettings(cmd *cobra.Command, s *appliance.Settings, view *setupView) error {
 	list := func(v []string, none string) string {
 		if len(v) == 0 {
 			return none
@@ -71,13 +71,11 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings, view setupView) er
 	if s.Proxy != nil {
 		proxy = s.Proxy.URL
 	}
-	oidc := make([]string, 0, len(s.ClusterOIDC))
-	for i := range s.ClusterOIDC {
-		oidc = append(oidc, s.ClusterOIDC[i].IssuerURL)
-	}
-	targets := make([]string, 0, len(s.BackupTargets))
-	for _, t := range s.BackupTargets {
-		targets = append(targets, t.Name)
+	oidc, targets := issuersAndTargets(s)
+	if view.SettingsUnapplied {
+		if err := say(cmd, "Saved, not applied"); err != nil {
+			return err
+		}
 	}
 	groups := []struct {
 		name string
@@ -133,7 +131,19 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings, view setupView) er
 	return nil
 }
 
-func restoresSummary(s *appliance.Settings, view setupView) string {
+func issuersAndTargets(s *appliance.Settings) ([]string, []string) {
+	issuers := make([]string, 0, len(s.ClusterOIDC))
+	targets := make([]string, 0, len(s.BackupTargets))
+	for i := range s.ClusterOIDC {
+		issuers = append(issuers, s.ClusterOIDC[i].IssuerURL)
+	}
+	for _, t := range s.BackupTargets {
+		targets = append(targets, t.Name)
+	}
+	return issuers, targets
+}
+
+func restoresSummary(s *appliance.Settings, view *setupView) string {
 	switch {
 	case view.EtcdRestoreLeftOff:
 		return "Off, needs VM.GuestAgent.Unrestricted on /"
@@ -171,6 +181,8 @@ type setupView struct {
 	BusyClusters       []string        `json:"busyClusters"`
 	EtcdRestoreOff     bool            `json:"etcdRestoreOff"`
 	EtcdRestoreLeftOff bool            `json:"etcdRestoreLeftOff"`
+	SettingsStamp      string          `json:"settingsStamp"`
+	SettingsUnapplied  bool            `json:"settingsUnapplied"`
 }
 
 func readSetup(ctx context.Context, s *applianceSession) (*appliance.Settings, setupView, error) {
@@ -197,6 +209,7 @@ type settingsChange struct {
 	edits      []func(*appliance.Settings)
 	passphrase string
 	addRoots   bool
+	warned     bool
 	noWait     bool
 	timeout    time.Duration
 }
@@ -217,11 +230,20 @@ func rootNames(roots []appliance.MissingRoot) string {
 }
 
 func (c *settingsChange) apply(ctx context.Context, cmd *cobra.Command, s *applianceSession) ([]appliance.MissingRoot, error) {
+	added, err := c.applyToSaved(ctx, cmd, s)
+	if errors.Is(err, errSettingsChanged) {
+		return c.applyToSaved(ctx, cmd, s)
+	}
+	return added, err
+}
+
+func (c *settingsChange) applyToSaved(ctx context.Context, cmd *cobra.Command, s *applianceSession) ([]appliance.MissingRoot, error) {
 	settings, view, err := readSetup(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	if busy := view.BusyClusters; len(busy) > 0 {
+	if busy := view.BusyClusters; len(busy) > 0 && !c.warned {
+		c.warned = true
 		if err = say(cmd, fmt.Sprintf("Warning: %d clusters are busy and may be disturbed: %s", len(busy), strings.Join(busy, ", "))); err != nil {
 			return nil, err
 		}
@@ -230,7 +252,7 @@ func (c *settingsChange) apply(ctx context.Context, cmd *cobra.Command, s *appli
 		edit(settings)
 	}
 	save := func() error {
-		_, saveErr := s.call(ctx, http.MethodPost, "/api/setup", map[string]any{"settings": settings, "passphrase": c.passphrase}, nil)
+		_, saveErr := s.call(withSettingsStamp(ctx, view.SettingsStamp), http.MethodPost, "/api/setup", map[string]any{"settings": settings, "passphrase": c.passphrase}, nil)
 		return saveErr
 	}
 	err = save()

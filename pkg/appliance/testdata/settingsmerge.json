@@ -1,0 +1,632 @@
+[
+  {
+    "name": "nothing changed meanwhile keeps yours",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "clashes": []
+  },
+  {
+    "name": "a field only they changed is theirs",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.2"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.2"
+      ]
+    },
+    "clashes": []
+  },
+  {
+    "name": "the same value on both sides is no clash",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "clashes": []
+  },
+  {
+    "name": "a different value clashes and keeps yours",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 9000,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "clashes": [
+      "mtu"
+    ]
+  },
+  {
+    "name": "a list counts as one field",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1",
+        "10.0.0.3"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.2",
+        "10.0.0.1"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1",
+        "10.0.0.3"
+      ]
+    },
+    "clashes": [
+      "dnsServers"
+    ]
+  },
+  {
+    "name": "nodes and their addresses count as one",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1",
+        "pve2"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.12"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1",
+        "pve2"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "clashes": [
+      "nodeAddresses",
+      "nodes"
+    ]
+  },
+  {
+    "name": "the API address and its gateway count as one",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.20",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.254",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.20",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "clashes": [
+      "apiAddress",
+      "gateway"
+    ]
+  },
+  {
+    "name": "the proxy with its exceptions and CA counts as one",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ],
+      "proxy": {
+        "url": "http://a.example:3128"
+      }
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ],
+      "proxy": {
+        "url": "http://b.example:3128"
+      }
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ],
+      "proxy": {
+        "url": "http://a.example:3128"
+      }
+    },
+    "clashes": [
+      "proxy"
+    ]
+  },
+  {
+    "name": "a field you emptied stays empty",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "dnsServers": [
+        "10.0.0.1"
+      ]
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.2"
+      ]
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "dnsServers": [
+        "10.0.0.2"
+      ]
+    },
+    "clashes": []
+  },
+  {
+    "name": "what a run works out itself is never a change",
+    "opened": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ],
+      "siteCA": "ca"
+    },
+    "typed": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ],
+      "siteCA": "ca"
+    },
+    "saved": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1500,
+      "dnsServers": [
+        "10.0.0.1"
+      ],
+      "siteCA": "ca",
+      "siteBundle": "bundle"
+    },
+    "merged": {
+      "nodes": [
+        "pve1"
+      ],
+      "nodeAddresses": [
+        "10.0.0.11"
+      ],
+      "apiAddress": "10.0.0.10",
+      "gateway": "10.0.0.1",
+      "mtu": 1400,
+      "dnsServers": [
+        "10.0.0.1"
+      ],
+      "siteCA": "ca",
+      "siteBundle": "bundle"
+    },
+    "clashes": []
+  }
+]

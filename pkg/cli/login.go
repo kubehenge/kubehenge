@@ -219,7 +219,7 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	setGeneration(ctx, req)
+	setVersion(ctx, req)
 	req.Header.Set(clientHeader, "cli")
 	switch {
 	case c.login.Token != "":
@@ -259,6 +259,9 @@ func (c *interfaceClient) send(ctx context.Context, method, path string, body an
 func refused(req *http.Request, res *http.Response, answer []byte) error {
 	if res.StatusCode == http.StatusPreconditionFailed && req.Header.Get(generationHeader) != "" {
 		return errClusterChanged
+	}
+	if res.StatusCode == http.StatusPreconditionFailed && req.Header.Get(settingsHeader) != "" {
+		return errSettingsChanged
 	}
 	refusal := refusalOf(res.Status, answer)
 	if res.StatusCode == http.StatusNotFound {
