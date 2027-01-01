@@ -43,7 +43,6 @@ strip_options() {
 
 lanes_and_parts=$(sh "${ci}/scope.sh" --all | jq -j '(.[] | . + " "), "|", (.[] | gsub(","; " ") + " ")')
 lanes=${lanes_and_parts%%|*}
-dual_stack=kubeadm+calico+dual-stack
 recreates='appliance+recreate-bucket appliance+recreate-volume appliance+dead-host'
 egress_lanes='appliance+tls-inspection k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy k3s-addons-a+proxy appliance+proxy-inspecting k3s-addons-a+proxy-inspecting'
 queue=" ${lanes} management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow offline-templates change-mix host-networks "
@@ -69,7 +68,7 @@ while [ "${night}" -lt "${nights}" ]; do
             ;;
     esac
     tests=" ${parsed#* }"
-    for t in ${queue} ${dual_stack} ${recreates} ${egress_lanes}; do
+    for t in ${queue} ${recreates} ${egress_lanes}; do
         case ${tests} in
             *" ${t} "*) ok ;;
             *) bad "night ${night} leaves ${t} out" ;;
@@ -88,7 +87,7 @@ while [ "${night}" -lt "${nights}" ]; do
     done
     for lane in ${tests}; do
         case ${lane} in
-            "${dual_stack}" | appliance+recreate-* | appliance+dead-host) continue ;;
+            *+dual-stack | appliance+recreate-* | appliance+dead-host) continue ;;
             appliance+tls-inspection* | appliance+proxy* | k3s-addons-a+tls-inspection | k3s-addons-a+proxy*) continue ;;
             *+*) ;;
             *) continue ;;
@@ -164,6 +163,21 @@ while [ "${night}" -lt "${nights}" ]; do
         esac
         if [ "${lifecycle}" = yes ]; then ok; else bad "${test} runs no lifecycle, whole or in halves"; fi
     done
+    duals=0
+    for lane in ${tests}; do
+        case ${lane} in
+            *+dual-stack) ;;
+            *) continue ;;
+        esac
+        duals=$((duals + 1))
+        # shellcheck disable=SC2310 # its refusal is the failure reported.
+        variant_of "${lane}"
+        KUBEHENGE_E2E_CNI='' KUBEHENGE_E2E_IP_FAMILIES=''
+        eval "${settings}"
+        test=${lane%%+*}
+        printf '%s %s %s\n' "${test%-machines}" "${KUBEHENGE_E2E_CNI}" "${KUBEHENGE_E2E_IP_FAMILIES}" >> "${seen}"
+    done
+    if [ "${duals}" -eq 1 ]; then ok; else bad "night ${night} runs ${duals} dual-stack lanes, not one"; fi
     for lane in ${egress_lanes}; do
         rest=${lane},
         while [ -n "${rest}" ]; do
@@ -195,6 +209,14 @@ for distribution in kubeadm rke2 k3s talos; do
         *) enum=${cnis_talos} ;;
     esac
     own=$(awk '/- name: cni$/ { f = 1 } f && /default:/ { print $2; exit } f && /include/ { exit }' "${chart}/templates/${distribution}.yaml")
+    for cni in ${enum}; do
+        case ${seen_lines} in
+            *"
+${distribution} ${cni} IPv4,IPv6
+"*) ok ;;
+            *) bad "in ${nights} nights no dual-stack ${distribution} on ${cni}" ;;
+        esac
+    done
     oses=${others}
     [ "${distribution}" != talos ] || oses=-
     for cni in ${enum}; do

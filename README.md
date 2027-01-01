@@ -90,7 +90,7 @@ Each layer only creates and looks after the one below it. When the appliance is 
 | k3s | flannel, Cilium, Calico | AlmaLinux 10, Rocky Linux 10 |
 | Talos | flannel, Cilium, Calico | Talos Linux |
 
-Kubehenge needs Proxmox VE 9. The end-to-end tests run each distribution with its own CNI and node OS. Every night they also run it with another pair from the table, in turn ([testing.md](docs/testing.md)). IPv6 and dual-stack are unsupported until a test passes on them. FIPS mode is supported on RKE2 with canal only ([templates.md](docs/templates.md#fips-mode)).
+Kubehenge needs Proxmox VE 9. The end-to-end tests run each distribution with its own CNI and node OS. Every night they also run it with another pair from the table, in turn ([testing.md](docs/testing.md)). Dual-stack is tested in CI on every distribution, one each night. IPv6 alone is not supported until a test passes on it. FIPS mode is supported on RKE2 with canal only ([templates.md](docs/templates.md#fips-mode)).
 
 ## Add-ons and sign-in
 

@@ -395,7 +395,7 @@ test/e2e/workload-cluster.sh <ClusterClass> <version> <upgrade version>
 | `KUBEHENGE_E2E_WORKER_CORES` | A worker's cores. | The least the class allows with the add-ons |
 | `KUBEHENGE_E2E_RESTARTS` | `report` prints the restarts while every add-on is on instead of failing. For a host whose KVM lacks pause-loop exiting, where guests that outnumber its CPUs starve each other. | `fail` |
 | `KUBEHENGE_E2E_NODE_OS` | The nodes' operating system as one word, such as `rocky-10`, whose template has to exist. A `-fips` suffix, as in `rocky-10-fips` (RKE2 on canal alone), runs FIPS mode and checks each node's kernel, policy and RKE2's BoringCrypto binaries. Talos takes none. | The class's default |
-| `KUBEHENGE_E2E_IP_FAMILIES` | `IPv4,IPv6` or `IPv6,IPv4`, the first being primary. Makes the cluster dual-stack and checks that nodes, pods, Services and load balancers hold both. | Unset, IPv4 only |
+| `KUBEHENGE_E2E_IP_FAMILIES` | `IPv4,IPv6` or `IPv6,IPv4`, the first being primary. Makes the cluster dual-stack. It checks that nodes, pods, Services and load balancers hold both families, and that pods, Services and load balancers answer over both, before and after the upgrade replaces every node. | Unset, IPv4 only |
 | `KUBEHENGE_E2E_IPV6_PREFIX` | With `IP_FAMILIES`: the IPv6 prefix length of the nodes' network. | Required with `IP_FAMILIES` |
 | `KUBEHENGE_E2E_IPV6_GATEWAY` | With `IP_FAMILIES`: the IPv6 gateway. | Required with `IP_FAMILIES` |
 | `KUBEHENGE_E2E_IPV6_DNS` | With `IP_FAMILIES`: the IPv6 name servers. | Required with `IP_FAMILIES` |
@@ -790,7 +790,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - `host-networks`, which installs the appliance without `--bridge`, `--vlan`, `--mtu` or `--gateway` on three layouts of the node's network, one after the other: a VLAN-aware bridge with the node's address on `vmbr1.20`, a bridge with MTU 9000 and an Open vSwitch bridge with the node's address on a tagged internal port. It checks the bridge, tag and MTU the installer chose and that the interface answers. It makes no cluster.
   - the seven lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
   - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates, Talos's too, are built the same way (no network device).
-- It runs kubeadm's test on IPv4 and IPv6 too, as `kubeadm+calico+dual-stack`.
+- It runs one workload test on IPv4 and IPv6 too (`+dual-stack`): `kubeadm`, `rke2-machines`, `k3s-machines` or `talos` in turn, on one of its CNIs. Every distribution meets every CNI of its class within 12 nights.
 - It runs every part of each workload distribution's test once more on another CNI of its class and another node OS. The run drops CIS hardening every other night and rotates the combination.
 - In that rotation, RKE2's and k3s's nodes download their releases from GitHub (`+github-releases`). Every other lane serves them from the runner as a release mirror (`test/e2e/ci/releases.sh`).
 - `k3s-addons-b` gives its clusters that mirror as their own. The other lanes give it to the management cluster.
@@ -851,7 +851,7 @@ test/e2e/ci/up.sh /tmp/e2e          # Proxmox VE in a container, a registry besi
 test/e2e/ci/run.sh /tmp/e2e rke2    # or management-cluster, management-cluster-upgrade, appliance, appliance-upgrade, management-grow, kubeadm, k3s, talos, rke2-etcd, rke2-machines, k3s-etcd, k3s-machines, kubeadm-addons-a, kubeadm-addons-b, kubeadm-addons-c, rke2-addons-a, rke2-addons-b, rke2-addons-c, rke2-addons-d, k3s-addons-a, k3s-addons-b, talos-addons-a, talos-addons-b, talos-addons-c, rancher, cluster-mesh, node-image-refresh, autoscaler, control-plane-ha, change-mix, two-nodes
 test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+rocky-10+cis-off   # a workload test or an add-on part with its CNI, node OS or no CIS hardening
 test/e2e/ci/run.sh /tmp/e2e management-cluster-upgrade+management-3584   # any test but the appliance's three, its management node at 3584 MiB
-test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+dual-stack   # IPv4 and IPv6, IPv4 first, or +ipv6-first (up.sh then needs KUBEHENGE_E2E_IPV6=1)
+test/e2e/ci/run.sh /tmp/e2e kubeadm+calico+dual-stack   # IPv4 and IPv6, IPv4 first, or +ipv6-first (up.sh needs KUBEHENGE_E2E_IPV6=1 for either)
 test/e2e/ci/run.sh /tmp/e2e k3s+github-releases   # RKE2 or k3s nodes download from GitHub, without the runner's release mirror
 test/e2e/ci/run.sh /tmp/e2e appliance+recreate-bucket   # the appliance test, its management cluster lost and recreated from the bucket, or +recreate-volume from the backup volume
 test/e2e/ci/run.sh /tmp/e2e appliance+dead-host   # the appliance test with a second node: a management node moves to it, then the node is lost and the management node replaced

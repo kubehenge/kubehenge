@@ -1078,8 +1078,9 @@ case ${cni} in
         ;;
     *) ;;
 esac
+agnhost_node=
 agnhost_pod() {
-    agnhost_overrides=$(printf '{"apiVersion":"v1","spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"%s","resources":{"requests":{"cpu":"10m","memory":"%sMi"},"limits":{"memory":"128Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' "$2" "${agnhost_request_mib}")
+    agnhost_overrides=$(printf '{"apiVersion":"v1","spec":{%s"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"%s","resources":{"requests":{"cpu":"10m","memory":"%sMi"},"limits":{"memory":"128Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' "${agnhost_node:+\"nodeName\":\"${agnhost_node}\",}" "$2" "${agnhost_request_mib}")
     agnhost_namespace=$1 agnhost_name=$2
     shift 2
     wl -n "${agnhost_namespace}" run "${agnhost_name}" --image="${agnhost}" --override-type=strategic --overrides="${agnhost_overrides}" -- "$@"
@@ -1409,8 +1410,8 @@ if [ "${distribution}" = k3s ]; then
     [ -z "${servicelb}" ] || fail "k3s's servicelb runs beside the load balancer: ${servicelb}"
 fi
 
-if [ -n "${ip_families}" ]; then
-    step "dual stack, ${ip_families} first: nodes, ranges, pods, Services and load balancers hold both families"
+dual_stack_holds() {
+    step "dual stack, ${ip_families} first: $1"
     family_list='map(if contains(":") then "IPv6" else "IPv4" end) | join(",")'
     # shellcheck disable=SC2016 # $f is jq's variable.
     family_order='map(if contains(":") then "IPv6" else "IPv4" end) | reduce .[] as $f ([]; if index($f) then . else . + [$f] end) | join(",")'
@@ -1432,8 +1433,13 @@ if [ -n "${ip_families}" ]; then
     until_true 120 "the Cluster's pod and service ranges hold one of each family, ${ip_families} first" dual_ranges
     new_namespace wl e2e-dual
     agnhost_pod e2e-dual web netexec --http-port=8080
+    wl -n e2e-dual wait --for=condition=Ready pod/web --timeout=5m
+    # The client goes on another node than the server, so that the pods' network carries it.
+    dual_node=$(wl -n e2e-dual get pod web -o jsonpath='{.spec.nodeName}')
+    agnhost_node=$(wl get nodes -o json | jq -r --arg n "${dual_node}" '[.items[].metadata.name | select(. != $n)][0] // empty')
     agnhost_pod e2e-dual client pause
-    wl -n e2e-dual wait --for=condition=Ready pod/web pod/client --timeout=5m
+    agnhost_node=
+    wl -n e2e-dual wait --for=condition=Ready pod/client --timeout=5m
     wl -n e2e-dual apply -f - << 'EOF'
 apiVersion: v1
 kind: Service
@@ -1475,13 +1481,18 @@ EOF
     for dual_ip in $(wl -n e2e-dual get service web-lb -o jsonpath='{.status.loadBalancer.ingress[*].ip}'); do
         # shellcheck disable=SC2310 # the answer is the status.
         in_range "${load_balancer_both}" "${dual_ip}" || fail "the Service's ${dual_ip} is not from ${load_balancer_both}"
+        until_true 300 "${dual_ip} answers for the Service" answers "${dual_ip}"
     done
     dual_reaches() { wl -n e2e-dual exec client -- /agnhost connect "$1:8080" --timeout=3s > /dev/null 2>&1; }
-    for dual_ip in $(wl -n e2e-dual get service web -o jsonpath='{.spec.clusterIPs[*]}'); do
+    for dual_ip in $(wl -n e2e-dual get pod web -o jsonpath='{.status.podIPs[*].ip}') \
+        $(wl -n e2e-dual get service web -o jsonpath='{.spec.clusterIPs[*]}'); do
         case ${dual_ip} in *:*) dual_target="[${dual_ip}]" ;; *) dual_target=${dual_ip} ;; esac
-        until_true 120 "a pod reaches the Service's ClusterIP ${dual_ip}" dual_reaches "${dual_target}"
+        until_true 120 "a pod reaches ${dual_ip}" dual_reaches "${dual_target}"
     done
-    wl delete namespace e2e-dual --wait=false
+    wl delete namespace e2e-dual --wait --timeout=5m
+}
+if [ -n "${ip_families}" ]; then
+    dual_stack_holds "nodes, ranges, pods, Services and load balancers hold both families"
 fi
 
 owned() {
@@ -4255,6 +4266,16 @@ EOF
     fi
     until_true 300 "the Gateway API's objects after the upgrade, each held once" gateway_api_held
     until_true 300 "Traefik's Gateway is programmed after the upgrade" gateway_programmed
+    if [ -n "${ip_families}" ]; then
+        # The upgrade replaced every node. The load balancer, off since before it, comes back.
+        servers=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o jsonpath='{.items[*].metadata.name}')
+        set_variable loadBalancer "{\"enabled\":true,\"implementation\":\"${load_balancer}\",\"addresses\":${load_balancer_addresses}}"
+        if [ "${distribution}" = k3s ]; then
+            until_true 1800 "the control planes replaced" replaced
+            kubectl -n "${ns}" wait --for=condition=Available "cluster/${name}" --timeout=20m
+        fi
+        dual_stack_holds "the replaced nodes hold both families, and the load balancer answers on both"
+    fi
 fi
 
 if [ "${distribution}" != talos ]; then

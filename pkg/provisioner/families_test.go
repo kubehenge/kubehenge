@@ -288,6 +288,22 @@ func TestCNIRunsTheClusterFamilies(t *testing.T) {
 				t.Errorf("Cilium's pools %v", operator)
 			}
 
+			var mask any
+			if tc.v6List != nil {
+				mask = 72
+			}
+			if operator["clusterPoolIPv6MaskSize"] != mask {
+				t.Errorf("Cilium's IPv6 node mask %v, want %v", operator["clusterPoolIPv6MaskSize"], mask)
+			}
+
+			rke2, err := rke2CalicoConfig(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v6 := strings.Contains(string(rke2.Data[rke2CalicoChart+".yaml"]), "nodeAddressAutodetectionV6"); v6 != (tc.ipv6 != nil) {
+				t.Errorf("RKE2's Calico finds IPv6 node addresses: %v", v6)
+			}
+
 			s, err := calicoResources(c, CNI{Name: cniCalico, Pods: "10.244.0.0/16"}, testCharts.CalicoImages)
 			if err != nil {
 				t.Fatal(err)

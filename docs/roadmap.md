@@ -6,7 +6,7 @@ What each release changed is in the [changelog](changelog.md).
 
 ### Clusters
 
-- ClusterClasses for kubeadm, RKE2, k3s and Talos. Each distribution's workload test runs in CI with its own CNI and node OS. Every night it also runs with another pair, in turn ([testing.md](testing.md#the-nightly-run)). RKE2 clusters also run in [FIPS mode](templates.md#fips-mode). Not supported yet: [IPv6 and dual-stack](clusters.md#ipv6-and-dual-stack). Talos nodes are upgraded in place through Talos's own API, one at a time, control planes first.
+- ClusterClasses for kubeadm, RKE2, k3s and Talos. Each distribution's workload test runs in CI with its own CNI and node OS. Every night it also runs with another pair, in turn ([testing.md](testing.md#the-nightly-run)). RKE2 clusters also run in [FIPS mode](templates.md#fips-mode). [Dual-stack](clusters.md#ipv6-and-dual-stack) is tested in CI on each of them. Not supported yet: IPv6 alone. Talos nodes are upgraded in place through Talos's own API, one at a time, control planes first.
 - In every cluster:
   - Proxmox CSI plugin
   - Proxmox cloud controller manager
@@ -44,7 +44,7 @@ What each release changed is in the [changelog](changelog.md).
 
 ## Next
 
-- IPv6 and dual-stack clusters, once an end-to-end test passes. Only kubeadm with Calico runs one, nightly.
+- IPv6-only clusters and a dual-stack management cluster, once an end-to-end test passes on each.
 - The controller manager's and scheduler's metrics on Talos, from the first Talos release that gives them serving certificates of the cluster CA.
 - openSUSE Leap 16.1 Immutable as a node OS, once openSUSE releases it.
 - The Proxmox VE provider (capmox) as its own release. That waits for one with the ten fixes Kubehenge adds to v0.9.2 (`capmox_build` in `management-cluster/versions.tf`).

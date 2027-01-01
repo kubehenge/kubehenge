@@ -448,6 +448,8 @@ func ciliumFamilies(values map[string]any, r podFamilies) {
 	}
 }
 
+const ciliumNodeBits = 16
+
 func ciliumPools(values map[string]any, r podFamilies) {
 	operator := map[string]any{}
 	if r.ipv4 != "" {
@@ -455,6 +457,8 @@ func ciliumPools(values map[string]any, r podFamilies) {
 	}
 	if r.ipv6 != "" {
 		operator["clusterPoolIPv6PodCIDRList"] = []any{r.ipv6}
+		// Cilium refuses a node's range more than 16 bits longer than its pool, and its default is a /120.
+		operator["clusterPoolIPv6MaskSize"] = netip.MustParsePrefix(r.ipv6).Bits() + ciliumNodeBits
 	}
 	values["ipam"] = map[string]any{"mode": "cluster-pool", "operator": operator}
 }
@@ -466,9 +470,14 @@ func calicoPools(network map[string]any, r podFamilies) {
 	}
 	if r.ipv6 != "" {
 		pools = append(pools, map[string]any{"cidr": r.ipv6, "encapsulation": "VXLAN", "natOutgoing": "Enabled"})
-		network["nodeAddressAutodetectionV6"] = map[string]any{kubernetesName: "NodeInternalIP"}
+		network["nodeAddressAutodetectionV6"] = calicoNodeAddress()
 	}
 	network["ipPools"] = pools
+}
+
+// A node's interface also holds the API address, which Calico's own choice can take for the node's.
+func calicoNodeAddress() map[string]any {
+	return map[string]any{kubernetesName: "NodeInternalIP"}
 }
 
 func calicoResourcesName(cluster *clusterv1.Cluster) string {
@@ -631,11 +640,20 @@ func rke2CiliumConfig(cluster *clusterv1.Cluster, id int, addons *Addons) (*core
 }
 
 func rke2CalicoConfig(cluster *clusterv1.Cluster) (*corev1.Secret, error) {
+	installation := calicoComponents()
+	if slices.ContainsFunc(cluster.Spec.ClusterNetwork.Pods.CIDRBlocks, isIPv6Range) {
+		installation["calicoNetwork"] = map[string]any{"nodeAddressAutodetectionV6": calicoNodeAddress()}
+	}
 	return rke2ChartConfig(rke2CalicoName(cluster), cluster, rke2CalicoChart, map[string]any{
 		tolerationsKey: calicoTolerations(),
 		"resources":    reserved(cpu10m, memory64Mi),
-		"installation": calicoComponents(),
+		"installation": installation,
 	})
+}
+
+func isIPv6Range(cidr string) bool {
+	p, err := netip.ParsePrefix(cidr)
+	return err == nil && p.Addr().Is6()
 }
 
 func rke2ChartConfig(name string, cluster *clusterv1.Cluster, chart string, values map[string]any) (*corev1.Secret, error) {

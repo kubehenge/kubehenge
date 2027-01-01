@@ -251,7 +251,7 @@ jobs:
         if: env.E2E_RUN == 'true'
         env:
           LAST: ${{ inputs.last }}
-          KUBEHENGE_E2E_IPV6: ${{ contains(inputs.test, '+ipv6-first') && '1' || '' }}
+          KUBEHENGE_E2E_IPV6: ${{ (contains(inputs.test, '+dual-stack') || contains(inputs.test, '+ipv6-first')) && '1' || '' }}
           KUBEHENGE_E2E_PVE_MEMORY_MIB: ${{ contains(inputs.test, '+dead-host') && '15872' || '' }}
           KUBEHENGE_E2E_PVE_VERSION: ${{ steps.pve.outputs.version }}
         run: |

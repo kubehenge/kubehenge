@@ -33,7 +33,7 @@ Then [create clusters](clusters.md).
 
 ### Network and addresses
 
-Kubehenge gives every node of every cluster a static address, with no DHCP server needed. Each cluster, the management cluster too, is IPv4, IPv6 or dual-stack. IPv6 and dual-stack are unsupported until an end-to-end test passes on them ([clusters.md](clusters.md#ipv6-and-dual-stack)).
+Kubehenge gives every node of every cluster a static address, with no DHCP server needed. Each cluster, the management cluster too, is IPv4, IPv6 or dual-stack. Dual-stack is tested in CI for workload clusters. IPv6 alone, and a management cluster with IPv6, are not supported until an end-to-end test passes on them ([clusters.md](clusters.md#ipv6-and-dual-stack)).
 
 Take every static address and virtual IP from outside your DHCP server's pool. Your router or DHCP server shows the pool in its DHCP settings. A device that is switched off answers no probe, so an address inside the pool can look free and clash later.
 
