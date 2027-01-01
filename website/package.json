@@ -8,11 +8,11 @@
     "layers": "node check-layers.js"
   },
   "devDependencies": {
-    "@fontsource/atkinson-hyperlegible-next": "6.0.0",
-    "@fontsource/big-shoulders-display": "6.0.1",
+    "@fontsource/atkinson-hyperlegible-next": "6.0.1",
+    "@fontsource/big-shoulders-display": "6.0.2",
     "@lhci/cli": "0.18.0",
     "beasties": "0.5.7",
-    "oxc-parser": "0.164.0",
+    "oxc-parser": "0.165.1",
     "playwright": "1.66.1",
     "vitepress": "2.0.0-alpha.21"
   },
@@ -21,7 +21,7 @@
       "chrome-launcher": "1.2.3"
     },
     "@sentry/bundler-plugins": {
-      "glob": "15.0.17"
+      "glob": "15.0.21"
     },
     "basic-ftp": "6.2.8"
   }
