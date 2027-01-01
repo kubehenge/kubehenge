@@ -2,7 +2,9 @@ package pve
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -52,6 +54,19 @@ func (s *ExecStatus) Failure() string {
 		return fmt.Sprintf("exited %d", s.ExitCode)
 	}
 	return ""
+}
+
+// ErrGuestAgentDown is Proxmox VE saying a VM's guest agent is not running, passed on as text, as
+// a token Job does.
+var ErrGuestAgentDown = errors.New("the guest agent is down")
+
+// GuestAgentDown tells whether err says a VM's guest agent is not running.
+func GuestAgentDown(err error) bool {
+	if errors.Is(err, ErrGuestAgentDown) {
+		return true
+	}
+	apiErr, ok := errors.AsType[*proxmox.APIError](err)
+	return ok && apiErr.StatusCode == http.StatusInternalServerError && strings.Contains(apiErr.Message, "QEMU guest agent is not running")
 }
 
 // GuestExec runs a command in a VM through its QEMU guest agent, with input on its standard input,

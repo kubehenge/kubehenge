@@ -97,16 +97,23 @@ gobuild() {
 }
 
 # image <name> <reference> <path in the image>: a program copied out of a container image that
-# docker pulls by the digest in <reference>, which it checks.
+# docker pulls by the digest in <reference>, which it checks. A registry that refuses, such as
+# with 429, is tried again for a minute.
 image() {
     # shellcheck disable=SC2310
     wanted "$1" || return 0
-    container=$(docker create --platform linux/amd64 "$2") || {
-        echo "tools: could not pull $2" >&2
-        exit 1
-    }
+    try=1
+    until container=$(docker create --platform linux/amd64 "$2"); do
+        if [ "${try}" -eq 4 ]; then
+            echo "tools: could not pull $2" >&2
+            exit 1
+        fi
+        sleep "$((try * 10))"
+        try=$((try + 1))
+    done
     docker cp "${container}:$3" "${dir}/$1" || {
         echo "tools: could not copy $3 out of $2" >&2
+        docker rm "${container}" > /dev/null
         exit 1
     }
     docker rm "${container}" > /dev/null
