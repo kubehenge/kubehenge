@@ -1,0 +1,22 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.velero
+version: 1.0.0
+requires: ">=0.9.0"
+title: Velero
+description: Backups of one cluster.
+homepage: https://velero.io
+license: Apache-2.0
+pins:
+  # Velero, for clusters that switch backups on, with its plugin for S3. The chart's own image
+  # trails Velero's releases, so the controller names Velero's image itself, which also restores
+  # the volumes of the pods it brings back.
+  velero:
+    repository: https://vmware-tanzu.github.io/helm-charts
+    chart: velero
+    version: 12.2.6@sha256:c76ed250a97f50df5ea6247d75e46f3da8c1de5c5b6897b6c4a478ab13462e1b
+    # renovate: datasource=docker depName=docker.io/velero/velero
+    image: docker.io/velero/velero:v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f
+    # renovate: datasource=docker depName=docker.io/velero/velero-plugin-for-aws
+    plugin: docker.io/velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750

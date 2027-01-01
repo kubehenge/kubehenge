@@ -363,7 +363,7 @@
     "addons": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rancher", "velero", "istio", "istioBase", "istioCNI", "istioZtunnel", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator"],
+      "required": ["rancher", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "fluxOperator"],
       "properties": {
         "headlamp": { "const": "Remove addons.headlamp from your values: the chart, image and values of Headlamp come from the plugin file in this chart" },
         "rancher": {
@@ -391,27 +391,13 @@
         "monitoring": { "const": "Remove addons.monitoring from your values: the chart, image and values come from the plugin file kubehenge.monitoring in this chart" },
         "loki": { "const": "Remove addons.loki from your values: the chart, image and values come from the plugin file kubehenge.logs in this chart" },
         "alloy": { "const": "Remove addons.alloy from your values: the chart, image and values come from the plugin file kubehenge.logs in this chart" },
-        "velero": {
-          "allOf": [{ "$ref": "#/$defs/chart" }],
-          "required": ["image", "plugin"],
-          "properties": {
-            "image": {
-              "description": "Velero's image by registry, repository, tag and digest, for its server, its node agents and the restores of volumes.",
-              "$ref": "#/$defs/pinnedImage"
-            },
-            "plugin": {
-              "description": "The image of Velero's plugin for S3 by registry, repository, tag and digest.",
-              "$ref": "#/$defs/pinnedImage"
-            }
-          },
-          "unevaluatedProperties": false
-        },
+        "velero": { "const": "Remove addons.velero from your values: the chart, image and values come from the plugin file kubehenge.velero in this chart" },
         "kyverno": { "const": "Remove addons.kyverno from your values: the chart, image and values come from the plugin file kubehenge.kyverno in this chart" },
         "kyvernoPolicies": { "const": "Remove addons.kyvernoPolicies from your values: the chart, image and values come from the plugin file kubehenge.kyverno in this chart" },
-        "istio": { "$ref": "#/$defs/chartOnly" },
-        "istioBase": { "$ref": "#/$defs/chartOnly" },
-        "istioCNI": { "$ref": "#/$defs/chartOnly" },
-        "istioZtunnel": { "$ref": "#/$defs/chartOnly" },
+        "istio": { "const": "Remove addons.istio from your values: the chart, image and values come from the plugin file kubehenge.istio in this chart" },
+        "istioBase": { "const": "Remove addons.istioBase from your values: the chart, image and values come from the plugin file kubehenge.istio in this chart" },
+        "istioCNI": { "const": "Remove addons.istioCNI from your values: the chart, image and values come from the plugin file kubehenge.istio in this chart" },
+        "istioZtunnel": { "const": "Remove addons.istioZtunnel from your values: the chart, image and values come from the plugin file kubehenge.istio in this chart" },
         "certManager": { "const": "Remove addons.certManager from your values: the chart, image and values come from the plugin file kubehenge.cert-manager in this chart" },
         "cloudControllerManager": { "$ref": "#/$defs/chartOnly" },
         "csiPlugin": { "$ref": "#/$defs/chartOnly" },
@@ -435,7 +421,7 @@
         "metallb": { "$ref": "#/$defs/chartOnly" },
         "kubeVip": { "$ref": "#/$defs/chartOnly" },
         "kubeVipCloudProvider": { "$ref": "#/$defs/chartOnly" },
-        "argocd": { "$ref": "#/$defs/chartOnly" },
+        "argocd": { "const": "Remove addons.argocd from your values: the chart, image and values come from the plugin file kubehenge.argocd in this chart" },
         "fluxOperator": {
           "allOf": [{ "$ref": "#/$defs/chart" }],
           "required": ["flux"],

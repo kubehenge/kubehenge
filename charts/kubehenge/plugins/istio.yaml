@@ -1,0 +1,59 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.istio
+version: 1.0.0
+requires: ">=0.9.0"
+title: Istio
+description: A service mesh without sidecars.
+homepage: https://istio.io
+license: Apache-2.0
+pins:
+  # Istio in ambient mode, for clusters that switch it on: istiod, and its base, cni and ztunnel
+  # charts at the same version.
+  istio:
+    repository: oci://ghcr.io/istio/release/charts
+    chart: istiod
+    # renovate: datasource=docker depName=ghcr.io/istio/release/charts/istiod
+    version: 1.32.2@sha256:3cc819ff3bab7405a23069dabfc04526bc13580a545926c6e38946f30f027737
+    # Istio's charts take an image with a slash in its name as the whole reference.
+    values:
+      # renovate: datasource=docker depName=docker.io/istio/pilot
+      image: docker.io/istio/pilot:1.32.2@sha256:4e01f68ed6978eb34384c30799a748f6b27f69201cb66e949e1dfef4486bcd9d
+      global:
+        # The proxies istiod injects into waypoints and gateways.
+        proxy:
+          # renovate: datasource=docker depName=docker.io/istio/proxyv2
+          image: docker.io/istio/proxyv2:1.32.2@sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
+        proxy_init:
+          # renovate: datasource=docker depName=docker.io/istio/proxyv2
+          image: docker.io/istio/proxyv2:1.32.2@sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
+        agentgateway:
+          # renovate: datasource=docker depName=docker.io/istio/agentgateway
+          image: docker.io/istio/agentgateway:1.32.2@sha256:97482f163b6ace139f12b195e531185c73c886aa5a4f19c35b2dce51f1eebee4
+      sidecarInjectorWebhook:
+        templates:
+          # Proxyless gRPC sidecars, which ambient mode never injects, from a template that names
+          # its image by tag; a pod that asks for it is refused instead.
+          grpc-simple: ""
+  istioBase:
+    repository: oci://ghcr.io/istio/release/charts
+    chart: base
+    # renovate: datasource=docker depName=ghcr.io/istio/release/charts/base
+    version: 1.32.2@sha256:9f71dd9054c5edffb06429d29d4f1875a9d6a7f49691fa111c55a0906dfcb7f4
+  istioCNI:
+    repository: oci://ghcr.io/istio/release/charts
+    chart: cni
+    # renovate: datasource=docker depName=ghcr.io/istio/release/charts/cni
+    version: 1.32.2@sha256:a1b38969af5d77e181496b35ce671dacd4bb0c05f75613cc1359a65a4cb16749
+    values:
+      # renovate: datasource=docker depName=docker.io/istio/install-cni
+      image: docker.io/istio/install-cni:1.32.2@sha256:0fdd1b3170b2df7ec5558576fce1055390f68080df803954cd3b6bc6423914e6
+  istioZtunnel:
+    repository: oci://ghcr.io/istio/release/charts
+    chart: ztunnel
+    # renovate: datasource=docker depName=ghcr.io/istio/release/charts/ztunnel
+    version: 1.32.2@sha256:9358b213ea606d7eb6081c68c3ec068455581663739c2a78e6e3562fc3fb7d77
+    values:
+      # renovate: datasource=docker depName=docker.io/istio/ztunnel
+      image: docker.io/istio/ztunnel:1.32.2@sha256:eb7b0c68a2697bf5f95736e3a08271b26d56469e6116f47ebd3a4c4b85b5d114

@@ -106,19 +106,11 @@ type controllerOptions struct {
 	rancherKubernetes string
 	turtlesImage      string
 	turtlesCAPIImage  string
-	veleroChart       string
-	veleroImage       string
-	veleroPlugin      string
-	istioChart        string
-	istioBaseChart    string
-	istioCNIChart     string
-	istioZtunnelChart string
 	traefikChart      string
 	metalLBChart      string
 	kubeVipChart      string
 	kubeVipImage      string
 	kubeVipCloudChart string
-	argoCDChart       string
 	fluxOperatorChart string
 	chartValues       string
 	chartMirrors      []string
@@ -242,22 +234,14 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.rancherKubernetes, "rancher-kubernetes", "", "Kubernetes minor versions the Rancher chart runs on, as MIN-MAX, such as 34-36")
 	f.StringVar(&o.turtlesImage, "rancher-turtles-image", "", "the image of the Turtles release Rancher installs, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
 	f.StringVar(&o.turtlesCAPIImage, "rancher-cluster-api-image", "", "the Cluster API controller image that Turtles runs, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
-	f.StringVar(&o.veleroChart, "velero-chart", "", "Velero chart, for clusters that switch backups on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.veleroImage, "velero-image", "", "Velero image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
-	f.StringVar(&o.veleroPlugin, "velero-plugin-image", "", "image of Velero's plugin for S3, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
-	f.StringVar(&o.istioChart, "istio-chart", "", "Istio's istiod chart, for clusters that switch Istio on, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.istioBaseChart, "istio-base-chart", "", "Istio's base chart, with its CRDs, at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.istioCNIChart, "istio-cni-chart", "", "Istio's cni chart at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.istioZtunnelChart, "istio-ztunnel-chart", "", "Istio's ztunnel chart at istiod's version, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.traefikChart, "traefik-chart", "", "Traefik chart, the ingress controller of distributions without one of their own, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.metalLBChart, "metallb-chart", "", "MetalLB chart, for clusters whose load balancer is MetalLB, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.kubeVipChart, "kube-vip-chart", "", "kube-vip chart, for clusters whose load balancer is kube-vip, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.kubeVipImage, "kube-vip-image", "", "kube-vip image, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST")
 	f.StringVar(&o.kubeVipCloudChart, "kube-vip-cloud-provider-chart", "", "kube-vip's cloud provider chart, which hands kube-vip's Services their addresses, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
-	f.StringVar(&o.argoCDChart, "argocd-chart", "", "Argo CD chart, for clusters whose GitOps engine is Argo CD, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.fluxOperatorChart, "flux-operator-chart", "", "Flux Operator chart, for clusters whose GitOps engine is Flux, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.r.Charts.FluxVersion, "flux-version", "", "Flux release the Flux Operator installs from its own image, as MAJOR.MINOR.PATCH")
-	for _, flag := range []string{"ccm-chart", "csi-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "velero-chart", "velero-image", "velero-plugin-image", "istio-chart", "istio-base-chart", "istio-cni-chart", "istio-ztunnel-chart", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "argocd-chart", "flux-operator-chart", "flux-version"} {
+	for _, flag := range []string{"ccm-chart", "csi-chart", "snapshot-controller-chart", "cilium-chart", "calico-chart", "calico-images", "rancher-chart", "rancher-kubernetes", "rancher-turtles-image", "rancher-cluster-api-image", "traefik-chart", "metallb-chart", "kube-vip-chart", "kube-vip-image", "kube-vip-cloud-provider-chart", "flux-operator-chart", "flux-version"} {
 		_ = cobra.MarkFlagRequired(f, flag)
 	}
 }
@@ -521,16 +505,10 @@ func (o *controllerOptions) parseCharts() error {
 		{"--cilium-chart", o.ciliumChart, &o.r.Charts.Cilium},
 		{"--calico-chart", o.calicoChart, &o.r.Charts.Calico},
 		{"--rancher-chart", o.rancherChart, &o.r.Charts.Rancher},
-		{"--velero-chart", o.veleroChart, &o.r.Charts.Velero},
-		{"--istio-chart", o.istioChart, &o.r.Charts.Istio},
-		{"--istio-base-chart", o.istioBaseChart, &o.r.Charts.IstioBase},
-		{"--istio-cni-chart", o.istioCNIChart, &o.r.Charts.IstioCNI},
-		{"--istio-ztunnel-chart", o.istioZtunnelChart, &o.r.Charts.IstioZtunnel},
 		{"--traefik-chart", o.traefikChart, &o.r.Charts.Traefik},
 		{"--metallb-chart", o.metalLBChart, &o.r.Charts.MetalLB},
 		{"--kube-vip-chart", o.kubeVipChart, &o.r.Charts.KubeVip},
 		{"--kube-vip-cloud-provider-chart", o.kubeVipCloudChart, &o.r.Charts.KubeVipCloudProvider},
-		{"--argocd-chart", o.argoCDChart, &o.r.Charts.ArgoCD},
 		{"--flux-operator-chart", o.fluxOperatorChart, &o.r.Charts.FluxOperator},
 	} {
 		var err error
@@ -555,8 +533,6 @@ func (o *controllerOptions) parseCharts() error {
 		value string
 		image *provisioner.Image
 	}{
-		{"--velero-image", o.veleroImage, &o.r.Charts.VeleroImage},
-		{"--velero-plugin-image", o.veleroPlugin, &o.r.Charts.VeleroPlugin},
 		{"--kube-vip-image", o.kubeVipImage, &o.r.Charts.KubeVipImage},
 		{"--rancher-turtles-image", o.turtlesImage, &o.r.Charts.Turtles},
 		{"--rancher-cluster-api-image", o.turtlesCAPIImage, &o.r.Charts.TurtlesClusterAPI},

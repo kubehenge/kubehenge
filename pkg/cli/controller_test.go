@@ -34,7 +34,6 @@ func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config
 		kubeVipImage: "ghcr.io/example/vip:v1" + chartDigest,
 		turtlesImage: "docker.io/example/turtles:v1" + chartDigest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + chartDigest,
 
-		veleroImage: "docker.io/example/velero:v1" + chartDigest, veleroPlugin: "docker.io/example/plugin:v1" + chartDigest,
 		calicoImages:      []string{"quay.io/calico/node:v3.33.0" + chartDigest},
 		autoscalerImages:  []string{"registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1" + chartDigest},
 		chartValues:       "{}",
@@ -44,9 +43,9 @@ func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config
 	}
 	for _, f := range []*string{
 		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.rancherChart,
-		&o.veleroChart, &o.istioChart,
-		&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
-		&o.argoCDChart, &o.fluxOperatorChart,
+
+		&o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
+		&o.fluxOperatorChart,
 	} {
 		*f = "https://charts.example.test/chart:1.0.0" + chartDigest
 	}

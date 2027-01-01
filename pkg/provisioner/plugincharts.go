@@ -35,6 +35,9 @@ var pluginAddons = map[string]pluginAddon{
 	kyvernoAddon:     {[]string{"kyverno", "kyvernoPolicies"}, []string{kyvernoAddon, kyvernoPolicies}, func(a *Addons) bool { return a.PodSecurity.kyvernoOn() }},
 	monitoringAddon:  {[]string{monitoringAddon}, []string{monitoringAddon}, func(a *Addons) bool { return a.Monitoring.Enabled }},
 	logsPlugin:       {[]string{lokiKey, alloyKey}, []string{lokiRelease, alloyRelease, alloyNodeRelease}, (*Addons).logsOn},
+	veleroRelease:    {[]string{veleroRelease}, []string{veleroRelease}, func(a *Addons) bool { return a.Backups.Enabled }},
+	argoCD:           {[]string{argoCD}, []string{argoCD}, func(a *Addons) bool { return a.GitOps.Enabled && a.GitOps.engine() == argoCD }},
+	istioAddon:       {[]string{istioAddon, "istioBase", "istioCNI", "istioZtunnel"}, []string{istioBase, istiod, istioCNI, istioZtunnel}, func(a *Addons) bool { return a.Istio.Enabled }},
 }
 
 // PluginNames lists the official plugins without their prefix, which are also their file names.
@@ -125,6 +128,18 @@ func (c *Charts) slot(key string, pin *plugin.Pin) (*Chart, []pinnedImageTarget)
 		return &c.Loki, []pinnedImageTarget{{pin.KubeRBACProxy, &c.LogsKubeRBACProxy}}
 	case alloyKey:
 		return &c.Alloy, []pinnedImageTarget{{pin.Image, &c.AlloyImage}}
+	case veleroRelease:
+		return &c.Velero, []pinnedImageTarget{{pin.Image, &c.VeleroImage}, {pin.Plugin, &c.VeleroPlugin}}
+	case argoCD:
+		return &c.ArgoCD, nil
+	case istioAddon:
+		return &c.Istio, nil
+	case "istioBase":
+		return &c.IstioBase, nil
+	case "istioCNI":
+		return &c.IstioCNI, nil
+	case "istioZtunnel":
+		return &c.IstioZtunnel, nil
 	}
 	return &Chart{}, nil
 }

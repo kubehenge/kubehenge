@@ -61,12 +61,15 @@ func pinPlaces(c *Charts) map[string]*Chart {
 	return map[string]*Chart{
 		"headlamp": &c.Headlamp, "certManager": &c.CertManager, "kyverno": &c.Kyverno, "kyvernoPolicies": &c.KyvernoPolicies,
 		"monitoring": &c.Monitoring, "loki": &c.Loki, "alloy": &c.Alloy,
+		"velero": &c.Velero, "argocd": &c.ArgoCD, "istio": &c.Istio,
+		"istioBase": &c.IstioBase, "istioCNI": &c.IstioCNI, "istioZtunnel": &c.IstioZtunnel,
 	}
 }
 
 func imagePlaces(c *Charts) map[string]*Image {
 	return map[string]*Image{
 		"monitoring.kubeRBACProxy": &c.KubeRBACProxy, "loki.kubeRBACProxy": &c.LogsKubeRBACProxy, "alloy.image": &c.AlloyImage,
+		"velero.image": &c.VeleroImage, "velero.plugin": &c.VeleroPlugin,
 	}
 }
 
@@ -80,6 +83,7 @@ func asTheValuesDid(t *testing.T, name string, charts *Charts) {
 			Values        map[string]any `json:"values"`
 			KubeRBACProxy string         `json:"kubeRBACProxy"`
 			Image         string         `json:"image"`
+			Plugin        string         `json:"plugin"`
 		} `json:"pins"`
 	}
 	read, err := os.ReadFile(filepath.Join(bundledPlugins, name+".yaml")) //nolint:gosec // the chart's own plugin files
@@ -104,7 +108,7 @@ func asTheValuesDid(t *testing.T, name string, charts *Charts) {
 			t.Fatalf("%s: no place for pins.%s", name, key)
 		}
 		*to = chart
-		for field, ref := range map[string]string{"kubeRBACProxy": pin.KubeRBACProxy, "image": pin.Image} {
+		for field, ref := range map[string]string{"kubeRBACProxy": pin.KubeRBACProxy, "image": pin.Image, "plugin": pin.Plugin} {
 			if ref == "" {
 				continue
 			}
