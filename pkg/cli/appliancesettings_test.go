@@ -205,17 +205,22 @@ func TestApplianceNotificationTargetsListSetAndDelete(t *testing.T) {
 func TestApplianceSettingsReadAgainWhenTheSettingsChangedMeanwhile(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
+	f.busy = `["team-a/web"]`
 	file, err := f.run(f.args("admin@pve", "settings", "get")...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var out string
 	for _, command := range [][]string{
 		{"appliance", "settings", "set", "--mtu", "1400", "--no-wait"},
 		{"appliance", "settings", "apply", "-f", writeTemp(t, file), "--no-wait"},
 	} {
 		f.moved, f.stamps = 1, nil
-		if _, err = f.run(command...); err != nil || len(f.stamps) != 2 || f.stamps[0] == "" || f.stamps[0] == f.stamps[1] {
+		if out, err = f.run(command...); err != nil || len(f.stamps) != 2 || f.stamps[0] == "" || f.stamps[0] == f.stamps[1] {
 			t.Errorf("%v: %v, sent the stamps %q, want a second send with the stamp read again", command, err, f.stamps)
+		}
+		if n := strings.Count(out, "clusters are busy"); n != 1 {
+			t.Errorf("%v: warned %d times about busy clusters:\n%s", command, n, out)
 		}
 		f.moved, f.stamps = 2, nil
 		if _, err = f.run(command...); !errors.Is(err, errSettingsChanged) || len(f.stamps) != 2 {

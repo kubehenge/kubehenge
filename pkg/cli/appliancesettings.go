@@ -209,6 +209,7 @@ type settingsChange struct {
 	edits      []func(*appliance.Settings)
 	passphrase string
 	addRoots   bool
+	warned     bool
 	noWait     bool
 	timeout    time.Duration
 }
@@ -241,7 +242,8 @@ func (c *settingsChange) applyToSaved(ctx context.Context, cmd *cobra.Command, s
 	if err != nil {
 		return nil, err
 	}
-	if busy := view.BusyClusters; len(busy) > 0 {
+	if busy := view.BusyClusters; len(busy) > 0 && !c.warned {
+		c.warned = true
 		if err = say(cmd, fmt.Sprintf("Warning: %d clusters are busy and may be disturbed: %s", len(busy), strings.Join(busy, ", "))); err != nil {
 			return nil, err
 		}

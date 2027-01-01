@@ -321,7 +321,7 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	if s.ControllerImage != "" {
 		s.ControllerImageRelease = a.Release
 	}
-	settings, err := json.MarshalIndent(s, "", "  ")
+	settings, err := json.MarshalIndent(a.keepingOutdatedImage(s), "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding the settings: %w", err)
 	}
@@ -338,6 +338,16 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 		return err
 	}
 	return WriteFileAtomic(filepath.Join(dir, "settings.json"), settings)
+}
+
+func (a *Appliance) keepingOutdatedImage(s *Settings) *Settings {
+	was := a.storedSettings()
+	if s.ControllerImage != "" || was == nil || was.ControllerImageRelease == a.Release {
+		return s
+	}
+	out := *s
+	out.ControllerImage, out.ControllerImageRelease = was.ControllerImage, was.ControllerImageRelease
+	return &out
 }
 
 func (a *Appliance) HeadlampDirect(hosts []string) error {
