@@ -7,7 +7,7 @@ import { blockOf, GateButton, Reason } from "./blocked";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { ApplyDialog } from "./Setup";
 import type { BackupTarget, ManagementSettings, SetupStatus, TargetKeyChanges } from "./types";
-import { ErrorBox, errorMessage } from "./ui";
+import { ErrorBox, errorMessage, useUnchangedSince } from "./ui";
 
 const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): ManagementSettings => {
   const rest = { ...s };
@@ -30,7 +30,8 @@ function ListSection({
   id,
   title,
   status,
-  next,
+  settings,
+  merge,
   problem,
   held = false,
   unchanged,
@@ -41,7 +42,8 @@ function ListSection({
   id: string;
   title: string;
   status: SetupStatus;
-  next: ManagementSettings;
+  settings: ManagementSettings;
+  merge: (newest: ManagementSettings) => ManagementSettings;
   problem: string | undefined;
   held?: boolean;
   unchanged: boolean;
@@ -77,7 +79,8 @@ function ListSection({
         <ApplyDialog
           title={`Apply ${title.toLowerCase()}`}
           action="Apply"
-          settings={next}
+          settings={settings}
+          merge={merge}
           busy={status.busyClusters}
           targetKeys={targetKeys}
           onClose={() => setApplying(false)}
@@ -106,6 +109,10 @@ export function BackupTargetsSection({
   const [pending, setPending] = useState<TargetKeyChanges>({});
   const [refused, setRefused] = useState<string>();
   const [error, setError] = useState<string>();
+  const unchangedSince = useUnchangedSince(
+    cleanTargets(saved?.backupTargets ?? []),
+    "Backup targets changed meanwhile. Apply again to keep yours.",
+  );
   const shown = saved !== undefined;
   useEffect(() => {
     if (shown && window.location.hash === `#${targetKeyAnchor}`) {
@@ -140,13 +147,18 @@ export function BackupTargetsSection({
     },
   };
   const unapplied = Object.fromEntries(Object.entries(pending).filter(([n]) => cleaned.some((t) => t.name === n)));
-  const next = cleaned.length === 0 ? without(saved, "backupTargets") : { ...saved, backupTargets: cleaned };
+  const put = (s: ManagementSettings): ManagementSettings =>
+    cleaned.length === 0 ? without(s, "backupTargets") : { ...s, backupTargets: cleaned };
   return (
     <ListSection
       id={targetKeyAnchor}
       title="Backup targets"
       status={status}
-      next={next}
+      settings={saved}
+      merge={(newest) => {
+        unchangedSince(cleanTargets(newest.backupTargets ?? []), cleaned);
+        return put(newest);
+      }}
       problem={targetProblems(targets)[0]}
       unchanged={
         editing || (listed(targets) === listed(saved.backupTargets ?? []) && Object.keys(unapplied).length === 0)
@@ -183,17 +195,26 @@ export function IdentityProvidersSection({
 }): JSX.Element | null {
   const saved = status.settings;
   const [providers, setProviders] = useState(saved?.clusterOIDC ?? []);
+  const unchangedSince = useUnchangedSince(
+    cleanProviders(saved?.clusterOIDC ?? []),
+    "Identity providers changed meanwhile. Apply again to keep yours.",
+  );
   if (saved === undefined) {
     return null;
   }
   const cleaned = cleanProviders(providers);
-  const next = cleaned.length === 0 ? without(saved, "clusterOIDC") : { ...saved, clusterOIDC: cleaned };
+  const put = (s: ManagementSettings): ManagementSettings =>
+    cleaned.length === 0 ? without(s, "clusterOIDC") : { ...s, clusterOIDC: cleaned };
   return (
     <ListSection
       id="identity-providers"
       title="Identity providers"
       status={status}
-      next={next}
+      settings={saved}
+      merge={(newest) => {
+        unchangedSince(cleanProviders(newest.clusterOIDC ?? []), cleaned);
+        return put(newest);
+      }}
       problem={oidcProblems(providers)[0]}
       held={providers.some((p) => p.issuerURL === "" && p.clientID === "" && Object.keys(p).length === 2)}
       unchanged={JSON.stringify(cleaned) === JSON.stringify(cleanProviders(saved.clusterOIDC ?? []))}

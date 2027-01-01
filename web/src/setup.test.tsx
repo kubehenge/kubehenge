@@ -2257,7 +2257,7 @@ describe("setup", () => {
     certificateIn(10);
     const { unmount } = render(<App />);
     await expect(screen.findByText(/certificate expires on/u)).resolves.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Appliance" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Certificates" })).toHaveAttribute("href", "/administration/certificates");
     unmount();
 
     certificateIn(300);
@@ -2282,7 +2282,10 @@ describe("setup", () => {
     });
     render(<App />);
     const alert = await screen.findByText(/Appliance address moved from 192\.0\.2\.40 to 192\.0\.2\.41\./u);
-    expect(within(alert).getByRole("link", { name: "Appliance" })).toBeInTheDocument();
+    expect(within(alert).getByRole("link", { name: "Certificates" })).toHaveAttribute(
+      "href",
+      "/administration/certificates",
+    );
   });
 
   it("reconnects with the state passphrase once the token has run out", async () => {

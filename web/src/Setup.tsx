@@ -1851,10 +1851,13 @@ function BusyClusters({ names }: { names?: string[] | undefined }): JSX.Element 
   ) : null;
 }
 
+const asSaved = (newest: ManagementSettings): ManagementSettings => newest;
+
 export function ApplyDialog({
   title,
   action,
   settings: s,
+  merge = asSaved,
   targetKeys,
   unchanged = false,
   busy: busyNames,
@@ -1865,6 +1868,7 @@ export function ApplyDialog({
   title: string;
   action: string;
   settings: ManagementSettings;
+  merge?: ((newest: ManagementSettings) => ManagementSettings) | undefined;
   targetKeys?: TargetKeyChanges | undefined;
   busy?: string[] | undefined;
   unchanged?: boolean;
@@ -1884,7 +1888,8 @@ export function ApplyDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(s, passphrase, { targetKeys });
+      const { settings: newest = s, settingsStamp } = await api.setupStatus();
+      await api.setup(merge(newest), passphrase, { stamp: settingsStamp, targetKeys });
       onStarted();
     } catch (err) {
       setError(errorMessage(err));

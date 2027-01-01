@@ -1597,14 +1597,43 @@ export function Dialog({
 
 export { stageLabel } from "./staging-context";
 
+export function useUnchangedSince(read: unknown, clash: string): (theirs: unknown, mine: unknown) => void {
+  const known = useRef([JSON.stringify(read)]);
+  return (theirs, mine) => {
+    const [now, next] = [JSON.stringify(theirs), JSON.stringify(mine)];
+    const seen = now === next || known.current.includes(now);
+    known.current = [now, next];
+    if (!seen) {
+      throw new Error(clash);
+    }
+  };
+}
+
+function replacedBy(c: Cluster, req: ChangeRequest): string {
+  const pools = new Set([req.pools, req.workerPools, req.autoscaling].flatMap((p) => Object.keys(p ?? {})));
+  return JSON.stringify([
+    req.version === undefined ? null : c.version,
+    req.controlPlaneReplicas === undefined ? null : c.controlPlane.desired,
+    req.controlPlaneTimeouts === undefined ? null : c.controlPlaneTimeouts,
+    c.workerPools.filter((p) => pools.has(p.name)).map(({ replicas, ...p }) => [p, p.autoscaling ? null : replicas]),
+    Object.keys(req.variables ?? {}).map((k) => c.variables[k]),
+  ]);
+}
+
 export function useChange(
   c: Cluster,
   onClose: () => void,
-): { busy: boolean; error: string | undefined; send: (req: ChangeRequest) => Promise<void> } {
+): { busy: boolean; error: string | undefined; send: (req: ChangeRequest, from?: Cluster) => Promise<void> } {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const staging = useStaging();
-  const send = async (req: ChangeRequest): Promise<void> => {
+  const opened = useRef(c);
+  const send = async (req: ChangeRequest, from = opened.current): Promise<void> => {
+    if (staging?.staged === undefined && replacedBy(from, req) !== replacedBy(c, req)) {
+      opened.current = c;
+      setError("The cluster changed meanwhile. Press again to use yours.");
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {
