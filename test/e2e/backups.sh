@@ -182,7 +182,8 @@ second_target_restores() {
     until_true 600 "the second schedule removed" absent wl -n velero get schedule velero-scheduled-second
     until_true 600 "the second location removed" absent wl -n velero get backupstoragelocation second
     second_folder=$(target_folder "${cluster}" velero)
-    s3 -o /dev/null -I "${s3_endpoint}/${other_bucket}/${second_folder}/backups/e2e-second/velero-backup.json" ||
+    s3 "${s3_endpoint}/${other_bucket}?list-type=2&prefix=${second_folder}/backups/e2e-second/" |
+        grep -q "<Key>${second_folder}/backups/e2e-second/velero-backup.json</Key>" ||
         fail "removing the second target took its stored backups"
 }
 
