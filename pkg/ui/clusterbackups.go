@@ -2,10 +2,12 @@ package ui
 
 import (
 	"cmp"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -31,6 +33,7 @@ var (
 	veleroSchedule  = veleroV1.WithResource("schedules")
 	veleroLocation  = veleroV1.WithResource("backupstoragelocations")
 	veleroVolumes   = veleroV1.WithResource("podvolumerestores")
+	veleroSaved     = veleroV1.WithResource("podvolumebackups")
 	veleroDeletions = veleroV1.WithResource("deletebackuprequests")
 	veleroDownloads = veleroV1.WithResource("downloadrequests")
 )
@@ -227,6 +230,8 @@ func (s *Server) clusterBackups(w http.ResponseWriter, r *http.Request, u user) 
 
 type backupNamespacesView struct {
 	Present []string `json:"present"`
+	Held    []string `json:"held,omitzero"`
+	Size    int64    `json:"size,omitempty"`
 }
 
 func (s *Server) backupNamespaces(w http.ResponseWriter, r *http.Request, u user) {
@@ -258,7 +263,67 @@ func (s *Server) backupNamespaces(w http.ResponseWriter, r *http.Request, u user
 	if health != nil {
 		view.Present = append(view.Present, namespacesInUse(ctx, health, o)...)
 	}
+	view.Size = volumeDataSize(ctx, v, o.GetName())
+	if view.Held, err = s.heldNamespaces(r.Context(), u, c, v, o.GetName()); err != nil {
+		s.Log.InfoContext(ctx, "reading a backup's contents", "cluster", c.Namespace+"/"+c.Name, "backup", o.GetName(), "error", err)
+	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+func volumeDataSize(ctx context.Context, v dynamic.Interface, backup string) int64 {
+	list, err := v.Resource(veleroSaved).Namespace(provisioner.VeleroNamespace).List(ctx,
+		metav1.ListOptions{LabelSelector: "velero.io/backup-name=" + backup})
+	if err != nil {
+		return 0
+	}
+	var size int64
+	for i := range list.Items {
+		size += intAt(&list.Items[i], "status", "progress", "totalBytes")
+	}
+	return size
+}
+
+func (s *Server) heldNamespaces(ctx context.Context, u user, c *clusterv1.Cluster, v dynamic.Interface, backup string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, veleroTimeout)
+	defer cancel()
+	of, err := restoredFrom(ctx, v, c, backup)
+	if err != nil {
+		return nil, err
+	}
+	link, err := veleroDownloadLink(ctx, v, "BackupResourceList", backup)
+	if err != nil {
+		return nil, err
+	}
+	targets := &provisioner.ClusterTargets{Client: u.kube, ClassNamespace: s.ClassNamespace, CredentialNamespace: s.Namespace}
+	body, err := targets.VeleroDownload(ctx, c, of, link)
+	if err != nil {
+		return nil, fmt.Errorf("reading the resource list: %w", err)
+	}
+	defer func() { _ = body.Close() }()
+	return namespacesListed(body)
+}
+
+func namespacesListed(r io.Reader) ([]string, error) {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, fmt.Errorf("reading the resource list: %w", err)
+	}
+	var kinds map[string][]string
+	if err := json.NewDecoder(io.LimitReader(zr, maxResultsSize)).Decode(&kinds); err != nil {
+		return nil, fmt.Errorf("reading the resource list: %w", err)
+	}
+	names := []string{}
+	for kind, items := range kinds {
+		for _, item := range items {
+			if namespace, _, namespaced := strings.Cut(item, "/"); namespaced {
+				names = append(names, namespace)
+			} else if kind == "v1/Namespace" {
+				names = append(names, item)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }
 
 func namespacesInUse(ctx context.Context, health *Workload, backup *unstructured.Unstructured) []string {

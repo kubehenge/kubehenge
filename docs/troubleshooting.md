@@ -388,7 +388,7 @@ The Templates list on the Administration page names each such template (`Templat
 
 **Skipped, older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
 
-If the mirror stays behind, the build stays out until a newer one arrives. **Build now** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
+If the mirror stays behind, the build stays out until a newer one arrives. **Rebuild all** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
 
 ### No newer kubeadm patch release is offered
 
@@ -396,7 +396,7 @@ A kubeadm cluster is offered only versions with a template. The weekly build mak
 
 - `template_refresh.kubeadm_patches` is `false`.
 - The refresh could not read `dl.k8s.io/release/stable-1.<minor>.txt`, as its log on the Administration page says. The other minor versions go on.
-- The last run failed, or has not run yet. **Build now** runs it.
+- The last run failed, or has not run yet. **Rebuild all** runs it.
 
 ### Template build fails
 

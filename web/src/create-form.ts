@@ -1582,6 +1582,7 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
 const alwaysShown = new Set([
   "Node OS",
   "Load balancer",
+  "etcd snapshots",
   "Namespace",
   "Name",
   "Distribution",

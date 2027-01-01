@@ -404,7 +404,11 @@ export interface Api {
   backups: (ns: string, name: string) => Promise<ClusterBackups>;
   backUp: (ns: string, name: string) => Promise<BackupRun>;
   deleteBackup: (ns: string, name: string, typed: { backup: string; confirm: string }) => Promise<BackupRun>;
-  backupNamespaces: (ns: string, name: string, backup: string) => Promise<{ present: string[] }>;
+  backupNamespaces: (
+    ns: string,
+    name: string,
+    backup: string,
+  ) => Promise<{ present: string[]; held?: string[]; size?: number }>;
   restore: (ns: string, name: string, req: RestoreRequest) => Promise<RestoreRun>;
   restoreResults: (ns: string, name: string, restore: string) => Promise<RestoreResults>;
   backupLog: (ns: string, name: string, backup: string) => Promise<VeleroLog>;

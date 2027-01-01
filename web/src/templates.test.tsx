@@ -428,15 +428,13 @@ describe("vM templates", () => {
     await user.click(builds.getByRole("button", { name: "Cancel" }));
     expect(builds.getByText(/^failed, /u)).toBeInTheDocument();
     expect(builds.getByText("the mirror is down")).toBeInTheDocument();
-    await user.click(builds.getByRole("button", { name: "Build now" }));
+    expect(builds.queryByRole("button", { name: /build now/iu })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Build template" }));
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(0);
-    await user.click(
-      within(await screen.findByRole("dialog", { name: "Build now" })).getByRole("button", {
-        name: "Build now",
-      }),
-    );
-    await waitFor(() => expect(builds.getByRole("button", { name: "Build now" })).toBeDisabled());
-    expect(builds.getByText("Starting within a minute")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Rebuild all" }));
+    await expect(builds.findByText("Starting within a minute")).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Build template" }));
+    expect(screen.getByRole("button", { name: "Rebuild all" })).toBeDisabled();
     expect(calls.filter((c) => c.key === "POST /api/templates/refresh")).toHaveLength(1);
   });
 
@@ -565,5 +563,40 @@ describe("vM templates", () => {
       }),
     );
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("DELETE /api/release-pins/v1.36.4%2Brke2r1"));
+  });
+
+  it("offers releases to pin in a list, and still takes one that is not on it", async () => {
+    fakeServer({
+      "GET /api/templates": { body: { templates: [] } },
+      "GET /api/release-pins": {
+        body: { pins: [{ version: "v1.36.5+rke2r1", file: "c", script: "d" }], checks: true },
+      },
+      "GET /api/versions/rke2": { body: { versions: ["v1.36.5+rke2r1", "v1.37.1+rke2r1"] } },
+      "GET /api/versions/k3s": { body: { versions: ["v1.37.1+k3s1"] } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
+    await screen.findByRole("option", { name: "v1.37.1+k3s1" });
+    const list = screen.getByLabelText("Pin release");
+    expect(within(list).queryByRole("option", { name: "v1.36.5+rke2r1" })).not.toBeInTheDocument();
+    await user.selectOptions(list, "v1.37.1+rke2r1");
+    expect(screen.getByRole("button", { name: "Pin" })).not.toHaveAttribute("aria-disabled");
+    await user.selectOptions(list, "Other…");
+    await user.type(screen.getByLabelText("Pin release, other"), "v1.36.6+k3s1");
+    expect(screen.getByLabelText("Pin release, other")).toHaveValue("v1.36.6+k3s1");
+  });
+
+  it("says a past build's template is gone when none is left", async () => {
+    fakeServer({
+      "GET /api/templates": {
+        body: {
+          templates: [],
+          job: { user: "admin@pve", kind: "template", state: "succeeded", started: "2026-10-18T00:00:00Z" },
+        },
+      },
+    });
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
+    await expect(screen.findByText("Built by admin@pve. That template is gone")).resolves.toBeInTheDocument();
+    expect(screen.queryByText(/can use it/u)).not.toBeInTheDocument();
   });
 });

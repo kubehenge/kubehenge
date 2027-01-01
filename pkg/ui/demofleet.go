@@ -59,6 +59,7 @@ var (
 		veleroBackups: "BackupList", veleroRestores: "RestoreList", veleroSchedule: "ScheduleList",
 		veleroLocation: "BackupStorageLocationList", veleroVolumes: "PodVolumeRestoreList",
 		veleroDeletions: "DeleteBackupRequestList", veleroDownloads: "DownloadRequestList",
+		veleroSaved: "PodVolumeBackupList",
 	}
 )
 

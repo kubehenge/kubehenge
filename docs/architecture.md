@@ -431,7 +431,7 @@ A node OS template is a line of timestamped builds. Every week a CronJob in the 
 
 The refresh holds a Lease so that one run builds at a time. It builds each line, then deletes all but its two newest builds. It keeps any build a cluster's node image time picks and any a ProxmoxMachine still waiting for its VM selects. It writes how it went to the ConfigMap `kubehenge-template-refresh`, which the interface shows.
 
-Build now and creators' requests go through the ConfigMap `kubehenge-template-requests`, where the interface may only write a request. The controller starts the CronJob's Job for it (with `--missing` for a creator's request). The interface never holds the builder's token.
+Rebuild all and creators' requests go through the ConfigMap `kubehenge-template-requests`, where the interface may only write a request. The controller starts the CronJob's Job for it (with `--missing` for a creator's request). The interface never holds the builder's token.
 
 The refresh's Proxmox VE user and token may build and delete VMs in the template pool and nothing else ([install-settings.md](install-settings.md#what-the-template-builds-may-do)).
 

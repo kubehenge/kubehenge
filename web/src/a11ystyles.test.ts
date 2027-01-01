@@ -46,6 +46,17 @@ describe("accessible styles", () => {
     expect(css).not.toMatch(/\.addon-cost \{[^}]*opacity/u);
   });
 
+  it("greys the cost of an add-on that is not chosen", () => {
+    expect(rule(".addon-cost")).toContain("var(--dim)");
+    expect(rule(".addon-card.chosen .addon-cost")).toContain("var(--text)");
+  });
+
+  it("gives a fault's title room for the usual length, so the details line up", () => {
+    expect(rule(".fault-what > :first-child,\n.silenced-alerts .fault-line > :first-child")).toContain(
+      "min-inline-size: 18rem",
+    );
+  });
+
   it("leaves an option's value column room in a narrow box", () => {
     expect(css).toContain("inline-size: min(200px, 40cqi);");
   });

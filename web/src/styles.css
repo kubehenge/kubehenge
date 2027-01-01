@@ -2367,6 +2367,10 @@ fieldset.group {
   color: var(--dim);
 }
 
+.addon-card.chosen .addon-cost {
+  color: var(--text);
+}
+
 .addon-card.corner .addon-cost {
   inset-block-start: 13px;
   inset-inline-end: 12px;
@@ -4927,7 +4931,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .fault-what > :first-child,
 .silenced-alerts .fault-line > :first-child {
   flex: 0 1 auto;
-  min-inline-size: 14rem;
+  min-inline-size: 18rem;
 }
 
 .host .problems {

@@ -1640,3 +1640,58 @@ export function useOpenAtTop(
 }
 
 export { DemoNotice } from "./demo";
+
+const other = "__other__";
+
+export function OtherChoice({
+  id,
+  label,
+  value,
+  options,
+  optional,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  optional?: string;
+  onChange: (v: string) => void;
+}): JSX.Element {
+  const [typing, setTyping] = useState(false);
+  const typed = typing || (value !== "" && !options.includes(value));
+  if (options.length === 0) {
+    return <input id={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value.trim())} />;
+  }
+  return (
+    <>
+      <select
+        id={id}
+        value={typed ? other : value}
+        onChange={(e) => {
+          const choice = e.target.value;
+          setTyping(choice === other);
+          onChange(choice === other ? "" : choice);
+        }}
+      >
+        <option value="" disabled={optional === undefined}>
+          {optional ?? "Choose…"}
+        </option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+        <option value={other}>Other…</option>
+      </select>
+      {typed && (
+        <input
+          aria-label={`${label}, other`}
+          autoComplete="off"
+          value={value}
+          onChange={(e) => onChange(e.target.value.trim())}
+        />
+      )}
+    </>
+  );
+}

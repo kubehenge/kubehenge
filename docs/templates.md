@@ -196,7 +196,7 @@ While the management cluster's template refresh is on (the default), a CronJob i
 
 The run then deletes the builds nothing needs. Of each line it keeps the two newest and any older one that a cluster's machines run or a new machine will clone from. A kubeadm line no cluster runs or can upgrade to keeps only its newest build, and none once a newer patch release of the same minor version and node OS has one.
 
-A build that fails does not stop the others. The next run starts over. The Administration page shows the last run with its log and has Build now.
+A build that fails does not stop the others. The next run starts over. The Administration page shows the last run with its log. **Rebuild all**, under Build template, runs it again.
 
 ### Kubeadm patch releases
 
@@ -206,7 +206,7 @@ The run also builds the kubeadm template of the newest patch release of each min
 
 ### The command
 
-The CronJob runs `kubehenge template refresh` with an API token of its own, made for it alone ([install-settings.md](install-settings.md#what-the-template-builds-may-do)). One run at a time holds a Lease. The schedule, Build now and a cluster creator's request therefore never build at once.
+The CronJob runs `kubehenge template refresh` with an API token of its own, made for it alone ([install-settings.md](install-settings.md#what-the-template-builds-may-do)). One run at a time holds a Lease. The schedule, Rebuild all and a cluster creator's request therefore never build at once.
 
 ```sh
 kubehenge template refresh --node pve1 --storage shared-storage --import-storage local --pool kubehenge-templates --namespace kubehenge-system --class-namespace kubehenge-system

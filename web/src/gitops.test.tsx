@@ -250,6 +250,21 @@ describe("a cluster's GitOps options", () => {
     expect(calls.filter((c) => c.key === "POST /api/clusters/clusters/web/gitops/rotate-key")).toHaveLength(2);
   });
 
+  it("say nothing has changed after GitOps is switched on and off again", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/options");
+    fakeServer({
+      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+      "GET /api/clusters/clusters/web": { body: { ...cluster, gitops: undefined, variables: {} } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("switch", { name: "GitOps" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit GitOps" }));
+    await user.selectOptions(dialog.getByLabelText("GitOps"), "");
+    expect(dialog.getByText("Nothing has changed yet.")).toBeInTheDocument();
+    expect(dialog.queryByText("Fix what is marked above.")).not.toBeInTheDocument();
+  });
+
   it("trust a host's new key", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
     const trust = "POST /api/clusters/clusters/web/gitops/trust-host-key";
