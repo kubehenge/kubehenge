@@ -19,6 +19,7 @@ const (
 	docsFolder     = "../../docs"
 	clustersDoc    = "clusters.md"
 	chartValues    = "../../charts/kubehenge/values.yaml"
+	headlampPlugin = "../../charts/kubehenge/plugins/headlamp.yaml"
 	footprintStart = "<!-- addon-footprint:start -->"
 	footprintEnd   = "<!-- addon-footprint:end -->"
 	ownedStart     = "<!-- addon-owned:start -->"
@@ -107,7 +108,15 @@ func footprintCluster(t *testing.T) (*PodSecurityExempt, map[string][]string) {
 	if err = yaml.Unmarshal(raw, &values); err != nil {
 		t.Fatal(err)
 	}
-	return &values.PodSecurityExempt, registriesOf(string(raw))
+	registries := registriesOf(string(raw))
+	bundled, err := os.ReadFile(headlampPlugin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range depName.FindAllStringSubmatch(string(bundled), -1) {
+		registries[headlampAddon] = append(registries[headlampAddon], m[1])
+	}
+	return &values.PodSecurityExempt, registries
 }
 
 var (
@@ -330,7 +339,7 @@ func TestAddonTablesNameEveryNamespaceAClusterGets(t *testing.T) {
 			known = known || len(registries[k]) > 0
 		}
 		if !known {
-			t.Errorf("%s: the chart's values name no registry for %v", f.name, f.charts)
+			t.Errorf("%s: the chart's values and plugin files name no registry for %v", f.name, f.charts)
 		}
 	}
 }

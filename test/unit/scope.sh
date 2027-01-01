@@ -363,7 +363,7 @@ sed 's|^\(    version: \)2\.[0-9.]*@|\19.9.9@|' "${work}/original.yaml" > "${val
 expect_values 'with addons.rancher changed' yes
 sed 's|turtles:v[0-9.]*@|turtles:v9.9.9@|' "${work}/original.yaml" > "${values}"
 expect_values "with Rancher's Turtles changed" yes
-sed 's|depName=ghcr.io/headlamp-k8s/headlamp|depName=ghcr.io/headlamp-k8s/headlamp2|; s|^  # Prometheus, Alertmanager|  # Prometheus and Alertmanager|' "${work}/original.yaml" > "${values}"
+sed 's|^  # Prometheus, Alertmanager|  # Prometheus and Alertmanager|' "${work}/original.yaml" > "${values}"
 expect_values 'changed outside addons.rancher' no
 
 for problem in ${problems}; do

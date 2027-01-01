@@ -5,7 +5,8 @@ import (
 	"strings"
 )
 
-const template = `# Replace TITLE, DESCRIPTION, LICENSE and the chart, then run: kubehenge plugin check
+const template = `---
+# Replace TITLE, DESCRIPTION, LICENSE and the chart, then run: kubehenge plugin check
 apiVersion: kubehenge.dev/v1beta1
 kind: PluginFile
 name: NAME

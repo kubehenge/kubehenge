@@ -24,8 +24,8 @@ func TestTwicePinnedReleasesMatch(t *testing.T) {
 		"OpenTofu, scripts/tools.sh and appliance/install.sh": {
 			pin("scripts/tools.sh", `(?m)^TOFU=(\S+)$`), pin("appliance/install.sh", `(?m)^TOFU_TAG=(\S+)$`),
 		},
-		"Headlamp, Makefile and the chart's values": {
-			pin("Makefile", `(?m)^HEADLAMP_TAG := (\S+)$`), pin("charts/kubehenge/values.yaml", `headlamp-k8s/headlamp\s+tag: (v[0-9.]+)@`),
+		"Headlamp, Makefile and its plugin file": {
+			pin("Makefile", `(?m)^HEADLAMP_TAG := (\S+)$`), pin("charts/kubehenge/plugins/headlamp.yaml", `headlamp-k8s/headlamp\s+tag: (v[0-9.]+)@`),
 		},
 	} {
 		if got[0] != got[1] {
