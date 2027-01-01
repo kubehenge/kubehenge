@@ -202,6 +202,8 @@ done
 cat "${bundle}" "${KUBEHENGE_PROXMOX_CA}" > "${work}/ca-bundle.pem"
 export SSL_CERT_FILE="${work}/ca-bundle.pem"
 
+[ "${KUBEHENGE_E2E_HARDWARE_PROOF:-}" != true ] || sh "${repo}/test/e2e/hardware-proof.sh" p6 "${work}"
+
 node_os=
 [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || node_os="--node-os ${KUBEHENGE_E2E_NODE_OS}"
 templates=
@@ -679,7 +681,11 @@ case "${test}" in
     autoscaler)
         export KUBEHENGE_E2E_ENDPOINT=172.20.99.20 KUBEHENGE_E2E_ADDRESSES=172.20.99.21-172.20.99.24
         export KUBEHENGE_E2E_VERSION="${k3s_from}"
-        e2e e2e-autoscaler
+        if [ "${KUBEHENGE_E2E_HARDWARE_PROOF:-}" = true ]; then
+            sh "${repo}/test/e2e/hardware-proof.sh" p5 "${work}"
+        else
+            e2e e2e-autoscaler
+        fi
         ;;
     control-plane-ha)
         export KUBEHENGE_E2E_VERSION="${from}+k3s1"

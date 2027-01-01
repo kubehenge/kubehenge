@@ -82,6 +82,10 @@ variant() {
             echo 'export KUBEHENGE_E2E_DEAD_HOST=true'
             continue
         fi
+        if [ "${variant_option}" = hardware-proof ] && [ "${variant_test}" = autoscaler ]; then
+            echo 'export KUBEHENGE_E2E_HARDWARE_PROOF=true'
+            continue
+        fi
         if [ "${variant_workload}" = false ]; then
             echo "test ${variant_test} takes no option but management-<MiB> or, for appliance, recreate-bucket, recreate-volume or dead-host, not ${variant_option}" >&2
             return 2
