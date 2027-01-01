@@ -1,3 +1,4 @@
+---
 apiVersion: kubehenge.dev/v1beta1
 kind: PluginFile
 name: kubehenge.headlamp

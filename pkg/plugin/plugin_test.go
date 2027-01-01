@@ -64,7 +64,7 @@ func TestCheckSaysEachFaultAtItsField(t *testing.T) {
 		change [2]string
 		want   string
 	}{
-		"unknown field":      {[2]string{"title:", "summary: x\ntitle:"}, "summary: unknown field, at line 7"},
+		"unknown field":      {[2]string{"title:", "summary: x\ntitle:"}, "summary: unknown field, at line 8"},
 		"nested unknown":     {[2]string{"values: {}", "vales: {}"}, "addon.charts[0].vales: unknown field"},
 		"newer format":       {[2]string{"v1beta1", "v2\nshiny: true"}, "apiVersion: "},
 		"kind":               {[2]string{"PluginFile", "Plugin"}, "kind: "},
