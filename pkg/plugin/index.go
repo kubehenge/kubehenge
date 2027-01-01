@@ -1,0 +1,129 @@
+package plugin
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/kubehenge/kubehenge/pkg/signature"
+)
+
+const indexKind = "PluginIndexFile"
+
+type Index struct {
+	APIVersion string    `yaml:"apiVersion"`
+	Kind       string    `yaml:"kind"`
+	Serial     int       `yaml:"serial"`
+	Expires    time.Time `yaml:"expires"`
+	Plugins    []Entry   `yaml:"plugins"`
+}
+
+type Entry struct {
+	Name      string    `yaml:"name"`
+	Publisher string    `yaml:"publisher"`
+	PublicKey string    `yaml:"publicKey"`
+	Versions  []Version `yaml:"versions"`
+}
+
+type Version struct {
+	Version string `yaml:"version"`
+	URL     string `yaml:"url"`
+	SHA256  string `yaml:"sha256"`
+}
+
+func ReadIndex(raw []byte, signatures string, keys []ed25519.PublicKey, from Publisher) (*Index, error) {
+	if !signature.Verify(raw, signatures, keys) {
+		return nil, ErrSignature
+	}
+	var ix Index
+	found := faults(decode(raw, indexKind, &ix))
+	if len(found) == 0 {
+		found.index(&ix, from)
+	}
+	if len(found) > 0 {
+		return nil, joined("plugin index", found)
+	}
+	return &ix, nil
+}
+
+func (l *faults) index(ix *Index, from Publisher) {
+	if ix.Serial < 1 {
+		l.addf("serial", "must be 1 or more")
+	}
+	if ix.Expires.IsZero() {
+		l.addf("expires", "is missing")
+	}
+	names := map[string]bool{}
+	for i := range ix.Plugins {
+		e := &ix.Plugins[i]
+		at := fmt.Sprintf("plugins[%d]", i)
+		l.name(at+".name", e.Name, from)
+		if names[e.Name] {
+			l.addf(at+".name", "%s is listed twice", e.Name)
+		}
+		names[e.Name] = true
+		if key, err := base64.StdEncoding.DecodeString(e.PublicKey); err != nil || len(key) != ed25519.PublicKeySize {
+			l.addf(at+".publicKey", "is not an Ed25519 public key in base64")
+		}
+		versions := map[string]bool{}
+		for j, v := range e.Versions {
+			in := fmt.Sprintf("%s.versions[%d]", at, j)
+			if !isVersion(v.Version) || versions[v.Version] {
+				l.addf(in+".version", "%q is not a version such as 1.2.3, listed once", v.Version)
+			}
+			versions[v.Version] = true
+			if !strings.HasPrefix(v.URL, "https://") {
+				l.addf(in+".url", "%q is not an https:// address", v.URL)
+			}
+			if !hexDigest.MatchString(v.SHA256) {
+				l.addf(in+".sha256", "is not a SHA-256 in hex")
+			}
+		}
+	}
+}
+
+func (ix *Index) Warning(now time.Time) string {
+	if now.Before(ix.Expires) {
+		return ""
+	}
+	return fmt.Sprintf("The plugin index expired on %s. Newer plugins may be out.", ix.Expires.UTC().Format(time.DateOnly))
+}
+
+// Accept returns the index to hold after reading next, and what it did not take from it.
+func Accept(held, next *Index) (*Index, []string) {
+	if held == nil {
+		return next, nil
+	}
+	if next.Serial < held.Serial {
+		return held, []string{fmt.Sprintf("Ignored a plugin index with serial %d, older than %d.", next.Serial, held.Serial)}
+	}
+	published := map[string]Version{}
+	for _, e := range held.Plugins {
+		for _, v := range e.Versions {
+			published[e.Name+" "+v.Version] = v
+		}
+	}
+	replaced := map[string]bool{}
+	out := *next
+	out.Plugins = slices.Clone(next.Plugins)
+	for i := range out.Plugins {
+		e := &out.Plugins[i]
+		e.Versions = slices.Clone(e.Versions)
+		for j, v := range e.Versions {
+			id := e.Name + " " + v.Version
+			if old, ok := published[id]; ok && old.SHA256 != v.SHA256 {
+				e.Versions[j] = old
+				replaced[id] = true
+			}
+		}
+	}
+	var warnings []string
+	for _, id := range slices.Sorted(maps.Keys(replaced)) {
+		warnings = append(warnings, fmt.Sprintf("Kept %s as first published: the index now names other content for it.", id))
+	}
+	return &out, warnings
+}

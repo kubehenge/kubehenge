@@ -1,6 +1,7 @@
 package release
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kubehenge/kubehenge/pkg/signature"
 )
 
 var testNow = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
@@ -119,6 +122,20 @@ func TestAnOldIndexIsTakenAndWarnedAbout(t *testing.T) {
 	renewed.Renew(time.Date(2026, 10, 1, 12, 0, 0, 999, time.FixedZone("CET", 3600)))
 	if want := time.Date(2026, 10, 15, 11, 0, 0, 0, time.UTC); !renewed.Expires.Equal(want) || renewed.Expires.Location() != time.UTC {
 		t.Fatalf("renewed to %s, want %s", renewed.Expires, want)
+	}
+}
+
+func TestSignatureIsTheSameAsReleased(t *testing.T) {
+	t.Parallel()
+	key := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, ed25519.SeedSize))
+	index := []byte("releases: []\n")
+	const want = "HMTM/8ek08HoL6o9BlS12jBx13UUZYMbnw8J0jjvzczw45hCrlleVkbU+VjtXjAcYpHk8Vuaf98zaANUBaM9Bw=="
+	if got := Sign(index, key); got != want {
+		t.Errorf("Sign = %s, want %s", got, want)
+	}
+	pub, ok := key.Public().(ed25519.PublicKey)
+	if !ok || !signature.Verify(index, want+"\n", []ed25519.PublicKey{pub}) {
+		t.Error("the signature does not verify")
 	}
 }
 

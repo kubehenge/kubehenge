@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kubehenge/kubehenge/pkg/signature"
 )
 
 var Version = "dev"
@@ -58,7 +60,7 @@ var (
 )
 
 func Sign(index []byte, key ed25519.PrivateKey) string {
-	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, index))
+	return signature.Sign(index, key)
 }
 
 func Parse(index []byte, signatures string, keys []ed25519.PublicKey) (*Index, error) {
@@ -83,7 +85,7 @@ func Verify(index []byte, signatures string, keys []ed25519.PublicKey) (*Index, 
 	if len(keys) == 0 {
 		return nil, errors.New("this build carries no release key, so it upgrades nothing")
 	}
-	if !signedBy(index, signatures, keys) {
+	if !signature.Verify(index, signatures, keys) {
 		return nil, ErrSignature
 	}
 	var ix Index
@@ -96,21 +98,6 @@ func Verify(index []byte, signatures string, keys []ed25519.PublicKey) (*Index, 
 		}
 	}
 	return &ix, nil
-}
-
-func signedBy(index []byte, signatures string, keys []ed25519.PublicKey) bool {
-	for line := range strings.Lines(signatures) {
-		sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(line))
-		if err != nil || len(sig) != ed25519.SignatureSize {
-			continue
-		}
-		for _, k := range keys {
-			if len(k) == ed25519.PublicKeySize && ed25519.Verify(k, index, sig) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (ix *Index) Renew(now time.Time) {

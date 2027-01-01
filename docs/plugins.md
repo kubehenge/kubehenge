@@ -1,0 +1,63 @@
+# Plugins
+
+A plugin file is one YAML file that describes an add-on: its Helm charts, each pinned by digest, and the settings it asks for. Its publisher signs it. You can write, check and sign plugin files with the `kubehenge` command. Kubehenge does not install them yet.
+
+## Start a file
+
+```sh
+kubehenge plugin new acme.podview
+```
+
+This writes `plugin.yaml`. Replace `TITLE`, `DESCRIPTION`, `LICENSE` and the chart with your own.
+
+## The fields
+
+| Field | What |
+| --- | --- |
+| `apiVersion`, `kind` | `kubehenge.dev/v1beta1` and `PluginFile` |
+| `name` | `publisher.name`, in lowercase letters, digits and dashes. Names starting with `kubehenge.` are reserved |
+| `version` | the plugin's version, such as `1.2.3` |
+| `requires` | the Kubehenge versions it works with, such as `">=0.9.0"` or `">=0.9.0 <0.11.0"` |
+| `title`, `description`, `license` | required |
+| `homepage` | optional, an `https://` address |
+| `addon.charts` | one or more charts: `release`, `namespace`, `repository` (`https://` or `oci://`), `chart`, `version` with its digest and optional `values` |
+| `addon.resources` | optional `memory` and `cpu` the add-on needs |
+| `addon.settings` | optional OpenAPI v3 schema of type `object`. A `$ref` may only start with `#` |
+| `addon.slot` | optional, `dashboard` |
+| `addon.open` | the `service` and `port` the add-on opens at, required for a dashboard |
+
+A version with its digest reads `1.2.3@sha256:` followed by 64 hex digits. For a chart in an OCI registry, it is the digest `helm pull` prints. For a chart in an HTTPS repository, it is the SHA-256 of the chart archive.
+
+The release names and namespaces of Kubehenge's own add-ons are reserved, as are namespaces starting with `kube-`, `cattle-` or `kubehenge-`.
+
+The sections `pins` and `provider` take the place of `addon` in official plugins only.
+
+A field Kubehenge does not know is refused with its name and line.
+
+## Check it
+
+```sh
+kubehenge plugin check
+```
+
+Each fault is printed at its field, and the command exits non-zero. It needs the network and [Helm](https://helm.sh): each chart is fetched by its digest, its settings schema is checked, and every container image it renders with your values must carry a digest.
+
+To check the file alone, without the network:
+
+```sh
+kubehenge plugin check --offline
+```
+
+## Sign it
+
+Make a private key once and keep it secret:
+
+```sh
+openssl rand -base64 32 > plugin.key
+```
+
+```sh
+kubehenge plugin sign --key-file plugin.key
+```
+
+The command makes the offline check, writes the signature to `plugin.yaml.sig` and prints your public key. Publish the file and its signature together. `--key-file -` reads the key from standard input.

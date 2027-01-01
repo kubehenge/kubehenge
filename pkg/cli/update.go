@@ -18,6 +18,7 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/release"
+	"github.com/kubehenge/kubehenge/pkg/signature"
 )
 
 const DefaultIndex = "https://kubehenge.dev/releases/index.json"
@@ -246,11 +247,10 @@ func readReleaseKey(path string, trusted []ed25519.PublicKey) (ed25519.PrivateKe
 	if err != nil {
 		return nil, nil, fmt.Errorf("the private key file: %w", err)
 	}
-	seed, err := base64.StdEncoding.DecodeString(string(trimNewline(raw)))
-	if err != nil || len(seed) != ed25519.SeedSize {
-		return nil, nil, fmt.Errorf("%s: the private key file holds no Ed25519 seed", path)
+	key, err := signature.PrivateKey(trimNewline(raw))
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
-	key := ed25519.NewKeyFromSeed(seed)
 	pub, ok := key.Public().(ed25519.PublicKey)
 	if !ok {
 		return nil, nil, errors.New("the private key has no Ed25519 public key")
