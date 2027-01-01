@@ -1417,6 +1417,22 @@ func TestSettingsAreUnappliedAfterARunThatStoredThemAndFailed(t *testing.T) {
 	}
 }
 
+func TestTheFirstRunsSettingsAreUnappliedWhenItFailsAfterStoringThem(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	failing := settings("pve1")
+	failing.ControllerImage = "fail"
+	if err := a.Apply(failing, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != StateFailed {
+		t.Fatalf("job = %+v", j)
+	}
+	if !a.SettingsUnapplied() {
+		t.Error("a first run that stored the settings and failed left them shown as applied")
+	}
+}
+
 func TestATruncatedStateIsNamedNotBlamedOnThePassphrase(t *testing.T) {
 	t.Parallel()
 	a, _ := leased(t, 0)

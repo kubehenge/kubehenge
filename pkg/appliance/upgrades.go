@@ -128,7 +128,13 @@ func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) erro
 
 func (a *Appliance) SettingsUnapplied() bool {
 	ap, j := a.LastApplied(), a.Current()
-	return ap != nil && ap.SettingsStamp != "" && ap.SettingsStamp != a.SettingsStamp() && (j == nil || j.State != StateRunning)
+	switch {
+	case j != nil && j.State == StateRunning:
+		return false
+	case ap == nil:
+		return j != nil && j.State == StateFailed && a.SavedSettings() != nil
+	}
+	return ap.SettingsStamp != "" && ap.SettingsStamp != a.SettingsStamp()
 }
 
 func (a *Appliance) ModuleVersions() map[string]string {
