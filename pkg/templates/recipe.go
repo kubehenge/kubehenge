@@ -286,7 +286,7 @@ func nodeChecks(b *Bake) [][]string {
 		)
 		if _, r, err := ReleaseOf(b.NodeOS); err == nil && r.Mode == ImageMode && b.Distribution == RKE2 {
 			// A confined container may install CNI plugins into an image-mode node's /opt, in /var.
-			checks = append(checks, []string{"sh", "-c", "stat -L -c %C /opt/cni/bin | grep -q ':container_file_t:'"})
+			checks = append(checks, []string{"sh", "-c", "stat -L -c %C /opt/cni/bin | grep -q ':container_file_t:'"}, preset("enable kubehenge-rke2.service"))
 		}
 		if b.Distribution == RKE2 {
 			checks = append(checks,

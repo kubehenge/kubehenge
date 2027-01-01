@@ -108,6 +108,10 @@ if [ "${distribution}" = rke2 ]; then
             sed -i '/^etcd:/d' "/usr/lib/${db}"
         fi
     done
+    install -D -m 0755 "${files}/node/rke2-start.sh" /usr/libexec/kubehenge/rke2-start
+    install -m 0644 "${files}/node/kubehenge-rke2.service" /usr/lib/systemd/system/
+    printf 'enable kubehenge-rke2.service\n' >> /usr/lib/systemd/system-preset/80-kubehenge.preset
+    systemctl preset kubehenge-rke2.service
 fi
 
 if [ "${distribution}" = kubeadm ]; then

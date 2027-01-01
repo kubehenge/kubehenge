@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -318,6 +319,25 @@ func TestGuestFileReadCutsToTheLimitItself(t *testing.T) {
 		got, truncated, err := GuestFileRead(context.Background(), c, "one", 100, "/var/log/boot.log", tc.limit)
 		if err != nil || got != tc.want || truncated != tc.truncated {
 			t.Errorf("limit %d: %q, truncated %v, error %v", tc.limit, got, truncated, err)
+		}
+	}
+}
+
+func TestGuestAgentDown(t *testing.T) {
+	t.Parallel()
+	for message, want := range map[string]bool{"QEMU guest agent is not running": true, "got timeout": false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": message + "\n"}); err != nil {
+				t.Error(err)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		vm := proxmox.VirtualMachine{Node: "one", VMID: 100}
+		c := proxmox.NewClient(srv.URL)
+		err := c.Post(t.Context(), fmt.Sprintf("/nodes/%s/qemu/%d/agent/exec", vm.Node, vm.VMID), nil, nil)
+		if got := GuestAgentDown(fmt.Errorf("VM 100: %w", err)); got != want {
+			t.Errorf("%v: down %t, want %t", err, got, want)
 		}
 	}
 }
