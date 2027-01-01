@@ -8,7 +8,7 @@ import { ReadOnlyMark } from "./AssistantAccess";
 import type { MarkedCluster } from "./assistants-api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
-import { GateButton, Reason, Submit, headerActions, ownBlock, reasonOf } from "./blocked";
+import { GateButton, Reason, Submit, headerActions, ownBlock, reasonOf, Unable } from "./blocked";
 import { saveCA } from "./Certificates";
 import {
   attentionFix,
@@ -518,176 +518,178 @@ export function ClusterDetail({
         void reload();
       }}
     >
-      <section className="page">
-        <div className="page-head">
-          <div className="page-title">
-            <h2>
-              <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
-              <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
-            </h2>
-            <Facts cluster={c} />
-            <PendingDeletions cluster={`${c.namespace}/${c.name}`} />
-            <PodsNote cluster={c} />
-            {c.silenced !== undefined && (
-              <SilenceLine
-                namespace={c.namespace}
-                name={c.name}
-                silenced={c.silenced}
-                can={can}
-                why={why}
-                onDone={close}
-              />
-            )}
+      <Unable.Provider value={can ? undefined : why}>
+        <section className="page">
+          <div className="page-head">
+            <div className="page-title">
+              <h2>
+                <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
+                <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
+              </h2>
+              <Facts cluster={c} />
+              <PendingDeletions cluster={`${c.namespace}/${c.name}`} />
+              <PodsNote cluster={c} />
+              {c.silenced !== undefined && (
+                <SilenceLine
+                  namespace={c.namespace}
+                  name={c.name}
+                  silenced={c.silenced}
+                  can={can}
+                  why={why}
+                  onDone={close}
+                />
+              )}
+            </div>
+            <SilenceMenu
+              namespace={c.namespace}
+              name={c.name}
+              silenced={c.silenced}
+              changing={c.changing === true}
+              can={can}
+              why={why}
+              onDone={close}
+            />
+            <ClusterActions
+              note={<PageNote cluster={shown} unread={unread} />}
+              cluster={shown}
+              can={can}
+              why={why}
+              cloneable={canCreate !== false}
+              headlamp={inHeadlamp}
+              bundling={bundling}
+              resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}
+              onAction={setAction}
+              onConfig={setConfigAsk}
+              onBundle={() => {
+                void saveBundle(c);
+              }}
+              onCA={() => {
+                void download(async () => saveCA(c));
+              }}
+            />
           </div>
-          <SilenceMenu
-            namespace={c.namespace}
-            name={c.name}
-            silenced={c.silenced}
-            changing={c.changing === true}
-            can={can}
-            why={why}
-            onDone={close}
+          <Toast what={`Resume ${c.name} failed`} message={resumeError} onDismiss={() => setResumeError(undefined)} />
+          <RunsProgress cluster={c} />
+          <HeldUp cluster={c} />
+          <AddonConflict cluster={c} />
+          <ReadError read={read} />
+          <Toast what="Download failed" message={downloadError} onDismiss={() => setDownloadError(undefined)} />
+          {bundleOutcome !== undefined && (
+            <output className="muted toast">{bundleOutcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
+          )}
+          <SavedNote text={saved} />
+          {configAsk !== undefined && (
+            <Dialog
+              title={`Download ${configAsk}`}
+              onClose={() => setConfigAsk(undefined)}
+              onSubmit={() => {
+                const kind = configAsk;
+                setConfigAsk(undefined);
+                void download(async () => saveConfig(c, kind), configSaved(kind));
+              }}
+              actions={
+                <>
+                  <button type="button" onClick={() => setConfigAsk(undefined)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="primary">
+                    Download
+                  </button>
+                </>
+              }
+            >
+              <p>It gives full admin access to {c.name}. Keep the file private.</p>
+            </Dialog>
+          )}
+          <Deleting
+            cluster={c}
+            onAbandoned={() => {
+              void reload();
+            }}
           />
-          <ClusterActions
-            note={<PageNote cluster={shown} unread={unread} />}
-            cluster={shown}
-            can={can}
+          <RollStalled
+            cluster={c}
             why={why}
-            cloneable={canCreate !== false}
-            headlamp={inHeadlamp}
-            bundling={bundling}
-            resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}
-            onAction={setAction}
-            onConfig={setConfigAsk}
-            onBundle={() => {
-              void saveBundle(c);
-            }}
-            onCA={() => {
-              void download(async () => saveCA(c));
+            onRecovered={() => {
+              void reload();
             }}
           />
-        </div>
-        <Toast what={`Resume ${c.name} failed`} message={resumeError} onDismiss={() => setResumeError(undefined)} />
-        <RunsProgress cluster={c} />
-        <HeldUp cluster={c} />
-        <AddonConflict cluster={c} />
-        <ReadError read={read} />
-        <Toast what="Download failed" message={downloadError} onDismiss={() => setDownloadError(undefined)} />
-        {bundleOutcome !== undefined && (
-          <output className="muted toast">{bundleOutcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
-        )}
-        <SavedNote text={saved} />
-        {configAsk !== undefined && (
-          <Dialog
-            title={`Download ${configAsk}`}
-            onClose={() => setConfigAsk(undefined)}
-            onSubmit={() => {
-              const kind = configAsk;
-              setConfigAsk(undefined);
-              void download(async () => saveConfig(c, kind), configSaved(kind));
+          <QuorumLost
+            cluster={c}
+            why={why}
+            onRecovered={() => {
+              void reload();
             }}
-            actions={
-              <>
-                <button type="button" onClick={() => setConfigAsk(undefined)}>
-                  Cancel
-                </button>
-                <button type="submit" className="primary">
-                  Download
-                </button>
-              </>
-            }
-          >
-            <p>It gives full admin access to {c.name}. Keep the file private.</p>
-          </Dialog>
-        )}
-        <Deleting
-          cluster={c}
-          onAbandoned={() => {
-            void reload();
-          }}
-        />
-        <RollStalled
-          cluster={c}
-          why={why}
-          onRecovered={() => {
-            void reload();
-          }}
-        />
-        <QuorumLost
-          cluster={c}
-          why={why}
-          onRecovered={() => {
-            void reload();
-          }}
-        />
+          />
 
-        <ClusterViews cluster={c} view={view} />
-        <AttentionStrip cluster={c} view={view} />
-        <div className="object">
-          <div className="object-view">
-            {view === "" && (
-              <>
-                <SummaryChecks cluster={c} />
-                <AddonChangesWaiting
-                  cluster={c}
-                  can={can}
-                  why={why}
-                  onApplied={() => {
-                    void reload();
-                  }}
-                />
-                <Placement cluster={c} failed={error !== undefined} />
-                <Summary
-                  cluster={c}
-                  can={can}
-                  why={why}
-                  onChanged={() => {
-                    void reload();
-                  }}
-                />
-              </>
-            )}
-            {view === "health" && (
-              <Suspense fallback={<HealthSkeleton />}>
-                <HealthView cluster={c} headlamp={inHeadlamp} />
-              </Suspense>
-            )}
-            {view === "machines" && (
-              <>
-                <Pools cluster={c} can={can} why={why} />
-                <Machines
-                  cluster={c}
-                  can={can}
-                  why={why}
-                  failed={error !== undefined}
-                  onChanged={() => {
-                    void reload();
-                  }}
-                />
-              </>
-            )}
-            {view === "backups" && (
-              <>
-                <BackupsView cluster={c} can={can} onEdit={setAction} />
-                <EtcdSnapshotsView cluster={c} can={can} onEdit={setAction} />
-                <EtcdSizeView
-                  cluster={c}
-                  can={can}
-                  onEdit={setAction}
-                  onChanged={() => {
-                    void reload();
-                  }}
-                />
-              </>
-            )}
-            {view === "options" && <OptionsView cluster={c} can={can} onEdit={setAction} />}
-            {view === "activity" && <ClusterActivity cluster={c} />}
+          <ClusterViews cluster={c} view={view} />
+          <AttentionStrip cluster={c} view={view} />
+          <div className="object">
+            <div className="object-view">
+              {view === "" && (
+                <>
+                  <SummaryChecks cluster={c} />
+                  <AddonChangesWaiting
+                    cluster={c}
+                    can={can}
+                    why={why}
+                    onApplied={() => {
+                      void reload();
+                    }}
+                  />
+                  <Placement cluster={c} failed={error !== undefined} />
+                  <Summary
+                    cluster={c}
+                    can={can}
+                    why={why}
+                    onChanged={() => {
+                      void reload();
+                    }}
+                  />
+                </>
+              )}
+              {view === "health" && (
+                <Suspense fallback={<HealthSkeleton />}>
+                  <HealthView cluster={c} headlamp={inHeadlamp} />
+                </Suspense>
+              )}
+              {view === "machines" && (
+                <>
+                  <Pools cluster={c} can={can} why={why} />
+                  <Machines
+                    cluster={c}
+                    can={can}
+                    why={why}
+                    failed={error !== undefined}
+                    onChanged={() => {
+                      void reload();
+                    }}
+                  />
+                </>
+              )}
+              {view === "backups" && (
+                <>
+                  <BackupsView cluster={c} can={can} onEdit={setAction} />
+                  <EtcdSnapshotsView cluster={c} can={can} onEdit={setAction} />
+                  <EtcdSizeView
+                    cluster={c}
+                    can={can}
+                    onEdit={setAction}
+                    onChanged={() => {
+                      void reload();
+                    }}
+                  />
+                </>
+              )}
+              {view === "options" && <OptionsView cluster={c} can={can} onEdit={setAction} />}
+              {view === "activity" && <ClusterActivity cluster={c} />}
+            </div>
           </div>
-        </div>
 
-        <StagedBar cluster={c} />
-        {action !== undefined && <ActionDialog action={action} cluster={c} onClose={close} />}
-      </section>
+          <StagedBar cluster={c} />
+          {action !== undefined && <ActionDialog action={action} cluster={c} onClose={close} />}
+        </section>
+      </Unable.Provider>
     </StagingProvider>
   );
 }
@@ -1148,9 +1150,8 @@ function ResumeButton({
     <GateButton
       type="button"
       className={planned ? "" : "primary"}
-      disabled={!can || busy}
-      title={why}
-      reason={reasonOf(c.blocked, "resume")}
+      disabled={busy}
+      reason={reasonOf(c.blocked, "resume") ?? (can ? undefined : why)}
       onClick={() => {
         void resume();
       }}
@@ -1289,9 +1290,9 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || typed.trim() !== c.name}>
+          <Submit busy={busy} problem={typed.trim() === c.name ? undefined : "Type the name first"} className="danger">
             Delete cluster
-          </button>
+          </Submit>
         </>
       }
     >

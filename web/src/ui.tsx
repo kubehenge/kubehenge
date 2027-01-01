@@ -18,6 +18,7 @@ import {
 } from "react";
 
 import { ApiError, httpUnauthorised, api, referenceMark } from "./api";
+import { Submit } from "./blocked";
 import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache, timesEmptied } from "./poll-cache";
@@ -30,6 +31,13 @@ export const minPassphrase = 16;
 export const StatePassphrase = createContext(true);
 
 export const useStatePassphrase = (): boolean => useContext(StatePassphrase);
+
+export function passphraseWhy(passphrase: string): string | undefined {
+  if (passphrase === "") {
+    return "Enter the state passphrase";
+  }
+  return passphraseShort(passphrase) ? `Use at least ${minPassphrase} characters` : undefined;
+}
 
 export const passphraseMissing = (ask: boolean, passphrase: string): boolean => ask && passphraseShort(passphrase);
 
@@ -436,9 +444,9 @@ export function PassphraseDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || invalid}>
+          <Submit busy={busy} problem={passphraseWhy(passphrase)}>
             {action}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -470,23 +478,52 @@ export function Copy({
   className?: string;
   onCopied?: () => void;
 }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    onCopied?.();
-  };
+  const { copied, refused, copy } = useCopy();
   return (
-    <button
-      type="button"
-      className={className}
-      onClick={() => {
-        void copy();
-      }}
-    >
-      {copied ? "Copied" : label}
-    </button>
+    <>
+      <button
+        type="button"
+        className={className}
+        onClick={() => {
+          void copy(text, onCopied);
+        }}
+      >
+        {copied ? "Copied" : label}
+      </button>
+      <CopyRefused refused={refused} />
+    </>
   );
+}
+
+export function useCopy(): {
+  copied: boolean;
+  refused: boolean;
+  copy: (text: string, then?: () => void) => Promise<void>;
+  reset: () => void;
+} {
+  const [state, setState] = useState<"copied" | "refused">();
+  return {
+    copied: state === "copied",
+    refused: state === "refused",
+    copy: async (text, then) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        setState("copied");
+        then?.();
+      } catch {
+        setState("refused");
+      }
+    },
+    reset: () => setState(undefined),
+  };
+}
+
+export function CopyRefused({ refused }: { refused: boolean }): JSX.Element | null {
+  return refused ? (
+    <div className="error" role="alert">
+      The browser refused to copy.
+    </div>
+  ) : null;
 }
 
 const hasSteps = (p: Problem): boolean =>
@@ -1513,6 +1550,8 @@ export const useSwitched = (): { on: boolean } | null => useContext(SwitchedCont
 
 const noCleanup = (): void => undefined;
 
+const untyped = new Set(["checkbox", "radio", "file", "search"]);
+
 export function Dialog({
   title,
   onClose,
@@ -1532,6 +1571,29 @@ export function Dialog({
   const titleId = useId();
   const docs = docsLink(title);
   const busy = useWriteSinceMount();
+  const [asking, setAsking] = useState(false);
+  const typed = (): HTMLElement | null => ref.current?.querySelector<HTMLElement>("[data-typed]") ?? null;
+  const keep = (): void => {
+    setAsking(false);
+    typed()?.focus();
+  };
+  const close = (): void => {
+    if (busy) {
+      return;
+    }
+    if (asking) {
+      keep();
+    } else if (typed() === null) {
+      onClose();
+    } else {
+      setAsking(true);
+    }
+  };
+  useEffect(() => {
+    if (asking) {
+      ref.current?.querySelector<HTMLButtonElement>(".dialog-actions button")?.focus();
+    }
+  }, [asking]);
   useEffect(() => {
     if (!busy) {
       return noCleanup;
@@ -1558,14 +1620,24 @@ export function Dialog({
     return () => giveFocusBack(opener, d);
   }, []);
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a dialog takes Escape and backdrop clicks itself
     <dialog
       ref={ref}
       className="dialog"
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) {
-          onClose();
+        close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented && typed() !== null) {
+          e.preventDefault();
+          close();
+        }
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && typed() !== null) {
+          close();
         }
       }}
     >
@@ -1576,26 +1648,49 @@ export function Dialog({
             Docs
           </a>
         )}
-        <button type="button" className="dialog-close" aria-label="Close" disabled={busy} onClick={onClose}>
+        <button type="button" className="dialog-close" aria-label="Close" disabled={busy} onClick={close}>
           ×
         </button>
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSubmit?.();
-          showFirstError(ref.current);
+          if (!asking) {
+            onSubmit?.();
+            showFirstError(ref.current);
+          }
+        }}
+        onInput={(e) => {
+          const t = e.target;
+          if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && !untyped.has(t.type))) {
+            t.dataset["typed"] = "";
+          }
         }}
       >
         <div className="dialog-body">{children}</div>
         {consequence !== undefined && <output className="warning consequence">{consequence}</output>}
-        <div className="dialog-actions">{actions}</div>
+        <div className="dialog-actions">
+          {asking ? (
+            <>
+              <span className="action-reason">Discard changes?</span>
+              <button type="button" onClick={keep}>
+                Keep editing
+              </button>
+              <button type="button" className="danger" onClick={onClose}>
+                Discard
+              </button>
+            </>
+          ) : (
+            actions
+          )}
+        </div>
       </form>
     </dialog>
   );
 }
 
 export { stageLabel } from "./staging-context";
+export { Submit } from "./blocked";
 
 const pageLoaded = Date.now();
 const clockSlack = 60_000;

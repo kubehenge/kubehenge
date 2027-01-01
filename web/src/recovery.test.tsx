@@ -150,7 +150,7 @@ describe("a stalled roll of a single control plane", () => {
       },
     });
     render(<App />);
-    await expect(screen.findByRole("button", { name: "Recover…" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Recover…" })).resolves.toHaveAttribute("aria-disabled", "true");
     await expect(screen.findByText("Resetting etcd on web-cp-a")).resolves.toBeInTheDocument();
   });
 });
@@ -239,7 +239,7 @@ describe("a control plane that lost its quorum", () => {
       "GET /api/clusters/clusters/web": { body: lostWith("stopped", "stopped", "stopped") },
     });
     render(<App />);
-    await expect(screen.findByRole("button", { name: "Recover…" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Recover…" })).resolves.toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("0 of 3 control planes run.")).toBeInTheDocument();
   });
 });

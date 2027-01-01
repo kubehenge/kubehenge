@@ -61,6 +61,13 @@ import { quantity, record, text } from "./values";
 
 const snapshotsCache = pollCache<ClusterEtcdSnapshots>();
 
+function snapshotWait(v: { requested?: boolean; restoring?: boolean }): string | undefined {
+  if (v.requested === true) {
+    return "Snapshot requested";
+  }
+  return v.restoring === true ? "Restore running" : undefined;
+}
+
 export const defaultEtcdSchedule = "0 */12 * * *";
 export const defaultEtcdKeep = 14;
 const maxEtcdKeep = 1000;
@@ -477,8 +484,8 @@ export function EtcdSnapshotsView({
           {v.enabled && (
             <GateButton
               type="button"
-              disabled={busy || v.requested || v.restoring}
-              reason={snapshotWhy}
+              disabled={busy}
+              reason={snapshotWhy ?? snapshotWait(v)}
               onClick={() => {
                 void take();
               }}
@@ -690,10 +697,14 @@ function SnapshotsTable({
                   )}{" "}
                   <GateButton
                     type="button"
-                    disabled={!v.canRestore || v.restoring || problem !== undefined}
-                    title={noRestore ?? problem ?? (v.restoring ? "Restore running" : undefined)}
+                    disabled={!v.canRestore}
                     ariaLabel={`Restore from ${s.name}`}
-                    reason={reasonOf(c.blocked, "etcdRestore")}
+                    reason={
+                      reasonOf(c.blocked, "etcdRestore") ??
+                      noRestore ??
+                      problem ??
+                      (v.restoring ? "Restore running" : undefined)
+                    }
                     onClick={() => onRestore(s)}
                   >
                     Restore…
@@ -751,9 +762,9 @@ export function EtcdRestoreDialog({
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="danger" disabled={busy || typed !== c.name}>
+            <Submit busy={busy} problem={typed === c.name ? undefined : "Type the name first"} className="danger">
               Restore
-            </button>
+            </Submit>
           </>
         ) : (
           <button type="button" onClick={onClose}>

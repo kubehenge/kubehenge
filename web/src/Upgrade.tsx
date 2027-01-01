@@ -447,7 +447,7 @@ function ChecksParts({
                 </Detail>
               )}
               {ch.retry !== undefined && (
-                <button type="button" onClick={() => ch.retry?.()}>
+                <button type="button" className="retry" onClick={() => ch.retry?.()}>
                   Try now
                 </button>
               )}

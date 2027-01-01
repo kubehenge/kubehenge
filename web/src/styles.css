@@ -3620,7 +3620,8 @@ fieldset.choices .check + .info-toggle + .info-text + .hint {
   margin-block-start: 0;
 }
 
-.preflight dd > .info-toggle {
+.preflight dd > .info-toggle,
+.preflight dd > .retry {
   margin-inline-start: 8px;
 }
 

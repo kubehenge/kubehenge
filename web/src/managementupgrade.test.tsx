@@ -142,7 +142,7 @@ describe("the management cluster behind the appliance", () => {
     const talos = dialog.getByRole("row", { name: "Talos v1.14.4 v1.15.0" });
     expect(talos).toBeInTheDocument();
     expect(dialog.getByRole("row", { name: "Cluster API v1.14.3 v1.15.0" })).toBeInTheDocument();
-    expect(dialog.getByRole("button", { name: "Upgrade" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Upgrade" })).toHaveAttribute("aria-disabled", "true");
 
     await user.type(dialog.getByLabelText("State passphrase"), "correct horse battery staple");
     await user.click(dialog.getByRole("button", { name: "Upgrade" }));
@@ -405,7 +405,10 @@ describe("automatic upgrades of the management cluster", () => {
       ),
     });
     render(<ApplianceUpgrades />);
-    await expect(screen.findByRole("button", { name: "Renew token" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Renew token" })).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByText("The management cluster is being applied or removed.")).toBeInTheDocument();
   });
 

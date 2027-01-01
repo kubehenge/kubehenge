@@ -1,5 +1,6 @@
 import { useState, type JSX } from "react";
 
+import { GateButton } from "./blocked";
 import { CredentialField, type CredentialKey } from "./CredentialField";
 import {
   maxOutputName,
@@ -211,9 +212,12 @@ export function LogOutputsFields({
           }}
         />
       ))}
-      <button type="button" disabled={value.length >= maxOutputs} onClick={() => onChange([...value, newOutput()])}>
+      <GateButton
+        reason={value.length < maxOutputs ? undefined : `At most ${maxOutputs} outputs`}
+        onClick={() => onChange([...value, newOutput()])}
+      >
         Add output
-      </button>
+      </GateButton>
     </details>
   );
 }

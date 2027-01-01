@@ -17,7 +17,7 @@ describe("what Administration shows of a failed or pending read", () => {
       </FleetProvider>,
     );
     await expect(screen.findByText("Clusters not read.")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove…" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText("Keeps the appliance")).not.toBeInTheDocument();
   });
 
@@ -30,7 +30,7 @@ describe("what Administration shows of a failed or pending read", () => {
       </FleetProvider>,
     );
     await expect(screen.findByText("Loading…")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("offers a retry when the management backups' first read fails", async () => {

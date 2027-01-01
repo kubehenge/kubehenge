@@ -53,7 +53,7 @@ const replaceKey = async (unreadableSpecs: string[]): Promise<void> => {
   const user = userEvent.setup({ delay: null });
   render(<ExportBox backups={{ ...on, specKey: true }} onChanged={vi.fn<() => void>()} />);
   await user.click(screen.getByRole("button", { name: "Replace key" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Replace key" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Replace key" })).not.toHaveAttribute("aria-disabled"));
 };
 
 describe("management cluster backups", () => {
@@ -91,9 +91,9 @@ describe("management cluster backups", () => {
     await user.click(await screen.findByRole("button", { name: "Restore from 20270301T060000Z-v1.36.4.db.age" }));
     const dialog = within(screen.getByRole("dialog", { name: "Restore etcd snapshot" }));
     expect(dialog.getByText("Busy clusters: db, web. They lose their changes.")).toBeInTheDocument();
-    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Restore" })).toHaveAttribute("aria-disabled", "true");
     await user.type(dialog.getByLabelText("State passphrase"), passphrase);
-    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Restore" })).toHaveAttribute("aria-disabled", "true");
     await user.click(dialog.getByLabelText("Restore anyway"));
     await user.click(dialog.getByRole("button", { name: "Restore" }));
     await screen.findByRole("link", { name: "Follow the run" });
@@ -352,7 +352,7 @@ describe("management cluster backups", () => {
     });
     expect(within(dialog).getByText(/Wipes etcd on every control-plane node/u)).toBeInTheDocument();
     const restore = within(dialog).getByRole("button", { name: "Restore" });
-    expect(restore).toBeDisabled();
+    expect(restore).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("State passphrase"), passphrase);
     await user.click(restore);
     await expect(screen.findByRole("link", { name: "Follow the run" })).resolves.toHaveAttribute(
@@ -368,7 +368,7 @@ describe("management cluster backups", () => {
       />,
     );
     for (const b of screen.getAllByRole("button", { name: /^Restore from /u })) {
-      expect(b).toBeDisabled();
+      expect(b).toHaveAttribute("aria-disabled", "true");
     }
   });
 });

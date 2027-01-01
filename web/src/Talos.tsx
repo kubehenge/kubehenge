@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
-import { Submit } from "./blocked";
+import { Submit, GateButton } from "./blocked";
 import type { Cluster, TalosReleases, TalosStatus, Versions } from "./types";
 import {
   dateTime,
@@ -245,16 +245,15 @@ export function TalosFailure({
       </div>
       <ErrorBox message={error} />
       <div className="actions">
-        <button
-          type="button"
-          disabled={!can || busy}
-          title={why}
+        <GateButton
+          disabled={busy}
+          reason={can ? undefined : why}
           onClick={() => {
             void retry();
           }}
         >
           Try again
-        </button>
+        </GateButton>
       </div>
     </section>
   );

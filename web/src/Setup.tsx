@@ -110,6 +110,7 @@ import {
   useOpenAtTop,
   useStatePassphrase,
   Faults,
+  passphraseWhy,
 } from "./ui";
 import { vmIDRangeOf, vmIDRangeProblem, vmIDRangeText, vmIDRangeVariable } from "./VmidRange";
 import { WizardGroup } from "./WizardGroup";
@@ -1919,9 +1920,9 @@ export function ApplyDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || short || unchanged}>
+          <Submit busy={busy} problem={ask ? passphraseWhy(passphrase) : undefined} unchanged={unchanged}>
             {action}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -3542,9 +3543,16 @@ function SetupSubmit({
     );
   }
   return (
-    <button type="submit" className="primary" disabled={busy || blocked} aria-describedby={blockedId}>
+    <GateButton
+      type="submit"
+      className="primary"
+      quiet
+      disabled={busy}
+      reason={blocked ? (problem ?? "Fix what is marked above") : undefined}
+      describedBy={blockedId}
+    >
       {label}
-    </button>
+    </GateButton>
   );
 }
 

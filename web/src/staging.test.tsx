@@ -152,7 +152,7 @@ describe("staged changes", () => {
     expect(plan.getByRole("row", { name: /^Monitoring/u })).toHaveTextContent(
       "MonitoringOffOnReplaces workers one by one",
     );
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     await acceptProblems(user);
     await user.click(plan.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument());
@@ -247,9 +247,9 @@ describe("staged changes", () => {
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
     await plan.findByText("In use");
     expect(plan.getByText("1 problem")).toBeInTheDocument();
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     await user.click(plan.getByRole("checkbox", { name: "Upgrade despite Nodes, Removed APIs and Health" }));
-    expect(plan.getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(plan.getByRole("button", { name: "Apply" })).not.toHaveAttribute("aria-disabled");
     await user.click(plan.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
   });
@@ -347,7 +347,7 @@ describe("staged changes", () => {
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
     await expect(plan.findByText(/^None spare/u)).resolves.toHaveClass("status-error");
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("merge, a later change of a setting winning", () => {

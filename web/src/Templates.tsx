@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
-import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
+import { anyBlocked, Reason, blockOf, GateButton, Submit } from "./blocked";
 import { undone } from "./consequences";
 import { useNotAnswering } from "./fleet";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
@@ -74,6 +74,16 @@ const rebuildState = (d: TemplatesRead | undefined): boolean | undefined =>
 const buildOff = (d: TemplatesRead | undefined, building: boolean): boolean =>
   !d || (building && rebuildState(d) !== false);
 
+function offReason(d: TemplatesRead | undefined, building: boolean, unread: boolean): string | undefined {
+  if (!buildOff(d, building)) {
+    return undefined;
+  }
+  if (d !== undefined) {
+    return "Build running";
+  }
+  return unread ? unreadTemplates : "Reading the templates";
+}
+
 const noTemplates = (d: TemplatesRead | undefined): boolean => d?.templates.length === 0;
 
 const leftOut = (d: TemplatesRead | undefined): boolean => (d?.down?.length ?? 0) + (d?.unread?.length ?? 0) > 0;
@@ -132,8 +142,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
           type="button"
           className="primary"
           disabled={buildOff(data, building)}
-          title={!data && filled(read.error) ? unreadTemplates : undefined}
-          reason={why}
+          reason={why ?? offReason(data, building, filled(read.error))}
           onClick={() => setCreating(true)}
         >
           Build template
@@ -284,7 +293,11 @@ function TemplateTable({
                       </>
                     ) : (
                       !filled(t.inUse) && (
-                        <GateButton disabled={building} ariaLabel={`Delete ${t.name}`} onClick={() => onDelete(t)}>
+                        <GateButton
+                          reason={building ? "Build running" : undefined}
+                          ariaLabel={`Delete ${t.name}`}
+                          onClick={() => onDelete(t)}
+                        >
                           Delete
                         </GateButton>
                       )
@@ -729,19 +742,19 @@ function BuildDialog({
             Cancel
           </button>
           {waits !== undefined && (
-            <button
-              type="button"
-              disabled={busy || waits}
+            <GateButton
+              disabled={busy}
+              reason={waits ? "Build running" : undefined}
               onClick={() => {
                 void start(api.refreshTemplates);
               }}
             >
               Rebuild all
-            </button>
+            </GateButton>
           )}
-          <button type="submit" className="primary" disabled={busy || building || Object.keys(problems).length > 0}>
+          <Submit busy={busy} problem={building ? "Build running" : Object.keys(problems).length > 0}>
             Build
-          </button>
+          </Submit>
         </>
       }
     >
@@ -968,9 +981,9 @@ function DeleteDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || !confirmed}>
+          <Submit busy={busy} problem={confirmed ? undefined : "Type the VMID first"} className="danger">
             Delete
-          </button>
+          </Submit>
         </>
       }
     >

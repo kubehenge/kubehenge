@@ -5,7 +5,16 @@ import { Reason, blockOf, GateButton } from "./blocked";
 import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { ApplyDialog } from "./Setup";
 import type { ManagementAutomatic, ManagementUpgrade, SetupStatus } from "./types";
-import { dateTime, ErrorBox, Field, errorMessage, minPassphrase, passphraseShort, useStatePassphrase } from "./ui";
+import {
+  dateTime,
+  ErrorBox,
+  Field,
+  errorMessage,
+  minPassphrase,
+  passphraseShort,
+  useStatePassphrase,
+  passphraseWhy,
+} from "./ui";
 
 const componentNames: Record<string, string> = {
   talos: "Talos",
@@ -182,9 +191,9 @@ function StatePassphraseField({
         )}
       </Field>
       {onRenew !== undefined && (
-        <button type="button" disabled={busy || passphraseShort(value)} onClick={onRenew}>
+        <GateButton disabled={busy} reason={passphraseWhy(value)} onClick={onRenew}>
           Switch on
-        </button>
+        </GateButton>
       )}
     </>
   );
@@ -351,9 +360,9 @@ function NewToken({
 }): JSX.Element {
   return (
     <>
-      <button type="button" disabled={busy || blocked !== undefined} onClick={onClick}>
+      <GateButton disabled={busy} reason={blocked} onClick={onClick}>
         Renew token
-      </button>
+      </GateButton>
       {blocked !== undefined && <p className="muted">{blocked}</p>}
     </>
   );

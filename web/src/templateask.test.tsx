@@ -88,14 +88,14 @@ describe("a missing template", () => {
     const user = userEvent.setup({ delay: null });
     step(kubeadm, "rocky-10");
     const button = await screen.findByRole("button", { name: "Build template" });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("A version not listed on Rocky Linux 10 takes about 20 minutes")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Kubernetes version to build"), "1.37");
     expect(screen.getByLabelText("Kubernetes version to build")).toHaveAttribute("aria-invalid", "true");
     await user.clear(screen.getByLabelText("Kubernetes version to build"));
     await user.type(screen.getByLabelText("Kubernetes version to build"), "v1.37.1");
     await user.click(button);
-    await waitFor(() => expect(button).toBeDisabled());
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
     expect(screen.getByText("Requested: kubeadm v1.37.1 on Rocky Linux 10")).toBeInTheDocument();
     expect(calls.find((c) => c.key === "POST /api/template-builds")?.body).toStrictEqual({
       distribution: "kubeadm",
@@ -129,7 +129,7 @@ describe("a missing template", () => {
     ).toStrictEqual(["v1.16.0", "v1.14.4 (default)"]);
     expect(screen.getByLabelText("Talos release to build")).toHaveValue("v1.16.0");
     await user.click(button);
-    await waitFor(() => expect(button).toBeDisabled());
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
     expect(calls.find((c) => c.key === "POST /api/template-builds")?.body).toStrictEqual({
       distribution: "talos",
       talosVersion: "v1.16.0",
@@ -163,7 +163,10 @@ describe("a missing template", () => {
       },
     });
     step(talos, "", { templates: ["v1.15.1"], releases: ["v1.16.0", "v1.15.1"], default: "v1.15.1", kubernetes: {} });
-    await expect(screen.findByRole("button", { name: "Build template" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Build template" })).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByText("Building: kubehenge-talos-v1.16.0")).toBeInTheDocument();
     expect(screen.getByText("Requested: Talos v1.14.9")).toBeInTheDocument();
   });
@@ -185,7 +188,7 @@ describe("a missing template", () => {
     expect(screen.getByText(/The Talos releases could not be read\./u)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Talos release to build"), "v1.16");
     expect(screen.getByLabelText("Talos release to build")).toHaveAttribute("aria-invalid", "true");
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByLabelText("Talos release to build"), ".0");
     await user.click(button);
     await waitFor(() =>
@@ -226,7 +229,10 @@ describe("a missing template", () => {
       "GET /api/template-builds": { body: { allowed: true, requested: ["rke2-rocky-10"], building: [] } },
     });
     step(rke2, "rocky-10");
-    await expect(screen.findByRole("button", { name: "Build template" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Build template" })).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByText("Requested: RKE2 on Rocky Linux 10")).toBeInTheDocument();
   });
 

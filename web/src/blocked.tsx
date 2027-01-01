@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import { createContext, useContext, type JSX, type ReactNode } from "react";
 
 import { Link } from "./router";
 import type { Block, Blocked, Cluster } from "./types";
@@ -59,6 +59,8 @@ document.addEventListener(
   true,
 );
 
+export const Unable = createContext<string | undefined>(undefined);
+
 export function GateButton({
   reason,
   type = "button",
@@ -86,21 +88,23 @@ export function GateButton({
   onClick?: (() => void) | undefined;
   children: ReactNode;
 }): JSX.Element {
-  const off = reason !== undefined;
+  const unable = useContext(Unable);
+  const why = reason ?? (disabled === true ? unable : undefined);
+  const off = why !== undefined;
   return (
     <button
-      type={off ? "button" : type}
+      type={type}
       className={className}
-      disabled={disabled === true}
+      disabled={disabled === true && !off}
       aria-disabled={off ? true : undefined}
-      data-reason={quiet ? undefined : reason}
-      title={quiet ? title : (reason ?? title)}
+      data-reason={quiet ? undefined : why}
+      title={quiet ? title : (why ?? title)}
       aria-label={ariaLabel}
       aria-describedby={describedBy}
       role={switchOn === undefined ? undefined : "switch"}
       aria-checked={switchOn}
       data-write={write === true ? "" : undefined}
-      onClick={off ? undefined : onClick}
+      onClick={off ? (e) => e.preventDefault() : onClick}
       onMouseEnter={off && !quiet ? placeReason : undefined}
       onFocus={off && !quiet ? placeReason : undefined}
     >
@@ -118,7 +122,9 @@ export function Submit({
   children,
   onClick,
   type = "submit",
+  write,
 }: {
+  write?: boolean;
   busy?: boolean;
   unchanged?: boolean;
   problem?: string | boolean | undefined;
@@ -139,7 +145,14 @@ export function Submit({
   const reason = busy ? undefined : why;
   return (
     <>
-      <GateButton type={type} className={className} disabled={busy} reason={reason} onClick={onClick}>
+      <GateButton
+        type={type}
+        className={className}
+        disabled={busy}
+        reason={reason}
+        onClick={onClick}
+        write={write === true}
+      >
         {children}
       </GateButton>
       <Reason block={reason === undefined || told ? undefined : { why: reason }} />

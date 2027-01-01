@@ -19,6 +19,7 @@ import {
   type RestoreField,
   type RestoreFields,
 } from "./backup-runs";
+import { GateButton, Submit } from "./blocked";
 import { clusterPath } from "./cluster-paths";
 import { Link, navigate, useQuery } from "./router";
 import type { BackupRun, Cluster, ClusterBackups, RestoreMessages, RestoreResults, RestoreRun } from "./types";
@@ -162,15 +163,13 @@ export function RestoresTable({
                   ))}
                 </td>
                 <td className="row-action">
-                  <button
-                    type="button"
-                    disabled={!hasResults}
-                    title={hasResults ? undefined : "Restore not finished"}
-                    aria-label={`Results of ${r.name}`}
+                  <GateButton
+                    reason={hasResults ? undefined : "Restore not finished"}
+                    ariaLabel={`Results of ${r.name}`}
                     onClick={() => onResults(r)}
                   >
                     Results…
-                  </button>
+                  </GateButton>
                 </td>
               </tr>
             );
@@ -469,6 +468,12 @@ export function RestoreDialog({
     }
   };
   const shown = (f: RestoreField): string | undefined => problems[f];
+  let notYet: string | boolean | undefined = Object.keys(problems).length > 0;
+  if (target === undefined) {
+    notYet = "Reading the backups";
+  } else if (filled(target.waiting)) {
+    notYet = target.waiting;
+  }
   return (
     <Dialog
       title={title}
@@ -481,13 +486,9 @@ export function RestoreDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || target === undefined || filled(target.waiting) || Object.keys(problems).length > 0}
-          >
+          <Submit busy={busy} problem={notYet}>
             Restore
-          </button>
+          </Submit>
         </>
       }
     >

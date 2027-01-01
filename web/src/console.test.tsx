@@ -726,7 +726,7 @@ describe("the console", () => {
     await user.click(again);
     const dialog = within(await screen.findByRole("dialog", { name: "Restore etcd snapshot" }));
     expect(dialog.getByText("Busy clusters: db, web. They lose their changes.")).toBeInTheDocument();
-    expect(dialog.getByRole("button", { name: "Restore" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Restore" })).toHaveAttribute("aria-disabled", "true");
     await user.click(dialog.getByLabelText("Restore anyway"));
     await user.click(dialog.getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(sent).toStrictEqual([{ passphrase: "", confirm: true }]));
@@ -857,7 +857,7 @@ describe("the console", () => {
     await user.click(await screen.findByRole("button", { name: "Try again" }));
     const dialog = await screen.findByRole("dialog", { name: /^Restore etcd from/u });
     const restore = within(dialog).getByRole("button", { name: "Restore" });
-    expect(restore).toBeDisabled();
+    expect(restore).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("Confirm name"), "web");
     await user.click(restore);
     await waitFor(() => expect(sent).toStrictEqual([{ snapshot: "s1.db.age", confirm: "web" }]));

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type JSX, type ReactNode, type RefObject } from "react";
 
+import { placeReason } from "./blocked";
 import { keyWaitText } from "./create-form";
 import { Info } from "./ui";
 
@@ -38,8 +39,11 @@ export function StepBar({
             data-state={state}
             aria-current={state === "current" ? "step" : undefined}
             title={stepTitle[state]}
-            disabled={locked[i]}
-            onClick={() => onGo(i)}
+            aria-disabled={locked[i] === true ? true : undefined}
+            data-reason={locked[i] === true ? stepTitle[state] : undefined}
+            onMouseEnter={locked[i] === true ? placeReason : undefined}
+            onFocus={locked[i] === true ? placeReason : undefined}
+            onClick={locked[i] === true ? undefined : () => onGo(i)}
           >
             {s}
           </button>

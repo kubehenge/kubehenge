@@ -2,6 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { when } from "./backup-runs";
+import { Submit } from "./blocked";
 import type { RemovedCluster } from "./types";
 import { Dialog, ErrorBox, Field, errorMessage, usePoll } from "./ui";
 
@@ -99,9 +100,9 @@ function DeleteRemovedDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || typed !== r.name}>
+          <Submit busy={busy} problem={typed === r.name ? undefined : "Type the name first"} className="danger">
             Delete snapshots
-          </button>
+          </Submit>
         </>
       }
     >

@@ -105,7 +105,7 @@ describe("diagnosing a cluster", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "Boot log of web-cp-abc" }));
     await expect(dialog.findByText("Reading…")).resolves.toBeInTheDocument();
     expect(reads(calls, `POST ${bootLogPath}`)).toBe(1);
-    expect(dialog.getByRole("button", { name: "Read again" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Read again" })).toHaveAttribute("aria-disabled", "true");
 
     routes[`GET ${bootLogPath}`] = {
       body: {

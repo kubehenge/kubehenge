@@ -162,14 +162,14 @@ describe("interface certificate", () => {
       Array.from({ length: 7 }, (_, i) => pem(`more-${i}.pem`)),
     );
     expect(screen.getByRole("alert")).toHaveTextContent("At most 8 files. Remove some");
-    expect(screen.getByRole("button", { name: "Replace" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Replace" })).toHaveAttribute("aria-disabled", "true");
     await user.click(list.getByRole("button", { name: "Remove more-6.pem" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(list.getByRole("button", { name: "Remove more-5.pem" }));
 
     await user.upload(picker, pem("big.pfx", 1024 * 1024 + 1));
     expect(screen.getByRole("alert")).toHaveTextContent("File big.pfx is over 1 MiB. Remove it.");
-    expect(screen.getByRole("button", { name: "Replace" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Replace" })).toHaveAttribute("aria-disabled", "true");
     await user.click(list.getByRole("button", { name: "Remove big.pfx" }));
     await user.upload(picker, pem("edge.pfx", 1024 * 1024));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -447,7 +447,7 @@ describe("interface certificate", () => {
     await user.click(dialog.getByRole("button", { name: "Cancel" }));
 
     await user.selectOptions(await screen.findByLabelText("New source"), "Appliance CA");
-    expect(screen.getByRole("button", { name: "In use" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "In use" })).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(await screen.findByLabelText("New source"), "Installer certificate");
     await user.click(screen.getByRole("button", { name: "Use installer's" }));
     const confirm = within(screen.getByRole("dialog", { name: "Use installer's certificate" }));
@@ -464,7 +464,7 @@ describe("interface certificate", () => {
     const { unmount } = render(<InterfaceCertificate />);
     await expect(screen.findAllByText("This interface cannot keep changes")).resolves.not.toHaveLength(0);
     expect(screen.getByLabelText("Certificate files")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Replace" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Replace" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("New source")).toBeDisabled();
     expect(screen.getByText("Uploaded", { selector: "dd" })).toBeInTheDocument();
@@ -485,7 +485,7 @@ describe("interface certificate", () => {
       "Another change of the certificate is under way. Try again in a moment",
     );
     expect(screen.getByRole("list", { name: "Chosen files" })).toHaveTextContent("site.pem");
-    expect(screen.getByRole("button", { name: "Replace" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Replace" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("10: shows a running request on its button and makes the other actions wait", async () => {
@@ -495,7 +495,7 @@ describe("interface certificate", () => {
     render(<InterfaceCertificate />);
     await user.upload(await screen.findByLabelText("Certificate files"), pem("site.pem"));
     await user.click(screen.getByRole("button", { name: "Replace" }));
-    await expect(screen.findByRole("button", { name: "Replacing…" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Replacing…" })).resolves.toHaveAttribute("aria-disabled", "true");
     expect(screen.getByLabelText("New source")).toBeDisabled();
     expect(screen.getByLabelText("Certificate files")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove site.pem" })).toBeDisabled();

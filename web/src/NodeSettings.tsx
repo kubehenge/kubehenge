@@ -1,5 +1,6 @@
 import { useId, useState, type JSX } from "react";
 
+import { GateButton } from "./blocked";
 import {
   labelProblems,
   labelText,
@@ -162,9 +163,8 @@ export function NodeSettingsFields({
         {value.labels.length === 0 && (
           <p className="muted">{fromCluster(inherited?.labels.map(labelText) ?? [], "No labels")}</p>
         )}
-        <button
-          type="button"
-          disabled={value.labels.length >= maxLabels}
+        <GateButton
+          reason={value.labels.length < maxLabels ? undefined : `At most ${maxLabels} labels`}
           onClick={() =>
             onChange({
               ...value,
@@ -173,7 +173,7 @@ export function NodeSettingsFields({
           }
         >
           Add label
-        </button>
+        </GateButton>
       </fieldset>
       <fieldset className="group node-settings">
         <legend>{workers ? "Worker taints" : "Taints"}</legend>
@@ -231,9 +231,8 @@ export function NodeSettingsFields({
         {value.taints.length === 0 && (
           <p className="muted">{fromCluster(inherited?.taints.map(taintText) ?? [], "No taints")}</p>
         )}
-        <button
-          type="button"
-          disabled={value.taints.length >= maxTaints}
+        <GateButton
+          reason={value.taints.length < maxTaints ? undefined : `At most ${maxTaints} taints`}
           onClick={() =>
             onChange({
               ...value,
@@ -242,7 +241,7 @@ export function NodeSettingsFields({
           }
         >
           Add taint
-        </button>
+        </GateButton>
       </fieldset>
     </>
   );

@@ -79,7 +79,7 @@ describe("review plan", () => {
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
     expect(plan.getAllByText("Checking")).not.toHaveLength(0);
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     await user.click(plan.getByRole("button", { name: "Apply" }));
     health.answer({
       body: {
@@ -89,7 +89,7 @@ describe("review plan", () => {
       },
     });
     await expect(plan.findByRole("checkbox", { name: acceptBox })).resolves.toBeInTheDocument();
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     expect(calls.map((c) => c.key).filter((k) => k.startsWith("PATCH"))).toStrictEqual([]);
   });
 
@@ -124,7 +124,7 @@ describe("review plan", () => {
     });
     await expect(plan.findByText("1 problem")).resolves.toBeInTheDocument();
     await expect(plan.findByRole("checkbox", { name: acceptBox })).resolves.not.toBeChecked();
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -172,7 +172,7 @@ describe("a node list that fails", () => {
         expect(line).toHaveTextContent("Could not be checked");
         expect(line).toHaveTextContent(cause);
       }
-      expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+      expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
       await user.click(plan.getByRole("checkbox", { name: acceptBox }));
       await user.click(plan.getByRole("button", { name: "Apply" }));
       await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
