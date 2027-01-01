@@ -149,18 +149,12 @@ func TestGrafanaGetsTimeToStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var chart struct {
-		Addons struct {
-			Monitoring struct {
-				Values map[string]any `json:"values"`
-			} `json:"monitoring"`
-		} `json:"addons"`
-	}
+	var chart map[string]any
 	if err = yaml.Unmarshal(raw, &chart); err != nil {
 		t.Fatal(err)
 	}
 	own, _ := monitoringProxies(t, templates.Kubeadm, &Monitoring{})
-	grafana := lookup[map[string]any](t, overlay(chart.Addons.Monitoring.Values, own["web-monitoring"]), "grafana")
+	grafana := lookup[map[string]any](t, overlay(lookup[map[string]any](t, chart, "addons", "monitoring", "values"), own["web-monitoring"]), "grafana")
 	probe := lookup[map[string]any](t, grafana, "startupProbe")
 	allowed := lookup[float64](t, probe, "periodSeconds") * lookup[float64](t, probe, "failureThreshold")
 	if allowed < 600 || lookup[float64](t, grafana, "progressDeadlineSeconds") <= allowed {
