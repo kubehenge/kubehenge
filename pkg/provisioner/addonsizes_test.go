@@ -2,11 +2,13 @@ package provisioner
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 const addonCPUFigures = `{"headlamp":10,"monitoring":300,"logs":75,"backups":70,"kyverno":500,"istio":400,"clusterMesh":30,"loadBalancer":60,"loadBalancerBGP":45,"certManager":30,"rancher":120,"rancherAgent":30,"argocd":90,"flux":50}`
@@ -82,6 +84,32 @@ func TestWorkersHaveRoomForTheAddons(t *testing.T) {
 		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
 			t.Errorf("%s: %v, want a refusal naming %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+func TestWorkersWithoutRoomForCalicoAreWarnedNotRefused(t *testing.T) {
+	t.Parallel()
+	class := addonClass()
+	class.Annotations[CNIMemoryAnnotation] = `{"calico":520}`
+	on := func(cni string) *clusterv1.Cluster {
+		return withAddons(sized("", new(int32(1))), map[string]string{"cni": `"` + cni + `"`, "monitoring": `{"enabled":true}`})
+	}
+	calico, cilium := on("calico"), on("cilium")
+	if err := checkAddonRoom(nil, calico, class); err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	want := admission.Warnings{"Calico's pods leave the add-ons 414 MiB short on the workers"}
+	if got := cniMemoryWarnings(nil, calico, class); !slices.Equal(got, want) {
+		t.Errorf("warnings %q, want %q", got, want)
+	}
+	if got := cniMemoryWarnings(nil, cilium, class); got != nil {
+		t.Errorf("another CNI: %q", got)
+	}
+	if got := cniMemoryWarnings(nil, workerMemory(on("calico"), `{"cores":2,"memoryMiB":4510}`), class); got != nil {
+		t.Errorf("workers with room: %q", got)
+	}
+	if got := cniMemoryWarnings(calico, calico.DeepCopy(), class); got != nil {
+		t.Errorf("an update that leaves the room as it was: %q", got)
 	}
 }
 
