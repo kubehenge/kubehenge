@@ -13,6 +13,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -222,18 +224,46 @@ func (s *Server) proxmoxReach(ctx context.Context, kube client.Client) *proxmoxR
 
 func (c managementController) short() bool { return c.Ready < c.Wanted && !c.Starting }
 
-func deploymentStarting(d *appsv1.Deployment, now time.Time) bool {
-	young := d.Status.ObservedGeneration < d.Generation
+func deploymentStarting(d *appsv1.Deployment, pods []corev1.Pod, now time.Time) bool {
+	young := func(t metav1.Time) bool { return now.Sub(t.Time) < startupGrace }
+	rolling := young(d.CreationTimestamp)
 	for _, c := range d.Status.Conditions {
 		switch {
 		case c.Type == appsv1.DeploymentProgressing && c.Status == corev1.ConditionFalse:
 			return false
-		case c.Type == appsv1.DeploymentProgressing && c.Reason != "NewReplicaSetAvailable",
-			c.Type == appsv1.DeploymentAvailable && c.Status == corev1.ConditionFalse && now.Sub(c.LastTransitionTime.Time) < startupGrace:
-			young = true
+		case c.Type == appsv1.DeploymentProgressing && c.Reason != "NewReplicaSetAvailable":
+			rolling = rolling || young(c.LastUpdateTime)
+		case c.Type == appsv1.DeploymentAvailable && c.Status == corev1.ConditionFalse:
+			rolling = rolling || young(c.LastTransitionTime)
 		}
 	}
-	return young
+	selector, err := metav1.LabelSelectorAsSelector(d.Spec.Selector)
+	if err != nil {
+		return false
+	}
+	made, waiting := int32(0), 0
+	for i := range pods {
+		p := &pods[i]
+		if p.Namespace != d.Namespace || !selector.Matches(labels.Set(p.Labels)) || !p.DeletionTimestamp.IsZero() {
+			continue
+		}
+		made++
+		restarted := slices.ContainsFunc(slices.Concat(p.Status.InitContainerStatuses, p.Status.ContainerStatuses),
+			func(cs corev1.ContainerStatus) bool { return cs.RestartCount > 0 })
+		switch {
+		case restarted || p.Status.Phase == corev1.PodFailed:
+			return false
+		case podReady(p):
+		case !young(p.CreationTimestamp):
+			return false
+		default:
+			waiting++
+		}
+	}
+	if made < deref(d.Spec.Replicas) {
+		return rolling
+	}
+	return waiting > 0
 }
 
 func readManagementHealth(ctx context.Context, kube client.Client, now time.Time) (managementHealthView, error) {
@@ -267,8 +297,16 @@ func readManagementHealth(ctx context.Context, kube client.Client, now time.Time
 			Ready:     d.Status.ReadyReplicas,
 			Wanted:    deref(d.Spec.Replicas),
 		}
-		c.Starting = c.Ready < c.Wanted && deploymentStarting(d, now)
 		v.Controllers = append(v.Controllers, c)
+	}
+	if slices.ContainsFunc(v.Controllers, managementController.short) {
+		var pods corev1.PodList
+		if err := kube.List(ctx, &pods); err == nil {
+			for i := range v.Controllers {
+				c := &v.Controllers[i]
+				c.Starting = c.short() && deploymentStarting(&deployments.Items[i], pods.Items, now)
+			}
+		}
 	}
 	slices.SortFunc(v.Nodes, func(a, b managementNode) int { return cmp.Compare(a.Name, b.Name) })
 	slices.SortFunc(v.Controllers, func(a, b managementController) int {

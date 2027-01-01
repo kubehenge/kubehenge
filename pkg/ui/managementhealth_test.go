@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/notify"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -80,35 +82,76 @@ func TestManagementHealthListsNodesAndControllers(t *testing.T) {
 	}
 }
 
-func TestManagementHealthDoesNotCountAStartingController(t *testing.T) {
+func TestManagementHealthCountsAControllerOnItsFirstStartAsNoFault(t *testing.T) {
 	t.Parallel()
 	now := newHarness(t).server.now()
-	unavailable := func(since time.Duration) appsv1.DeploymentCondition {
-		return appsv1.DeploymentCondition{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now.Add(-since))}
+	ago := func(d time.Duration) metav1.Time { return metav1.NewTime(now.Add(-d)) }
+	labels := map[string]string{"app": "store"}
+	deployment := func(created, unavailable time.Duration, extra ...appsv1.DeploymentCondition) *appsv1.Deployment {
+		d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 1, 0)
+		d.CreationTimestamp, d.Spec.Selector = ago(created), &metav1.LabelSelector{MatchLabels: labels}
+		d.Status.Conditions = append(extra, appsv1.DeploymentCondition{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionFalse, LastTransitionTime: ago(unavailable)})
+		return d
 	}
-	progressing := func(status corev1.ConditionStatus, reason string) appsv1.DeploymentCondition {
-		return appsv1.DeploymentCondition{Type: appsv1.DeploymentProgressing, Status: status, Reason: reason}
+	pod := func(age time.Duration, restarts int32, ready corev1.ConditionStatus) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "kubehenge-system", Name: "store-1", Labels: labels, CreationTimestamp: ago(age)},
+			Status: corev1.PodStatus{
+				Phase:             corev1.PodRunning,
+				Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}},
+				ContainerStatuses: []corev1.ContainerStatus{{Name: "store", RestartCount: restarts}},
+			},
+		}
 	}
+	const old, young = time.Hour, time.Second
+	pastDeadline := appsv1.DeploymentCondition{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse, Reason: "ProgressDeadlineExceeded"}
 	for name, tc := range map[string]struct {
-		conditions []appsv1.DeploymentCondition
-		generation int64
+		objects    []client.Object
+		unreadable bool
 		starting   bool
 	}{
-		"just wanted":    {[]appsv1.DeploymentCondition{unavailable(time.Second), progressing(corev1.ConditionTrue, "NewReplicaSetAvailable")}, 0, true},
-		"not yet seen":   {nil, 2, true},
-		"rolling out":    {[]appsv1.DeploymentCondition{progressing(corev1.ConditionTrue, "ReplicaSetUpdated")}, 0, true},
-		"short too long": {[]appsv1.DeploymentCondition{unavailable(time.Hour), progressing(corev1.ConditionTrue, "NewReplicaSetAvailable")}, 0, false},
-		"given up":       {[]appsv1.DeploymentCondition{unavailable(time.Second), progressing(corev1.ConditionFalse, "ProgressDeadlineExceeded")}, 0, false},
+		"just scaled up, no pod yet":   {objects: []client.Object{deployment(old, young)}, starting: true},
+		"just scaled up":               {objects: []client.Object{deployment(old, young), pod(young, 0, corev1.ConditionFalse)}, starting: true},
+		"no pod for too long":          {objects: []client.Object{deployment(old, old)}},
+		"crash loop, not ready":        {objects: []client.Object{deployment(young, young), pod(young, 3, corev1.ConditionFalse)}},
+		"crash loop, ready a moment":   {objects: []client.Object{deployment(young, young), pod(young, 3, corev1.ConditionTrue)}},
+		"an old pod stops being ready": {objects: []client.Object{deployment(old, young), pod(old, 0, corev1.ConditionFalse)}},
+		"not schedulable for too long": {objects: []client.Object{deployment(old, old), pod(old, 0, corev1.ConditionFalse)}},
+		"past its deadline":            {objects: []client.Object{deployment(young, young, pastDeadline), pod(young, 0, corev1.ConditionFalse)}},
+		"pods unreadable":              {objects: []client.Object{deployment(young, young), pod(young, 0, corev1.ConditionFalse)}, unreadable: true},
 	} {
-		d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 1, 0)
-		d.Generation, d.Status.Conditions = tc.generation, tc.conditions
-		got := readHealth(t, newHarness(t, managementNodeObject("mgmt-1", corev1.ConditionTrue, ""), d), "admin@pve", http.StatusOK)
+		h := newHarness(t, append(tc.objects, managementNodeObject("mgmt-1", corev1.ConditionTrue, ""))...)
+		kube, ok := h.kube.(client.WithWatch)
+		if !ok {
+			t.Fatal("the harness's client does not watch")
+		}
+		if tc.unreadable {
+			h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
+				List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+					if _, pods := list.(*corev1.PodList); pods {
+						return errors.New("forbidden")
+					}
+					return c.List(ctx, list, opts...)
+				},
+			}))
+		}
+		got := readHealth(t, h, "admin@pve", http.StatusOK)
 		want := managementDegraded
 		if tc.starting {
 			want = managementHealthy
 		}
 		if len(got.Controllers) != 1 || got.Controllers[0].Starting != tc.starting || got.Verdict != want {
 			t.Errorf("%s: %+v, verdict %s, want starting %t", name, got.Controllers, got.Verdict, tc.starting)
+		}
+		namespaces, err := h.server.namespaces(t.Context(), h.server.currentKube())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := &notifyFound{read: map[string]bool{}}
+		h.server.findManagement(t.Context(), h.server.currentKube(), namespaces, found)
+		notified := slices.ContainsFunc(found.problems, func(n notify.Notice) bool { return strings.HasPrefix(n.Key, "management/controller/") })
+		if notified == tc.starting {
+			t.Errorf("%s: notified %t, want %t", name, notified, !tc.starting)
 		}
 	}
 }

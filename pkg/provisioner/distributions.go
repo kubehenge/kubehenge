@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -39,7 +37,6 @@ const (
 	providerLabel       = "cluster.x-k8s.io/provider"
 	templatesKey        = "templates.yaml"
 	operatorRecheck     = 15 * time.Second
-	pausedUnused        = "unused"
 )
 
 var distributionProviderKinds = []string{"BootstrapProvider", controlPlaneProviderKind}
@@ -79,8 +76,7 @@ func (d *Distributions) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		Named("distributions").
 		Watches(&clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(d.every), builder.WithPredicates(usageChanged)).
-		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(d.byName)).
-		Watches(&clusterv1.ClusterClass{}, handler.EnqueueRequestsFromMapFunc(d.byName)).
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(d.ofConfigMap)).
 		Watches(&appsv1.Deployment{}, handler.EnqueueRequestsFromMapFunc(d.ofDeployment)).
 		Complete(d)
 	if err != nil {
@@ -146,7 +142,7 @@ func (d *Distributions) reconcileOnce(ctx context.Context, req ctrl.Request) (ct
 	if err := d.removeTemplates(ctx, req.Name, templates, hash); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{}, d.markClass(ctx, req.Name, hash, false)
+	return ctrl.Result{}, d.markClass(ctx, req.Name, hash)
 }
 
 func (d *Distributions) deployments(ctx context.Context, namespaces []string) ([]appsv1.Deployment, error) {
@@ -165,7 +161,7 @@ func (d *Distributions) stop(ctx context.Context, class string, templates []*uns
 	if err := d.removeTemplates(ctx, class, templates, ""); err != nil {
 		return err
 	}
-	if err := d.markClass(ctx, class, "", true); err != nil {
+	if err := d.markClass(ctx, class, ""); err != nil {
 		return err
 	}
 	return d.scale(ctx, deployments, 0)
@@ -179,7 +175,7 @@ func (d *Distributions) every(context.Context, client.Object) []ctrl.Request {
 	return out
 }
 
-func (d *Distributions) byName(_ context.Context, o client.Object) []ctrl.Request {
+func (d *Distributions) ofConfigMap(_ context.Context, o client.Object) []ctrl.Request {
 	if _, ok := d.Providers[o.GetName()]; !ok || o.GetNamespace() != d.ClassNamespace {
 		return nil
 	}
@@ -293,7 +289,7 @@ func (d *Distributions) removeTemplates(ctx context.Context, class string, templ
 	return nil
 }
 
-func (d *Distributions) markClass(ctx context.Context, class, hash string, unused bool) error {
+func (d *Distributions) markClass(ctx context.Context, class, hash string) error {
 	cc := &clusterv1.ClusterClass{}
 	if err := d.Client.Get(ctx, client.ObjectKey{Namespace: d.ClassNamespace, Name: class}, cc); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -301,30 +297,14 @@ func (d *Distributions) markClass(ctx context.Context, class, hash string, unuse
 		}
 		return fmt.Errorf("reading ClusterClass %s: %w", class, err)
 	}
-	changed := map[string]any{}
-	if cc.Annotations[TemplatesAnnotation] != hash {
-		changed[TemplatesAnnotation] = nil
-		if hash != "" {
-			changed[TemplatesAnnotation] = hash
-		}
-	}
-	// Cluster API logs an error for every missing template of a ClusterClass it reconciles.
-	// It is paused only once status.variables, which validates new clusters, is current.
-	variables := meta.FindStatusCondition(cc.Status.Conditions, clusterv1.ClusterClassVariablesReadyCondition)
-	pause := unused && variables != nil && variables.Status == metav1.ConditionTrue && variables.ObservedGeneration == cc.Generation
-	switch value, paused := cc.Annotations[clusterv1.PausedAnnotation]; {
-	case pause && !paused:
-		changed[clusterv1.PausedAnnotation] = pausedUnused
-	case !pause && value == pausedUnused:
-		changed[clusterv1.PausedAnnotation] = nil
-	}
-	if len(changed) == 0 {
+	if cc.Annotations[TemplatesAnnotation] == hash {
 		return nil
 	}
-	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": changed}})
-	if err != nil {
-		return fmt.Errorf("marking ClusterClass %s: %w", class, err)
+	value := "null"
+	if hash != "" {
+		value = fmt.Sprintf("%q", hash)
 	}
+	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:%s}}}`, TemplatesAnnotation, value)
 	if err := d.Client.Patch(ctx, cc, client.RawPatch(types.MergePatchType, patch)); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("marking ClusterClass %s: %w", class, err)
 	}
