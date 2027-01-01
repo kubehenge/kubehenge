@@ -1355,7 +1355,7 @@ function FailedRun({
           {log.length > 0 && (
             <>
               <LogActions job={job} />
-              <pre className="log">{log.slice(-logLines).join("\n")}</pre>
+              <LogBox lines={log.slice(-logLines)} />
             </>
           )}
         </Detail>
@@ -1956,17 +1956,24 @@ function LogActions({ job }: { job: Job }): JSX.Element {
   const blob = async (): Promise<Blob> => new Blob([await text()], { type: "text/plain" });
   const copy = async (): Promise<void> => {
     setError(undefined);
+    const log = text();
+    const asBlob = async (): Promise<Blob> => new Blob([await log], { type: "text/plain" });
     try {
       // Safari takes the clipboard only at the click, so the item gets the text as a promise.
       if (typeof ClipboardItem === "undefined") {
-        await navigator.clipboard.writeText(await text());
+        await navigator.clipboard.writeText(await log);
       } else {
-        const log = blob();
-        await Promise.all([log, navigator.clipboard.write([new ClipboardItem({ "text/plain": log })])]);
+        const item = asBlob();
+        await Promise.all([item, navigator.clipboard.write([new ClipboardItem({ "text/plain": item })])]);
       }
       setCopied(true);
-    } catch (err) {
-      setError(errorMessage(err));
+    } catch {
+      try {
+        await log;
+        setError("Log not copied. Download it instead.");
+      } catch (err) {
+        setError(errorMessage(err));
+      }
     }
   };
   const download = async (): Promise<void> => {
@@ -2061,16 +2068,43 @@ function stageOf(s: JobStage): Stage {
   return stage;
 }
 
-function Progress({ job }: { job: Job }): JSX.Element {
-  const log = job.log ?? [];
+function LogBox({ lines }: { lines: string[] }): JSX.Element {
   const box = useRef<HTMLPreElement>(null);
   const atEnd = useRef(true);
   useLayoutEffect(() => {
     const b = box.current;
-    if (b && atEnd.current) {
-      b.scrollTop = b.scrollHeight;
-    }
+    const toEnd = (): void => {
+      if (b && atEnd.current) {
+        b.scrollTop = b.scrollHeight;
+      }
+    };
+    toEnd();
+    // A box inside closed details has no height until they open.
+    const fold = b?.closest("details");
+    fold?.addEventListener("toggle", toEnd);
+    return () => fold?.removeEventListener("toggle", toEnd);
   });
+  return (
+    <pre
+      ref={box}
+      className="confirm log"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
+      role="region"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- same
+      tabIndex={0}
+      aria-label="Log"
+      onScroll={(e) => {
+        const b = e.currentTarget;
+        atEnd.current = b.scrollTop + b.clientHeight >= b.scrollHeight - scrollSlack;
+      }}
+    >
+      {lines.join("\n")}
+    </pre>
+  );
+}
+
+function Progress({ job }: { job: Job }): JSX.Element {
+  const log = job.log ?? [];
   return (
     <section className="panel setup-run">
       <div className="toolbar">
@@ -2093,21 +2127,7 @@ function Progress({ job }: { job: Job }): JSX.Element {
           </p>
         )}
         <LogActions job={job} />
-        <pre
-          ref={box}
-          className="confirm log"
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
-          role="region"
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- same
-          tabIndex={0}
-          aria-label="Log"
-          onScroll={(e) => {
-            const b = e.currentTarget;
-            atEnd.current = b.scrollTop + b.clientHeight >= b.scrollHeight - scrollSlack;
-          }}
-        >
-          {log.join("\n")}
-        </pre>
+        <LogBox lines={log} />
       </details>
     </section>
   );

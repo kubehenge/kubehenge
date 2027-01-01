@@ -5257,6 +5257,12 @@ details.progress-log > .log {
   margin: 8px 0 0;
 }
 
+.failure .detail-text .actions,
+.failure .detail-text .error {
+  font-family: var(--sans);
+  font-size: 14px;
+}
+
 .failure .detail-text .actions {
   justify-content: flex-start;
   margin-block-start: 8px;

@@ -2196,6 +2196,59 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Download log" })).toBeInTheDocument();
   });
 
+  it("shows the end of a failed run's log once Details opens, and keeps a later scroll", async () => {
+    const sizes = { scrollHeight: 0, clientHeight: 100 };
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => sizes.scrollHeight });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => sizes.clientHeight });
+    try {
+      withJob({
+        user: "root@pam",
+        kind: "apply",
+        started: "2026-01-01T10:20:30Z",
+        state: "failed",
+        error: "tofu apply: exit status 1",
+        log: ["one", "two"],
+      });
+      render(<App />);
+      const user = userEvent.setup({ delay: null });
+      const summary = await screen.findByText("Details");
+      const log = screen.getByRole("region", { name: "Log", hidden: true });
+      expect(log).toHaveClass("confirm");
+      sizes.scrollHeight = 500;
+      await user.click(summary);
+      await waitFor(() => expect(log.scrollTop).toBe(500));
+      log.scrollTop = 100;
+      log.dispatchEvent(new Event("scroll"));
+      await user.click(summary);
+      await user.click(summary);
+      expect(log.scrollTop).toBe(100);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+      Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+    }
+  });
+
+  it("says in plain words that a refused clipboard took no log", async () => {
+    withJob({
+      user: "root@pam",
+      kind: "apply",
+      started: "2026-01-01T10:20:30Z",
+      state: "failed",
+      log: ["one"],
+    });
+    const user = userEvent.setup({ delay: null });
+    const refusal = new DOMException("Write permission denied.", "NotAllowedError");
+    const write = vi.spyOn(navigator.clipboard, "write").mockRejectedValue(refusal);
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(refusal);
+    render(<App />);
+    await user.click(await screen.findByText("Details"));
+    await user.click(screen.getByRole("button", { name: "Copy log" }));
+    await expect(screen.findByText("Log not copied. Download it instead.")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
+    write.mockRestore();
+    writeText.mockRestore();
+  });
+
   it("names the stages of a run under way, with the count of what the apply has changed", async () => {
     withJob({
       user: "root@pam",
