@@ -50,7 +50,6 @@ func TestSilenceAnnotationsAreCheckedWhenTheyChange(t *testing.T) {
 	if errs := ValidateSilence(nil, far, silenceNow); len(errs) != 1 {
 		t.Errorf("a new silence too far ahead: %v", errs)
 	}
-	// An end time that was fine when set is not refused again as the other annotations change.
 	if errs := ValidateSilence(far, far, silenceNow); len(errs) != 0 {
 		t.Errorf("an unchanged silence refused: %v", errs)
 	}
@@ -112,7 +111,6 @@ func silenceMachine(name, node string) *clusterv1.Machine {
 	}
 }
 
-// fakeAlertmanager keeps silences in memory as Alertmanager does, with IDs of its own.
 type fakeAlertmanager struct {
 	byID    map[string]alertmanagerSilence
 	next    int
@@ -157,7 +155,6 @@ func (f *fakeAlertmanager) expire(_ context.Context, id string) error {
 	return nil
 }
 
-// active are the silences that still hold, by comment.
 func (f *fakeAlertmanager) active() map[string]alertmanagerSilence {
 	out := map[string]alertmanagerSilence{}
 	for id := range f.byID {
@@ -188,7 +185,6 @@ func newSilenceFixture(t *testing.T, objects ...client.Object) *silenceFixture {
 	}
 }
 
-// restart is a new reconciler over the same cluster and Alertmanager, as after the controller restarts.
 func (f *silenceFixture) restart() *SilenceReconciler {
 	return &SilenceReconciler{
 		Client: f.kube, ClassNamespace: "kubehenge-system", Now: func() time.Time { return f.now },
@@ -230,7 +226,6 @@ func TestARestartKeepsItsSilenceAndMakesNoSecond(t *testing.T) {
 		t.Fatalf("silences %v, id %q", f.am.active(), f.annotation(t, c, SilenceIDAnnotation))
 	}
 	f.reconcile(t, f.restart())
-	// The controller stopped before it kept the ID: the silence is found by its comment.
 	if err := f.kube.Get(context.Background(), client.ObjectKeyFromObject(c), c); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +265,6 @@ func TestTheSilenceMatchesAndEndsAsTheAnnotationSays(t *testing.T) {
 	if f.annotation(t, m, SilenceIDAnnotation) == "" {
 		t.Error("the machine's silence ID was not kept")
 	}
-	// Taking the annotation away expires it at once.
 	if err := f.kube.Get(context.Background(), client.ObjectKeyFromObject(c), c); err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +366,6 @@ func TestTheChangeRunsSilenceEndsWithTheRunEvenAfterARestart(t *testing.T) {
 	if result.RequeueAfter != silenceRenewal {
 		t.Errorf("renewal after %v", result.RequeueAfter)
 	}
-	// Renewed while the run lasts.
 	f.now = f.now.Add(10 * time.Minute)
 	f.reconcile(t, f.restart())
 	if f.am.created != 1 {
@@ -381,7 +374,6 @@ func TestTheChangeRunsSilenceEndsWithTheRunEvenAfterARestart(t *testing.T) {
 	if got := f.am.active()[auto.Comment]; !got.EndsAt.Equal(f.now.Add(changeSilenceFor)) {
 		t.Errorf("not renewed: ends %v", got.EndsAt)
 	}
-	// The machine is gone: the run is over, and a new controller ends the silence.
 	if err := f.kube.Get(context.Background(), client.ObjectKeyFromObject(leaving), leaving); err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +408,6 @@ func TestASilenceForTheChangeTakesItsAnnotationWithTheRun(t *testing.T) {
 	if f.annotation(t, c, SilenceAnnotation) != "" || len(f.am.active()) != 0 {
 		t.Errorf("the change silence stays after the run: %v", f.am.active())
 	}
-	// The next run is not silenced by the last one's annotation.
 	again := silenceMachine("web-cp-2", "node-2")
 	again.Finalizers, again.DeletionTimestamp = []string{"x"}, &metav1.Time{Time: silenceNow.Add(-time.Minute)}
 	if err := f.kube.Create(context.Background(), again); err != nil {

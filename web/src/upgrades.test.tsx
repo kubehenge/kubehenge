@@ -38,7 +38,6 @@ describe("appliance upgrades", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.key === "POST /api/appliance/upgrades")?.body).toStrictEqual({ version: "0.2.0" }),
     );
-    // Asked for, the upgrade cannot be asked for again before the updater reports.
     await expect(screen.findByText("Upgrading to 0.2.0")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/u })).not.toBeInTheDocument();
 
@@ -104,6 +103,19 @@ describe("appliance upgrades", () => {
     render(<ApplianceUpgrades />);
     await expect(screen.findByText("Up to date")).resolves.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Upgrade to/u })).not.toBeInTheDocument();
+  });
+
+  it("shows a first check as checking, and the answer by itself", async () => {
+    const settings = { policy: "off", hour: 3, timeZone: "UTC" };
+    const routes: Record<string, Route> = {
+      "GET /api/appliance/upgrades": { body: { version: "0.1.0", available: [], checking: true, settings } },
+    };
+    fakeServer(routes);
+    render(<ApplianceUpgrades />);
+    await expect(screen.findByText("Checking")).resolves.toBeInTheDocument();
+    expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
+    routes["GET /api/appliance/upgrades"] = { body: { version: "0.1.0", available: ["0.2.0"], settings } };
+    await expect(screen.findByText("0.2.0 available", {}, { timeout: 4000 })).resolves.toBeInTheDocument();
   });
 
   it("says an upgrade was rolled back, and why", async () => {

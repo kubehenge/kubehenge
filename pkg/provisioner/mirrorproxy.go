@@ -12,10 +12,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// internalSuffixes end the names that only a site's own DNS answers.
 var internalSuffixes = []string{".local", ".lan", ".internal", ".home.arpa", ".corp", ".intranet", ".private"}
 
-// internalHost reports whether a host is a private address or a name only a site's DNS answers.
 func internalHost(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return ip.IsPrivate() || ip.IsLinkLocalUnicast()
@@ -23,8 +21,6 @@ func internalHost(host string) bool {
 	return !strings.Contains(host, ".") || slices.ContainsFunc(internalSuffixes, func(s string) bool { return strings.HasSuffix(host, s) })
 }
 
-// MirrorsViaProxy lists the hosts of the mirror addresses that look internal and that noProxy does
-// not exempt, which a node would ask its proxy for.
 func MirrorsViaProxy(addresses, noProxy []string) []string {
 	const proxy = "http://proxy.invalid:3128" //nolint:revive // a proxy is asked over HTTP, and the address is only a placeholder for the lookup
 	proxyFor := (&httpproxy.Config{HTTPProxy: proxy, HTTPSProxy: proxy, NoProxy: strings.Join(noProxy, ",")}).ProxyFunc()
@@ -42,7 +38,6 @@ func MirrorsViaProxy(addresses, noProxy []string) []string {
 	return slices.Compact(hosts)
 }
 
-// MirrorProxyWarning is the one line that names the hosts MirrorsViaProxy found, "" for none.
 func MirrorProxyWarning(hosts []string) string {
 	if len(hosts) == 0 {
 		return ""
@@ -50,8 +45,6 @@ func MirrorProxyWarning(hosts []string) string {
 	return fmt.Sprintf("Pulls from %s go through the proxy. Add the hosts to the proxy exceptions.", strings.Join(hosts, ", "))
 }
 
-// mirrorProxyWarnings warns that a cluster's own mirrors are asked of the proxy its nodes use. Only
-// the mirrors, proxy and network a change sets are looked at.
 func (h *Hooks) mirrorProxyWarnings(old, c *clusterv1.Cluster) admission.Warnings {
 	changed := func(name string) bool { return old == nil || variableChanged(old, c, name) }
 	if !changed(registryMirrorsVariable) && !changed(releaseMirrorVariable) && !changed(egressVariable) && !changed(networkVariable) {

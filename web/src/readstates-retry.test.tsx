@@ -9,7 +9,6 @@ import { unreadable, web } from "./readstates-fixtures";
 import { Setup } from "./Setup";
 import { Templates } from "./Templates";
 
-// tryNow is the retry a failed read offers.
 const tryNow = (): Promise<HTMLElement> => screen.findByRole("button", { name: "Try now" });
 
 describe("a retry under every failed read", () => {

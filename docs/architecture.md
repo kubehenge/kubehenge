@@ -373,7 +373,7 @@ Writing HA configuration takes `Sys.Console` on `/`. The controller writes it wi
 
 The HA token amounts to a root shell on every Proxmox VE node. The restore token amounts to one in every cluster's VMs. The controller holds neither.
 
-Each is in a Secret of its own beside the controller (`kubehenge-proxmox-ha`, `kubehenge-proxmox-restore`). Only a Job made from the chart's PodTemplate (`kubehenge-proxmox-ha`, `kubehenge-guest-agent`) mounts it. For each HA write, restore step or token test, the controller leaves the request in the Secret `<template>-input`. It then starts a Job from the template. It reads the result from its pod's termination message and deletes both.
+Each is in a Secret of its own beside the controller (`kubehenge-proxmox-ha`, `kubehenge-proxmox-restore`). Only a Job made from the chart's PodTemplate (`kubehenge-proxmox-ha`, `kubehenge-guest-agent`) mounts it. For each HA write, restore step, RKE2 node repair or token test, the controller leaves the request in the Secret `<template>-input`. It then starts a Job from the template. It reads the result from its pod's termination message and deletes both.
 
 Every Job of a template reads that one Secret. The controller therefore runs a template's requests one at a time.
 
@@ -873,7 +873,6 @@ CIS hardening (`cis: true`), which can be switched on and off after creation, ad
 
 - Pod Security Admission enforces `restricted`, whatever `podSecurity` says. The exempt namespaces stay exempt.
 - Every container that sets no seccomp profile of its own runs under the container runtime's default.
-- Exec, attach and port-forward sessions end after five idle minutes.
 - RKE2 runs its own CIS profile.
   - etcd runs as a user of its own.
   - The pods in `kube-system`, `kube-public` and `default` take connections only from their own namespace, DNS and a few of RKE2's own services aside.

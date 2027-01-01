@@ -14,7 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// stall marks cluster one's control-plane roll as stalled, as the controller's watch does.
 func (h *etcdHarness) stall(reason string) {
 	h.t.Helper()
 	c := h.cluster()
@@ -62,7 +61,6 @@ func TestRecoverControlPlane(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters/default/one/control-plane-recovery", body), http.StatusConflict)
 }
 
-// Where the controller cannot reach the guests, the interface gives the steps to recover by hand.
 func TestControlPlaneRecoveryByHand(t *testing.T) {
 	t.Parallel()
 	h := etcdSnapshotting(t)

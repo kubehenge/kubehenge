@@ -55,7 +55,6 @@ func TestClusterListReadsTheVMsOnceForEveryCluster(t *testing.T) {
 	}
 	for i := range views {
 		v := &views[i]
-		// A pool with no VM the user sees has no figures.
 		var want *usageView
 		var hosts []string
 		if v.Name == "c0" {

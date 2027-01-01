@@ -9,21 +9,17 @@ import { navigate } from "./router";
 import type { Cluster, EtcdSnapshot, ManagementSettings, RunInfo } from "./types";
 import { errorMessage } from "./ui";
 
-// The setup page loads on its own, so its dialog does too.
 const ApplyDialog = lazy(async () => {
   const m = await import("./Setup");
   return { default: m.ApplyDialog };
 });
 
-// A run that needs a passphrase or a confirmation asks for it in the dialog it was started from.
 type Asked =
   | { dialog: "apply"; settings: ManagementSettings; busy: string[] | undefined }
   | { dialog: "remove" }
   | { dialog: "management-restore"; snapshot: EtcdSnapshot; busy: string[] | undefined }
   | { dialog: "etcd-restore"; cluster: Cluster; snapshot: EtcdSnapshot; automatic: boolean };
 
-// Backups and restores start under new names, which show first in the cluster's lists; the
-// others start again under the run's own.
 const elsewhere = new Set<RunInfo["kind"]>(["backup", "restore"]);
 
 type Start = () => Promise<unknown>;
@@ -37,7 +33,6 @@ const starts: Partial<Record<RunInfo["kind"], (r: RunInfo, ns: string, name: str
   "appliance-upgrade": ({ release }) => (release === undefined ? undefined : async () => api.upgrade(release)),
 };
 
-/** startOf is how a failed run starts again as it was, where that needs nothing more. */
 export function startOf(r: RunInfo): Start | undefined {
   return starts[r.kind]?.(r, r.namespace ?? "", r.cluster ?? "");
 }
@@ -66,7 +61,6 @@ async function etcdAsked(r: RunInfo, cluster: Cluster): Promise<Asked> {
   return { dialog: "etcd-restore", cluster, snapshot, automatic: v.automatic };
 }
 
-/** askOf is how a failed run that asks for something first finds what its dialog needs. */
 export function askOf(r: RunInfo, cluster: Cluster | undefined): (() => Promise<Asked>) | undefined {
   if (r.kind === "management-cluster" && r.action !== undefined) {
     return async () => managementAsked(r);
@@ -121,11 +115,6 @@ function AskedDialog({
   );
 }
 
-/**
- * TryAgain starts a failed run again with what it was started with. One that needs a passphrase
- * or a confirmation opens the dialog that asks for it; a backup or restore then goes to the list
- * its new run shows in.
- */
 export function TryAgain({
   run,
   to,

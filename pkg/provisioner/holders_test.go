@@ -20,29 +20,18 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// fakeHolders stands in for Proxmox VE with a cluster's pool of holder VMs, and the cluster's
-// volume owner, VM 4242, which is never a holder.
 type fakeHolders struct {
-	mu sync.Mutex
-	// vms are the pool's VMs by VMID: their node, name and configuration.
-	vms map[int]*fakeVM
-	// unlisted VMs exist but are not in the pool's listing yet.
-	unlisted map[int]bool
-	// offline nodes do not report: their VMs are listed without a name and answer nothing.
-	offline map[string]bool
-	// unreadable VMs answer no read of their configuration.
-	unreadable map[int]bool
-	// members are the nodes the Proxmox VE cluster lists.
-	members []string
-	// forbidden VMs answer 403, gone ones too and are no longer in the cluster's resources.
-	forbidden, gone map[int]bool
-	next            int
-	// created are the VMs created, as "<vmid>@<node>"; deleted those destroyed, with their query.
+	mu               sync.Mutex
+	vms              map[int]*fakeVM
+	unlisted         map[int]bool
+	offline          map[string]bool
+	unreadable       map[int]bool
+	members          []string
+	forbidden, gone  map[int]bool
+	next             int
 	created, deleted []string
-	// failDeletes is how many of the first delete requests Proxmox VE refuses, as with a broken storage.
-	failDeletes int
-	// deleteQueries holds the query of every delete request, refused or not.
-	deleteQueries []string
+	failDeletes      int
+	deleteQueries    []string
 }
 
 type fakeVM struct {
@@ -130,7 +119,6 @@ func (f *fakeHolders) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// serveVM answers a call to one VM. The caller holds f.mu.
 func (f *fakeHolders) serveVM(w http.ResponseWriter, r *http.Request, path []string, body url.Values, reply func(any)) {
 	vmid, _ := strconv.Atoi(path[3])
 	vm, ok := f.vms[vmid]
@@ -205,7 +193,6 @@ func TestEnsureVolumeHoldersGivesEachNodeRoom(t *testing.T) {
 		}
 	}
 
-	// Proxmox VE has not listed the new holders yet. They count all the same.
 	if err := p.EnsureVolumeHolders(ctx, webNames, []string{"pve1", "pve2", "pve3"}); err != nil {
 		t.Fatal(err)
 	}
@@ -295,8 +282,6 @@ func TestRemoveVolumeHoldersDestroysTheirCopies(t *testing.T) {
 	}
 }
 
-// A destroy searches for unreferenced disks first. One failure is retried with purge alone, and a
-// second is returned.
 func TestDestroyVMRetriesOnceWithoutTheStorageSearch(t *testing.T) {
 	t.Parallel()
 	const search, plain = "100 purge=1&destroy-unreferenced-disks=1", "100 purge=1"
@@ -401,7 +386,6 @@ func TestRenamedHolderIsFoundAndNamedAgain(t *testing.T) {
 	}
 }
 
-// Proxmox VE sends no name for a VM on a node that does not report, so only its tags tell a holder.
 func TestAHolderOnANodeThatIsDownIsStillAHolder(t *testing.T) {
 	t.Parallel()
 	f := newFakeHolders(webNames)

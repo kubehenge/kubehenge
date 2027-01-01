@@ -54,7 +54,6 @@ variables {
   controller_image       = "ghcr.io/kubehenge/kubehenge@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 }
 
-# These two run first, on an empty state: a setup that stopped after the first node VM.
 run "setup_stopped_after_one_node_vm" {
   command = apply
 

@@ -1,11 +1,4 @@
 #!/bin/sh
-# Every Sigstore client of the build, the CI and the node images reads trust material fetched once,
-# since a client that fetches its own fails on one dropped connection to Sigstore's TUF server:
-# cosign verify a trusted root, cosign sign that and a signing config, gh attestation verify a custom
-# trusted root. A command continued over several lines is read as one. Each workflow job that runs
-# the fetch also checks out the file that does it.
-#
-#   test/unit/cosign-trusted-root.sh
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -13,13 +6,11 @@ cd "${root}"
 helper=pkg/templates/node/sigstore-root.sh
 
 found=0 bad=0
-# fail <message>
 fail() {
     printf 'FAIL: %s\n' "$1"
     bad=$((bad + 1))
 }
 
-# The workflows, and the shell scripts of every folder the shell linters read, at any depth.
 files=$({
     find .github/workflows -name '*.yml' -type f
     find appliance charts pkg scripts test website -name node_modules -prune -o -name '*.sh' -type f -print
@@ -63,9 +54,6 @@ done << EOF
 ${files}
 EOF
 
-# Each workflow job with a Sigstore client runs the fetch, or downloads the artifact of a job that
-# ran it. Each job that runs the fetch checks the file out: a sparse checkout lists it, or the job
-# checks out the whole repository.
 for file in .github/workflows/*.yml; do
     jobs=$(awk -v helper="${helper}" '
         /^jobs:/ { in_jobs = 1; next }

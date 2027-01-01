@@ -24,7 +24,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// markReconciled marks the cluster's topology as reconciled for its current generation.
 func markReconciled(c *clusterv1.Cluster) {
 	c.Generation = 1
 	c.Status.Conditions = append(c.Status.Conditions, metav1.Condition{
@@ -32,7 +31,6 @@ func markReconciled(c *clusterv1.Cluster) {
 	})
 }
 
-// apiServer makes a fake client count a generation for each update, as the API server does.
 func apiServer(t *testing.T, objects ...client.Object) client.WithWatch {
 	t.Helper()
 	return fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objects...).WithInterceptorFuncs(interceptor.Funcs{
@@ -55,7 +53,6 @@ func TestSiteCAPlaceStaysTakenUntilTheRolloutIsDone(t *testing.T) {
 	r := &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return siteNow }}
 	ctx := t.Context()
 	given := 0
-	// Each reconcile reads the clusters again, and Cluster API has not yet marked one rolling.
 	for i := range 2 * SiteRollLimit {
 		var live clusterv1.Cluster
 		if err := kube.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: fmt.Sprintf("web-%d", i)}, &live); err != nil {
@@ -128,7 +125,6 @@ func TestOwnTrustedCAsKeepTheSiteCAVariableCurrentOutsidePacingAndWindows(t *tes
 	}
 }
 
-// siteAuthority is a CA certificate valid from an hour before siteNow to an hour after.
 func siteAuthority(t *testing.T) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -163,11 +159,9 @@ func TestSiteCAThatLapsesWhileTheControllerRunsIsReportedAndGivenToNoNode(t *tes
 		Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: authority, Events: recorder,
 		Now: func() time.Time { return clock },
 	}
-	// While the certificate holds, nothing is reported.
 	if _, err = r.rollSiteCA(t.Context(), &given); err != nil || len(recorder.Events) != 0 {
 		t.Fatalf("before it lapses: %v, %d events", err, len(recorder.Events))
 	}
-	// The controller keeps running past the lapse, and the next resync reports it on both.
 	clock = siteNow.Add(2 * time.Hour)
 	for _, c := range []*clusterv1.Cluster{&given, &fresh} {
 		if _, err = r.rollSiteCA(t.Context(), c); err != nil {
@@ -218,7 +212,6 @@ func TestSiteCABundleIsWrittenAsTheChartTakesIt(t *testing.T) {
 	if got, err := NormaliseCertificateBundle(crlf); got != want || err != nil {
 		t.Errorf("normalised to %q (%v), want %q", got, err, want)
 	}
-	// Blocks joined on one line both stay, and a damaged block is refused rather than dropped.
 	joined := "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE----------BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----"
 	if got, err := NormaliseCertificateBundle(joined); err != nil || strings.Count(got, "BEGIN CERTIFICATE") != 2 {
 		t.Errorf("joined blocks normalised to %q (%v), want both", got, err)

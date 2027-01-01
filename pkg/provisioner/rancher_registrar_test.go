@@ -32,21 +32,15 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
-// ranchersProxy is where Rancher's cluster serves Rancher's own API through its API server.
 const ranchersProxy = "/api/v1/namespaces/cattle-system/services/https:rancher:443/proxy"
 
-// recordedApply is one server-side apply a fakeKubeAPI received.
 type recordedApply struct {
 	path, contentType, fieldManager, force string
 	object                                 map[string]any
 }
 
-// fakeKubeAPI is as much of a cluster's API server as the registrar uses: discovery of the kinds of
-// Rancher's agent, server-side apply, which it records, and the proxy to Rancher's service, which
-// answers with the agent's manifest.
 type fakeKubeAPI struct {
-	manifest string
-	// proxyStatus and applyStatus, when set, are the answers to every proxy request and apply.
+	manifest                 string
 	proxyStatus, applyStatus int
 
 	mu      sync.Mutex
@@ -65,7 +59,6 @@ var fakeKubeResources = map[string]metav1.APIResourceList{
 	}},
 }
 
-// writeJSON answers a request with v.
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
@@ -136,8 +129,6 @@ func (f *fakeKubeAPI) applies() []recordedApply {
 	return slices.Clone(f.applied)
 }
 
-// serveKubeAPI serves a fake API server over TLS on loopback, and returns a rest.Config that
-// reaches and trusts it.
 func serveKubeAPI(t *testing.T, h http.Handler) *rest.Config {
 	t.Helper()
 	srv := httptest.NewTLSServer(h)
@@ -145,7 +136,6 @@ func serveKubeAPI(t *testing.T, h http.Handler) *rest.Config {
 	return &rest.Config{Host: srv.URL, CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})}
 }
 
-// kubeconfigSecret is the kubeconfig Cluster API keeps for a cluster, for the API server at config.
 func kubeconfigSecret(c *clusterv1.Cluster, config *rest.Config) *corev1.Secret {
 	kubeconfig := "apiVersion: v1\nkind: Config\ncurrent-context: admin\n" +
 		"clusters:\n- name: c\n  cluster:\n    server: " + config.Host + "\n    certificate-authority-data: " +
@@ -188,8 +178,6 @@ spec:
         image: rancher/rancher-agent:v2.14.1
 `
 
-// rancherFixture is a management cluster with Rancher installed into the cluster "rancher", and
-// the cluster "web" to register with it.
 type rancherFixture struct {
 	reg           *Registrar
 	kube          client.Client
@@ -206,7 +194,6 @@ func availableNow(c *clusterv1.Cluster) *clusterv1.Cluster {
 	return c
 }
 
-// ranchersScheme holds the kinds Rancher serves that the registrar reads and writes.
 func ranchersScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -223,10 +210,8 @@ func ranchersScheme(t *testing.T) *runtime.Scheme {
 	return scheme
 }
 
-// pinnedShell is the shell image Rancher is set to in the fixture.
 const pinnedShell = "rancher/shell:v0.8.3@sha256:abb0804d239cae9c137347b0c1175e745ab791d60023ae619f6aa6465fb2da7c"
 
-// shellImageSetting is Rancher's shell-image setting with value set.
 func shellImageSetting(value string) *unstructured.Unstructured {
 	s := &unstructured.Unstructured{}
 	s.SetGroupVersionKind(settingGVK)
@@ -235,7 +220,6 @@ func shellImageSetting(value string) *unstructured.Unstructured {
 	return s
 }
 
-// agentShellImage is the shell image a cluster's agent in Rancher is given, and how often.
 func agentShellImage(t *testing.T, rc unstructured.Unstructured) (string, int) {
 	t.Helper()
 	vars, _, err := unstructured.NestedSlice(rc.Object, "spec", "agentEnvVars")
@@ -254,8 +238,6 @@ func agentShellImage(t *testing.T, rc unstructured.Unstructured) (string, int) {
 	return image, n
 }
 
-// newRancherFixture builds the fixture around web. funcs, if any, stand between the registrar and
-// Rancher's cluster.
 func newRancherFixture(t *testing.T, web *clusterv1.Cluster, funcs *interceptor.Funcs, inRancher ...client.Object) *rancherFixture {
 	t.Helper()
 	if funcs == nil {
@@ -298,7 +280,6 @@ func (f *rancherFixture) mustReconcile(t *testing.T, c *clusterv1.Cluster) ctrl.
 	return res
 }
 
-// holdsRanchersClient tells whether the registrar still keeps its client to Rancher's cluster.
 func (f *rancherFixture) holdsRanchersClient() bool {
 	f.reg.Remotes.mu.Lock()
 	defer f.reg.Remotes.mu.Unlock()
@@ -316,7 +297,6 @@ func (f *rancherFixture) registered(t *testing.T) []unstructured.Unstructured {
 	return list.Items
 }
 
-// rancherSets sets a field of the status Rancher keeps on its object for web.
 func (f *rancherFixture) rancherSets(t *testing.T, value any, fields ...string) {
 	t.Helper()
 	rc := &unstructured.Unstructured{}
@@ -332,8 +312,6 @@ func (f *rancherFixture) rancherSets(t *testing.T, value any, fields ...string) 
 	}
 }
 
-// rancherMakesToken has Rancher make the registration token of web, with the manifest URL Rancher
-// gives once its server-url is set.
 func (f *rancherFixture) rancherMakesToken(t *testing.T, manifestURL string) {
 	t.Helper()
 	token := &unstructured.Unstructured{}
@@ -346,7 +324,6 @@ func (f *rancherFixture) rancherMakesToken(t *testing.T, manifestURL string) {
 	}
 }
 
-// rancherHandsOutTheManifest has Rancher name its cluster for web, make its token and store it.
 func (f *rancherFixture) rancherHandsOutTheManifest(t *testing.T) {
 	t.Helper()
 	f.rancherSets(t, f.internalName, "clusterName")
@@ -354,7 +331,6 @@ func (f *rancherFixture) rancherHandsOutTheManifest(t *testing.T) {
 	f.rancherStoresToken(t)
 }
 
-// rancherStoresToken has Rancher store the registration token's Secret.
 func (f *rancherFixture) rancherStoresToken(t *testing.T) {
 	t.Helper()
 	secret := &corev1.Secret{Namespace: f.internalName, Name: "crt-x9q2m", Data: map[string][]byte{"token": []byte("w8k2tq5zx")}}
@@ -384,8 +360,6 @@ func TestRegistrarRegistersOnceAndInstallsRanchersAgent(t *testing.T) {
 		}
 	}
 
-	// Until Rancher has filled in its cluster, its token and the token's Secret, there is nothing
-	// to install.
 	if res := f.mustReconcile(t, f.web); res.RequeueAfter != registerPoll {
 		t.Errorf("before Rancher names its cluster: %+v", res)
 	}
@@ -433,7 +407,6 @@ func TestRegistrarRegistersOnceAndInstallsRanchersAgent(t *testing.T) {
 		}
 	}
 
-	// Once Rancher's agent has connected, the registration is only looked at now and then.
 	f.rancherSets(t, true, "ready")
 	if res := f.mustReconcile(t, f.web); res.RequeueAfter != resync {
 		t.Errorf("once ready: %+v", res)
@@ -446,9 +419,6 @@ func TestRegistrarRegistersOnceAndInstallsRanchersAgent(t *testing.T) {
 	}
 }
 
-// The agent Rancher puts into a registered cluster runs helm operations in the shell image Rancher
-// is set to, which is pinned by digest. A change of the setting reaches clusters already
-// registered, other variables of their agents stay, and an empty setting leaves Rancher's own.
 func TestRegistrarGivesRanchersAgentTheShellImageRancherRuns(t *testing.T) {
 	t.Parallel()
 	f := newRancherFixture(t, availableNow(clusterWithRancher("web", false)), nil)
@@ -505,8 +475,6 @@ func TestRegistrarGivesRanchersAgentTheShellImageRancherRuns(t *testing.T) {
 	}
 }
 
-// Rancher makes no manifest URL while its server-url setting is empty. The registrar waits rather
-// than failing.
 func TestRegistrarWaitsForRanchersManifestURL(t *testing.T) {
 	t.Parallel()
 	f := newRancherFixture(t, availableNow(clusterWithRancher("web", false)), nil)
@@ -521,7 +489,6 @@ func TestRegistrarWaitsForRanchersManifestURL(t *testing.T) {
 	}
 }
 
-// A cluster whose kubeconfig Cluster API has not written yet gets the agent once it has.
 func TestRegistrarWaitsForTheClustersKubeconfig(t *testing.T) {
 	t.Parallel()
 	f := newRancherFixture(t, availableNow(clusterWithRancher("web", false)), nil)
@@ -548,8 +515,6 @@ func optingOut(name string) *clusterv1.Cluster {
 	return c
 }
 
-// A cluster that opts out leaves Rancher, available or not, and the registrar looks again until
-// Rancher has let go of it.
 func TestRegistrarRemovesAClusterThatOptsOut(t *testing.T) {
 	t.Parallel()
 	web := optingOut("web")
@@ -570,8 +535,6 @@ func TestRegistrarRemovesAClusterThatOptsOut(t *testing.T) {
 	}
 }
 
-// A failure in Rancher's cluster comes back as the reconcile's error, which controller-runtime
-// retries, and the registrar reads the kubeconfig of Rancher's cluster afresh on that retry.
 func TestRegistrarFailsOnRanchersErrorsAndReconnects(t *testing.T) {
 	t.Parallel()
 	refuse := &interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -631,7 +594,6 @@ func TestRegistrarFailsWhenTheClusterRefusesTheAgent(t *testing.T) {
 	}
 }
 
-// A cluster in Rancher under the name of this one that stands for another is never taken over.
 func TestRegistrarRefusesRanchersClusterOfAnother(t *testing.T) {
 	t.Parallel()
 	web := availableNow(clusterWithRancher("web", false))
@@ -644,7 +606,6 @@ func TestRegistrarRefusesRanchersClusterOfAnother(t *testing.T) {
 	}
 }
 
-// Before Rancher serves its own API, its kinds are unknown to its cluster. The registrar waits.
 func TestRegistrarWaitsForRanchersAPI(t *testing.T) {
 	t.Parallel()
 	f := newRancherFixture(t, availableNow(clusterWithRancher("web", false)), &interceptor.Funcs{
@@ -661,8 +622,6 @@ func TestRegistrarWaitsForRanchersAPI(t *testing.T) {
 	}
 }
 
-// The registrar does nothing for Rancher's own cluster, for clusters not yet available, while
-// Rancher's cluster is unavailable or going, and with no Rancher at all.
 func TestRegistrarLeavesClustersAloneUntilBothSidesAreReady(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -16,10 +16,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// VeleroDownload fetches a file Velero signed a link to in a cluster's backup target, such as a
-// restore's results, from the folder of the cluster of: the cluster itself, or one whose backups it
-// reads. Where the store encrypted the file with that cluster's SSE-C key, which a signed link does
-// not carry, the request has to. It is sent only to the target's own endpoint, over https.
 func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1.Cluster, of, link string) (io.ReadCloser, error) {
 	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
 	if err != nil {
@@ -49,11 +45,9 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 			return nil, err
 		}
 	}
-	// A redirect would take the key along to wherever it leads.
 	noRedirects := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := (&http.Client{Transport: transport, CheckRedirect: noRedirects}).Do(req)
 	if err != nil {
-		// The client's error prints the URL, which is signed.
 		if failed, ok := errors.AsType[*url.Error](err); ok {
 			err = fmt.Errorf("%s of the file: %w", failed.Op, failed.Err)
 		}
@@ -69,7 +63,6 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 	return resp.Body, nil
 }
 
-// signSSEC adds the SSE-C key of the cluster of to a request for one of its files.
 func (ts *ClusterTargets) signSSEC(ctx context.Context, req *http.Request, namespace, of string) error {
 	keys := &corev1.Secret{}
 	if err := ts.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: BackupKeysSecretName(of)}, keys); err != nil {

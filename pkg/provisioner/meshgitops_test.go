@@ -12,7 +12,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// A mesh error is returned, and the cluster's later steps still run.
 func TestAfterTheRestRunsLaterStepsAfterAMeshError(t *testing.T) {
 	t.Parallel()
 	broken := &corev1.Secret{
@@ -33,8 +32,6 @@ func TestAfterTheRestRunsLaterStepsAfterAMeshError(t *testing.T) {
 	}
 }
 
-// Switched off while the workload cluster cannot be reached, the mark stays so that the cleanup is
-// still done once it can.
 func TestMeshClusterSwitchedOffUnreachedKeepsTheMark(t *testing.T) {
 	t.Parallel()
 	marked := meshedA()

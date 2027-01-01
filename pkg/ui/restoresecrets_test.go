@@ -38,8 +38,6 @@ const (
 	storedWebSpec  = "clusters/default.web/cluster.yaml"
 )
 
-// webWithSecrets is the cluster web with a UID, the controller's Secrets and a typed credential, and
-// backups set up.
 func webWithSecrets(t *testing.T) (*harness, *browser, *countingStore) {
 	t.Helper()
 	h := newHarness(t)
@@ -98,7 +96,6 @@ func TestTheStoredSpecKeepsALostKeySecretUntilItIsRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The second look has no memory of the first, as after a restart.
 	for range 2 {
 		h.server.storeSpecsOnce(ctx, map[string]string{})
 	}

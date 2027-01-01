@@ -9,8 +9,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// A failed Talos upgrade is a warning on the Health page, so the verdict and notifications show it,
-// and it names the node, the reason and both ways out.
 func TestHealthSaysATalosUpgradeFailed(t *testing.T) {
 	t.Parallel()
 	c := &clusterv1.Cluster{Name: "web"}

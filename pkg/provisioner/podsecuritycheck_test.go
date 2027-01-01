@@ -57,7 +57,6 @@ func withSetting(c *clusterv1.Cluster, name, value string) *clusterv1.Cluster {
 	return n
 }
 
-// podsServer answers a pod list, and returns the health identity Secret that leads to it.
 func podsServer(t *testing.T, c *clusterv1.Cluster, list http.HandlerFunc) *corev1.Secret {
 	t.Helper()
 	server := httptest.NewTLSServer(list)
@@ -73,8 +72,6 @@ func podsServer(t *testing.T, c *clusterv1.Cluster, list http.HandlerFunc) *core
 	return s
 }
 
-// kubectl and GitOps hear which running pods the restricted level would refuse, and the change goes
-// through.
 func TestClusterValidatorWarnsOfPodsRestrictedWouldRefuse(t *testing.T) {
 	t.Parallel()
 	old := networkCluster("192.168.1.1", 16)
@@ -161,7 +158,6 @@ func TestRestrictedWarningsSayWhenTheClusterCannotBeAsked(t *testing.T) {
 	}
 }
 
-// The pods are read in pages from the API server's storage, and a read that stops short says so.
 func TestRestrictedWarningsSayWhatWasNotRead(t *testing.T) {
 	t.Parallel()
 	old := networkCluster("192.168.1.1", 16)
@@ -205,8 +201,6 @@ func TestRestrictedWarningsSayWhatWasNotRead(t *testing.T) {
 	}
 }
 
-// The pod check gets 3 s at most, and only what the validation's one deadline has left after
-// Proxmox VE. The change goes through either way.
 func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ pve, want time.Duration }{
@@ -234,7 +228,6 @@ func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
 				})
 				h := &Hooks{Reader: slow, ClassNamespace: "kubehenge-system", Nodes: &lateNodes{}, Sites: lateSites{}, AdmissionBudget: tc.pve}
 				restricted := withSetting(old, "podSecurity", `{"admission":"restricted"}`)
-				// A change of the allowed nodes makes validation read them from Proxmox VE first.
 				restricted = withSetting(restricted, allowedNodesVariable, `["pve1"]`)
 				start := time.Now()
 				warnings, err := (&ClusterValidator{Hooks: h}).ValidateUpdate(t.Context(), old, restricted)
@@ -249,7 +242,6 @@ func TestPodCheckTakesOnlyTheTimeValidationHasLeft(t *testing.T) {
 	}
 }
 
-// The check reads the namespaces' labels with the health identity.
 func TestRestrictedCheckMayListNamespaces(t *testing.T) {
 	t.Parallel()
 	for _, w := range workloadIdentities {

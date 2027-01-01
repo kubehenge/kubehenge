@@ -14,8 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// tolerates is whether a pod with these tolerations may run on a node with the taint, as the
-// scheduler and the taint manager read them.
 func tolerates(t *testing.T, tolerations any, key string, effect corev1.TaintEffect) bool {
 	t.Helper()
 	encoded, err := yaml.Marshal(tolerations)
@@ -30,8 +28,6 @@ func tolerates(t *testing.T, tolerations any, key string, effect corev1.TaintEff
 	return slices.ContainsFunc(list, func(tl corev1.Toleration) bool { return tl.ToleratesTaint(logr.Discard(), taint, false) })
 }
 
-// checkCalicoTolerations holds the tolerations of a Calico component that has to run before the
-// network does to what a drain needs: everywhere a node is not ready yet, never on a cordoned one.
 func checkCalicoTolerations(t *testing.T, what string, tolerations any) {
 	t.Helper()
 	if tolerates(t, tolerations, corev1.TaintNodeUnschedulable, corev1.TaintEffectNoSchedule) {

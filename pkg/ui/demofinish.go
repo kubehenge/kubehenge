@@ -20,7 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// demoRunTakes is how long, by the demo's clock, a backup or snapshot asked of the demo runs.
 const demoRunTakes = 5 * time.Second
 
 const (
@@ -28,8 +27,6 @@ const (
 	demoBackupKeptDays = 7
 )
 
-// finishingBackups names what the demo's cluster API is asked to make, as a real one does, and
-// completes each backup after demoRunTakes.
 func (f *demoFleet) finishingBackups(dyn *dynamicfake.FakeDynamicClient) {
 	var mu sync.Mutex
 	made, asked := 0, map[string]demoAsked{}
@@ -53,7 +50,6 @@ func (f *demoFleet) finishingBackups(dyn *dynamicfake.FakeDynamicClient) {
 	})
 }
 
-// completeDueBackups completes each backup asked for demoRunTakes ago, and forgets it.
 func (f *demoFleet) completeDueBackups(dyn *dynamicfake.FakeDynamicClient, backups schema.GroupVersionResource, asked map[string]demoAsked) {
 	for name, a := range asked {
 		if !a.ran(f.current()) {
@@ -70,12 +66,10 @@ func (f *demoFleet) completeDueBackups(dyn *dynamicfake.FakeDynamicClient, backu
 
 type demoAsked struct{ at, real time.Time }
 
-// ran goes by the host's clock too, as --demo-time stops the demo's.
 func (a demoAsked) ran(now time.Time) bool {
 	return now.Sub(a.at) >= demoRunTakes || time.Since(a.real) >= demoRunTakes
 }
 
-// demoBackupDone is the status of a completed backup, kept a week.
 func demoBackupDone(start time.Time, took time.Duration, items int64) map[string]any {
 	return map[string]any{
 		phaseKey: "Completed", "startTimestamp": start.Format(time.RFC3339), "completionTimestamp": start.Add(took).Format(time.RFC3339),
@@ -84,8 +78,6 @@ func demoBackupDone(start time.Time, took time.Duration, items int64) map[string
 	}
 }
 
-// finishDemoSnapshots records each etcd snapshot asked for demoRunTakes ago as taken, as the
-// controller does.
 func finishDemoSnapshots(ctx context.Context, kube client.Client, volume provisioner.BackupVolume, now time.Time, seen map[string]demoAsked) error {
 	var clusters clusterv1.ClusterList
 	if err := kube.List(ctx, &clusters); err != nil {
@@ -125,7 +117,6 @@ func finishDemoSnapshots(ctx context.Context, kube client.Client, volume provisi
 	return nil
 }
 
-// storeDemoSnapshot puts the snapshot where the lists read it, with the cluster's keys made first.
 func storeDemoSnapshot(ctx context.Context, kube client.Client, volume provisioner.BackupVolume, c *clusterv1.Cluster, at time.Time) error {
 	target, err := (&provisioner.ClusterTargets{Client: kube, Volume: volume}).Open(ctx, c, provisioner.VolumeTarget, true)
 	if err != nil {

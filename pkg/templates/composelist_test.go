@@ -14,8 +14,6 @@ import (
 	"testing"
 )
 
-// layerOf packs files as bootc's images do: the content under ostree's objects, and the files'
-// own paths as hard links to it.
 func layerOf(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -35,7 +33,6 @@ func layerOf(t *testing.T, files map[string]string) []byte {
 			t.Fatal(err)
 		}
 	}
-	// A link to a symbolic link names no file.
 	if err := tw.WriteHeader(&tar.Header{Name: composeDir + "default.yaml", Typeflag: tar.TypeLink, Linkname: ostreeObjects + "ab/missing.file"}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +45,6 @@ func layerOf(t *testing.T, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// fakeRegistry serves one image, with an index in front of it, to anonymous clients over TLS, and
-// gives the image's reference.
 func fakeRegistry(t *testing.T, layers ...[]byte) (*registry, imageRef) {
 	t.Helper()
 	blobs := map[string][]byte{}
@@ -98,7 +93,6 @@ func fakeRegistry(t *testing.T, layers ...[]byte) (*registry, imageRef) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	// The token endpoint is the same server, which the handler above must answer before it asks for a token.
 	handler := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" {

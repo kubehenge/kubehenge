@@ -2146,8 +2146,7 @@ valuesSecrets:
 
 {{/*
 Hardening to the CIS Kubernetes Benchmark beyond the baseline every cluster gets, where it costs
-workloads something: restricted pods, the runtime's seccomp profile for every container, and
-streaming sessions that end when idle. Each class adds its distribution's own on top.
+workloads something: restricted pods and the runtime's seccomp profile for every container. Each class adds its distribution's own on top.
 */}}
 {{- define "kubehenge.cisVariable" -}}
 - name: cis
@@ -2158,9 +2157,8 @@ streaming sessions that end when idle. Each class adds its distribution's own on
       default: false
       description: >-
         Harden the cluster to the CIS Kubernetes Benchmark beyond what every cluster gets: Pod
-        Security Admission enforces restricted outside the exempt namespaces, every container
-        runs under the runtime's default seccomp profile unless it asks for another, and exec,
-        attach and port-forward sessions end after five idle minutes. RKE2 also runs its own CIS
+        Security Admission enforces restricted outside the exempt namespaces, and every
+        container runs under the runtime's default seccomp profile unless it asks for another. RKE2 also runs its own CIS
         profile, under which pods in kube-system, kube-public and default take connections only
         from their own namespace, DNS and a few of RKE2's own services aside. May be switched on
         or off after creation. Either replaces every node.
@@ -2243,7 +2241,6 @@ The kubelet settings cis adds, as kubelet flags.
 */}}
 {{- define "kubehenge.cisKubeletArgs" -}}
 - seccomp-default=true
-- streaming-connection-idle-timeout=5m
 {{- end -}}
 
 {{/*

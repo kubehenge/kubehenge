@@ -30,7 +30,6 @@ func TestInstallRefusesBadOptions(t *testing.T) {
 	}
 }
 
-// The install command's help lists the options under Install, Upgrade and Certificate.
 func TestInstallHelpGroupsTheOptions(t *testing.T) {
 	t.Parallel()
 	root := NewRoot()
@@ -49,7 +48,6 @@ func TestInstallHelpGroupsTheOptions(t *testing.T) {
 	}
 }
 
-// The options of the interface's name and certificate are listed under Install.
 func TestInstallHelpListsTheInterfaceOptionsUnderInstall(t *testing.T) {
 	t.Parallel()
 	root := NewRoot()

@@ -26,7 +26,6 @@ func run(t *testing.T, args ...string) (string, error) {
 	return runIn(t, "", args...)
 }
 
-// runIn is run with the login kept in loginFile, else where the environment says.
 func runIn(t *testing.T, loginFile string, args ...string) (string, error) {
 	t.Helper()
 	ctx := t.Context()
@@ -111,7 +110,6 @@ func TestReleaseKeySignsAnIndex(t *testing.T) {
 	}
 }
 
-// releaseKey makes a release key in dir and returns its file and public half.
 func releaseKey(t *testing.T, dir, name string) (string, ed25519.PublicKey) {
 	t.Helper()
 	file := filepath.Join(dir, name)
@@ -126,7 +124,6 @@ func releaseKey(t *testing.T, dir, name string) (string, ed25519.PublicKey) {
 	return file, pub
 }
 
-// releaseCommand runs a release subcommand made for the keys a build trusts.
 func releaseCommand(t *testing.T, cmd *cobra.Command, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
@@ -137,8 +134,6 @@ func releaseCommand(t *testing.T, cmd *cobra.Command, args ...string) (string, e
 	return out.String(), err
 }
 
-// A rotation: a build trusting the old key and the new one has the index signed by both, a line
-// each, and renews an expired index whichever of them signed it.
 func TestReleaseKeysRotate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -360,7 +355,6 @@ func TestServerTimeouts(t *testing.T) {
 	if bounded.ReadTimeout == 0 || bounded.WriteTimeout != time.Minute || bounded.ReadHeaderTimeout == 0 || bounded.TLSConfig.MinVersion == 0 {
 		t.Fatalf("bounded server = %+v", bounded)
 	}
-	// A long-lived stream must not be cut, but a client still has to send its headers in time.
 	open := newServer(":443", http.NotFoundHandler(), 0)
 	if open.ReadTimeout != 0 || open.WriteTimeout != 0 || open.ReadHeaderTimeout == 0 || open.IdleTimeout == 0 {
 		t.Fatalf("open server = %+v", open)
@@ -379,7 +373,6 @@ func TestGroupsRefuseUnknownCommands(t *testing.T) {
 		{[]string{"completion", "fissh"}, `unknown command "fissh" for "kubehenge completion": did you mean fish?`},
 		{[]string{"completion", "sh"}, `unknown command "sh" for "kubehenge completion": did you mean bash, fish or zsh?`},
 		{[]string{"clustr"}, `unknown command "clustr" for "kubehenge": did you mean cluster?`},
-		// Cobra checks no word before --help, and a group with a run of its own is no exception.
 		{[]string{"appliance", "certificate", "acme", "off", "--help"}, `unknown command "off" for "kubehenge appliance certificate acme": its commands are order and providers`},
 		{[]string{"cluster", "lsit", "--help"}, `unknown command "lsit" for "kubehenge cluster": did you mean list or wait?`}, // spellchecker:disable-line
 	} {
@@ -416,7 +409,6 @@ func TestCommandsSayWhatArgumentsTheyTake(t *testing.T) {
 			t.Errorf("%q: no error", c.args)
 			continue
 		}
-		// The usage line follows what the command takes.
 		first, usage, _ := strings.Cut(err.Error(), "\nUsage: kubehenge ")
 		if first != c.want || usage == "" {
 			t.Errorf("%q: err = %v, want %q and a usage line", c.args, err, c.want)

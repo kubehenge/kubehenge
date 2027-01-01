@@ -7,13 +7,11 @@ import { live, toDecide, type AssistantRequest } from "./requests-api";
 import { Link, match, usePath, useQuery } from "./router";
 import { ReadSection, Status } from "./ui";
 
-// What still waits or runs stands above what has ended.
 const rank = (q: AssistantRequest): number => (live(q) ? 0 : 1);
 
 function Row({ q }: { q: AssistantRequest }): JSX.Element {
   const clusters = useFleet()?.clusters ?? [];
   const { state, text } = standingOf(q);
-  // A risk stops being a warning once somebody has decided.
   const risk = toDecide(q) ? "error" : "idle";
   return (
     <li>
@@ -33,10 +31,8 @@ function Row({ q }: { q: AssistantRequest }): JSX.Element {
 
 function Requests({ all }: { all: AssistantRequest[] }): JSX.Element {
   const asked = useQuery("request");
-  // A request's own address shows that request alone.
   const id = match("/approvals/:id", usePath())?.["id"];
   const linked = id ?? asked;
-  // A single open request shows its card, which stays once it is decided or another arrives.
   const [single, setSingle] = useState<string>();
   const open = all.filter((q) => live(q));
   if (single === undefined && open.length === 1) {

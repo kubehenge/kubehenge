@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// A new run's log leaves the newest ten logs and removes the older ones.
 func TestRunLogsKeepTheNewestTen(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -27,7 +26,6 @@ func TestRunLogsKeepTheNewestTen(t *testing.T) {
 	}
 }
 
-// Two runs started in the same second write two logs, each named after the time.
 func TestTwoRunsInOneSecondGetTwoLogs(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -47,8 +45,6 @@ func TestTwoRunsInOneSecondGetTwoLogs(t *testing.T) {
 	}
 }
 
-// The plain output prints the plan before it changes anything, a line as each step starts, and the
-// line of a finished step.
 func TestPlainPrintsThePlanAndEachStepStart(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -65,7 +61,6 @@ func TestPlainPrintsThePlanAndEachStepStart(t *testing.T) {
 	}
 }
 
-// A failed step is printed with its cause, and the log is named.
 func TestPlainFailureNamesTheCauseBesideTheStep(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -82,8 +77,6 @@ func TestPlainFailureNamesTheCauseBesideTheStep(t *testing.T) {
 	}
 }
 
-// A failed plain run prints the command that runs it again with the same answers. A kept
-// container holds its ID, so that command names none.
 func TestPlainFailurePrintsTheCommandToRepeat(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -104,8 +97,6 @@ func TestPlainFailurePrintsTheCommandToRepeat(t *testing.T) {
 	}
 }
 
-// A removal Proxmox VE refuses is said with the command that removes the container by hand, and
-// the repeat command leaves out the ID the container still holds.
 func TestPlainRefusedRemovalNamesTheContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -121,8 +112,6 @@ func TestPlainRefusedRemovalNamesTheContainer(t *testing.T) {
 	}
 }
 
-// A plain run refused before it changes anything prints the command that runs it again, once
-// answers were given.
 func TestPlainRefusalPrintsTheCommandToRepeat(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -135,7 +124,6 @@ func TestPlainRefusalPrintsTheCommandToRepeat(t *testing.T) {
 	}
 }
 
-// A stop before any answer prints no repeat command, since it would repeat nothing.
 func TestPlainRepeatNeedsAnAnswer(t *testing.T) {
 	t.Parallel()
 	var out strings.Builder
@@ -145,7 +133,6 @@ func TestPlainRepeatNeedsAnAnswer(t *testing.T) {
 	}
 }
 
-// --keep-failed leaves the container and says how to look into it.
 func TestPlainKeepFailedKeepsTheContainer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -159,7 +146,6 @@ func TestPlainKeepFailedKeepsTheContainer(t *testing.T) {
 	}
 }
 
-// --dry-run prints the plan and changes nothing.
 func TestPlainDryRunChangesNothing(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})

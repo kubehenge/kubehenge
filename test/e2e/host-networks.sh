@@ -1,14 +1,4 @@
 #!/bin/sh
-# End-to-end test of the installer's choice of network on a Proxmox VE node: for each of three layouts
-# of the node's own network it installs the appliance without --bridge, --vlan, --mtu or --gateway,
-# checks what it chose, that the interface answers, and removes it. The layouts are a VLAN-aware
-# bridge with the node's address on vmbr1.20, a bridge with MTU 9000, and an Open vSwitch bridge with
-# the node's address on a tagged internal port.
-#
-#   test/e2e/host-networks.sh <release archive>
-#
-# It moves the node's default route, so it runs only in the Proxmox VE container of
-# test/e2e/ci/up.sh, through test/e2e/ci/run.sh, which also loads the openvswitch kernel module.
 set -eu
 
 release=${1:?usage: $0 <release archive>}
@@ -20,7 +10,6 @@ ctid=900
 work=$(mktemp -d)
 current=
 
-# The last line names what failed, below the node's state.
 finish() {
     status=$?
     if [ "${status}" -ne 0 ]; then
@@ -54,8 +43,6 @@ ip -n kh-gw link set kh-lan.20 mtu 1500 up
 ip -n kh-gw addr add 172.20.98.1/24 dev kh-lan.20
 ip netns exec kh-gw sysctl -qw net.ipv4.ip_forward=1
 ip netns exec kh-gw iptables-nft -t nat -A POSTROUTING -o kh-wan -j MASQUERADE
-# The node's default route leads into the namespace, so what comes back out of it takes the
-# container runtime's, from a table of its own.
 sysctl -qw net.ipv4.conf.all.rp_filter=2
 ip rule add dev kh-up lookup 100
 ip route add default via "${runtime_gateway}" dev eth0 table 100
@@ -74,8 +61,6 @@ has_mtu() {
     [ "${got}" = "$1" ] || fail "the appliance's eth0 has MTU ${got}, not $1"
 }
 
-# layout <name> <subnet's first three numbers> <tag, or none> <MTU> <interfaces...>: adds the stanzas
-# on stdin to the node's network, installs the appliance, checks it and takes both away again.
 layout() {
     current=$1 net=$2 tag=$3 mtu=$4
     shift 4
@@ -155,7 +140,6 @@ current="installing and starting Open vSwitch"
 step "${current}"
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openvswitch-switch > /dev/null
-# The image's policy-rc.d keeps a package from starting its services.
 if ! { timeout 120 systemctl start openvswitch-switch && systemctl is-active --quiet ovs-vswitchd &&
     ovs-vsctl --retry --timeout=60 show > /dev/null; }; then
     for unit in openvswitch-switch ovsdb-server ovs-vswitchd; do

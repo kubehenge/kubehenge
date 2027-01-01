@@ -1,21 +1,5 @@
 //go:build e2e
 
-// End-to-end test of the templates on a Proxmox VE host: each is created, found again instead of
-// being built twice, cloned and booted the way Cluster API's Proxmox VE provider does it (a full
-// clone with a NoCloud ISO), checked from inside, and deleted. Nothing is left behind.
-//
-//	go test -tags e2e -timeout 2h ./pkg/templates/
-//
-// Settings come from the environment: KUBEHENGE_PROXMOX_URL, KUBEHENGE_PROXMOX_TOKEN and optionally
-// KUBEHENGE_PROXMOX_CA. It also reads KUBEHENGE_E2E_NODE, _STORAGE, _IMPORT_STORAGE, _POOL and _BRIDGE. Where the
-// bridge has no DHCP, it reads KUBEHENGE_E2E_ADDRESS (with prefix), _GATEWAY and _DNS (comma-separated) for the
-// VMs that bake and boot images. KUBEHENGE_E2E_KUBERNETES_VERSION picks the kubeadm templates' version.
-// Talos is baked for the newest pinned release of each minor version, and kubeadm, whose template
-// carries the most, on every node OS available. One whose CPU level no node of the host reaches
-// is skipped, and the test says so. RKE2's and k3s's templates are made and booted by the
-// workload cluster tests. KUBEHENGE_E2E_TEMPLATES_PART runs one part, for CI's lanes: talos, os-a or
-// os-b, the first or second half of the node OSes. Unset, it runs all.
-
 package templates
 
 import (
@@ -44,8 +28,6 @@ func env(t *testing.T, name, fallback string) string {
 	return fallback
 }
 
-// TalosPinsForE2E are the Talos pins of this build, set by e2e_main_test.go, which may import
-// pkg/provisioner where this package cannot.
 var TalosPinsForE2E map[string]TalosPin
 
 func e2eBuilder(t *testing.T) *Builder {
@@ -70,16 +52,11 @@ func e2eBuilder(t *testing.T) *Builder {
 	return b
 }
 
-// The templates are built one after another: each bake is a VM of its own, and the Proxmox VE host
-// the test runs against need not have room for several at once.
-//
 //nolint:paralleltest // serial on purpose, as above
 func TestTemplatesEndToEnd(t *testing.T) {
 	b := e2eBuilder(t)
 	kubernetes := env(t, "KUBEHENGE_E2E_KUBERNETES_VERSION", "v1.37.1")
 	nodeOSes := AvailableNodeOSes()
-	// The newest pinned release of every minor, as the interface offers them: each minor's imager
-	// writes its own disk, the older ones in a privileged container.
 	talos := NewestOfEachMinor(slices.Collect(maps.Keys(TalosPinsForE2E)))
 	if len(talos) == 0 {
 		t.Fatal("TalosPinsForE2E holds no pins")
@@ -104,8 +81,6 @@ func TestTemplatesEndToEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// FIPS mode is RKE2's alone: each FIPS node OS gets its own template line, and its clone
-		// boots with the kernel in FIPS mode and the policy set.
 		if nodeOS.FIPS {
 			requests = append(requests, Request{Distribution: RKE2, NodeOS: nodeOS})
 		} else {
@@ -130,7 +105,6 @@ func TestTemplatesEndToEnd(t *testing.T) {
 					t.Skip(err)
 				}
 			}
-			// A node OS template is made as a build of its line, as clusters select it.
 			if tmpl.Refreshed() {
 				if tmpl, err = tmpl.Build(time.Now()); err != nil {
 					t.Fatal(err)
@@ -140,8 +114,6 @@ func TestTemplatesEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			// Built as the CLI, the interface and the controller build, through Retry, which waits
-			// out a publisher's server that stops answering for a few minutes.
 			retry := Retry{Log: b.Log}
 			vmid, err := retry.Do(ctx, tmpl.Name, func(ctx context.Context) (int, error) { return b.Create(ctx, &tmpl) })
 			if err != nil {
@@ -160,8 +132,6 @@ func TestTemplatesEndToEnd(t *testing.T) {
 				t.Fatalf("a second create gave VM %d, %v; want the existing %d", again, err, vmid)
 			}
 
-			// Talos reads a clone's seed as its machine configuration, and its agent runs no
-			// guest-exec. The talos lanes boot clusters of the baked template.
 			if tmpl.Bake != nil && tmpl.Bake.Distribution != Talos {
 				bootClone(t, b, vmid, tmpl.Bake)
 			}
@@ -206,9 +176,6 @@ func assertTemplateShape(t *testing.T, b *Builder, vmid int, tmpl *Template) {
 	}
 }
 
-// bootClone does what Cluster API's Proxmox VE provider does with a template and checks the clone
-// from inside: cloud-init runs afresh and finishes without warnings, and the clone is not a copy of
-// the bake VM's identity.
 func bootClone(t *testing.T, b *Builder, template int, bake *Bake) {
 	t.Helper()
 	ctx := context.Background()
@@ -237,7 +204,6 @@ func bootClone(t *testing.T, b *Builder, template int, bake *Bake) {
 	if err = waitTask(ctx, task, err, 2*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	// As Cluster API's Proxmox VE provider gives a machine the disk its class asks.
 	task, err = vm.ResizeDisk(ctx, "scsi0", "+8G")
 	if err = waitTask(ctx, task, err, 2*time.Minute); err != nil {
 		t.Fatal(err)
@@ -266,15 +232,12 @@ func bootClone(t *testing.T, b *Builder, template int, bake *Bake) {
 	if err = vm.WaitForAgent(ctx, 600); err != nil {
 		t.Fatal(err)
 	}
-	// The node's own checks first, cloud-init's at their head: it finished without warnings.
 	checks := append(nodeChecks(bake), [][]string{
 		{"test", "-s", "/run/kubehenge-e2e"},
 		{"sh", "-c", fmt.Sprintf("test \"$(hostname)\" = kubehenge-e2e-%d", cloneID)},
-		// The bake's boots left none of their identity: this one is the clone's own.
 		{"sh", "-c", fmt.Sprintf("test \"$(cat /var/lib/cloud/data/instance-id)\" = kubehenge-e2e-%d", cloneID)},
 		{"sh", "-c", "test -s /etc/machine-id && ! grep -q uninitialized /etc/machine-id"},
 		{"sh", "-c", fmt.Sprintf(`. /etc/os-release && test "${ID}" = %q`, osReleaseID[bake.NodeOS.Family])},
-		// The root file system grew to the disk the clone was given, beyond the template's.
 		{"sh", "-c", `root=$(findmnt -n -o TARGET /sysroot || echo /); disk=$(lsblk -dbno SIZE /dev/sda); fs=$(df -B1 --output=size "${root}" | tail -n 1); test $((fs * 10)) -gt $((disk * 8))`},
 	}...)
 	for _, c := range checks {
@@ -284,7 +247,6 @@ func bootClone(t *testing.T, b *Builder, template int, bake *Bake) {
 	}
 }
 
-// osReleaseID is each family's ID in /etc/os-release.
 var osReleaseID = map[string]string{almaLinuxName: "almalinux", rockyName: "rocky", leapName: "opensuse-leap"}
 
 func assertNoLeftovers(t *testing.T, b *Builder) {

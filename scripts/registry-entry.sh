@@ -1,7 +1,4 @@
 #!/bin/sh
-# Writes a release's MCP Registry entry to standard output:
-#
-#   scripts/registry-entry.sh <version> <the release's SHA256SUMS>
 set -eu
 
 version=${1:?usage: $0 <version> <SHA256SUMS>}

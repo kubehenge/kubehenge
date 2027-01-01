@@ -14,32 +14,21 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// etcdBackupLook is how often the appliance looks whether a snapshot of the management cluster's
-// etcd is due.
 const etcdBackupLook = time.Minute
 
-// managementBackupsView is the backups of the management cluster's etcd, with the targets they
-// may go to.
 type managementBackupsView struct {
 	*appliance.EtcdBackupStatus
 
-	Targets []string `json:"targets"`
-	// KeysStored tells that an access key is kept, which a change of the settings may keep.
-	KeysStored bool `json:"keysStored"`
-	// FollowsTarget tells that the key is the target's, LastKey that only the copy of it is at hand.
-	FollowsTarget bool `json:"followsTarget"`
-	LastKey       bool `json:"lastKey,omitempty"`
-	// TargetKeys are the targets with a stored key, which the backups may take.
-	TargetKeys []string `json:"targetKeys,omitempty"`
-	// UnreadableSpecs are the stored specs a key replacement left alone because no known key opens them.
-	UnreadableSpecs []string `json:"unreadableSpecs,omitempty"`
-	// SpecWarning says that an import left stored specs that its keys cannot open.
-	SpecWarning string `json:"specWarning,omitempty"`
-	// SpecsUnstored are the clusters whose specs could not be stored.
-	SpecsUnstored *unstoredSpecs `json:"specsUnstored,omitempty"`
+	Targets         []string       `json:"targets"`
+	KeysStored      bool           `json:"keysStored"`
+	FollowsTarget   bool           `json:"followsTarget"`
+	LastKey         bool           `json:"lastKey,omitempty"`
+	TargetKeys      []string       `json:"targetKeys,omitempty"`
+	UnreadableSpecs []string       `json:"unreadableSpecs,omitempty"`
+	SpecWarning     string         `json:"specWarning,omitempty"`
+	SpecsUnstored   *unstoredSpecs `json:"specsUnstored,omitempty"`
 }
 
-// specsOlderThanImport words the warning of an export older than the last spec key replacement.
 func specsOlderThanImport(n int) string {
 	if n == 0 {
 		return ""
@@ -51,13 +40,11 @@ func specsOlderThanImport(n int) string {
 	return fmt.Sprintf("This export predates the last key replacement, so %d %s be opened. A newer export is needed.", n, what)
 }
 
-// managementSnapshotsView lists the snapshots in the target, or why it cannot.
 type managementSnapshotsView struct {
 	Snapshots []provisioner.EtcdSnapshot `json:"snapshots"`
 	Error     string                     `json:"error,omitempty"`
 }
 
-// mayBackUpManagement answers for the appliance's backups: those who may set it up.
 func (s *Server) mayBackUpManagement(w http.ResponseWriter, r *http.Request, u user) bool {
 	if s.Appliance == nil {
 		writeError(w, http.StatusNotFound, "the management cluster's backups are the appliance's")
@@ -102,8 +89,6 @@ func (s *Server) managementSnapshots(w http.ResponseWriter, r *http.Request, u u
 	writeJSON(w, http.StatusOK, v)
 }
 
-// checkPassphrase settles the try reservePassphrase held, counting it only when the passphrase was
-// wrong, and answers for a failure.
 func checkPassphrase(w http.ResponseWriter, done func(wrong, right bool), err error) bool {
 	done(errors.Is(err, appliance.ErrPassphrase), err == nil)
 	switch {
@@ -119,7 +104,6 @@ func checkPassphrase(w http.ResponseWriter, done func(wrong, right bool), err er
 	return false
 }
 
-// reservePassphrase holds one of the user's passphrase tries, refused once too many were wrong.
 func (s *Server) reservePassphrase(w http.ResponseWriter, u user) (func(wrong, right bool), bool) {
 	done, wait := s.limiter.reserve(passphraseCount(u))
 	if wait > 0 {
@@ -163,7 +147,6 @@ func (s *Server) configureManagementBackups(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, s.managementBackupsOf(r.Context()))
 }
 
-// rotateSpecKey replaces the recovery key that opens the stored specs' Secrets and re-seals them.
 func (s *Server) rotateSpecKey(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.mayBackUpManagement(w, r, u) {
 		return
@@ -195,8 +178,6 @@ func (s *Server) stopManagementBackups(w http.ResponseWriter, r *http.Request, u
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// takeManagementSnapshot takes a snapshot now, in the background. The backups' status shows it
-// being taken and how it went.
 func (s *Server) takeManagementSnapshot(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.mayBackUpManagement(w, r, u) {
 		return
@@ -230,8 +211,7 @@ func (s *Server) snapshotManagement(ctx context.Context, now time.Time) {
 func (s *Server) restoreManagementEtcd(w http.ResponseWriter, r *http.Request, u user) {
 	var req struct {
 		Passphrase string `json:"passphrase"`
-		// Confirm restores although clusters are busy: they lose their changes since the snapshot.
-		Confirm bool `json:"confirm"`
+		Confirm    bool   `json:"confirm"`
 	}
 	if !readJSON(w, r, &req) || !s.mayBackUpManagement(w, r, u) {
 		return
@@ -244,7 +224,6 @@ func (s *Server) restoreManagementEtcd(w http.ResponseWriter, r *http.Request, u
 	if !ok {
 		return
 	}
-	// The run takes the ticket's whole life, so it starts on a renewed one.
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
 		done(false, false)
@@ -265,7 +244,6 @@ func (s *Server) restoreManagementEtcd(w http.ResponseWriter, r *http.Request, u
 	writeJSON(w, http.StatusAccepted, s.Appliance.Current())
 }
 
-// backUpManagementEtcd takes the management cluster's scheduled snapshots. It looks every minute.
 func (s *Server) backUpManagementEtcd(ctx context.Context) {
 	a := s.Appliance
 	if a == nil {

@@ -7,7 +7,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// newestBuilds are the builds in the pool, newest first.
 func (b *Builder) newestBuilds(ctx context.Context) ([]*proxmox.ClusterResource, error) {
 	list, err := b.List(ctx)
 	if err != nil {

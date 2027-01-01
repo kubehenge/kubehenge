@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// closeHook runs after a response's body is closed, which is once the client has read the answer.
 type closeHook struct {
 	next    http.RoundTripper
 	matches func(*http.Request) bool
@@ -44,14 +44,11 @@ func (b hookedBody) Close() error {
 	return err
 }
 
-// guestAgent is VM 100 on node one with its guest agent, which starts commands as pid 4242.
 type guestAgent struct {
-	mu      sync.Mutex
-	started map[string]any
-	polls   []time.Time
-	// status answers the n-th poll, from 0.
-	status func(n int) (int, any)
-	// startFails has the agent refuse to start the command.
+	mu         sync.Mutex
+	started    map[string]any
+	polls      []time.Time
+	status     func(n int) (int, any)
 	startFails bool
 }
 
@@ -127,7 +124,6 @@ func TestGuestExecWaitsLongerEachTimeAndReportsTheExit(t *testing.T) {
 		if n < 2 {
 			return http.StatusOK, map[string]any{"exited": 0}
 		}
-		// Proxmox VE sends the truncation flags as numbers.
 		return http.StatusOK, map[string]any{"exited": 1, "exitcode": 3, "out-data": "partial\n", "err-data": "failed\n", "err-truncated": 1}
 	}}
 	c, vm := g.vm(t, nil)
@@ -153,7 +149,6 @@ func TestGuestExecWaitsLongerEachTimeAndReportsTheExit(t *testing.T) {
 
 func TestGuestExecReportsACommandKilledByASignal(t *testing.T) {
 	t.Parallel()
-	// What Proxmox VE sends for a command killed with SIGKILL: no exit code at all.
 	g := &guestAgent{status: func(int) (int, any) {
 		return http.StatusOK, map[string]any{"exited": 1, "signal": 9}
 	}}
@@ -203,7 +198,6 @@ func TestGuestExecStopsWaitingWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	g := &guestAgent{}
-	// Cancelled once the first status has been read, so the wait before the next poll sees it.
 	c, vm := g.vm(t, func(next http.RoundTripper) http.RoundTripper {
 		return closeHook{next: next, matches: func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/exec-status") }, after: cancel}
 	})
@@ -269,7 +263,6 @@ func TestOutputJoinsBothStreamsWithoutSurroundingSpace(t *testing.T) {
 
 func TestFileBytesUndoesProxmoxVEsEncoding(t *testing.T) {
 	t.Parallel()
-	// Each byte of the file as one character, as Proxmox VE sends a file the agent read.
 	asSent := func(file string) string {
 		runes := make([]rune, 0, len(file))
 		for _, b := range []byte(file) {
@@ -293,12 +286,10 @@ func TestFileBytesUndoesProxmoxVEsEncoding(t *testing.T) {
 func TestGuestFileReadCutsToTheLimitItself(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Proxmox VE 9.0 knows file alone for this call, and refuses any other parameter.
 		if q := r.URL.Query(); len(q) != 1 || q.Get("file") != "/var/log/boot.log" {
 			http.Error(w, `{"data":null,"message":"Parameter verification failed."}`, http.StatusBadRequest)
 			return
 		}
-		// "boot é" as Proxmox VE sends it, one character per byte.
 		sent := string([]rune{'b', 'o', 'o', 't', ' ', 0xc3, 0xa9})
 		if err := json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"content": sent}}); err != nil {
 			t.Error(err)
@@ -318,6 +309,25 @@ func TestGuestFileReadCutsToTheLimitItself(t *testing.T) {
 		got, truncated, err := GuestFileRead(context.Background(), c, "one", 100, "/var/log/boot.log", tc.limit)
 		if err != nil || got != tc.want || truncated != tc.truncated {
 			t.Errorf("limit %d: %q, truncated %v, error %v", tc.limit, got, truncated, err)
+		}
+	}
+}
+
+func TestGuestAgentDown(t *testing.T) {
+	t.Parallel()
+	for message, want := range map[string]bool{"QEMU guest agent is not running": true, "got timeout": false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			if err := json.NewEncoder(w).Encode(map[string]any{"data": nil, "message": message + "\n"}); err != nil {
+				t.Error(err)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		vm := proxmox.VirtualMachine{Node: "one", VMID: 100}
+		c := proxmox.NewClient(srv.URL)
+		err := c.Post(t.Context(), fmt.Sprintf("/nodes/%s/qemu/%d/agent/exec", vm.Node, vm.VMID), nil, nil)
+		if got := GuestAgentDown(fmt.Errorf("VM 100: %w", err)); got != want {
+			t.Errorf("%v: down %t, want %t", err, got, want)
 		}
 	}
 }

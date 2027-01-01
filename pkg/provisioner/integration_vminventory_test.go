@@ -17,8 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationVMInventoryRecordsAgain holds the inventory to its record with the controller's
-// account and a cache of ConfigMaps as narrow as the manager's.
 func TestIntegrationVMInventoryRecordsAgain(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx, cancel := context.WithCancel(context.Background())

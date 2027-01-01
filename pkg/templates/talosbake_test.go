@@ -48,9 +48,7 @@ type schematicCustomisation struct {
 	SystemExtensions schematicExtensions `json:"systemExtensions"`
 }
 
-// schematicFile is the part of a schematic the extensions check reads.
 type schematicFile struct {
-	// The Image Factory's own key.
 	Customisation schematicCustomisation `json:"customization"` // spellchecker:disable-line
 }
 
@@ -63,7 +61,6 @@ type profileInput struct {
 	SystemExtensions []profileExtension `json:"systemExtensions"`
 }
 
-// profileFile is the part of an imager profile the extensions check reads.
 type profileFile struct {
 	Input profileInput `json:"input"`
 }
@@ -78,7 +75,6 @@ func TestTalosProfileAndSchematicCarryTheSameExtensions(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(talosProfile("v1.14.5", testTalosPin)), &profile); err != nil {
 		t.Fatal(err)
 	}
-	// The profile reads the guest agent from the layout the medium's third image unpacks to.
 	if got := profile.Input.SystemExtensions; len(got) != 1 || got[0].OCIPath != talosGuestAgentPath || got[0].ImageRef != testTalosPin.GuestAgentRef() {
 		t.Errorf("the profile holds %+v, want the guest agent's layout alone", got)
 	}
@@ -99,7 +95,6 @@ func TestTalosRecipeWritesTheTemplatesDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	const ca = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
-	// A proxy is the runner's alone: the VM has no network to use it on.
 	proxy := &GuestProxy{URL: "http://proxy.example.test:3128", NoProxy: "10.0.0.0/8", CABundle: ca}
 	bake := func(release string) Bake {
 		return Bake{NodeOS: DefaultNodeOS.Base(), Distribution: Talos, TalosVersion: release, Talos: testTalosPin, Proxy: proxy}
@@ -201,8 +196,6 @@ func TestDefaultSourcesOfferTheGivenPins(t *testing.T) {
 	}
 }
 
-// build.sh hands a Talos bake to talos.sh after installing podman from the medium, since no node
-// image is composed and the VM has no network.
 func TestBuildScriptHandsATalosBakeToTheImager(t *testing.T) {
 	t.Parallel()
 	script, err := recipeFiles.ReadFile("el/build.sh")

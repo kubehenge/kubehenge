@@ -233,7 +233,6 @@ spec:
                 permissions: "0600"
                 content: |
                   seccompDefault: true
-                  streamingConnectionIdleTimeout: 5m
         {{- end }}
     {{- include "kubehenge.searchDomainsPatch" (dict "distribution" "kubeadm") | nindent 4 }}
     {{- include "kubehenge.nodeIPPatch" (dict "distribution" "kubeadm" "root" .) | nindent 4 }}

@@ -1,16 +1,4 @@
 #!/bin/sh
-# Writes the SPDX SBOM of release archives or an image with syft (scripts/syft.yaml), then checks it
-# lists what ships, since an SBOM that lists nothing looks exactly like a passing step:
-#
-#   scripts/sbom.sh archive <archive> <version> <sbom>
-#   scripts/sbom.sh client <version> <sbom> <archive>...
-#   scripts/sbom.sh image <repository@digest> <main module> <sbom>
-#
-# An archive's SBOM has to list every file in it with its SHA-256, every module each of its Go
-# binaries records, the interface's packages at the versions its lock file holds, and the OpenTofu
-# providers at the versions the module's lock file holds. The command line's archives and MCP bundle
-# share one SBOM, held to the same but for the providers. An image's has to list the Go module its program is built
-# from and the base image's Debian packages.
 set -eu
 
 usage() {
@@ -31,16 +19,12 @@ fail() {
     failed=1
 }
 
-# need <name> [version]: fails the check unless the SBOM lists the package, at that version if one
-# is given.
 need() {
     jq -e --arg n "$1" --arg v "${2-}" \
         'any(.packages[]; .name == $n and ($v == "" or .versionInfo == $v))' "${sbom}" > /dev/null ||
         fail "${sbom} does not list $1${2:+ $2}"
 }
 
-# unpack <archive> [directory]: unpacks it under in/, and adds its files to members as the SBOM of
-# in/ names them.
 unpack() {
     mkdir -p "${work}/in/${2-}"
     case $1 in
@@ -56,11 +40,8 @@ unpack() {
     sed -e 's|^\./||' -e '/\/$/d' -e '/^$/d' -e "s|^|${2:+$2/}|" "${work}/list" >> "${work}/members"
 }
 
-# describe <version> <sbom> <binaries>: writes the SBOM of what unpack laid under in/, and checks it.
 describe() {
     version=$1 sbom=$2
-    # The frontend's packages are bundled into the binary, which names none of them; the lock
-    # file they were installed from does, and it is the one file syft reads that is not shipped.
     cp "${scripts}/../web/package-lock.json" "${work}/in/package-lock.json"
     syft scan "dir:${work}/in" --config "${scripts}/syft.yaml" --quiet \
         --source-name kubehenge --source-version "${version}" --output "spdx-json=${sbom}"
@@ -72,9 +53,6 @@ describe() {
         sed '/^package-lock\.json$/d' | LC_ALL=C sort > "${work}/listed"
     diff -u "${work}/members" "${work}/listed" || fail "the files ${sbom} lists with a SHA-256 are not the archives'"
 
-    # What each Go binary records: its main module, and every module it was built from, as the
-    # replacement where go.mod replaces one. The main module's version is the build's own
-    # account of its commit, which syft may spell otherwise, so only its name has to match.
     go version -m "${work}/in" > "${work}/buildinfo"
     found=$(awk -F '\t' '$2 == "mod" && $3 == "github.com/kubehenge/kubehenge" { n++ } END { print n + 0 }' "${work}/buildinfo")
     [ "${found}" -eq "$3" ] || fail "go version -m finds ${found} kubehenge binaries, not $3"
@@ -121,7 +99,6 @@ case $1 in
             name=${name%.zip}
             unpack "${archive}" "${name%.tar.gz}"
             case ${archive} in
-                # One per system in the MCP bundle, where each other archive holds one.
                 *.mcpb) binaries=$((binaries - 1 + $(grep -c '^server/kubehenge' "${work}/list"))) ;;
                 *) ;;
             esac

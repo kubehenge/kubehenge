@@ -20,9 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// clusterOwnCertManager is a cert-manager installed by the cluster's user: its definitions serving
-// cert-manager.io/v1, and its controller and webhook in namespace cert-manager, Available, labelled
-// as the static manifest and the chart label them.
 type clusterOwnCertManager struct {
 	crds                []*apiextensionsv1.CustomResourceDefinition
 	controller, webhook *appsv1.Deployment
@@ -70,8 +67,6 @@ func (m clusterOwnCertManager) objects() []client.Object {
 	return out
 }
 
-// certManagerUserCluster is a new cluster with monitoring and logs, as the interface sends it,
-// whose workload cluster holds objects.
 func certManagerUserCluster(t *testing.T, objects ...client.Object) (*Reconciler, client.Client, client.Client) {
 	t.Helper()
 	c := certManagerUser()
@@ -81,7 +76,6 @@ func certManagerUserCluster(t *testing.T, objects ...client.Object) (*Reconciler
 	return r, kube, workload
 }
 
-// certManagerUser is the cluster certManagerUserCluster makes.
 func certManagerUser() *clusterv1.Cluster {
 	c := withAddons(storageCluster(), map[string]string{"monitoring": formMonitoring, "logs": formLogs})
 	c.Annotations = map[string]string{gatewayAPIAnnotation: "v1.6.3"}
@@ -97,8 +91,6 @@ func clusterCondition(t *testing.T, kube client.Client, c *clusterv1.Cluster, co
 	return meta.FindStatusCondition(got.Status.Conditions, condition)
 }
 
-// A cert-manager of the cluster's own that works serves Kubehenge's add-ons, however it was
-// installed: Kubehenge installs none, changes nothing of it, and its users install at once.
 func TestClusterCertManagerThatWorksIsUsed(t *testing.T) {
 	t.Parallel()
 	for name, m := range map[string]clusterOwnCertManager{
@@ -144,8 +136,6 @@ func withoutVersionLabel(m clusterOwnCertManager) clusterOwnCertManager {
 	return m
 }
 
-// A cert-manager of the cluster's own that does not work is a conflict that says what is wrong,
-// and its users wait with it. Nothing is installed over it.
 func TestClusterCertManagerThatDoesNotWorkIsAConflict(t *testing.T) {
 	t.Parallel()
 	for want, broken := range map[string]func(*clusterOwnCertManager){
@@ -199,8 +189,6 @@ func TestClusterCertManagerThatDoesNotWorkIsAConflict(t *testing.T) {
 	}
 }
 
-// A cert-manager of the cluster's own that becomes ready clears its conflict on the next look, and
-// one its user removes is replaced by Kubehenge's.
 func TestClusterCertManagerConflictClearsAndKubehengesFollowsItsRemoval(t *testing.T) {
 	t.Parallel()
 	m := newClusterOwnCertManager(nil)
@@ -239,10 +227,8 @@ func TestClusterCertManagerConflictClearsAndKubehengesFollowsItsRemoval(t *testi
 	}
 }
 
-// failSwitch is the error a failing workload cluster's reads return, none while it is nil.
 type failSwitch struct{ err error }
 
-// failing is a workload cluster holding objects whose reads fail while fail holds an error.
 func failing(t *testing.T, r *Reconciler, c *clusterv1.Cluster, fail *failSwitch, objects ...client.Object) {
 	t.Helper()
 	inner := fake.NewClientBuilder().WithScheme(remoteScheme).WithObjects(objects...).WithStatusSubresource(&appsv1.Deployment{}).Build()
@@ -260,8 +246,6 @@ func failing(t *testing.T, r *Reconciler, c *clusterv1.Cluster, fail *failSwitch
 			return w.List(ctx, list, opts...)
 		},
 	})
-	// A cluster forgotten as unreachable is looked up again in the management cluster, which holds no
-	// kubeconfig for it.
 	r.Remotes = &Remotes{Reader: r.Client, byCluster: map[string]remote{remoteKey(c): {client: workload, until: time.Now().Add(time.Hour)}}}
 }
 
@@ -274,9 +258,6 @@ func storedValues(t *testing.T, kube client.Client, c *clusterv1.Cluster, name s
 	return specText(p.Object["spec"], "valuesTemplate")
 }
 
-// A read of the cluster for a cert-manager of its own that fails or cannot be made holds
-// Kubehenge's back with a waiting line, and is made again on the next reconcile: Kubehenge's release
-// would upgrade or replace the user's. Users already installed stay as they are meanwhile.
 func TestCertManagerWaitsForACompleteRead(t *testing.T) {
 	t.Parallel()
 	refused := errors.New("dial tcp 192.0.2.1:6443: connect: connection refused")
@@ -316,7 +297,6 @@ func TestCertManagerWaitsForACompleteRead(t *testing.T) {
 			t.Errorf("%s: the cluster's cert-manager is not used once it can be read", name)
 		}
 	}
-	// A cluster with no kubeconfig yet cannot be read either.
 	r, kube := newReconciler(t, &fakeCloud{}, certManagerUser())
 	c := certManagerUser()
 	if err := reconcile(t, r, c); err != nil {
@@ -330,9 +310,6 @@ func TestCertManagerWaitsForACompleteRead(t *testing.T) {
 	}
 }
 
-// A switch between the cluster's own cert-manager and Kubehenge's changes the values of the
-// releases that make cert-manager objects, so that the Add-on Provider for Helm applies them again
-// and the objects the removed one took with its definitions come back.
 func TestCertManagerSwitchAppliesItsUsersAgain(t *testing.T) {
 	t.Parallel()
 	m := newClusterOwnCertManager(nil)
@@ -370,8 +347,6 @@ func TestCertManagerSwitchAppliesItsUsersAgain(t *testing.T) {
 	}
 }
 
-// The certificates add-on's settings that only Kubehenge's cert-manager carries are said to be not
-// applied where the cluster's own cert-manager is used.
 func TestCertificatesSettingsBesideTheClustersCertManager(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow)

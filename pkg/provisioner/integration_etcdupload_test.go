@@ -15,8 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// capiTemplate runs a patch's template as Cluster API does, with sprig's functions over the
-// cluster's variables.
 func capiTemplate(t *testing.T, text string, variables map[string]any) string {
 	t.Helper()
 	tpl, err := template.New("patch").Funcs(sprig.TxtFuncMap()).Parse(text)
@@ -30,9 +28,6 @@ func capiTemplate(t *testing.T, text string, variables map[string]any) string {
 	return out.String()
 }
 
-// RKE2's and k3s's classes give their servers the drop-in that uploads their own snapshots only
-// while a cluster asks for it. It names the Secret with the target and no key of the store. kubeadm's
-// has no such patch.
 func TestIntegrationChartEtcdUpload(t *testing.T) {
 	t.Parallel()
 	on := map[string]any{"etcdSnapshots": map[string]any{

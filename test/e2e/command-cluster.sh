@@ -1,7 +1,4 @@
 #!/bin/sh
-# Sourced by workload-cluster.sh while its interface serves the cluster to an API token: what a
-# person does with a running cluster through the command and the interface's routes, each checked on
-# the cluster itself.
 
 # shellcheck disable=SC2154,SC2016 # the sourcing test's variables, and jq's.
 
@@ -9,8 +6,6 @@ annotation() { kubectl -n "${ns}" get "$1" -o json | jq -er --arg k "$2" '.metad
 unannotated() {
     kubectl -n "${ns}" get "$1" -o json | jq -e --arg k "$2" '.metadata.annotations // {} | has($k) | not' > /dev/null
 }
-# health_shows <jq filter> [jq arguments...]: whether the health `cluster health` prints passes it. The
-# command exits 2 for a cluster that is not healthy.
 health_shows() {
     health_status=0
     kh health "${name}" -o json > "${work}/health.json" || health_status=$?
@@ -53,14 +48,13 @@ until_true 60 "only ${worker} silenced" health_shows --arg m "${worker}" \
 "${kubehenge}" unsilence "${name}" --machine "${worker}" -n "${ns}"
 unannotated "machine/${worker}" kubehenge.dev/silence || fail "${worker}'s silence stays"
 # Cluster API leaves a paused machine alone, so the replacement cannot begin before it is taken back.
-kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused=true > /dev/null
+webhook_retried kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused=true > /dev/null
 kh machine replace "${name}" "${worker}" --yes
 annotation "machine/${worker}" cluster.x-k8s.io/remediate-machine > /dev/null || fail "${worker} is not marked to be replaced"
 kh machine keep "${name}" "${worker}"
 unannotated "machine/${worker}" cluster.x-k8s.io/remediate-machine || fail "${worker} stays marked to be replaced"
-kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused- > /dev/null
-# A machine stuck deleting takes too long to make, so the write that forgets one is only tried out.
-creator -n "${ns}" annotate "machine/${worker}" "kubehenge.dev/forget-machine=${worker}" --dry-run=server > /dev/null ||
+webhook_retried kubectl -n "${ns}" annotate "machine/${worker}" cluster.x-k8s.io/paused- > /dev/null
+webhook_retried creator -n "${ns}" annotate "machine/${worker}" "kubehenge.dev/forget-machine=${worker}" --dry-run=server > /dev/null ||
     fail "the interface's account may not ask to forget ${worker}"
 if refusal=$(kh machine forget "${name}" "${worker}" --yes 2>&1); then
     fail "a machine that is not being deleted was forgotten"
@@ -81,8 +75,6 @@ leaked=$(grep -rlF -f "${work}/bundle-secrets" "${work}/interface-bundle" || tru
 [ -z "${leaked}" ] || fail "the interface's bundle holds a secret in ${leaked}"
 kh export "${name}" -f "${work}/spec.yaml"
 ! grep -qF -f "${work}/bundle-secrets" "${work}/spec.yaml" || fail "the exported spec holds a secret"
-# No command only checks a spec, so the dry run goes to the route `cluster create --from` asks first.
-# The copy gets addresses of its own, since the running cluster's are refused.
 free=${KUBEHENGE_E2E_GATEWAY%.*}
 sed -e "s/^  name: ${name}\$/  name: ${name}-copy/" -e "s/${KUBEHENGE_E2E_ENDPOINT}\$/${free}.60/" \
     -e "s/^\( *- \)${KUBEHENGE_E2E_ADDRESSES%%,*}\$/\1${free}.61-${free}.69/" "${work}/spec.yaml" > "${work}/copy.yaml"

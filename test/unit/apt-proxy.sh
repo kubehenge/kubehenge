@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of appliance/apt-proxy.sh: what apt gets of the proxy saved in Setup, and when
-# unattended-upgrades is installed. apt, dpkg, systemd and flock are stand-ins.
-#
-#   test/unit/apt-proxy.sh
 set -eu
 
 here=$(dirname "$0")
@@ -65,7 +61,6 @@ rm "${work}/started"
 printf 'HTTPS_PROXY=%s\n' "${url}" > "${env_file}"
 sh "${script}"
 [ ! -e "${work}/started" ] || fail "an installed unattended-upgrades was installed again"
-# A start after the 0.6.x updater, which left the units out.
 sh "${script}" start
 [ -s "${units}/kubehenge-headlamp-env.path" ] && [ -s "${units}/kubehenge-headlamp-env.service" ] || fail "the watch was not put in place"
 grep -q 'enable .*kubehenge-headlamp-env.path' "${work}/systemctl" || fail "the watch was not switched on"

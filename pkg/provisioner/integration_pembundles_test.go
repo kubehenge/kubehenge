@@ -16,11 +16,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// TestIntegrationHandKeptBundlesAreStoredAsCertificatesAlone creates clusters as kubectl does whose
-// trustedCAs, registry mirror and release mirror hold a bundle laid out as curl's cacert.pem, once
-// Cluster API has passed their classes and so checks their variables against the schemas. Kubehenge's
-// webhook writes each as its certificates alone before Cluster API's sees it, on create and update,
-// and refuses a damaged one by its line without repeating it.
 func TestIntegrationHandKeptBundlesAreStoredAsCertificatesAlone(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	api, _ := startClusterAPI(t, "testdata/clusterapi-values.yaml")
 	c := api.Client
@@ -65,7 +60,6 @@ func TestIntegrationHandKeptBundlesAreStoredAsCertificatesAlone(t *testing.T) { 
 		}
 	}
 
-	// An update that sets a bundle with other comments is stored the same way.
 	live := stored("trusted")
 	withVariable(live, trustedCAsVariable, jsonOf(t, []string{"# Site roots\n" + curl}))
 	if err = c.Update(ctx, live); err != nil {
@@ -83,10 +77,6 @@ func TestIntegrationHandKeptBundlesAreStoredAsCertificatesAlone(t *testing.T) { 
 	}
 }
 
-// TestIntegrationAClustersRangesAreSetOnCreation sends merge patches, as kubectl patch and edit do,
-// to a running cluster. One that leaves the ranges out keeps the ones Kubehenge gave it, with its
-// spec and generation as they were. One that changes a range, or moves it onto the nodes' network,
-// is refused naming the field. One that changes something else goes through.
 func TestIntegrationAClustersRangesAreSetOnCreation(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	api, _ := startClusterAPI(t, "testdata/clusterapi-values.yaml")
 	c := api.Client

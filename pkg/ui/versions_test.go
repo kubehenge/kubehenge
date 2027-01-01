@@ -35,8 +35,6 @@ func TestVersionsFromTheReleaseChannels(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		// New clusters start only on the minors Kubernetes still patches. The older ones are
-		// there for clusters already on them to upgrade from.
 		if !slices.Equal(got.Versions, []string{"v1.37.1+rke2r1", "v1.36.5+rke2r1", "v1.35.9+rke2r2", "v1.34.12+rke2r1"}) ||
 			!slices.Equal(got.Older, []string{"v1.33.13+rke2r3", "v1.30.14+rke2r4"}) || got.Stable != "v1.36.5+rke2r1" {
 			t.Fatalf("versions = %s", rec.Body)
@@ -45,13 +43,11 @@ func TestVersionsFromTheReleaseChannels(t *testing.T) {
 	if fetched.Load() != 1 {
 		t.Errorf("channels fetched %d times; they are kept a while", fetched.Load())
 	}
-	// k3s's channels are not configured here: the version is typed in, and the page says why.
 	var k3s versionsView
 	_ = json.Unmarshal(d.do("GET", "/api/versions/k3s", "").Body.Bytes(), &k3s)
 	if len(k3s.Versions) != 0 || k3s.Error == "" {
 		t.Fatalf("k3s = %+v", k3s)
 	}
-	// Talos's are Kubernetes' own, read like a channel server's. Not configured here either.
 	var talos versionsView
 	_ = json.Unmarshal(d.do("GET", "/api/versions/talos", "").Body.Bytes(), &talos)
 	if len(talos.Versions) != 0 || talos.Error == "" {
@@ -69,7 +65,6 @@ func TestKubeadmVersionsAreThoseWithATemplate(t *testing.T) {
 			class.Annotations = map[string]string{provisioner.KubeadmVersionsAnnotation: *recorded}
 		}
 		h := newHarness(t, class)
-		// No privilege on the template pool: the controller has read it.
 		d := h.browser()
 		d.signIn("dev@pve")
 		var got versionsView

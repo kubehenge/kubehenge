@@ -39,7 +39,6 @@ func velero(kind, name string, labels map[string]string, fields map[string]any) 
 	return o
 }
 
-// backingUp is the cluster one, which backs up, with the identities' Secrets beside it.
 func backingUp(expires time.Time) []client.Object {
 	const name = "one"
 	c := cluster("default", name)
@@ -63,21 +62,17 @@ func backingUp(expires time.Time) []client.Object {
 	return out
 }
 
-// veleroCluster is what the fake Velero holds, and the tokens it was reached with.
 type veleroCluster struct {
 	client *dynamicfake.FakeDynamicClient
 	tokens []string
 }
 
-// veleroKinds are the lists of Velero's resources the interface reads.
 var veleroKinds = map[schema.GroupVersionResource]string{
 	veleroBackups: "BackupList", veleroRestores: "RestoreList", veleroSchedule: "ScheduleList",
 	veleroLocation: "BackupStorageLocationList", veleroVolumes: "PodVolumeRestoreList",
 	veleroDeletions: "DeleteBackupRequestList", veleroDownloads: "DownloadRequestList",
 }
 
-// location is a backup location. Source names the cluster whose backups it holds, for one of
-// another cluster's.
 func location(name, source string, volumeData bool) *unstructured.Unstructured {
 	l := velero("BackupStorageLocation", name, nil, map[string]any{"status": map[string]any{"phase": "Available"}})
 	if source != "" {
@@ -88,7 +83,6 @@ func location(name, source string, volumeData bool) *unstructured.Unstructured {
 	return l
 }
 
-// backupAt is a backup in a location, started at a time and in a phase.
 func backupAt(name, where, phase, started string) *unstructured.Unstructured {
 	return velero("Backup", name, nil, map[string]any{
 		"spec":   map[string]any{"storageLocation": where},
@@ -96,8 +90,6 @@ func backupAt(name, where, phase, started string) *unstructured.Unstructured {
 	})
 }
 
-// veleroObjects are what a cluster's Velero holds: its own location and shop's, its schedule, two
-// backups of its own, one of shop's, one it was asked to delete in vain, and a restore under way.
 func veleroObjects() []runtime.Object {
 	return []runtime.Object{
 		location("default", "", false),
@@ -163,8 +155,6 @@ const (
 	runningRestore = "velero-scheduled-20261012020000-a"
 )
 
-// without removes what veleroObjects holds of a resource, such as the backup or the restore under
-// way, which a new backup or restore is refused beside.
 func (v *veleroCluster) without(t *testing.T, resource schema.GroupVersionResource, name string) {
 	t.Helper()
 	if err := v.client.Resource(resource).Namespace(provisioner.VeleroNamespace).Delete(t.Context(), name, metav1.DeleteOptions{}); err != nil {
@@ -172,7 +162,6 @@ func (v *veleroCluster) without(t *testing.T, resource schema.GroupVersionResour
 	}
 }
 
-// settled is without the backup and the restore under way.
 func (v *veleroCluster) settled(t *testing.T) {
 	t.Helper()
 	v.without(t, veleroBackups, runningBackup)
@@ -227,8 +216,6 @@ func TestClusterBackupsView(t *testing.T) {
 	}
 }
 
-// checkBackupsListed checks the backups of veleroObjects in a view: newest first, shop's told
-// apart, and a deletion Velero failed at shown on the backup.
 func checkBackupsListed(t *testing.T, view *backupsView) {
 	t.Helper()
 	if len(view.Backups) != 4 || view.Backups[0].Phase != "InProgress" || !view.Backups[1].Scheduled || view.Backups[1].Items != 120 {
@@ -242,8 +229,6 @@ func checkBackupsListed(t *testing.T, view *backupsView) {
 	}
 }
 
-// checkSourcesAndRestores checks shop's location and the restore under way of veleroObjects in a
-// view.
 func checkSourcesAndRestores(t *testing.T, view *backupsView) {
 	t.Helper()
 	if len(view.Sources) != 1 || view.Sources[0].Cluster != "shop" || view.Sources[0].Phase != "Available" || view.Sources[0].VolumeData {
@@ -431,7 +416,6 @@ func TestDeleteBackup(t *testing.T) {
 		t.Errorf("deleted with %v, not the backups identity", v.tokens)
 	}
 
-	// Asked once, it shows as being deleted until Velero is done, and is not asked for again.
 	rec = b.do("GET", "/api/clusters/default/one/backups", "")
 	expect(t, rec, http.StatusOK)
 	after := backupsViewOf(t, rec.Body.Bytes())
@@ -482,7 +466,6 @@ func TestRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Chosen in part and without the volumes' data: the pods stay out for their controllers.
 	rec = b.do("POST", "/api/clusters/default/one/restores", `{"backup":"velero-scheduled-20261012020000",`+
 		`"excludedNamespaces":["cache"],"resources":["deployments.apps","persistentvolumeclaims"],"excludedResources":["secrets"],"volumeData":false}`)
 	expect(t, rec, http.StatusCreated)
@@ -503,7 +486,6 @@ func TestRestore(t *testing.T) {
 		t.Errorf("as listed %+v", x)
 	}
 
-	// Its run carries its choices, which start the same restore again.
 	runs := b.do("GET", "/api/runs", "")
 	expect(t, runs, http.StatusOK)
 	var list []runView
@@ -536,8 +518,6 @@ func TestRestore(t *testing.T) {
 	}
 }
 
-// Another cluster's backup comes back only for those who see that cluster, and without the volumes'
-// data where the cluster's Velero cannot read it.
 func TestRestoreAnotherClustersBackup(t *testing.T) {
 	t.Parallel()
 	h, v := backupsHarness(t)
@@ -587,8 +567,6 @@ func TestRestoreAnotherClustersBackup(t *testing.T) {
 	}
 }
 
-// resultsStore is a target that holds a restore's results, encrypted with key, and the class that
-// names it.
 func resultsStore(t *testing.T, h *harness, key, results string) {
 	t.Helper()
 	store := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -625,7 +603,6 @@ func resultsStore(t *testing.T, h *harness, key, results string) {
 	h.server.ConnectWorkload = wrapDownloads(h.server.ConnectWorkload, link)
 }
 
-// wrapDownloads has the fake Velero sign every DownloadRequest at once with link.
 func wrapDownloads(connect func(string, []byte, string) (*Workload, error), link string) func(string, []byte, string) (*Workload, error) {
 	return func(server string, ca []byte, token string) (*Workload, error) {
 		w, err := connect(server, ca, token)
@@ -655,7 +632,6 @@ func TestRestoreResults(t *testing.T) {
 	if _, err := v.client.Resource(veleroRestores).Namespace(provisioner.VeleroNamespace).Create(t.Context(), finished, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// shop's backups are in its folder, encrypted with its key: its results are too.
 	resultsStore(t, h, strings.Repeat("s", 32), `{"warnings":{"velero":["slow"],"namespaces":{"web":["service web already exists"],"api":["a","b"]}},`+
 		`"errors":{"cluster":["could not restore crd widgets"]}}`)
 	b := h.browser()
@@ -688,7 +664,6 @@ func TestVeleroLogs(t *testing.T) {
 	for i := range lines {
 		lines[i] = fmt.Sprintf(`time="2026-10-13T08:00:%02dZ" level=info msg="line %d"`, i%60, i)
 	}
-	// shop's backups are in its folder, encrypted with its key: their logs are too.
 	resultsStore(t, h, strings.Repeat("s", 32), strings.Join(lines, "\n")+"\n")
 	b := h.browser()
 	b.signIn("dev@pve")
@@ -703,10 +678,8 @@ func TestVeleroLogs(t *testing.T) {
 			t.Errorf("%s: more %v, %d lines from %q", path, got.More, len(got.Lines), got.Lines[0])
 		}
 	}
-	// Under way, a backup has no log yet. Nor has one that is gone.
 	expect(t, b.do("GET", "/api/clusters/default/one/backups/velero-scheduled-20261013020000/log", ""), http.StatusConflict)
 	expect(t, b.do("GET", "/api/clusters/default/one/restores/nothing/log", ""), http.StatusNotFound)
-	// A log may carry what the cluster holds: it goes to those who may read its pods' logs.
 	viewer := h.browser()
 	viewer.signIn("viewer@pve")
 	expect(t, viewer.do("GET", "/api/clusters/default/one/backups/shop-20261011/log", ""), http.StatusForbidden)
@@ -731,7 +704,6 @@ func TestResultsAreBounded(t *testing.T) {
 		many[i] = "already exists"
 	}
 	v := resultsOf(veleroResult{Velero: []string{"x"}, Namespaces: map[string][]string{"a": many, "b": {"y"}}})
-	// One from Velero and 499 of a's carried. 21 of a's and b's one left over.
 	if v.More != 22 || len(v.Velero) != 1 || len(v.Namespaces) != 1 || len(v.Namespaces[0].Messages) != maxResultMessages-1 {
 		t.Errorf("results %d velero, %d namespaces, %d more", len(v.Velero), len(v.Namespaces), v.More)
 	}
@@ -740,7 +712,6 @@ func TestResultsAreBounded(t *testing.T) {
 	}
 }
 
-// A cluster may read another's backups only for those who could read that cluster's Secrets.
 func TestReadingAnotherClustersBackups(t *testing.T) {
 	t.Parallel()
 	objects := backingUp(time.Date(2026, 10, 13, 10, 0, 0, 0, time.UTC))
@@ -756,7 +727,6 @@ func TestReadingAnotherClustersBackups(t *testing.T) {
 	}
 	h.accounts.grants["dev@pve"]["/pool/kubehenge/default.shop"] = []string{"Sys.Modify"}
 	expect(t, b.do("PATCH", "/api/clusters/default/one", change), http.StatusOK)
-	// Keeping a cluster it reads takes no right on that cluster.
 	delete(h.accounts.grants["dev@pve"], "/pool/kubehenge/default.shop")
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"variables":{"backups":{"enabled":true,"target":"store","schedule":"0 3 * * *","readFrom":["shop"]}}}`), http.StatusOK)
 }
@@ -774,6 +744,77 @@ func TestBackupRefusedForSSECNamesBothWaysOut(t *testing.T) {
 	}
 	if got := refused("plain"); got != "error uploading: AccessDenied" {
 		t.Errorf("without SSE-C, refused saying %q", got)
+	}
+}
+
+func TestARefusedBackupSaysWhy(t *testing.T) {
+	t.Parallel()
+	refused := func(kind, name, made string) *unstructured.Unstructured {
+		return velero(kind, name, map[string]string{"velero.io/schedule-name": provisioner.VeleroSchedule}, map[string]any{
+			"metadata": map[string]any{"creationTimestamp": made},
+			"spec":     map[string]any{"storageLocation": "default", "backupName": "good"},
+			"status":   map[string]any{"phase": veleroInvalid, "validationErrors": []any{"no namespace shpo", "no such location"}},
+		})
+	}
+	completed := func(started string) *unstructured.Unstructured {
+		return backupAt("good", "default", veleroCompleted, started)
+	}
+	failed := velero("Backup", "late", nil, map[string]any{
+		"spec": map[string]any{"storageLocation": "default"},
+		"status": map[string]any{
+			"phase": stateFailed, "startTimestamp": "2026-10-13T02:00:00Z", "failureReason": "the location is unavailable",
+		},
+	})
+	const why = "no namespace shpo. no such location"
+	for name, tc := range map[string]struct {
+		objects []runtime.Object
+		health  string
+	}{
+		"newer than a completed one": {[]runtime.Object{
+			completed("2026-10-12T02:00:00Z"), refused("Backup", "typo", "2026-10-13T02:00:00Z"),
+			refused("Restore", "back", "2026-10-13T03:00:00Z"),
+		}, why + "."},
+		"older than a completed one": {[]runtime.Object{
+			refused("Backup", "typo", "2026-10-12T22:00:00Z"), completed("2026-10-13T02:00:00Z"),
+		}, ""},
+		"failed once under way": {[]runtime.Object{completed("2026-10-12T02:00:00Z"), failed}, "the location is unavailable."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := backingUpHealth(t, tc.objects...)
+			b := h.browser()
+			b.signIn("viewer@pve")
+			v, _ := readHealthView(t, b)
+			said := ""
+			for _, a := range v.Attention {
+				if a.What == "Last backup failed" {
+					said = a.Message
+				}
+			}
+			if said != tc.health {
+				t.Errorf("health says %q, want %q", said, tc.health)
+			}
+			rec := b.do("GET", "/api/runs", "")
+			expect(t, rec, http.StatusOK)
+			var runs []runView
+			if err := json.Unmarshal(rec.Body.Bytes(), &runs); err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range tc.objects {
+				u, ok := o.(*unstructured.Unstructured)
+				if !ok {
+					t.Fatalf("%T", o)
+				}
+				if phase, _, _ := unstructured.NestedString(u.Object, "status", "phase"); phase != veleroInvalid {
+					continue
+				}
+				id := strings.ToLower(u.GetKind()) + "/default/one/" + u.GetName()
+				i := slices.IndexFunc(runs, func(r runView) bool { return r.ID == id })
+				if i < 0 || runs[i].Error != why || runs[i].Started == nil || !runs[i].Started.Equal(u.GetCreationTimestamp().Time) {
+					t.Errorf("no run %s saying why from its creation: %+v", id, runs)
+				}
+			}
+		})
 	}
 }
 

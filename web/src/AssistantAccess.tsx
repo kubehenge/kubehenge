@@ -30,14 +30,11 @@ const switchesOf = (actions: AssistantActions, states: Record<Category, State>):
 
 const recommended = "Ask me first";
 
-/** inForce is what an allowed action does while an administrator has every assistant ask. */
 export const inForce = "Ask me first (set by administrator)";
 
-// Someone who can only view can hand on nothing but reading.
 const beyondViewing = (category: string, state: State): boolean =>
   state !== "off" && category !== "Read" && category !== "Logs";
 
-/** askMeFirst is what a new assistant starts with. */
 export function askMeFirst(actions: AssistantActions, viewOnly = false): Switches | undefined {
   const choice = actions.choices.find((c) => c.name === (viewOnly ? "Look only" : recommended));
   return choice === undefined ? undefined : switchesOf(actions, choice.states);
@@ -50,7 +47,6 @@ const meanings: Partial<Record<string, string>> = {
   "Full control": "Changes and deletes without asking",
 };
 
-/** choiceOf is the named choice the switches match, or undefined. */
 export function choiceOf(actions: AssistantActions, switches: Switches): string | undefined {
   return actions.choices.find((choice) =>
     Object.entries(switchesOf(actions, choice.states)).every(([name, state]) => (switches[name] ?? "off") === state),
@@ -66,7 +62,6 @@ export function allowedSummary(actions: AssistantActions, switches: Switches): s
     .join(", ");
 }
 
-/** holdsKubeconfig is whether it may fetch a kubeconfig, which outlives every switch. */
 export const holdsKubeconfig = (actions: AssistantActions, switches: Switches): boolean =>
   actions.categories.some((c) => c.name === "Secrets" && c.actions.some((a) => switches[a.name] === "on"));
 
@@ -107,11 +102,9 @@ export function Access({
   forbidAllowed: boolean;
   viewOnly?: boolean | undefined;
   loss: Loss;
-  /** folded keeps the categories one step away. */
   folded?: boolean;
   onChange: (switches: Switches) => void;
   onLoss: (loss: Loss) => void;
-  /** before is what is saved, so that only a newly allowed action warns. */
   before?: Switches;
 }): JSX.Element {
   const group = useId();
@@ -288,11 +281,9 @@ const losses: readonly [Loss, string][] = [
   ["ask", "Ask me"],
 ];
 
-/** losesAllowed is whether anything that can lose data is allowed. */
 export const losesAllowed = (actions: AssistantActions, switches: Switches | undefined): boolean =>
   actions.categories.some((c) => c.actions.some((a) => a.canLose === true && switches?.[a.name] === "allowed"));
 
-/** LossChoice asks when an allowed change that deletes something runs. */
 function LossChoice({ value, onChange }: { value: Loss; onChange: (loss: Loss) => void }): JSX.Element {
   const group = useId();
   return (
@@ -323,7 +314,6 @@ const unasked = (actions: AssistantActions, switches: Switches, loss: Loss): str
   return deletes ? "delete" : undefined;
 };
 
-/** fullControlWarning is shown when a newly allowed guarded action leaves something to run unasked. */
 function fullControlWarning(
   actions: AssistantActions,
   { value, loss, before = {} }: { value: Switches | undefined; loss: Loss; before?: Switches | undefined },
@@ -344,12 +334,10 @@ function fullControlWarning(
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
-/** dayOf is the local calendar day of a time, as a date field holds it. */
 export const dayOf = (d: Date): string => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 
 const today = (): string => dayOf(new Date());
 
-/** useEndDate is the field for a grant's end: none, or a day, which counts to its end. */
 export function useEndDate(
   saved = "",
   typed = saved === "" ? undefined : saved,
@@ -364,7 +352,6 @@ export function useEndDate(
   const [on, setOn] = useState(typed !== undefined);
   const [day, setDay] = useState(typed ?? "");
   const min = today();
-  // A saved day that has passed blocks nothing until it is changed.
   const kept = saved !== "" && day === saved;
   const valid = !on || kept || day >= min;
   const missing = day === "" ? "Choose a day" : "Today or later";
@@ -404,7 +391,6 @@ export function useEndDate(
   };
 }
 
-/** ReadOnlyMark keeps every assistant to reading one cluster. */
 export function ReadOnlyMark({
   cluster,
   can,

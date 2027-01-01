@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 )
 
-// Write puts what r holds at path with the given mode, never holding it whole in memory.
 func Write(path string, r io.Reader, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {

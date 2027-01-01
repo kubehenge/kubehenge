@@ -27,12 +27,10 @@ const (
 	proxyWithPassword = "http://alice:s3cret-pw@proxy.example.com:3128"
 )
 
-// passwordProxy is a proxy that asks for a user and password.
 func passwordProxy() *Proxy {
 	return &Proxy{URL: proxyAddress, User: "alice", Password: "s3cret-pw"}
 }
 
-// certificatePEM is a self-signed certificate, which is all a bundle needs to parse.
 func certificatePEM(t *testing.T) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -50,7 +48,6 @@ func certificatePEM(t *testing.T) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-// tfvars is the part of the module's variables file the proxy tests read.
 type tfvars struct {
 	Settings tfvarsSettings `json:"settings"`
 }
@@ -65,10 +62,6 @@ func checkProxy(p *Proxy) error {
 	return pr.err()
 }
 
-// TestProxyAndChartMirrorAuthoritiesTakeTheClustersLayoutRule holds the proxy's and the chart
-// mirrors' authorities to the layout rule of a cluster's bundles, which the interface checks too,
-// with their own limit of 256 KiB: a hand-kept bundle passes, and a damaged block beside a good one
-// or a BEGIN line inside a comment is refused, never dropped.
 func TestProxyAndChartMirrorAuthoritiesTakeTheClustersLayoutRule(t *testing.T) {
 	t.Parallel()
 	ca := certificatePEM(t)
@@ -199,7 +192,6 @@ func TestRedactedHidesThePasswordEverywhereItIsShown(t *testing.T) {
 func TestKeepsProxySecret(t *testing.T) {
 	t.Parallel()
 	saved := &Settings{Proxy: passwordProxy()}
-	// What the interface got is what it sends back unless the administrator changes it.
 	back := &Settings{Proxy: saved.Redacted().Proxy}
 	back.KeepsProxySecret(saved)
 	if back.Proxy.Password != "s3cret-pw" || back.Proxy.PasswordSet {
@@ -240,7 +232,6 @@ func TestKeepsSwitches(t *testing.T) {
 	if got := on(back); got != [3]bool{true, true, true} {
 		t.Errorf("switches sent as on = %v", got)
 	}
-	// Nothing saved, or settings or an export that never chose: the default.
 	for _, saved := range []*Settings{nil, {}} {
 		fresh := &Settings{}
 		fresh.KeepsSwitches(saved)
@@ -456,7 +447,6 @@ func TestSavedTransportFollowsTheSettings(t *testing.T) {
 func TestProxyTransportTrustsTheAuthority(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
-	// The refused handshake of the client that distrusts the certificate is the point of the test.
 	server.Config.ErrorLog = slog.NewLogLogger(slog.DiscardHandler, slog.LevelError)
 	server.StartTLS()
 	t.Cleanup(server.Close)
@@ -483,8 +473,6 @@ func TestProxyTransportTrustsTheAuthority(t *testing.T) {
 	}
 }
 
-// outboundEnv is the environment OpenTofu gets for settings with the site CA and the proxy given,
-// and the content of the file its SSL_CERT_FILE names.
 func outboundEnv(t *testing.T, siteCA string, proxy *Proxy) ([]string, string) {
 	t.Helper()
 	a := &Appliance{Dir: t.TempDir(), ProxmoxURL: "https://pve.example.org:8006"}

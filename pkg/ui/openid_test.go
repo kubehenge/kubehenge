@@ -17,7 +17,6 @@ func get(t *testing.T, h *harness, path string, cookies ...*http.Cookie) *httpte
 	return getAt(t, h, "kubehenge.example", path, cookies...)
 }
 
-// getAt is get by the name the browser reached the interface at.
 func getAt(t *testing.T, h *harness, host, path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequestWithContext(t.Context(), "GET", "https://"+host+path, nil)
@@ -57,7 +56,6 @@ func TestOpenIDSignIn(t *testing.T) {
 	}
 	st := url.QueryEscape(`"st-sso"`)
 
-	// The state must be the one this browser started with.
 	rec = get(t, h, "/api/openid/callback?code=good&state="+st)
 	if !strings.Contains(rec.Header().Get("Location"), "signin-error=") || cookie(rec, sessionCookie) != nil {
 		t.Fatalf("callback without the cookie: %s", rec.Header().Get("Location"))
@@ -94,8 +92,6 @@ func TestOpenIDOnlyForOpenIDRealms(t *testing.T) {
 	}
 }
 
-// The Host header is the client's to choose, so without a public address there is nowhere the
-// identity provider's code may safely go.
 func TestOpenIDNeedsThePublicURL(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -123,9 +119,6 @@ func TestOpenIDUsesThePublicURL(t *testing.T) {
 	}
 }
 
-// The identity provider returns to the public address, and the state cookie is host-only, so a
-// sign-in started under another name would come back to a host without its cookie. The start
-// moves the browser to the public address first, whatever Host it names.
 func TestOpenIDFromAnotherNameStartsAtThePublicURL(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -137,7 +130,6 @@ func TestOpenIDFromAnotherNameStartsAtThePublicURL(t *testing.T) {
 		}
 	}
 
-	// The public name itself, in any case and with its default port, starts the sign-in.
 	for _, host := range []string{"kubehenge.example", "KubeHenge.Example", "kubehenge.example:443"} {
 		rec := getAt(t, h, host, "/api/openid/start?realm=sso")
 		if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "https://idp.example") || cookie(rec, openIDCookie) == nil {
@@ -145,15 +137,12 @@ func TestOpenIDFromAnotherNameStartsAtThePublicURL(t *testing.T) {
 		}
 	}
 
-	// A public address with a port is compared with it.
 	h.server.PublicURL = "https://kubehenge.example:8443"
 	rec := getAt(t, h, "kubehenge.example", "/api/openid/start?realm=sso")
 	if rec.Header().Get("Location") != "https://kubehenge.example:8443/api/openid/start?moved=1&realm=sso" {
 		t.Errorf("without the port: %s", rec.Header().Get("Location"))
 	}
 
-	// A proxy that rewrites the Host header cannot make the browser go round: a start that was
-	// moved once goes on whatever Host it arrives with.
 	rec = getAt(t, h, "192.0.2.40", "/api/openid/start?moved=1&realm=sso")
 	if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "https://idp.example") {
 		t.Errorf("a start already moved: %s", loc)
@@ -211,7 +200,6 @@ func TestOpenIDNeverRedirectsElsewhere(t *testing.T) {
 	h.server.PublicURL = "https://kubehenge.example"
 	id := rand.Text()
 	consent := oauth.ConsentPath + "?request=" + id
-	// Each is the query as sent, so the encoded forms arrive as written.
 	queries := slices.Grow([]string{""}, 32)
 	for _, to := range []string{
 		"https://evil.example/assistants",
@@ -258,7 +246,6 @@ func TestOpenIDNeverRedirectsElsewhere(t *testing.T) {
 		}
 	}
 
-	// A return cookie this server did not write is checked again.
 	state := cookie(get(t, h, "/api/openid/start?realm=sso"), openIDCookie)
 	for _, forged := range []string{"//evil.example", "https://evil.example", "%2F%2Fevil.example"} {
 		rec := get(t, h, "/api/openid/callback?code=good&state="+st, state, &http.Cookie{Name: openIDReturnCookie, Value: forged, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})

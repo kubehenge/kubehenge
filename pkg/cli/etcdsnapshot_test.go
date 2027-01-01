@@ -49,7 +49,6 @@ func TestEtcdSnapshotDecrypt(t *testing.T) {
 	if err != nil || !bytes.Equal(written, plain) {
 		t.Errorf("wrote %q: %v", written, err)
 	}
-	// What is there already stays.
 	if _, err = run(t, "etcd-snapshot", "decrypt", "--identity", key, in, out); err == nil {
 		t.Error("overwrote a file")
 	}
@@ -70,7 +69,6 @@ func TestEtcdSnapshotDecrypt(t *testing.T) {
 	}
 }
 
-// receive runs `etcd-snapshot receive` on stdin.
 func receive(t *testing.T, stdin []byte, args ...string) (string, error) {
 	t.Helper()
 	root := NewRoot()
@@ -83,8 +81,6 @@ func receive(t *testing.T, stdin []byte, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// The receiver writes what the controller streams, refuses a stream cut short, and refuses before
-// reading when the disk is too small.
 func TestEtcdSnapshotReceive(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

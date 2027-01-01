@@ -8,7 +8,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// The copy of a target's key follows a newer one, and outlives the management cluster's API.
 func TestEtcdBackupsFollowTheTargetsKey(t *testing.T) {
 	t.Parallel()
 	store := newMemoryStore()

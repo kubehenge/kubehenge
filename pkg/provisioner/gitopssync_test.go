@@ -19,8 +19,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// A repository the engine has failed to sync for 10 minutes is a condition of the Cluster with the
-// engine's message, and a synced one takes it off.
 func TestGitOpsNotSyncedIsAConditionAfterTenMinutes(t *testing.T) {
 	t.Parallel()
 	const said = "authentication required: wrong deploy key"
@@ -62,8 +60,6 @@ func TestGitOpsNotSyncedIsAConditionAfterTenMinutes(t *testing.T) {
 	}
 }
 
-// Without keys given, the host's are read on first use and held. A changed one is named with both
-// fingerprints and taken only when the user says so.
 func TestAnSSHHostKeyIsReadOnFirstUseAndHeld(t *testing.T) {
 	t.Parallel()
 	host := newSSHHost(t)
@@ -110,12 +106,10 @@ func TestAnSSHHostKeyIsReadOnFirstUseAndHeld(t *testing.T) {
 	}
 }
 
-// sshHost is a server on loopback with one Ed25519 host key, which change replaces.
 type sshHost struct {
-	t       *testing.T
-	address string
-	signer  atomic.Pointer[ssh.Signer]
-	// conns counts the connections. The one numbered drop is closed unanswered.
+	t           *testing.T
+	address     string
+	signer      atomic.Pointer[ssh.Signer]
 	conns, drop atomic.Int32
 }
 

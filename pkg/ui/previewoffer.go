@@ -25,7 +25,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// The secrets a person enters on the card, by the body field each fills.
 const (
 	cardNewPassphrase    = "newPassphrase"
 	cardExportPassphrase = "exportPassphrase"
@@ -39,17 +38,13 @@ const kindPart = "Appliance part"
 
 const routeRestoreSnapshot = "POST /api/appliance/etcd-backups/snapshots/{name}/restore"
 
-// uploadedCertificate is a certificate chain as an assistant hands it in, the key left to a person.
 type uploadedCertificate struct {
 	Certificate string `json:"certificate"`
 	Encrypted   bool   `json:"encrypted,omitempty"`
 }
 
-// pemMarks finds a PEM block's marks and what is between them.
 var pemMarks = regexp.MustCompile(`(-----BEGIN [A-Z ]+-----)\s*([^-]*?)\s*(-----END [A-Z ]+-----)`)
 
-// certificateUploadOf is a chain and its key as the certificate page uploads them. A key typed into a
-// field of one line lost its line breaks, which PEM needs around its marks.
 func certificateUploadOf(body []byte) ([]byte, string, error) {
 	var req struct {
 		Certificate   string `json:"certificate"`
@@ -76,8 +71,6 @@ func certificateUploadOf(body []byte) ([]byte, string, error) {
 	return out.Bytes(), form.FormDataContentType(), nil
 }
 
-// previewOffered previews the certificate, the credentials, the management cluster and accepted
-// upgrade findings, and names their secrets.
 func (s *Server) previewOffered(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	switch {
 	case credentialRoute(rep.Route):
@@ -97,18 +90,14 @@ func (s *Server) previewOffered(ctx context.Context, u user, rep *assist.Replay)
 	return s.previewManagement(ctx, u, rep)
 }
 
-// credentialRoute tells whether the route stores or removes a credential or a backup target's key.
 func credentialRoute(route string) bool {
 	return strings.Contains(route, "/credentials/{purpose}") || strings.Contains(route, "/backup-targets/{target}/key")
 }
 
-// purposeOf is the purpose of the route's credential: a backup target's key is a backup one.
 func purposeOf(rep *assist.Replay) string {
 	return cmp.Or(rep.Values["purpose"], backupPurpose)
 }
 
-// previewPart previews a change of one part of the appliance. check answers as the handler does and
-// gives the part as it is.
 func previewPart(ctx context.Context, part string, check func(http.ResponseWriter, *http.Request) (any, bool)) (*preview, *previewRefusal) {
 	var was any
 	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
@@ -159,7 +148,6 @@ func (s *Server) previewCertificate(ctx context.Context, u user, rep *assist.Rep
 	return p, secrets, no
 }
 
-// certificateChange describes the change on the preview and names what a person enters for it.
 func certificateChange(p *preview, rep *assist.Replay, view *certificateView) ([]string, *previewRefusal) {
 	switch rep.Route {
 	case "DELETE /api/appliance/certificate":
@@ -206,7 +194,6 @@ func loseUploaded(p *preview, view *certificateView) {
 	}
 }
 
-// replaceCertificate reports what goes with a certificate that ends ACME.
 func replaceCertificate(p *preview, view *certificateView) {
 	loseUploaded(p, view)
 	if a := view.ACME; a != nil && (len(a.DNSCredentialsSet) > 0 || a.ExternalAccountBinding != nil && a.ExternalAccountBinding.HMACKeySet) {
@@ -214,7 +201,6 @@ func replaceCertificate(p *preview, view *certificateView) {
 	}
 }
 
-// loseSaved reports the saved ACME secrets that a new setting drops.
 func loseSaved(p *preview, req *acme.Request, saved *acme.View) {
 	if saved == nil {
 		return
@@ -270,7 +256,6 @@ func acmeChange(p *preview, body []byte, view *certificateView) ([]string, *prev
 	return secrets, nil
 }
 
-// acmeSecrets names what a person enters for an ACME setting: what is not saved already.
 func acmeSecrets(req *acme.Request, saved *acme.View) ([]string, *previewRefusal) {
 	var secrets []string
 	for _, name := range slices.Sorted(maps.Keys(req.DNSCredentials)) {
@@ -294,7 +279,6 @@ func acmeSecrets(req *acme.Request, saved *acme.View) ([]string, *previewRefusal
 	return secrets, nil
 }
 
-// askedCredential is the credential a request names, and its Secret where one is stored.
 func (s *Server) askedCredential(ctx context.Context, u user, rep *assist.Replay) (*credentialTarget, *corev1.Secret, *previewRefusal) {
 	var t *credentialTarget
 	var held *corev1.Secret
@@ -366,7 +350,6 @@ func (s *Server) previewCredential(ctx context.Context, u user, rep *assist.Repl
 	return p, secrets, no
 }
 
-// credentialSecrets names the values a person enters for the keys a call sets.
 func credentialSecrets(t *credentialTarget, name string, body []byte) ([]string, *previewRefusal) {
 	var req struct {
 		Keys []string `json:"keys"`
@@ -462,7 +445,6 @@ func (s *Server) previewKeepUnattended(ctx context.Context, u user, rep *assist.
 	return p, secrets, no
 }
 
-// backupsRequest is what an assistant may send of the management cluster's backups, never a secret.
 type backupsRequest struct {
 	Target         string   `json:"target"`
 	EveryHours     int      `json:"everyHours"`
@@ -518,7 +500,6 @@ func (s *Server) previewManagementBackups(ctx context.Context, u user, rep *assi
 	return p, secrets, no
 }
 
-// backupsKey says which key the backups would use, and names what a person enters.
 func (s *Server) backupsKey(req *backupsRequest, now *managementBackupsView) (string, []string, *previewRefusal) {
 	const targets = "the target's key"
 	hasTarget := slices.Contains(now.TargetKeys, req.Target) ||
@@ -538,7 +519,6 @@ func (s *Server) backupsKey(req *backupsRequest, now *managementBackupsView) (st
 	return "a key of their own", append(secrets, "accessKeyID", "secretAccessKey"), nil
 }
 
-// managementRequest is every field an assistant may send with a change of the management cluster.
 type managementRequest struct {
 	Required      bool     `json:"required"`
 	Bundle        []byte   `json:"bundle"`
@@ -573,7 +553,6 @@ func (s *Server) previewManagement(ctx context.Context, u user, rep *assist.Repl
 	return p, secrets, no
 }
 
-// managementState is what a change of the management cluster starts from, refused as its handler does.
 func (s *Server) managementState(w http.ResponseWriter, r *http.Request, u user, route string, bundle []byte) (any, bool) {
 	a := s.Appliance
 	switch route {
@@ -605,7 +584,6 @@ func (s *Server) managementState(w http.ResponseWriter, r *http.Request, u user,
 			return nil, false
 		}
 		var list clusterv1.ClusterList
-		// A management cluster that does not answer is the handler's to judge.
 		if u.kube != nil && u.kube.List(r.Context(), &list) == nil && len(list.Items) > 0 {
 			writeError(w, http.StatusConflict, fmt.Sprintf("delete the %d clusters first", len(list.Items)))
 			return nil, false
@@ -623,7 +601,6 @@ func (s *Server) managementState(w http.ResponseWriter, r *http.Request, u user,
 	return a.SavedSettings(), true
 }
 
-// entered is the state passphrase, where a run needs a person to enter it.
 func (s *Server) entered() []string {
 	if s.Appliance.PassphraseNeeded() {
 		return []string{cardPassphrase}

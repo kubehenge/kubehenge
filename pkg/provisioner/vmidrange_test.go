@@ -13,8 +13,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// A range past 32 bits is outside what Proxmox VE accepts, and says so rather than that it is no
-// range at all.
 func TestParseVMIDRange(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ text, want string }{
@@ -50,8 +48,6 @@ func TestValidatorRefusesAnInvertedOutOfLimitOrTooNarrowVMIDRange(t *testing.T) 
 	t.Parallel()
 	h, _ := hooksFor(t)
 	v := &ClusterValidator{Hooks: h}
-	// Three control planes and two workers are five nodes, and the control plane and the pool roll one
-	// more each at once, so seven IDs.
 	for _, c := range [][2]string{
 		{`{"start":10000,"end":10999}`, ""},
 		{`{"start":10000,"end":10006}`, ""},
@@ -82,7 +78,6 @@ func TestValidatorHoldsTheRangeToTheNodesWhenTheyGrow(t *testing.T) {
 	v := &ClusterValidator{Hooks: h}
 	narrow := variableOf(VMIDRangeVariable, `{"start":10000,"end":10004}`)
 	old := withReplicas(cluster(narrow), 1, 1)
-	// Three nodes and a spare for each of the two parts fit in five IDs, five nodes and the spares do not.
 	if _, err := v.ValidateUpdate(t.Context(), old, withReplicas(cluster(narrow), 1, 2)); err != nil && strings.Contains(err.Error(), VMIDRangeVariable) {
 		t.Errorf("a scale that fits was refused: %v", err)
 	}
@@ -91,20 +86,16 @@ func TestValidatorHoldsTheRangeToTheNodesWhenTheyGrow(t *testing.T) {
 	}
 }
 
-// Every pool rolls one machine beyond its size at the same time as the control plane.
 func TestVMIDRangeKeepsASpareForTheControlPlaneAndEachPool(t *testing.T) {
 	t.Parallel()
 	c := withReplicas(cluster(), 3, 2)
 	pool := c.Spec.Topology.Workers.MachineDeployments[0]
 	c.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{pool, pool, pool}
-	// Three control planes and three pools of two are nine nodes, with a spare for each of four parts.
 	if got := vmIDDemand(c); got != 13 {
 		t.Errorf("demand %d, want 13", got)
 	}
 }
 
-// siteRangeCluster is a cluster of three nodes (one control plane, two workers in one pool) in the
-// range, which with its spares needs five IDs.
 func siteRangeCluster(name, rng string) *clusterv1.Cluster {
 	c := withReplicas(cluster(variableOf(VMIDRangeVariable, rng)), 1, 2)
 	c.Name = name
@@ -117,11 +108,9 @@ func TestValidatorCountsEveryClusterAndTemplateThatSharesARange(t *testing.T) {
 	first := siteRangeCluster("first", shared)
 	h, _ := hooksFor(t, first)
 	v := &ClusterValidator{Hooks: h}
-	// The first cluster needs five of ten IDs. A second needs five more and fits.
 	if _, err := v.ValidateCreate(t.Context(), siteRangeCluster("second", shared)); err != nil && strings.Contains(err.Error(), VMIDRangeVariable) {
 		t.Errorf("a second cluster that fits was refused: %v", err)
 	}
-	// A third does not, though it fits the range alone.
 	third := siteRangeCluster("third", shared)
 	second := siteRangeCluster("second", shared)
 	h, _ = hooksFor(t, first, second)
@@ -130,7 +119,6 @@ func TestValidatorCountsEveryClusterAndTemplateThatSharesARange(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "needs 5 and the 2 other clusters on it 10") {
 		t.Errorf("a third cluster on a full range: %v", err)
 	}
-	// A cluster on another range is not counted, and one's own update does not count itself.
 	other := siteRangeCluster("third", `{"start":20000,"end":20004}`)
 	if _, err = v.ValidateCreate(t.Context(), other); err != nil && strings.Contains(err.Error(), VMIDRangeVariable) {
 		t.Errorf("a cluster on a range of its own was refused: %v", err)
@@ -149,14 +137,12 @@ func TestValidatorKeepsTheIDsOfTemplatesOutOfARange(t *testing.T) {
 	templates := []TemplateSite{{VMID: 10000}, {VMID: 10001}, {VMID: 10002}, {VMID: 5}}
 	h.Sites = fixedSites{&Sites{Templates: templates}}
 	v := &ClusterValidator{Hooks: h}
-	// Seven IDs hold five, after three templates in them.
 	_, err := v.ValidateCreate(t.Context(), siteRangeCluster("web", `{"start":10000,"end":10006}`))
 	if err == nil || !strings.Contains(err.Error(), "4 IDs free after 3 templates") {
 		t.Errorf("a range the templates fill: %v", err)
 	}
 }
 
-// Ranges are shared whole: each equals every range it touches or stays clear of it.
 func TestValidatorRefusesARangeThatPartlyOverlapsAnotherClustersOrTheSites(t *testing.T) {
 	t.Parallel()
 	first := siteRangeCluster("first", `{"start":10000,"end":10019}`)
@@ -234,7 +220,6 @@ func TestDefaulterGivesANewClusterTheSitesVMIDRangeAndKeepsItsOwn(t *testing.T) 
 	if got := rangeOf(cluster(variableOf(VMIDRangeVariable, `{"start":20000,"end":20099}`))); got != "20000-20099" {
 		t.Errorf("a cluster's own range became %s", got)
 	}
-	// A class without the variable would refuse a cluster that carries it.
 	site("10000-10999", false)
 	if got := rangeOf(cluster()); got != "0-0" {
 		t.Errorf("a class without the variable gave the cluster %s", got)
@@ -285,7 +270,6 @@ func TestFullVMIDRangeIsAConditionNamingTheRangeAndFixAndClearsOnceFree(t *testi
 	if got := condition(); got != "No free VM ID in 10000-10005, and the machine that asked stays failed. Widen the range, then delete the failed machine so Cluster API makes it again" {
 		t.Fatalf("the condition's message is %q", got)
 	}
-	// Another reason a machine fails says nothing of the range.
 	other := machineSaying("web-md-0-x", "cloning failed")
 	other.SetResourceVersion("")
 	if err := kube.Delete(t.Context(), pm); err != nil {

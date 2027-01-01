@@ -50,8 +50,6 @@ func listDir(t *testing.T, fsys *iso9660.FileSystem, dir string) []string {
 	return names
 }
 
-// k8sHTTP is a client whose registry.k8s.io and raw.githubusercontent.com are the fake registry and
-// a constants file, so that a medium with Kubernetes' images builds without the network.
 func k8sHTTP(g *registry, host string) *http.Client {
 	const constants = "DefaultEtcdVersion = \"3.6.4-0\"\nCoreDNSVersion = \"v1.12.1\"\nPauseVersion = \"3.10\"\n"
 	next := g.http.Transport
@@ -148,8 +146,6 @@ func TestBuildMedium(t *testing.T) {
 	}
 }
 
-// A medium of pinned images alone, as a Talos bake's, holds each as an OCI layout tar whose index
-// names the platform the imager looks for, and needs no tools image.
 func TestBuildMediumOfPinnedImages(t *testing.T) {
 	t.Parallel()
 	g, ref := fakeRegistry(t, layerOf(t, map[string]string{"usr/bin/imager": "#!/bin/sh\n"}))
@@ -185,7 +181,6 @@ func TestBuildMediumOfPinnedImages(t *testing.T) {
 	if err != nil || !strings.Contains(string(layoutIndex), `"platform":{"architecture":"amd64","os":"linux"}`) {
 		t.Errorf("the layout's index is %s, %v", layoutIndex, err)
 	}
-	// A tag can move, so it is no pin.
 	ref.digest = ""
 	ref.tag = "stream10"
 	plan.Images[0].Ref = ref.String()
@@ -201,7 +196,6 @@ func TestBuildMediumFailureLeavesNothing(t *testing.T) {
 	plan := &MediumPlan{Repos: []*rpmRepo{repo.repo}, Tools: ref.String(), Compose: "include:\n  - minimal/manifest.yaml\n"}
 	dir := t.TempDir()
 	iso := filepath.Join(dir, "medium.iso")
-	// kernel, rpm-ostree and the rest are not in the repository, so the build fails after the tools.
 	if err := (&Sources{HTTP: g.http}).BuildMedium(context.Background(), plan, iso); err == nil {
 		t.Fatal("a repository without the packages built a medium")
 	}

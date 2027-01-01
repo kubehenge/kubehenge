@@ -16,22 +16,15 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// upgradeChecksDeadline bounds the reads of one check: the API server's metrics are a few MiB.
 const upgradeChecksDeadline = 30 * time.Second
 
-// upgradeChecksView is what an upgrade to a version would run into inside the cluster, for the
-// upgrade dialog and the CLI: the findings, and each as a sentence.
 type upgradeChecksView struct {
 	provisioner.UpgradeFindings
 
-	Lines []string `json:"lines"`
-	// Blockers is what stops the upgrade before the cluster is looked into.
+	Lines    []string `json:"lines"`
 	Blockers []string `json:"blockers,omitempty"`
 }
 
-// upgradeChecks reads the cluster as its health identity, like the Health page, for the removed
-// APIs in use and the fail-closed webhooks an upgrade to ?version= would meet. What cannot be read
-// is named in the answer, never taken for clean.
 func (s *Server) upgradeChecks(w http.ResponseWriter, r *http.Request, u user) {
 	c, _, ok := s.cluster(w, r, u)
 	if !ok {
@@ -44,8 +37,6 @@ func (s *Server) upgradeChecks(w http.ResponseWriter, r *http.Request, u user) {
 	})
 }
 
-// upgradeBlockers names a version more than one minor version on, with the one to take next, and a
-// paused cluster.
 func (s *Server) upgradeBlockers(ctx context.Context, c *clusterv1.Cluster, version string) []string {
 	var blockers []string
 	running := runningVersion(c)
@@ -65,7 +56,6 @@ func (s *Server) upgradeBlockers(ctx context.Context, c *clusterv1.Cluster, vers
 	return blockers
 }
 
-// nextMinor is the newest release of the minor version after running, or "" where none is read.
 func (s *Server) nextMinor(ctx context.Context, c *clusterv1.Cluster, running string) string {
 	dist, known := distribution(c.Spec.Topology.ClassRef.Name)
 	if !known {
@@ -113,9 +103,6 @@ func (s *Server) checkUpgrade(ctx context.Context, u user, c *clusterv1.Cluster,
 	return found
 }
 
-// acknowledgeUpgrade accepts what an upgrade to ?version= would run into for the automatic upgrade
-// to it: the cluster keeps the findings, by name, in an annotation, and the automatic upgrade goes
-// ahead unless something else turns up. Findings that could not be read cannot be accepted.
 func (s *Server) acknowledgeUpgrade(w http.ResponseWriter, r *http.Request, u user) {
 	c, ok := s.liveCluster(w, r, u, privChange)
 	if !ok {

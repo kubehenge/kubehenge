@@ -12,33 +12,20 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// changeSettling is how long after a node turns Ready its workloads keep failing probes and
-// attaching volumes while they move to it and restart.
 const changeSettling = 5 * time.Minute
 
-// settlingQuiet is how long the events of a node that is not Ready yet, or is going, must have
-// stopped before they fold. A Ready node folds what stopped within settling of its becoming Ready.
 const settlingQuiet = time.Minute
 
 const (
-	// metricsServer is what the metrics server's pods are labelled with, as k3s, kubeadm and Talos
-	// have it. RKE2 ships it as rke2MetricsServer.
-	metricsServer     = "metrics-server"
-	rke2MetricsServer = "rke2-metrics-server"
-	// sourceMixed is a folded line made of events from both clusters.
-	sourceMixed = "mixed"
-	// preflightReason is Cluster API's wait for a joining machine, which it repeats until the
-	// machine has a node.
-	preflightReason = "ControlPlaneUnhealthy"
-	// nodeRefReason is Cluster API's event whose message is only the node's name.
-	nodeRefReason = "SuccessfulSetNodeRef"
-	// volumesDetachedReason and topologyCreateReason are Cluster API's progress while a change
-	// replaces machines and their templates.
+	metricsServer         = "metrics-server"
+	rke2MetricsServer     = "rke2-metrics-server"
+	sourceMixed           = "mixed"
+	preflightReason       = "ControlPlaneUnhealthy"
+	nodeRefReason         = "SuccessfulSetNodeRef"
 	volumesDetachedReason = "NodeVolumesDetached"
 	topologyCreateReason  = "TopologyCreate"
 )
 
-// metricsServerLabels are the labels a distribution's metrics server pods carry their name in.
 const (
 	appName = "app"
 	podKind = "Pod"
@@ -46,33 +33,23 @@ const (
 
 var metricsServerLabels = []string{"k8s-app", appName, "app.kubernetes.io/name"}
 
-// changeReasons are the Cluster API events that fold into a change's line while it runs.
 var changeReasons = []string{
 	nodeRefReason, volumesDetachedReason, topologyCreateReason,
 	"TopologyUpdate", "SuccessfulCreate", "SuccessfulDelete", "SuccessfulScale", "SuccessfulDrainNode",
 }
 
-// metricsReasons are the events of a HorizontalPodAutoscaler that cannot read metrics. No object
-// ties one to a node, so they fold with the node of the metrics server's pod.
 var metricsReasons = []string{"FailedGetResourceMetric", "FailedGetContainerResourceMetric", "FailedComputeMetricsReplicas"}
 
-// nodeNotFound is how a controller names a node that is gone, as the EndpointSlice controller does
-// in an event about a Service. Nothing else names that node once it is deleted.
 var nodeNotFound = regexp.MustCompile("(?i)node \"?([^\"\\s]+)\"? not found")
 
-// settlingNode is a node that joined within the last hour, is leaving or has gone.
 type settlingNode struct {
-	name string
-	// settledAt is when the node has been Ready for settling. Zero while it is not Ready.
+	name             string
 	settledAt        time.Time
 	leaving, removed bool
-	// since is when the node or its machine began coming or going.
-	since time.Time
-	// change marks the line of the whole change, not of one node.
-	change bool
+	since            time.Time
+	change           bool
 }
 
-// state is how a folded line says where the node stands.
 func (n *settlingNode) state(now time.Time) string {
 	switch {
 	case n.removed:
@@ -88,8 +65,6 @@ func (n *settlingNode) state(now time.Time) string {
 	}
 }
 
-// folds tells whether an event that last happened at last is noise of the node. A wait that is
-// only progress, such as Cluster API's, folds for as long as the node is coming up.
 func (n *settlingNode) folds(last, now time.Time, progress bool) bool {
 	switch {
 	case !n.settledAt.IsZero():
@@ -101,25 +76,18 @@ func (n *settlingNode) folds(last, now time.Time, progress bool) bool {
 	}
 }
 
-// settlingNodes are the nodes whose events may fold, read from the objects the page has.
 type settlingNodes struct {
-	now time.Time
-	// byName holds each machine by its node's name and its own.
-	byName map[string]*settlingNode
-	live   map[string]bool
-	// read says the cluster's nodes were read, so one that is not there has gone.
-	read       bool
-	podNode    map[string]string
-	metricNode []string
-	// change is the stretch from the first node coming or going to the last one settling, nil
-	// when no node is.
-	change *settlingNode
-	// nodeRefNames are the names a node reference event only repeats.
+	now          time.Time
+	byName       map[string]*settlingNode
+	live         map[string]bool
+	read         bool
+	podNode      map[string]string
+	metricNode   []string
+	change       *settlingNode
 	nodeRefNames map[string]bool
 	machines     []string
 }
 
-// newcomer is a node created within the events' window, or nil for an older one.
 func newcomer(n *corev1.Node, now time.Time) *settlingNode {
 	if n.CreationTimestamp.Time.Before(now.Add(-eventWindow)) {
 		return nil
@@ -190,9 +158,6 @@ func newSettlingNodes(c *clusterv1.Cluster, m *managementRead, wl *workloadRead,
 	return s
 }
 
-// findChange finds the stretch the settling nodes make, from the change the user made when there
-// was one. It runs until now while a node is not
-// settled, and for changeSettling after the last one turned Ready.
 func (s *settlingNodes) findChange(c *clusterv1.Cluster) {
 	var since, until time.Time
 	open := false
@@ -217,7 +182,6 @@ func (s *settlingNodes) findChange(c *clusterv1.Cluster) {
 	s.change = &settlingNode{change: true, since: since, settledAt: until}
 }
 
-// lookup is the node of a name, a removed one when the cluster has no such node any more.
 func (s *settlingNodes) lookup(name string) *settlingNode {
 	switch {
 	case name == "":
@@ -231,7 +195,6 @@ func (s *settlingNodes) lookup(name string) *settlingNode {
 	}
 }
 
-// concerned are the names of the nodes an event is about.
 func (s *settlingNodes) concerned(source string, e *corev1.Event) []string {
 	o := e.InvolvedObject
 	if source == sourceManagement {
@@ -256,7 +219,6 @@ func (s *settlingNodes) concerned(source string, e *corev1.Event) []string {
 	return names
 }
 
-// namesIn tells whether text holds name as a whole word.
 func namesIn(text, name string) bool {
 	for from := 0; ; {
 		i := strings.Index(text[from:], name)
@@ -275,8 +237,6 @@ func nameByte(b byte) bool {
 	return b == '-' || b == '.' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
-// ofChange tells whether an event is a pod's warning or Cluster API's progress, which a change
-// causes anywhere in the cluster.
 func ofChange(source string, e *corev1.Event) bool {
 	if source == sourceManagement {
 		return slices.Contains(changeReasons, e.Reason)
@@ -284,7 +244,6 @@ func ofChange(source string, e *corev1.Event) bool {
 	return e.InvolvedObject.Kind == podKind
 }
 
-// fold finds the node, or the change, an event that last happened at last is the noise of.
 func (s *settlingNodes) fold(source string, e *corev1.Event, last time.Time) (*settlingNode, bool) {
 	progress := source == sourceManagement && e.Reason == preflightReason
 	for _, name := range s.concerned(source, e) {
@@ -298,7 +257,6 @@ func (s *settlingNodes) fold(source string, e *corev1.Event, last time.Time) (*s
 	return nil, false
 }
 
-// plain gives Cluster API's controller wording a short label.
 func (s *settlingNodes) plain(source string, e *corev1.Event) *corev1.Event {
 	label := ""
 	switch {
@@ -320,13 +278,11 @@ func (s *settlingNodes) plain(source string, e *corev1.Event) *corev1.Event {
 	return &plain
 }
 
-// settledGroup is the events that fold into one line of a node.
 type settledGroup struct {
 	node   *settlingNode
 	events eventMerge
 }
 
-// view is the folded line, with the events it holds newest first.
 func (g *settledGroup) view(now time.Time) eventView {
 	v := eventView{Type: corev1.EventTypeNormal, Reason: "Start-up", Object: "Node " + g.node.name}
 	switch {

@@ -45,30 +45,24 @@ const (
 	warnCISOff      = "cis-off"
 )
 
-// preview is what an action would touch, read without changing anything.
 type preview struct {
-	Read     []previewObject  `json:"read"`
-	Touched  []previewItem    `json:"touched"`
-	Lost     []previewItem    `json:"lost,omitempty"`
-	Kept     []previewItem    `json:"kept,omitempty"`
-	Changes  []previewChange  `json:"changes,omitempty"`
-	Warnings []previewWarning `json:"warnings,omitempty"`
-	// ControlPlane says a replaced machine is a control-plane node.
-	ControlPlane bool `json:"controlPlane,omitempty"`
-	// Effect is what a change does to the machines, and the numbers how many, where the plan knows.
-	Effect    string `json:"effect,omitempty"`
-	Replaced  int    `json:"replaced,omitempty"`
-	Added     int    `json:"added,omitempty"`
-	Removed   int    `json:"removed,omitempty"`
-	err       error
-	oneWorker bool
-	// also are the other actions the change takes, each under its own switch.
-	also []string
-	// generation is a changed cluster's, which the change is sent with.
-	generation int64
+	Read         []previewObject  `json:"read"`
+	Touched      []previewItem    `json:"touched"`
+	Lost         []previewItem    `json:"lost,omitempty"`
+	Kept         []previewItem    `json:"kept,omitempty"`
+	Changes      []previewChange  `json:"changes,omitempty"`
+	Warnings     []previewWarning `json:"warnings,omitempty"`
+	ControlPlane bool             `json:"controlPlane,omitempty"`
+	Effect       string           `json:"effect,omitempty"`
+	Replaced     int              `json:"replaced,omitempty"`
+	Added        int              `json:"added,omitempty"`
+	Removed      int              `json:"removed,omitempty"`
+	err          error
+	oneWorker    bool
+	also         []string
+	generation   int64
 }
 
-// previewObject is one object the preview read, as it was then.
 type previewObject struct {
 	Kind            string `json:"kind"`
 	Name            string `json:"name"`
@@ -93,7 +87,6 @@ type previewWarning struct {
 	Stops bool   `json:"stops,omitempty"`
 }
 
-// previewRefusal is the answer the action's own handler would give.
 type previewRefusal struct {
 	Status  int
 	Message string
@@ -107,7 +100,6 @@ func (p *preview) read(kind string, o client.Object) {
 	p.readAt(previewObject{Kind: kind, Name: name, UID: string(o.GetUID()), ResourceVersion: p.versionOf(o)})
 }
 
-// steeringAnnotations are the marks that change what a change does without moving the generation.
 var steeringAnnotations = []string{
 	clusterv1.PausedAnnotation, clusterv1.RemediateMachineAnnotation, clusterv1.DeleteMachineAnnotation,
 	assist.ReadOnlyAnnotation, provisioner.AbandonAnnotation, provisioner.AcknowledgedAnnotation,
@@ -117,7 +109,6 @@ var steeringAnnotations = []string{
 	provisioner.TalosUpgradeFailedAnnotation,
 }
 
-// versionOf moves with what decides a change, not with the status a controller writes.
 func (p *preview) versionOf(o client.Object) string {
 	if u, ok := o.(*unstructured.Unstructured); ok {
 		// Velero's kinds have no status subresource, so their generation moves with every write.
@@ -146,7 +137,6 @@ func (p *preview) hash(what string, value any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// readValue holds what Kubernetes does not version, such as a template, by a digest of itself.
 func (p *preview) readValue(kind, name string, value any) {
 	p.readAt(previewObject{Kind: kind, Name: name, ResourceVersion: p.hash(kind+" "+name, value)})
 }
@@ -183,7 +173,6 @@ func (p *preview) note(code, text string) {
 	p.Warnings = append(p.Warnings, previewWarning{Code: code, Text: text})
 }
 
-// admitted notes what admission warned of and the preview does not say yet.
 func (p *preview) admitted(warnings []string) {
 	for _, text := range warnings {
 		if !slices.ContainsFunc(p.Warnings, func(w previewWarning) bool { return w.Text == text }) {
@@ -199,7 +188,6 @@ func (p *preview) done() (*preview, *previewRefusal) {
 	return p, nil
 }
 
-// answer keeps what a handler's check writes.
 type answer struct {
 	header http.Header
 	status int
@@ -210,7 +198,6 @@ func (a *answer) Header() http.Header         { return a.header }
 func (a *answer) WriteHeader(status int)      { a.status = status }
 func (a *answer) Write(b []byte) (int, error) { return a.body.Write(b) } //nolint:wrapcheck // a buffer never fails
 
-// ask runs a handler's check as the handler would, and returns the previewRefusal it wrote, if any.
 func ask(ctx context.Context, path map[string]string, check func(http.ResponseWriter, *http.Request) bool) *previewRefusal {
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/", http.NoBody)
 	if err != nil {
@@ -232,7 +219,6 @@ func ask(ctx context.Context, path map[string]string, check func(http.ResponseWr
 	return &previewRefusal{Status: a.status, Message: said.Error}
 }
 
-// failed is the previewRefusal for a read of the management cluster that failed.
 func (s *Server) failed(ctx context.Context, err error) *previewRefusal {
 	return ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
 		s.kubeError(w, r, err)
@@ -244,7 +230,6 @@ func clusterPath(key client.ObjectKey) map[string]string {
 	return map[string]string{"namespace": key.Namespace, "name": key.Name}
 }
 
-// previewCluster adds a cluster the action touches, and warns while it is unhealthy.
 func (s *Server) previewCluster(ctx context.Context, u user, p *preview, c *clusterv1.Cluster) {
 	name := c.Namespace + "/" + c.Name
 	p.read(kindCluster, c)
@@ -254,7 +239,6 @@ func (s *Server) previewCluster(ctx context.Context, u user, p *preview, c *clus
 	}
 }
 
-// previewOn runs a check that yields a cluster, and starts a preview from it.
 func (s *Server) previewOn(ctx context.Context, u user, path map[string]string,
 	check func(http.ResponseWriter, *http.Request) (*clusterv1.Cluster, bool),
 ) (*preview, *clusterv1.Cluster, *previewRefusal) {

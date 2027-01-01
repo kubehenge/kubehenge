@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of the log scan (test/e2e/log-scan.sh): harm fails it unless the allow-list names it, and
-# any other line of an outside component is only reported (test/e2e/ci/reported.sh).
-#
-#   test/unit/log-scan.sh
 set -eu
 
 here=$(dirname "$0")
@@ -30,7 +26,6 @@ getter() {
 }
 passes=0 failures=0
 prefix=m
-# run <what> <expected: pass|report|fail> [allow-list line]
 run() {
     work=$(mktemp -d -p "${base}")
     allow=${work}/allow
@@ -111,7 +106,6 @@ run "an alternation in a pattern" pass 'lane.sh | m:* | log: .*(refused|reset) |
 run "the error of a controller line, past its fields" fail 'lane.sh | m:* | log: .*dial tcp: reset | on purpose'
 run "the error of a controller line, named" pass 'lane.sh | m:* | log: .*dial tcp: refused | on purpose'
 pods=$(printf '%s' "${pods}" | jq '.items[0].metadata.namespace = "ns"')
-# A pod of a Job made a moment ago may be Pending, an old one may not.
 log=ok
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 pods=$(printf '%s' "${pods}" | jq --arg t "${now}" '.items[0].metadata.ownerReferences = [{"kind":"Job","name":"j"}] | .items[0].metadata.creationTimestamp = $t | .items[0].status.phase = "Pending"')
@@ -136,7 +130,6 @@ prefix=management
 pods=$(printf '%s' "${pods}" | jq '.items[0].status.phase = "Succeeded" | .items[0].status.containerStatuses[0].state = {"terminated":{"exitCode":0}}')
 run "an ended controller's empty log" pass
 prefix=m
-# The mode: warn lists the findings and passes, and an unset switch fails.
 log='2026-01-01T00:00:00Z panic: boom'
 work=$(mktemp -d -p "${base}")
 printf '# none\n' > "${work}/allow"
@@ -158,8 +151,6 @@ grep -q 'panic: boom' "${work}/summary" || fail "warn mode left the finding out 
     # shellcheck disable=SC2310
     scan_report lane.sh
 ) > /dev/null 2>&1 && fail "an unset switch passed a finding"
-# The slog lines of Kubehenge's own programs, in the interface's log and the appliance's journal.
-# text &lt;what&gt; &lt;expected: pass|fail&gt; &lt;lane&gt; &lt;interface|appliance&gt; &lt;line&gt;, against the real allow-list.
 text() {
     work=$(mktemp -d -p "${base}")
     printf '%s\n' "$5" > "${work}/log"
@@ -188,7 +179,6 @@ text "an information line in the journal" pass appliance appliance "$(printf '%s
 unreachable=$(printf '%s' "${journal}" | sed 's/apply failed/headlamp'"'"'s actions/; s/boom/dial tcp 192.0.2.1:6443: connect: connection refused/')
 text "the API away while the lane takes it away" pass appliance appliance "${unreachable}"
 text "the API away in a lane that does not" fail management-cluster-upgrade appliance "${unreachable}"
-# One finding for lines that differ in time, process and request alone, first seen at the earliest.
 work=$(mktemp -d -p "${base}")
 printf '%s\n' "${slog}" > "${work}/log"
 printf '%s\n' "${slog}" | sed 's/00\.1Z/02.5Z/; s/"a1"/"b2"/' >> "${work}/log"

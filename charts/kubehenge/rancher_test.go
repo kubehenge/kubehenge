@@ -14,14 +14,11 @@ type envVar struct {
 	Value string `json:"value"`
 }
 
-// version is the version an image reference's tag names, without its digest.
 func version(image string) string {
 	image, _, _ = strings.Cut(image, "@")
 	return image[strings.LastIndex(image, ":")+1:]
 }
 
-// The charts Rancher installs itself run the images Kubehenge pins for them: a chart version
-// such as 110.0.4+up0.27.4 runs v0.27.4. Rancher reads those charts from its own image only.
 func TestRancherChartsMatchTheirImages(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("values.yaml")

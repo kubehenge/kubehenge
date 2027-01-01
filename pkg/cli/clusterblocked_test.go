@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// blockedAPI answers a cluster the interface says cannot be changed now, and records every write.
 type blockedAPI struct {
 	mu     sync.Mutex
 	writes []string
@@ -29,7 +28,6 @@ func (b *blockedAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// An action the interface shows off is refused with its reason before the CLI asks or sends anything.
 func TestClusterActionsRefuseWhatTheInterfaceShowsOff(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

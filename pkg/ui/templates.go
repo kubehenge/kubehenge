@@ -21,46 +21,28 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// MakeTemplate builds a template with a user's session. The builder comes without its client and
-// sources, which this adds.
 type MakeTemplate func(ctx context.Context, t *pve.Ticket, b templates.Builder, tpl *templates.Template) (vmid int, err error)
 
 type templateView struct {
-	VMID int      `json:"vmid"`
-	Node string   `json:"node"`
-	Name string   `json:"name"`
-	Tags []string `json:"tags"`
-	// Line is the template a build is one of, with Build its tag and Built when it was made. A
-	// Talos template has neither.
-	Line  string     `json:"line"`
-	Build string     `json:"build,omitempty"`
-	Built *time.Time `json:"built,omitempty"`
-	// Newest is the line's newest build that is not older, which new machines are cloned from once it is offered.
-	Newest bool `json:"newest,omitempty"`
-	// Older says its kernel is older than the previous build's, so no cluster moves to it.
-	Older bool `json:"older,omitempty"`
-	// InUse names the clusters that clone from it, comma separated. They keep it from being deleted.
-	InUse string `json:"inUse,omitempty"`
-	// NodeOS is the operating system its machines run, such as AlmaLinux 10. A Talos template has
-	// none.
-	NodeOS string `json:"nodeOS,omitempty"`
-	// Unused says its tags name no template line, as an old build's do: no new machine is cloned
-	// from it. Only a Talos template has no node OS and is used.
-	Unused bool `json:"unused,omitempty"`
-	// Hardware is what its clones carry over from it. A template made before Kubehenge recorded
-	// it has none.
+	VMID     int           `json:"vmid"`
+	Node     string        `json:"node"`
+	Name     string        `json:"name"`
+	Tags     []string      `json:"tags"`
+	Line     string        `json:"line"`
+	Build    string        `json:"build,omitempty"`
+	Built    *time.Time    `json:"built,omitempty"`
+	Newest   bool          `json:"newest,omitempty"`
+	Older    bool          `json:"older,omitempty"`
+	InUse    string        `json:"inUse,omitempty"`
+	NodeOS   string        `json:"nodeOS,omitempty"`
+	Unused   bool          `json:"unused,omitempty"`
 	Hardware *hardwareView `json:"hardware,omitempty"`
-	// Rollout is what Roll out now does, for a build clusters clone from a line of. It is absent
-	// where no cluster does.
-	Rollout *rolloutView `json:"rollout,omitempty"`
+	Rollout  *rolloutView  `json:"rollout,omitempty"`
 }
 
-// rolloutView is the clusters a roll out of a build moves, and why it cannot start now.
 type rolloutView struct {
-	// Clusters are those that move, as namespace/name.
 	Clusters []string `json:"clusters"`
-	// Why is set while the rollout cannot start.
-	Why string `json:"why,omitempty"`
+	Why      string   `json:"why,omitempty"`
 }
 
 func clusterNames(keys []client.ObjectKey) []string {
@@ -85,8 +67,6 @@ func rolloutOf(plan provisioner.RolloutPlan) *rolloutView {
 	return v
 }
 
-// rolloutPlan reads what rolling out the build of template t does, for a build clusters may be
-// moved to: one that is made, not older and has a template line.
 func (s *Server) rolloutPlan(ctx context.Context, t *templateView, soak time.Duration) (provisioner.RolloutPlan, error) {
 	if t.Built == nil || t.Older || t.Unused {
 		return provisioner.RolloutPlan{}, nil
@@ -98,7 +78,6 @@ func (s *Server) rolloutPlan(ctx context.Context, t *templateView, soak time.Dur
 	return plan, nil
 }
 
-// hardwareView is a template's recorded hardware, which the build dialog sets.
 type hardwareView struct {
 	CPUType  string `json:"cpuType"`
 	SSD      bool   `json:"ssd"`
@@ -107,32 +86,22 @@ type hardwareView struct {
 	NUMA     bool   `json:"numa"`
 }
 
-// downTemplateView is a template of the pool on a node that is down, which Proxmox VE cannot read
-// anything of but its tags.
 type downTemplateView struct {
 	VMID int    `json:"vmid"`
 	Node string `json:"node"`
-	// Name is empty where Proxmox VE's resource view has none for a VM on a down node.
 	Name string `json:"name,omitempty"`
 }
 
 type templatesView struct {
-	Templates []templateView `json:"templates"`
-	// Down are the templates left out of Templates because their node is down.
-	Down []downTemplateView `json:"down"`
-	// Unread are the templates left out of Templates because their configuration could not be read.
-	Unread []downTemplateView `json:"unread"`
-	Job    *appliance.JobView `json:"job,omitempty"`
-	// Blocked are the actions that cannot start now, each with why (applianceBlocks).
-	Blocked map[string]block `json:"blocked,omitempty"`
-	// Refresh is the weekly build, when it is on.
-	Refresh *refreshView `json:"refresh,omitempty"`
-	// NodeOSes are those templates can be built of, and those not released yet.
-	NodeOSes []templates.NodeOSInfo `json:"nodeOSes"`
+	Templates []templateView         `json:"templates"`
+	Down      []downTemplateView     `json:"down"`
+	Unread    []downTemplateView     `json:"unread"`
+	Job       *appliance.JobView     `json:"job,omitempty"`
+	Blocked   map[string]block       `json:"blocked,omitempty"`
+	Refresh   *refreshView           `json:"refresh,omitempty"`
+	NodeOSes  []templates.NodeOSInfo `json:"nodeOSes"`
 }
 
-// templatesReady checks that this is an appliance whose management cluster, which made the
-// template pool, exists, and that the user may look after it.
 func (s *Server) templatesReady(w http.ResponseWriter, r *http.Request, u user) bool {
 	if s.Appliance == nil || s.MakeTemplate == nil {
 		writeError(w, http.StatusNotFound, "this interface does not build templates. Use kubehenge template create")
@@ -149,8 +118,6 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.templatesReady(w, r, u) {
 		return
 	}
-	// Read before the list, so that a build shown as finished is in it: the page polls slowly once
-	// no build runs.
 	job := s.Appliance.TemplateJob()
 	list, left, err := s.templates(r.Context(), u.ticket)
 	if err != nil {
@@ -170,7 +137,6 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	for i := range list {
 		list[i].Older = list[i].Built != nil && slices.ContainsFunc(older[templates.LineKey(list[i].Tags)], list[i].Built.Equal)
 	}
-	// Machines clone from the newest build that is not older, so an older one never carries the mark.
 	newest := map[string]time.Time{}
 	for i := range list {
 		if t := &list[i]; t.Built != nil && !t.Older && t.Built.After(newest[templates.LineKey(t.Tags)]) {
@@ -197,11 +163,8 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, templatesView{Templates: list, Down: left.down, Unread: left.unread, Job: job, Blocked: s.applianceBlocks(true), Refresh: state.view(s.now()), NodeOSes: templates.NodeOSes()})
 }
 
-// leftOut are the templates left out of the list, those on a down node and those unread.
 type leftOut struct{ down, unread []downTemplateView }
 
-// templates lists the VM templates in the template pool, each build beside its line's others,
-// newest first. Those on a node that is down are returned apart, and fail nothing.
 func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, leftOut, error) {
 	members, err := s.Accounts.Templates(ctx, t, templatePool)
 	if err != nil {
@@ -246,12 +209,8 @@ func (s *Server) templates(ctx context.Context, t *pve.Ticket) ([]templateView, 
 	return list, leftOut{down: down, unread: unread}, nil
 }
 
-// templateUsers tells, by a template's tags, which clusters clone from it: the build of each line
-// their machines run that their node image time picks. During an upgrade a kubeadm cluster runs two
-// lines, the Kubernetes version it leaves and the one it goes to.
 type templateUsers map[string][]string
 
-// of names the clusters that clone from the template with these tags, or is "".
 func (t templateUsers) of(tags []string) string {
 	return strings.Join(t[tagsKey(tags)], ", ")
 }
@@ -267,8 +226,6 @@ func tagsKey(tags []string) string {
 	return strings.Join(templates.NormaliseTags(tags), ";")
 }
 
-// addTalos records the template of the Talos release a cluster's new machines boot. A cluster that
-// names none clones nothing.
 func (t templateUsers) addTalos(c *clusterv1.Cluster) {
 	version, err := provisioner.TalosImage(c)
 	if err != nil {
@@ -303,8 +260,6 @@ func (s *Server) templateNeeds(ctx context.Context, list []templateView, soak ti
 	return users, nil
 }
 
-// listedBuilds are the times of the listed builds by line, oldest first, as the ClusterClasses
-// record them.
 func listedBuilds(list []templateView) provisioner.NodeImageBuilds {
 	builds := provisioner.NodeImageBuilds{}
 	for i := range list {
@@ -319,7 +274,6 @@ func listedBuilds(list []templateView) provisioner.NodeImageBuilds {
 	return builds
 }
 
-// add records the build of each line a cluster's machines run that its node image time picks.
 func (t templateUsers) add(ctx context.Context, kube client.Client, c *clusterv1.Cluster, builds provisioner.NodeImageBuilds, soak time.Duration) error {
 	since, err := provisioner.NodeImageTime(c)
 	if err != nil {
@@ -346,7 +300,6 @@ func (t templateUsers) add(ctx context.Context, kube client.Client, c *clusterv1
 	return nil
 }
 
-// machineVersions are a cluster's Kubernetes version and each of its machines'.
 func machineVersions(ctx context.Context, kube client.Client, c *clusterv1.Cluster) ([]string, error) {
 	versions := []string{c.Spec.Topology.Version}
 	var machines clusterv1.MachineList
@@ -362,37 +315,30 @@ func machineVersions(ctx context.Context, kube client.Client, c *clusterv1.Clust
 }
 
 type templateRequest struct {
-	// Distribution is rke2, k3s, kubeadm or talos.
-	Distribution      string `json:"distribution"`
-	KubernetesVersion string `json:"kubernetesVersion,omitempty"`
-	TalosVersion      string `json:"talosVersion,omitempty"`
-	// NodeOS is the node OS as one word, such as almalinux-10. Empty means the default. Talos is
-	// its own OS and takes none.
-	NodeOS        string   `json:"nodeOS,omitempty"`
-	Node          string   `json:"node"`
-	Storage       string   `json:"storage"`
-	ImportStorage string   `json:"importStorage"`
-	ISOStorage    string   `json:"isoStorage,omitempty"`
-	Bridge        string   `json:"bridge"`
-	VLAN          int      `json:"vlan,omitempty"`
-	BuildAddress  string   `json:"buildAddress,omitempty"`
-	BuildGateway  string   `json:"buildGateway,omitempty"`
-	BuildDNS      []string `json:"buildDNS,omitempty"`
-	// CPUType and the options that follow are the hardware the clones keep. Unset, they are the
-	// newest build's, else the default.
-	CPUType  string `json:"cpuType,omitempty"`
-	SSD      *bool  `json:"ssd,omitempty"`
-	Discard  *bool  `json:"discard,omitempty"`
-	IOThread *bool  `json:"ioThread,omitempty"`
-	NUMA     *bool  `json:"numa,omitempty"`
+	Distribution      string   `json:"distribution"`
+	KubernetesVersion string   `json:"kubernetesVersion,omitempty"`
+	TalosVersion      string   `json:"talosVersion,omitempty"`
+	NodeOS            string   `json:"nodeOS,omitempty"`
+	Node              string   `json:"node"`
+	Storage           string   `json:"storage"`
+	ImportStorage     string   `json:"importStorage"`
+	ISOStorage        string   `json:"isoStorage,omitempty"`
+	Bridge            string   `json:"bridge"`
+	VLAN              int      `json:"vlan,omitempty"`
+	BuildAddress      string   `json:"buildAddress,omitempty"`
+	BuildGateway      string   `json:"buildGateway,omitempty"`
+	BuildDNS          []string `json:"buildDNS,omitempty"`
+	CPUType           string   `json:"cpuType,omitempty"`
+	SSD               *bool    `json:"ssd,omitempty"`
+	Discard           *bool    `json:"discard,omitempty"`
+	IOThread          *bool    `json:"ioThread,omitempty"`
+	NUMA              *bool    `json:"numa,omitempty"`
 }
 
 var proxmoxName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// ValidProxmoxName tells whether s is a node, storage, bridge or pool name as the interface takes it.
 func ValidProxmoxName(s string) bool { return proxmoxName.MatchString(s) }
 
-// placementProblems are what is wrong with where the build runs and the network it has.
 func (req *templateRequest) placementProblems() []string {
 	var problems []string
 	for _, f := range [...]struct{ label, value string }{
@@ -405,15 +351,12 @@ func (req *templateRequest) placementProblems() []string {
 	if req.ISOStorage != "" && !proxmoxName.MatchString(req.ISOStorage) {
 		problems = append(problems, "Cloud-init image: choose a storage")
 	}
-	// Every build is offline, from what the appliance downloaded.
 	if req.Bridge != "" || req.VLAN != 0 || req.BuildAddress != "" || req.BuildGateway != "" || len(req.BuildDNS) > 0 {
 		problems = append(problems, "Network: a template build has no network. Leave it out.")
 	}
 	return problems
 }
 
-// planRequest is the template's plan for the distribution and node OS asked for, and what is wrong
-// with them.
 func (req *templateRequest) planRequest() (templates.Request, []string) {
 	var problems []string
 	plan := templates.Request{NodeOS: templates.DefaultNodeOS}
@@ -466,8 +409,6 @@ func (req *templateRequest) builder() (templates.Builder, templates.Template, er
 	return b, t, nil
 }
 
-// signedRelease refuses a kubeadm template of a Kubernetes release that images.sh would refuse for
-// want of Kubernetes' signature, and gives the line to show when the registry did not say.
 func (s *Server) signedRelease(w http.ResponseWriter, r *http.Request, distribution, version string) (string, bool) {
 	if s.Signatures == nil || distribution != string(templates.Kubeadm) {
 		return "", true
@@ -515,8 +456,6 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	b, t, note := build.builder, build.template, build.note
-	// Each build is a template of its own, which clusters move to inside their windows. A Talos
-	// release's template is made once: its nodes take updates as Talos releases.
 	if t.Refreshed() {
 		var err error
 		if t, err = t.Build(s.now()); err != nil {
@@ -524,7 +463,6 @@ func (s *Server) createTemplate(w http.ResponseWriter, r *http.Request, u user) 
 			return
 		}
 	}
-	// A build takes minutes, so it gets the whole of a fresh ticket's life.
 	ticket, err := s.Accounts.Renew(r.Context(), u.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
@@ -583,7 +521,6 @@ func (s *Server) rollable(w http.ResponseWriter, r *http.Request, u user) (*temp
 		s.kubeError(w, r, err)
 		return nil, provisioner.RolloutPlan{}, nil
 	}
-	// Whether the build is older is the controller's record, which listTemplates reads too.
 	older, err := provisioner.OlderBuilds(r.Context(), s.currentKube(), s.ClassNamespace)
 	if err != nil {
 		s.kubeError(w, r, err)
@@ -608,9 +545,6 @@ func (s *Server) rollable(w http.ResponseWriter, r *http.Request, u user) (*temp
 	return t, plan, view
 }
 
-// rollOutTemplate moves the clusters that clone from a build's line and run an older build to it
-// now, as the scheduled refresh does inside their windows: it asks the upgrader, which moves each
-// once it is settled.
 func (s *Server) rollOutTemplate(w http.ResponseWriter, r *http.Request, u user) {
 	t, plan, view := s.rollable(w, r, u)
 	if view == nil {

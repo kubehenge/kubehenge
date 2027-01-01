@@ -20,38 +20,27 @@ import (
 )
 
 const (
-	// refusedPodsLimit bounds the pods a check lists, podCheckListLimit those it reads, a page of
-	// podCheckPage at a time.
 	refusedPodsLimit  = 500
 	podCheckListLimit = 5000
 	podCheckPage      = 250
-	// podCheckTimeout bounds admission's check, which also ends with the validation's own deadline.
-	podCheckTimeout = 3 * time.Second
-	// warnedPods is how many refused pods the admission warning names.
-	warnedPods = 10
+	podCheckTimeout   = 3 * time.Second
+	warnedPods        = 10
 )
 
-// PodSecurityCheck is what a Pod Security level would refuse of the pods a cluster runs now.
 type PodSecurityCheck struct {
-	// Checked counts the pods looked at, those of exempt namespaces and finished ones left out.
-	Checked int `json:"checked"`
-	// Truncated says the cluster has more pods than were read, or more refused than are listed.
+	Checked   int          `json:"checked"`
 	Truncated bool         `json:"truncated"`
 	Unread    bool         `json:"-"`
 	Refused   []RefusedPod `json:"refused"`
 	Skipped   string       `json:"skipped,omitempty"`
 }
 
-// RefusedPod is a pod the level would refuse, and why.
 type RefusedPod struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
 	Reasons   string `json:"reasons"`
 }
 
-// CheckPods reads a cluster's pods and judges them by level. Namespaces with an enforce label of
-// their own keep it, so theirs are left out. A read that stops short, at the time limit or the
-// number of pods, returns what it judged as Unread.
 func CheckPods(ctx context.Context, kube kubernetes.Interface, level psapi.Level, exempt []string) (PodSecurityCheck, error) {
 	out := PodSecurityCheck{Refused: []RefusedPod{}}
 	labelled, err := kube.CoreV1().Namespaces().List(ctx, metav1.ListOptions{LabelSelector: psapi.EnforceLevelLabel})
@@ -96,8 +85,6 @@ reading:
 	return out, nil
 }
 
-// judgePods judges pods by level at the newest version, as the cluster's admission enforces it.
-// Pods in the exempt namespaces and finished pods are left out.
 func judgePods(pods []corev1.Pod, level psapi.Level, exempt []string) (PodSecurityCheck, error) {
 	evaluator, err := policy.NewEvaluator(policy.DefaultChecks(), nil)
 	if err != nil {
@@ -124,7 +111,6 @@ func judgePods(pods []corev1.Pod, level psapi.Level, exempt []string) (PodSecuri
 	return out, nil
 }
 
-// enforcedLevel is the level Pod Security Admission enforces in the cluster.
 func enforcedLevel(c *clusterv1.Cluster) psapi.Level {
 	if cis, _, _ := optionalVariable[bool](c, cisVariable); cis {
 		return psapi.LevelRestricted
@@ -133,8 +119,6 @@ func enforcedLevel(c *clusterv1.Cluster) psapi.Level {
 	return psapi.Level(cmp.Or(p.Admission, string(psapi.LevelPrivileged)))
 }
 
-// tighteningWarnings warns of the running pods a change to a stricter level would refuse, or that
-// they could not be checked.
 func (h *Hooks) tighteningWarnings(ctx context.Context, old, c *clusterv1.Cluster) admission.Warnings {
 	if old == nil || psapi.CompareLevels(enforcedLevel(c), enforcedLevel(old)) <= 0 {
 		return nil
@@ -148,7 +132,6 @@ func (h *Hooks) tighteningWarnings(ctx context.Context, old, c *clusterv1.Cluste
 	}
 	if err != nil {
 		ctrl.LoggerFrom(ctx).Info("the running pods were not checked against the new Pod Security level", "why", err.Error())
-		// The interface drops this warning by its start, where its own Pods check says it.
 		return admission.Warnings{"Running pods were not checked"}
 	}
 	n := len(check.Refused)
@@ -172,6 +155,5 @@ func (h *Hooks) tighteningWarnings(ctx context.Context, old, c *clusterv1.Cluste
 	if check.Unread {
 		more += "; the rest were not checked"
 	}
-	// The interface drops this warning by its start, where its own Pods check says it.
 	return admission.Warnings{fmt.Sprintf("Pods: %s would be refused: %s%s", count, strings.Join(names, ", "), more)}
 }

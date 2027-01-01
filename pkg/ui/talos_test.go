@@ -24,7 +24,6 @@ func talosClass(releases ...string) *clusterv1.ClusterClass {
 	return class
 }
 
-// talosCluster is a cluster of the newest release talosClass offers in these tests.
 func talosCluster(name string) *clusterv1.Cluster {
 	c := cluster("default", name)
 	c.Spec.Topology.ClassRef.Name = provisioner.ClassPrefix + "talos"

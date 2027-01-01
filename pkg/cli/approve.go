@@ -20,17 +20,14 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// assistantRequest is a request as the interface shows it to a person.
 type assistantRequest struct {
 	assist.Request
 
-	Title   string         `json:"title"`
-	Confirm string         `json:"confirm"`
-	Input   []assist.Input `json:"input"`
-	// CannotApprove is why the signed-in user may not approve, empty when they may.
-	CannotApprove string `json:"cannotApprove"`
-	// Once is a new API token, answered this one time.
-	Once string `json:"once"`
+	Title         string         `json:"title"`
+	Confirm       string         `json:"confirm"`
+	Input         []assist.Input `json:"input"`
+	CannotApprove string         `json:"cannotApprove"`
+	Once          string         `json:"once"`
 }
 
 type requestThing struct {
@@ -48,7 +45,6 @@ type requestPreview struct {
 	Replaced int              `json:"replaced"`
 }
 
-// machines says what a change does to a cluster's machines, empty where the preview does not.
 func (p *requestPreview) machines() string {
 	which := map[string]string{controlPlaneName: "control planes", workersName: workersName, "all": "machines"}[p.Effect]
 	switch {
@@ -144,7 +140,6 @@ func (o *approveOptions) decide(cmd *cobra.Command, c *interfaceClient, path str
 	return outcome(cmd, c, path, q.Digest, &after)
 }
 
-// approval asks for what only the approver enters, and is the body that approves.
 func (o *approveOptions) approval(cmd *cobra.Command, q *assistantRequest) (map[string]any, error) {
 	body := map[string]any{"confirm": "", "note": o.note, "digest": q.Digest}
 	if cmd.Flags().Changed("back-up") {
@@ -184,9 +179,7 @@ func (o *approveOptions) approval(cmd *cobra.Command, q *assistantRequest) (map[
 	return body, nil
 }
 
-// mayStayEmpty says whether the interface takes the request without this secret.
 func mayStayEmpty(action, name string, entered map[string]string) bool {
-	// A new cluster's backups may wait for their key.
 	keyLater := action == "create_cluster" && entered["backup.accessKeyID"] == ""
 	return name == "proxy.password" || keyLater && strings.HasPrefix(name, "backup.")
 }
@@ -205,7 +198,6 @@ func ask(cmd *cobra.Command, in *bufio.Reader, question string) (string, error) 
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-// askSecret is ask without showing what a terminal is given.
 func askSecret(cmd *cobra.Command, in *bufio.Reader, question string) (string, error) {
 	f, ok := cmd.InOrStdin().(*os.File)
 	if !ok || !isTerminal(f) {
@@ -222,7 +214,6 @@ func askSecret(cmd *cobra.Command, in *bufio.Reader, question string) (string, e
 	return string(raw), nil
 }
 
-// outcome follows an approved request while it runs, and says how it ended.
 func outcome(cmd *cobra.Command, c *interfaceClient, path, digest string, q *assistantRequest) error {
 	if q.State == assist.Waiting && q.Digest != digest {
 		return errors.New("what this does has changed: nothing ran. Run the command again")

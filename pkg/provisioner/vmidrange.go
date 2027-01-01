@@ -20,35 +20,24 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// VMIDRangeVariable is the ClusterClass variable giving the VM IDs a cluster's VMs take, which the
-// class hands to capmox as vmIDRange. Unset, Proxmox VE's next free ID is taken.
 const VMIDRangeVariable = "vmIDRange"
 
-// SiteVMIDRangeAnnotation on a class names the site's VM ID range as start-end. A new cluster that
-// sets none takes it.
 const SiteVMIDRangeAnnotation = "kubehenge.dev/vm-id-range"
 
-// VMIDRangeFullCondition on a Cluster says that capmox found no free VM ID in the cluster's range.
 const VMIDRangeFullCondition = "VMIDRangeFull"
 
-// The VM IDs Proxmox VE accepts.
 const (
 	MinVMID = 100
 	MaxVMID = 999_999_999
 )
 
-// capmoxNoFreeID is what capmox says on a ProxmoxMachine when its range holds no free ID.
 const capmoxNoFreeID = "No free vmid found in vmIDRange"
 
-// VMIDRange is the VM IDs a cluster's VMs and a site's templates take, both ends included, as
-// capmox's vmIDRange.
 type VMIDRange struct {
 	Start int64 `json:"start"`
 	End   int64 `json:"end"`
 }
 
-// ParseVMIDRange reads start-end, and refuses a range Check refuses. Every ID Proxmox VE accepts
-// fits in 32 bits, so the parse stops at them and the IDs convert to int on any platform.
 func ParseVMIDRange(text string) (VMIDRange, error) {
 	from, to, found := strings.Cut(strings.TrimSpace(text), "-")
 	start, err1 := strconv.ParseInt(strings.TrimSpace(from), 10, 32)
@@ -65,10 +54,8 @@ func ParseVMIDRange(text string) (VMIDRange, error) {
 
 func (r VMIDRange) String() string { return fmt.Sprintf("%d-%d", r.Start, r.End) }
 
-// Size is how many IDs the range holds.
 func (r VMIDRange) Size() int64 { return r.End - r.Start + 1 }
 
-// Check refuses a range that starts above its end or reaches outside the IDs Proxmox VE accepts.
 func (r VMIDRange) Check() error {
 	switch {
 	case r.Start > r.End:
@@ -79,8 +66,6 @@ func (r VMIDRange) Check() error {
 	return nil
 }
 
-// nodesAtMost is how many nodes the cluster runs at most: its control planes and each pool at its
-// largest.
 func nodesAtMost(c *clusterv1.Cluster) int64 {
 	n := int64(1)
 	if r := c.Spec.Topology.ControlPlane.Replicas; r != nil {
@@ -92,15 +77,10 @@ func nodesAtMost(c *clusterv1.Cluster) int64 {
 	return n
 }
 
-// vmIDDemand is the IDs a cluster can hold at once: its nodes at most, and a spare for the control
-// plane and for each pool, since each rolls one machine beyond its size at the same time as the
-// others.
 func vmIDDemand(c *clusterv1.Cluster) int64 {
 	return nodesAtMost(c) + 1 + int64(len(c.Spec.Topology.Workers.MachineDeployments))
 }
 
-// checkVMIDRange refuses a cluster's VM ID range that Check refuses, or that holds fewer IDs than the
-// cluster's demand.
 func checkVMIDRange(c *clusterv1.Cluster) error {
 	r, set, err := optionalVariable[VMIDRange](c, VMIDRangeVariable)
 	if err != nil {
@@ -118,15 +98,10 @@ func checkVMIDRange(c *clusterv1.Cluster) error {
 	return nil
 }
 
-// vmIDRangeChecked tells whether a change brings a cluster's VM ID range up for judging: its creation,
-// or a change of the range or the machines, so that a cluster that already fell short is not held to
-// it for unrelated edits.
 func vmIDRangeChecked(old, c *clusterv1.Cluster) bool {
 	return old == nil || variableChanged(old, c, VMIDRangeVariable) || machinesChanged(old, c)
 }
 
-// validateVMIDRange holds a cluster's VM ID range to what the cluster needs of it alone, then to what
-// the others that share it leave.
 func (v *ClusterValidator) validateVMIDRange(ctx context.Context, reads *pveReads, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
 	if !vmIDRangeChecked(old, c) {
 		return nil
@@ -143,9 +118,6 @@ func (v *ClusterValidator) validateVMIDRange(ctx context.Context, reads *pveRead
 
 func (r VMIDRange) overlaps(o VMIDRange) bool { return r.Start <= o.End && o.Start <= r.End }
 
-// checkSharedVMIDRange refuses a range that overlaps the site's range or another cluster's without
-// being the same, and one that, after the templates already in it, cannot hold the cluster and every
-// other cluster on the same range. Sharing whole ranges keeps every cluster's IDs countable.
 func (v *ClusterValidator) checkSharedVMIDRange(ctx context.Context, reads *pveReads, c *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	r, set, err := optionalVariable[VMIDRange](c, VMIDRangeVariable)
 	if err != nil || !set || v.Hooks.Reader == nil {
@@ -183,7 +155,6 @@ func (v *ClusterValidator) checkSharedVMIDRange(ctx context.Context, reads *pveR
 	return nil
 }
 
-// templatesIn counts the templates that hold an ID of the range, none where Proxmox VE cannot be read.
 func (v *ClusterValidator) templatesIn(ctx context.Context, reads *pveReads, r VMIDRange) int64 {
 	if v.Hooks.Sites == nil {
 		return 0
@@ -201,9 +172,6 @@ func (v *ClusterValidator) templatesIn(ctx context.Context, reads *pveReads, r V
 	return n
 }
 
-// giveSiteVMIDRange gives a new cluster that sets no VM ID range the site's, which its class names and
-// has a variable for. Only a new cluster takes it: a range changed under running VMs would replace
-// every node.
 func giveSiteVMIDRange(ctx context.Context, c *clusterv1.Cluster, classOf classReader) error {
 	if _, set, _ := optionalVariable[json.RawMessage](c, VMIDRangeVariable); set {
 		return nil
@@ -229,8 +197,6 @@ func giveSiteVMIDRange(ctx context.Context, c *clusterv1.Cluster, classOf classR
 	return nil
 }
 
-// rangeIsFull tells whether capmox reports on one of the cluster's ProxmoxMachines that its VM ID
-// range holds no free ID.
 func rangeIsFull(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster) (bool, error) {
 	machines := proxmoxMachineList()
 	if err := c.List(ctx, machines, client.InNamespace(cluster.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: cluster.Name}); err != nil {
@@ -251,8 +217,6 @@ func rangeIsFull(ctx context.Context, c client.Reader, cluster *clusterv1.Cluste
 	return false, nil
 }
 
-// markVMIDRange records on the cluster that its VM ID range holds no free ID for a machine, and clears
-// the record once capmox stops saying so.
 func (p *Placer) markVMIDRange(ctx context.Context, c *clusterv1.Cluster) {
 	log := ctrl.LoggerFrom(ctx).WithName("placer")
 	r, set, err := optionalVariable[VMIDRange](c, VMIDRangeVariable)

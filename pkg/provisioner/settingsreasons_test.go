@@ -14,7 +14,6 @@ import (
 
 const testManagementAPI = "https://192.0.2.10:6443"
 
-// autoscalerPlaced is an autoscaled cluster whose autoscaler runs where placement says.
 func autoscalerPlaced(placement string) *clusterv1.Cluster {
 	c := withAddresses(networkCluster("192.168.1.1", 24), `["192.168.1.10-192.168.1.20"]`)
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableOf(AutoscalerVariable, `{"placement":"`+placement+`"}`))
@@ -59,7 +58,6 @@ func TestAutoscalerInClusterNeedsTheManagementAddress(t *testing.T) {
 	}
 }
 
-// The webhook and the create hook both judge the placement by the address they were given.
 func TestAdmissionJudgesThePlacementByTheManagementAddress(t *testing.T) {
 	t.Parallel()
 	const refused = "installed without the management cluster's address"
@@ -86,7 +84,6 @@ func TestAdmissionJudgesThePlacementByTheManagementAddress(t *testing.T) {
 	}
 }
 
-// etcdAt is a cluster with an etcd limit of quota GiB and, when status is set, that read recorded.
 func etcdAt(t *testing.T, quota int, status *EtcdStatus) *clusterv1.Cluster {
 	t.Helper()
 	c := cluster(variableOf(etcdVariable, `{"quotaGiB":`+strconv.Itoa(quota)+`}`))
@@ -144,7 +141,6 @@ func TestEtcdQuotaLowersOnlyBelowTheDatabases(t *testing.T) {
 	}
 }
 
-// The trusted age follows the maintainer's own cycle: one interval and the read it starts.
 func TestEtcdStatusFreshCoversOneReadCycle(t *testing.T) {
 	t.Parallel()
 	if cycle := etcdReadInterval + etcdReadTimeout; etcdStatusFresh < cycle || etcdStatusFresh > 2*cycle {
@@ -169,7 +165,6 @@ func TestClusterValidatorRefusesALowerEtcdLimitWithoutSizes(t *testing.T) {
 	}
 }
 
-// slowDefrag defragments a member in ten minutes of the rig's clock.
 type slowDefrag struct {
 	*fakeMaintenance
 
@@ -181,7 +176,6 @@ func (s slowDefrag) Defragment(ctx context.Context, c *clusterv1.Cluster, member
 	return s.fakeMaintenance.Defragment(ctx, c, member)
 }
 
-// The read after a defragmentation is what the status records, so its time is when that read ended.
 func TestEtcdStatusIsStampedAfterADefragmentationsRead(t *testing.T) {
 	t.Parallel()
 	r := newMaintenanceRig(t, nil, fragmented("cp-0", true), fragmented("cp-1", false), fragmented("cp-2", false))

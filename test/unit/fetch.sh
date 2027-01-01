@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/fetch.sh with a stand-in for curl: a release asset comes from GitHub's
-# download address while it answers, through the API once it fails, and through the API from then on
-# for every asset of the run. A raw file comes through the API once its address fails. Any other
-# address never reaches the API, and an asset the release does not have is an error.
-#
-#   test/unit/fetch.sh
 set -eu
 
 fetch=$(cd "$(dirname "$0")/../../scripts" && pwd)/fetch.sh
@@ -12,7 +6,6 @@ root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -21,7 +14,6 @@ expect() {
         failures=$((failures + 1))
     fi
 }
-# expect_of <what> <wanted> <command...>: expect for what the command prints.
 expect_of() {
     what=$1 wanted=$2
     shift 2
@@ -29,9 +21,6 @@ expect_of() {
     expect "${what}" "${wanted}" "${got}"
 }
 
-# The stand-in logs every URL it is asked for, and the Authorization header it is given. Addresses on
-# github.com and raw.githubusercontent.com answer 504 while STUB_DOWN is set and example.org always
-# does. The API lists the assets "tool" (id 11) and "other" (id 12) and has one file at one ref.
 mkdir "${root}/bin"
 cat > "${root}/bin/curl" << 'EOF'
 #!/bin/sh
@@ -76,16 +65,12 @@ export PATH
 
 log="${root}/log"
 state="${root}/state"
-# run <STUB_DOWN> <GITHUB_TOKEN> <url> <output>: fetch.sh against the stand-in, its marker private to
-# the case. An empty first word means the address answers, an empty second no token.
 run() {
     env STUB_LOG="${log}" STUB_DOWN="$1" GITHUB_TOKEN="$2" KUBEHENGE_FETCH_STATE="${state}" "${fetch}" "$3" "$4" 2> "${root}/err"
 }
-# calls <text>: how many logged lines hold it.
 calls() {
     grep -c -F -- "$1" "${log}" || true
 }
-# absent <file>
 absent() {
     if [ -e "$1" ]; then echo present; else echo absent; fi
 }
@@ -167,8 +152,6 @@ expect "a raw file, both routes failing: fails" failed "${got}"
 expect_of "a raw file, both routes failing: the message" "fetch: could not download ${raw}-missing" tail -n 1 "${root}/err"
 expect_of "a raw file, both routes failing: leaves no file" absent absent "${root}/out"
 
-# Without KUBEHENGE_FETCH_STATE the marker is a file in the temporary directory, which separate
-# processes of one run share.
 fresh
 plain() {
     env -u KUBEHENGE_FETCH_STATE TMPDIR="${root}" STUB_LOG="${log}" STUB_DOWN=1 "${fetch}" "$1" "$2"

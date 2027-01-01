@@ -11,7 +11,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// poolAPI is a Proxmox VE with the pools in existing, which refuses creating one when refuseCreate is set.
 type poolAPI struct {
 	mu           sync.Mutex
 	existing     []string

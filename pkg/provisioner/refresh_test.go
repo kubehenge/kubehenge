@@ -24,20 +24,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// fakePool is a template pool in memory: each template a resource whose tags say its line and build.
 type fakePool struct {
 	list     []*proxmox.ClusterResource
 	built    []string
 	deleted  []string
 	leftover []string
 	fail     map[string]bool
-	// flaky fails a line's builds this many times before one succeeds.
-	flaky map[string]int
-	// facts are what builds recorded of themselves, by VM ID. kernels are the kernels the next
-	// builds of a line install, one per build, as a mirror that catches up serves them.
-	facts   map[uint64]templates.BuildFacts
-	kernels map[string][]string
-	created int
+	flaky    map[string]int
+	facts    map[uint64]templates.BuildFacts
+	kernels  map[string][]string
+	created  int
 }
 
 func (p *fakePool) List(context.Context) ([]*proxmox.ClusterResource, error) {
@@ -92,7 +88,6 @@ func (p *fakePool) add(t *testing.T, req *templates.Request, at time.Time) {
 	p.list = append(p.list, &proxmox.ClusterResource{VMID: uint64(9000 + len(p.list)), Name: build.Name, Tags: strings.Join(build.Tags, ";")})
 }
 
-// record gives the build made as VM vmid a kernel.
 func (p *fakePool) record(vmid uint64, kernel string) {
 	if p.facts == nil {
 		p.facts = map[uint64]templates.BuildFacts{}
@@ -132,12 +127,10 @@ func TestTemplateRefreshBuildsWhatClustersRunAndCollectsTheRest(t *testing.T) {
 		pool.add(t, &cloud, at)
 		pool.add(t, &v136, at)
 	}
-	// No cluster runs v1.35.9 and none can upgrade to it. v1.37.1 is a step up from v1.36.5.
 	pool.add(t, &v135, day(1))
 	pool.add(t, &v135, day(8))
 	pool.add(t, &v137, day(1))
 	pool.add(t, &v137, day(8))
-	// A line of another node OS no cluster runs yet, kept fresh for the clusters made of it.
 	pool.add(t, &templates.Request{Distribution: templates.K3s, NodeOS: templates.NodeOS{Family: "rocky", Release: "10"}}, day(1))
 	web, _ := refreshCluster(t, "web", nil)
 	web.Annotations[NodeImageAnnotation] = day(3).Format(time.RFC3339)
@@ -164,8 +157,6 @@ func TestTemplateRefreshBuildsWhatClustersRunAndCollectsTheRest(t *testing.T) {
 	if len(pool.built) != 4 || !slices.Equal(pool.leftover, planned) {
 		t.Errorf("built %v after clearing %v", pool.built, pool.leftover)
 	}
-	// Of RKE2's: web runs the build of the 1st, and the two newest stay. kubeadm v1.36.5's: the two
-	// newest, the 22nd's and the 15th's, which api runs. v1.35.9 keeps its newest.
 	slices.Sort(pool.deleted)
 	want := []string{
 		"kubehenge-kubeadm-v1.35.9-almalinux-10-build-202610010000", "kubehenge-kubeadm-v1.36.5-almalinux-10-build-202610010000",
@@ -254,8 +245,6 @@ func TestTemplateRefreshKeepsWhatAMachineBeingMadeSelects(t *testing.T) {
 	}
 }
 
-// Of each Talos minor the two newest releases' templates stay, and any older one a cluster boots
-// or is upgraded to, a machine being made selects, or the run was asked to make.
 func TestTemplateRefreshCollectsTalosTemplatesByMinor(t *testing.T) {
 	t.Parallel()
 	pool := &fakePool{}
@@ -322,7 +311,6 @@ func TestTemplateRefreshGoesOnPastAFailedLine(t *testing.T) {
 	}
 }
 
-// A build that fails for a while is tried again, the failures in the run's log.
 func TestTemplateRefreshRetriesABuild(t *testing.T) {
 	t.Parallel()
 	pool := &fakePool{flaky: map[string]int{"kubehenge-rke2-almalinux-10": 1}}
@@ -438,7 +426,6 @@ func TestTemplateRequestsStartOneRunAtATime(t *testing.T) {
 	if err := kube.Get(ctx, client.ObjectKeyFromObject(requests), left); err != nil || len(left.Data) != 0 {
 		t.Fatalf("requests left %v, %v", left.Data, err)
 	}
-	// Nothing asked for, nothing started.
 	if err := r.runOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -482,8 +469,6 @@ func TestTemplateRequestsDropUnreadableKeys(t *testing.T) {
 	}
 }
 
-// A machine waiting for its VM keeps its one match: the template of its release, though that
-// release is past keep and no cluster runs it.
 func TestTemplateRefreshKeepsAWaitingMachinesOnlyMatch(t *testing.T) {
 	t.Parallel()
 	pool := &fakePool{}

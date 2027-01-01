@@ -7,10 +7,8 @@ import (
 	"fmt"
 )
 
-// KeySize is the size of a key.
 const KeySize = 32
 
-// Seal encrypts plain for one use, which only Open with the same use takes back.
 func Seal(key, plain, use []byte) ([]byte, error) {
 	gcm, err := aead(key)
 	if err != nil {
@@ -19,7 +17,6 @@ func Seal(key, plain, use []byte) ([]byte, error) {
 	return gcm.Seal(nil, nil, plain, use), nil //nolint:gosec // G407: this GCM refuses a nonce and makes a random one
 }
 
-// Open takes back what Seal made with this key and use.
 func Open(key, sealed, use []byte) ([]byte, error) {
 	gcm, err := aead(key)
 	if err != nil {

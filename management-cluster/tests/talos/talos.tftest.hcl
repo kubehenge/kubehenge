@@ -1,8 +1,3 @@
-# The Talos provider is the real one here: its data source applies the module's patches to the
-# generated configuration, so the plans of the runs below carry the configuration each node is sent.
-# Everything that would reach a network is overridden. talos_test.go, which make unit-tofu runs on
-# this test's output, validates those configurations with Talos's own library and reads which plans
-# send a node its configuration again.
 mock_provider "proxmox" {
   mock_resource "proxmox_user_token" {
     defaults = {
@@ -87,7 +82,6 @@ run "ipv4" {
   }
 }
 
-# A node VM deleted outside the module and made again by the next apply, under a new ID.
 run "vm_made_again" {
   command = plan
 

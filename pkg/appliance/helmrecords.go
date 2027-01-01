@@ -11,8 +11,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// releaseListTimeout bounds reading a release's records, so that a cluster that does not answer
-// holds the run up only briefly.
 const releaseListTimeout = 10 * time.Second
 
 type plannedRelease struct {
@@ -30,9 +28,6 @@ type releaseName struct {
 	Namespace string `json:"namespace"`
 }
 
-// clearReleases deletes the pending records a killed run left of the releases the plan installs or
-// upgrades, which Helm refuses with "cannot re-use a name that is still in use" or as another
-// operation in progress.
 func (a *Appliance) clearReleases(ctx context.Context, j *Job, env []string, shown []byte) error {
 	var plan struct {
 		ResourceChanges []plannedRelease `json:"resource_changes"`
@@ -81,8 +76,6 @@ func (a *Appliance) clearReleases(ctx context.Context, j *Job, env []string, sho
 	return nil
 }
 
-// stateKubeconfig is the management cluster's admin kubeconfig in a pulled state, empty without
-// one. A run cut off has written no outputs, so the resource is read.
 func stateKubeconfig(pulled []byte) (string, error) {
 	if strings.TrimSpace(string(pulled)) == "" {
 		return "", nil

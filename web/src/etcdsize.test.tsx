@@ -117,7 +117,6 @@ describe("etcd limit", () => {
     render(<App />);
 
     await expect(screen.findByRole("heading", { name: "etcd size" })).resolves.toBeInTheDocument();
-    // The warning and the table give the one share the server computed.
     expect(screen.getByText("etcd member web-cp-b is at 88% of its limit")).toBeInTheDocument();
     const leader = screen.getByRole("row", { name: /web-cp-a/u });
     expect(leader).toHaveTextContent("web-cp-a (leader)");

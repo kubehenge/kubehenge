@@ -67,8 +67,6 @@ func TestPinStoreRefusesWhatIsNoReleaseOrAlreadyPinned(t *testing.T) {
 	}
 }
 
-// Only a Kubehenge build pins a Talos release, so a ConfigMap holding one is refused as Added reads
-// it and as Add extends it, and Add saves nothing.
 func TestThePinStoreAddsBesideALineItDoesNotRead(t *testing.T) {
 	t.Parallel()
 	var talosLine string
@@ -84,7 +82,6 @@ func TestThePinStoreAddsBesideALineItDoesNotRead(t *testing.T) {
 	file := "v1.99.1+rke2r1 " + strings.Repeat("a", 64) + " " + strings.Repeat("b", 64) + " # added by admin\n" + talosLine
 	cm := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ReleasePinsName, Data: map[string]string{"pins": file}}
 	s := pinStore(t, cm)
-	// A reader leaves the Talos line out and keeps the pin beside it.
 	pins, err := s.Added(context.Background())
 	if _, kept := pins["v1.99.1+rke2r1"]; err != nil || len(pins) != 1 || !kept {
 		t.Errorf("Added gave %v, %v", pins, err)
@@ -233,7 +230,6 @@ func TestANewPatchIsPinnedOnFirstUseAndHeldToThatPin(t *testing.T) {
 	}
 }
 
-// The check before keeps the checksums, so that the nodes need no second read, and a dry run keeps none.
 func TestTheValidatorKeepsTheChecksumsOfANewPatch(t *testing.T) {
 	t.Parallel()
 	const newer = "v1.37.88+k3s1"
@@ -383,7 +379,6 @@ func TestAReleaseThatDoesNotAnswerIsRefusedInTime(t *testing.T) {
 	}
 }
 
-// The patch hook installs a release only an administrator pinned, with the digests they pinned.
 func TestThePatchHookReadsThePinsAnAdministratorAdded(t *testing.T) {
 	t.Parallel()
 	pin := ReleasePin{File: strings.Repeat("a", 64), Script: strings.Repeat("b", 64)}
@@ -408,7 +403,6 @@ func TestChannelsAndTheValidatorAdmitAReleaseAnAdministratorPinned(t *testing.T)
 		_, _ = w.Write([]byte(`{"data":[{"id":"stable","latest":"v1.36.88+rke2r1"},{"id":"v1.36","latest":"v1.36.88+rke2r1"}]}`))
 	}))
 	defer srv.Close()
-	// A release no build pins, however far the pins file has come.
 	const newer = "v1.36.88+rke2r1"
 	store := pinStore(t)
 	embedded := ReleasePins{"v1.36.5+rke2r1": {}}
@@ -438,7 +432,6 @@ func TestChannelsAndTheValidatorAdmitAReleaseAnAdministratorPinned(t *testing.T)
 	}
 }
 
-// The admission check and the patch hook go by the pins in the ConfigMap as well as this build's.
 func TestAnAddedPinIsPinnedForTheNodesOfAReleaseThisBuildLacks(t *testing.T) {
 	t.Parallel()
 	pin := ReleasePin{File: strings.Repeat("a", 64), Script: strings.Repeat("b", 64)}
@@ -457,8 +450,6 @@ func TestAnAddedPinIsPinnedForTheNodesOfAReleaseThisBuildLacks(t *testing.T) {
 	}
 }
 
-// racingPins is a pin store whose first write meets another administrator's: just before it, that
-// administrator's edit lands, so a write that does not read again conflicts or finds the ConfigMap made.
 func racingPins(t *testing.T, rival func(client.Client), objects ...client.Object) *PinStore {
 	t.Helper()
 	inner := refreshKube(t, objects...)

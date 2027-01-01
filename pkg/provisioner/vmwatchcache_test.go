@@ -48,14 +48,12 @@ func TestVMWatchReadsLiveWhatDecidesARelease(t *testing.T) {
 	f := newVMFixture(t)
 	look := &vmLook{guests: map[int64]pveGuest{}}
 
-	// Nothing is deleting in the cache: no live list is made.
 	live := &listCounter{Client: f.kube}
 	f.watch.Client, f.watch.Cache = live, f.kube
 	if got, err := f.watch.deletingMachines(t.Context(), webCluster(), look); err != nil || len(got) != 0 || live.lists.Load() != 0 {
 		t.Fatalf("deleting %v, error %v, %d live lists, want none of each", got, err, live.lists.Load())
 	}
 
-	// The cache still holds a machine deleting that is gone from the API server: what it decides on is read live.
 	stale := newVMFixture(t)
 	m := stale.machine("web-cp-0")
 	m.Finalizers = []string{"test/hold"}

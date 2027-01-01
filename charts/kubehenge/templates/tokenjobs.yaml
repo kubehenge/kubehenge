@@ -1,12 +1,4 @@
-{{- /*
-The Jobs that hold the Proxmox VE tokens the controller does not: with proxmox.ha, the HA token,
-which writes HA resources and rules; with proxmox.etcdRestore, the restore token, which runs an etcd
-restore's commands through the VMs' guest agents. The controller starts one Job from the PodTemplate
-for each request, leaving the request in the Secret <template>-input, and reads the result from the
-pod's termination message. No long-running pod holds either token, and the policy below holds every
-Job that mounts one to its PodTemplate, so that no Job the controller makes can take the token
-anywhere else.
-*/}}
+
 {{- $jobs := list }}
 {{- if .Values.proxmox.ha }}
 {{- $jobs = append $jobs (dict "name" "kubehenge-proxmox-ha" "kind" "ha" "secret" (printf "%s-ha" .Values.proxmox.secret)) }}

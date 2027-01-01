@@ -24,25 +24,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// ServingCertApprover approves the serving certificates the kubelets of kubeadm and Talos clusters
-// ask the cluster CA for. Kubernetes approves none by itself: a kubelet may name any address, and only
-// what made the machine knows which are its own. RKE2 and k3s sign their kubelets' certificates
-// themselves.
 type ServingCertApprover struct {
 	Client         client.Client
 	ClassNamespace string
-	// Remotes reaches the workload clusters.
-	Remotes *Remotes
-	// Events records on the Cluster a request left pending for an address that is not its node's.
-	Events events.EventRecorder
+	Remotes        *Remotes
+	Events         events.EventRecorder
 
-	mu sync.Mutex
-	// held is, by cluster, the requests left pending that an event was recorded for, so that each
-	// is said once.
+	mu   sync.Mutex
 	held map[types.NamespacedName][]types.UID
 }
 
-// SetupWithManager registers the approver for Clusters.
 func (a *ServingCertApprover) SetupWithManager(mgr ctrl.Manager) error {
 	err := ctrl.NewControllerManagedBy(mgr).
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
@@ -54,15 +45,11 @@ func (a *ServingCertApprover) SetupWithManager(mgr ctrl.Manager) error {
 	return nil
 }
 
-// Reconcile implements reconcile.Reconciler. A peer that is not there yet is looked at again, quietly.
 func (a *ServingCertApprover) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	result, err := a.reconcileOnce(ctx, req)
 	return quietWait(ctx, result, err)
 }
 
-// Reconcile implements reconcile.Reconciler. Requests are looked for again every waitInterval, as
-// the workload cluster is not watched: until its certificate comes, a kubelet serves nothing, and
-// the API server reaches it for logs, exec and Cluster API's etcd checks.
 func (a *ServingCertApprover) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := a.Client.Get(ctx, req.NamespacedName, cluster); err != nil {
@@ -96,15 +83,11 @@ func (a *ServingCertApprover) reconcileOnce(ctx context.Context, req ctrl.Reques
 	return ctrl.Result{RequeueAfter: waitInterval}, nil
 }
 
-// servingHold is a kubelet serving certificate request left pending for a name or address that is
-// not its node's.
 type servingHold struct {
 	uid       types.UID
 	node, why string
 }
 
-// warnHeld records a Warning event on the cluster for each request in held not said before. Only
-// the requests still pending are remembered.
 func (a *ServingCertApprover) warnHeld(cluster *clusterv1.Cluster, held []servingHold) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -128,9 +111,6 @@ func (a *ServingCertApprover) warnHeld(cluster *clusterv1.Cluster, held []servin
 	a.held[key] = uids
 }
 
-// approveServing approves every pending kubelet serving certificate that names only its node and
-// the node's Machine's addresses. One that names more stays pending, for an administrator to see,
-// and is returned.
 func approveServing(ctx context.Context, workload client.Client, machines []clusterv1.Machine) ([]servingHold, error) {
 	csrs := &certificatesv1.CertificateSigningRequestList{}
 	if err := workload.List(ctx, csrs); err != nil {
@@ -144,7 +124,6 @@ func approveServing(ctx context.Context, workload client.Client, machines []clus
 		}
 		if why := servingRefusal(csr, machines); why != "" {
 			ctrl.LoggerFrom(ctx).Info("not approving a kubelet's serving certificate", "request", csr.Name, "user", csr.Spec.Username, "reason", why)
-			// A request a kubelet made for itself is held for what it names.
 			if node, _, other := servingRequestOf(csr); other == "" {
 				held = append(held, servingHold{uid: csr.UID, node: node, why: why})
 			}
@@ -163,10 +142,8 @@ func approveServing(ctx context.Context, workload client.Client, machines []clus
 	return held, nil
 }
 
-// servingUsages are those a kubelet asks for, of which server authentication must be one.
 var servingUsages = []certificatesv1.KeyUsage{certificatesv1.UsageDigitalSignature, certificatesv1.UsageKeyEncipherment, certificatesv1.UsageServerAuth}
 
-// servingRefusal says why a kubelet serving certificate request is not approved, or "".
 func servingRefusal(csr *certificatesv1.CertificateSigningRequest, machines []clusterv1.Machine) string {
 	node, req, why := servingRequestOf(csr)
 	if why != "" {
@@ -175,8 +152,6 @@ func servingRefusal(csr *certificatesv1.CertificateSigningRequest, machines []cl
 	return addressRefusal(node, req, machines)
 }
 
-// servingRequestOf reads the node a request is for and its certificate request, or says why it
-// is not one a kubelet makes for itself.
 func servingRequestOf(csr *certificatesv1.CertificateSigningRequest) (string, *x509.CertificateRequest, string) {
 	node, ok := strings.CutPrefix(csr.Spec.Username, "system:node:")
 	if !ok || node == "" || !slices.Contains(csr.Spec.Groups, "system:nodes") {
@@ -206,8 +181,6 @@ func servingRequestOf(csr *certificatesv1.CertificateSigningRequest) (string, *x
 	return node, req, ""
 }
 
-// addressRefusal says which of a certificate's names and addresses are not those of the node's
-// Machine, or "".
 func addressRefusal(node string, req *x509.CertificateRequest, machines []clusterv1.Machine) string {
 	i := slices.IndexFunc(machines, func(m clusterv1.Machine) bool {
 		return m.DeletionTimestamp.IsZero() && (m.Status.NodeRef.Name == node || m.Status.NodeRef.Name == "" && m.Name == node)

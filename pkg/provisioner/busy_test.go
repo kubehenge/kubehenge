@@ -103,7 +103,6 @@ func TestAdmissionHoldsAClusterWhileItsEtcdIsRestored(t *testing.T) {
 			t.Errorf("%s during a restore: %v", name, err)
 		}
 	}
-	// The controller unpauses the cluster when the restore ends.
 	resumed := restoring.DeepCopy()
 	resumed.Spec.Paused = nil
 	var asked admission.Request
@@ -114,7 +113,6 @@ func TestAdmissionHoldsAClusterWhileItsEtcdIsRestored(t *testing.T) {
 	if err != nil {
 		t.Errorf("the controller's own unpause: %v", err)
 	}
-	// Pausing is allowed, and so is a restore's own record.
 	idleRestoring := busyWith(idle, EtcdRestoreAnnotation, restoreNote)
 	paused := idleRestoring.DeepCopy()
 	paused.Spec.Paused = new(true)
@@ -123,7 +121,6 @@ func TestAdmissionHoldsAClusterWhileItsEtcdIsRestored(t *testing.T) {
 	}
 }
 
-// A node upgrade that a restore or a pause comes upon waits, without failing, and carries on after.
 func TestTalosUpgraderWaitsWhileARestoreRunsOrTheClusterIsPaused(t *testing.T) {
 	t.Parallel()
 	for name, hold := range map[string]func(*metav1.ObjectMeta, *clusterv1.ClusterSpec){

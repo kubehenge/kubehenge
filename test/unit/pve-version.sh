@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/pve-version.sh with a stand-in for curl serving a Packages index: the newest
-# pve-manager version is found among many, a release newer than the cached image gives a key prefix
-# that entry lacks, the same release gives one it has, and an index that cannot be read or lacks
-# pve-manager is an error with no output.
-#
-#   test/unit/pve-version.sh
 set -eu
 
 script=$(cd "$(dirname "$0")/../../scripts" && pwd)/pve-version.sh
@@ -12,7 +6,6 @@ root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -22,8 +15,6 @@ expect() {
     fi
 }
 
-# The stand-in copies the file STUB_INDEX to the -o file, or fails like an unreachable host while
-# STUB_INDEX is empty.
 mkdir "${root}/bin"
 cat > "${root}/bin/curl" << 'EOF'
 #!/bin/sh
@@ -48,8 +39,6 @@ chmod +x "${root}/bin/curl"
 PATH=${root}/bin:${PATH}
 export PATH
 
-# index <file> <version...>: a gzipped index with pve-manager at each version, between the stanzas
-# of other packages, one of which has a higher version.
 index() {
     file=$1
     shift
@@ -61,22 +50,18 @@ index() {
         printf 'Package: pve-manager-extra\nVersion: 99.1.0\n\n'
     } | gzip -c > "${file}"
 }
-# expect_of <what> <wanted> <command...>: expect for what the command prints.
 expect_of() {
     what=$1 wanted=$2
     shift 2
     got=$("$@")
     expect "${what}" "${wanted}" "${got}"
 }
-# run <index file> [hash]: the script's output, or "failed" when it fails.
 run() {
     STUB_INDEX=$1 "${script}" "${2:-}" 2> "${root}/err" || echo failed
 }
-# prefix_of <index file>: the key prefix for the test's hash.
 prefix_of() {
     run "$1" "${hash}" | sed -n 's/^prefix=//p'
 }
-# restored <index file>: whether the cached key starts with the key prefix of the index.
 restored() {
     prefix=$(prefix_of "$1")
     case "${cached}" in
@@ -84,7 +69,6 @@ restored() {
         *) echo rebuilt ;;
     esac
 }
-# last_error: the last line the script wrote to the standard error.
 last_error() {
     tail -n 1 "${root}/err"
 }
@@ -95,7 +79,6 @@ index "${root}/older" 9.0.0~10 9.2.4 9.2.41 9.2.9
 index "${root}/newer" 9.0.0~10 9.2.4 9.2.41 9.3.1 9.2.9
 index "${root}/pre" 9.0.0~9 9.0.0~10
 
-# The cached image was saved under the key of the release it was built from.
 cached="e2e-pve-${hash}-9.2.41-1234567"
 
 expect_of "the newest of many, by Debian order" "version=9.2.41" run "${root}/older"

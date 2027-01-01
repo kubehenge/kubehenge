@@ -39,7 +39,6 @@ const storage = (name: string): object => ({
   usable: true,
 });
 
-// open renders the wizard with k3s chosen, over routes that a test may change.
 async function open(answer: Route): Promise<{ user: UserEvent; calls: Call[]; routes: Record<string, Route> }> {
   window.history.replaceState(null, "", "/clusters/new");
   const routes: Record<string, Route> = {

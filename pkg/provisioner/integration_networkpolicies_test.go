@@ -19,9 +19,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// TestIntegrationChartNetworkPolicies holds the chart to its NetworkPolicies: nothing reaches a pod
-// of Kubehenge's but the controller's webhook and metrics ports, and a token Job reaches only DNS
-// and Proxmox VE's API by its port.
 func TestIntegrationChartNetworkPolicies(t *testing.T) {
 	t.Parallel()
 	for url, port := range map[string]int{
@@ -72,8 +69,6 @@ func TestIntegrationChartNetworkPolicies(t *testing.T) {
 	}
 }
 
-// chartPolicies parts out the chart's NetworkPolicies and the labels of the pods its workloads
-// make, by namespace.
 func chartPolicies(t *testing.T, objs []*unstructured.Unstructured) (map[string][]networkingv1.NetworkPolicy, map[string][]map[string]string) {
 	t.Helper()
 	policies := map[string][]networkingv1.NetworkPolicy{}
@@ -99,8 +94,6 @@ func chartPolicies(t *testing.T, objs []*unstructured.Unstructured) (map[string]
 	return policies, pods
 }
 
-// podRules are the ingress and egress rules of the policies that select a pod of these labels, and
-// whether any restricts its egress.
 func podRules(t *testing.T, policies []networkingv1.NetworkPolicy, l map[string]string) ([]networkingv1.NetworkPolicyIngressRule, []networkingv1.NetworkPolicyEgressRule, bool) {
 	t.Helper()
 	var ingress []networkingv1.NetworkPolicyIngressRule
@@ -136,7 +129,6 @@ func onlyPorts(ports []networkingv1.NetworkPolicyPort, protocol corev1.Protocol,
 	return true
 }
 
-// mapAt is the string map at path in an object, or nil.
 func mapAt(obj map[string]any, path ...string) map[string]string {
 	var cur any = obj
 	for _, k := range path {

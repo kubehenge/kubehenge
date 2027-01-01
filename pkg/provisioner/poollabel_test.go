@@ -11,7 +11,6 @@ func TestPoolLabelNeverReadsLikeAUsersPool(t *testing.T) {
 	}{
 		{DefaultPool, []string{DefaultPool, "gpu"}, DefaultPoolLabel},
 		{"gpu", []string{DefaultPool, "gpu"}, "gpu"},
-		// A user's pool named workers would read like the default pool's label, so both keep their names.
 		{DefaultPool, []string{DefaultPool, "workers"}, DefaultPool},
 		{"workers", []string{DefaultPool, "workers"}, "workers"},
 	} {

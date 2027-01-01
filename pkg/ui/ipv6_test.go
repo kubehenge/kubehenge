@@ -74,11 +74,8 @@ func TestFreeAddressesByFamily(t *testing.T) {
 	}
 }
 
-// A cluster copied from another may sit on a network other than the bridge's own: its addresses
-// come from the network its gateway and prefix length give.
 func TestFreeAddressesSearchTheFormsNetwork(t *testing.T) {
 	t.Parallel()
-	// The node sits at 10.0.0.6, and the cluster reports another node at 10.0.0.5.
 	nodeAt6 := []pve.Bridge{{Bridge: "vmbr0", Node: "pve1", CIDR: "10.0.0.6/24", Gateway: "10.0.0.1"}}
 	for name, c := range map[string]struct {
 		bridges []pve.Bridge
@@ -314,7 +311,6 @@ func TestEchoUsesICMPv6ForIPv6(t *testing.T) {
 	if ipv4Echo.socket != "udp4" || ipv4Echo.protocol != 1 || ipv4Echo.request.Protocol() != 1 || ipv4Echo.reply.Protocol() != 1 {
 		t.Fatalf("IPv4 ping = %+v, want a udp4 socket and ICMP", ipv4Echo)
 	}
-	// Nothing to ping sends nothing and finds no one.
 	if got := echoReplies(t.Context(), nil, slog.New(slog.DiscardHandler)); len(got) != 0 {
 		t.Fatalf("replies from no addresses = %v", got)
 	}
@@ -322,8 +318,6 @@ func TestEchoUsesICMPv6ForIPv6(t *testing.T) {
 
 func TestProbeReachesLoopbackOfEachFamily(t *testing.T) {
 	t.Parallel()
-	// A closed port on loopback refuses the connection, which is an answer. Loopback is never an
-	// address any listener here binds beyond.
 	for _, addr := range []string{"127.0.0.1", "::1"} {
 		a := netip.MustParseAddr(addr)
 		if l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort(addr, "0")); err != nil {

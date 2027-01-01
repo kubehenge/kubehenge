@@ -9,7 +9,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// reachClass feeds podSecurity to the control plane and logs to the workers.
 func reachClass() *clusterv1.ClusterClass {
 	return &clusterv1.ClusterClass{Spec: clusterv1.ClusterClassSpec{Patches: []clusterv1.ClusterClassPatch{
 		{Name: "admission", Definitions: []clusterv1.PatchDefinition{{
@@ -59,7 +58,6 @@ func TestRollsOnlyControlPlane(t *testing.T) {
 	}
 }
 
-// kubectl hears of a roll of the only control plane as the interface's plan does.
 func TestClusterValidatorWarnsOfASingleControlPlaneRoll(t *testing.T) {
 	t.Parallel()
 	h, _ := hooksFor(t)

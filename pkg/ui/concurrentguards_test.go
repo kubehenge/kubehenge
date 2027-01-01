@@ -42,7 +42,6 @@ func TestDeletingAWorkerAgainIsRefusedAndShrinksThePoolOnce(t *testing.T) {
 	}
 }
 
-// After a restart between the mark and the shrink, the machine is marked and the pool is not.
 func TestDeletingAMarkedWorkerIsRefusedWhateverTheStateOfItsPool(t *testing.T) {
 	t.Parallel()
 	worker := oneWorker()
@@ -72,7 +71,6 @@ func TestOfTwoRequestsDeletingAWorkerOnlyTheOneThatMarkedItShrinksThePool(t *tes
 		Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
 			if _, isMachine := obj.(*clusterv1.Machine); isMachine && !raced {
 				raced = true
-				// The other request marks the machine first, and shrinks the pool as its own.
 				mark := []byte(`{"metadata":{"annotations":{"` + clusterv1.DeleteMachineAnnotation + `":""}}}`)
 				if err := c.Patch(ctx, &clusterv1.Machine{Namespace: obj.GetNamespace(), Name: obj.GetName()}, client.RawPatch(types.MergePatchType, mark)); err != nil {
 					t.Error(err)
@@ -162,7 +160,6 @@ func TestDeletingAClusterMadeAgainUnderTheNameLeavesTheNewOne(t *testing.T) {
 	}
 	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
 		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
-			// Between the confirmation and the deletion, the cluster is deleted and made again.
 			if err := c.Delete(ctx, &clusterv1.Cluster{Namespace: obj.GetNamespace(), Name: obj.GetName()}); err != nil {
 				t.Error(err)
 			}
@@ -171,7 +168,6 @@ func TestDeletingAClusterMadeAgainUnderTheNameLeavesTheNewOne(t *testing.T) {
 			if err := c.Create(ctx, again); err != nil {
 				t.Error(err)
 			}
-			// The API server refuses a deletion whose UID precondition is another object's.
 			var given client.DeleteOptions
 			given.ApplyOptions(opts)
 			if p := given.Preconditions; p != nil && p.UID != nil && *p.UID != again.UID {
@@ -205,7 +201,6 @@ func TestBackupsRefuseWhatWouldRunBesideARunningOne(t *testing.T) {
 			t.Errorf("%s %s: %s, want it to say %q", tc.method, tc.path, rec.Body, tc.says)
 		}
 	}
-	// Once they have finished, each is accepted, and the restore started is refused a second time.
 	v.settled(t)
 	expect(t, b.do("POST", "/api/clusters/default/one/restores", `{"backup":"`+restoring+`"}`), http.StatusCreated)
 	rec := b.do("POST", "/api/clusters/default/one/restores", `{"backup":"`+restoring+`"}`)

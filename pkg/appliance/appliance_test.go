@@ -25,7 +25,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// fakeTofu is testdata/tofu, built once for the package's tests.
 var fakeTofu string
 
 func TestMain(m *testing.M) {
@@ -119,7 +118,6 @@ func TestNetworkValidated(t *testing.T) {
 	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "API address: unused") {
 		t.Errorf("API address on the gateway: %v", err)
 	}
-	// A /31 has no network or broadcast address: both of its addresses are hosts.
 	s = settings("pve1")
 	s.NodeAddresses, s.Gateway, s.APIAddress = []string{"10.0.0.10/31"}, "10.0.0.11", "10.0.0.12"
 	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "API address: inside the nodes' network") || strings.Contains(err.Error(), "broadcast") {
@@ -260,14 +258,13 @@ func newAppliance(t *testing.T) (*Appliance, chan []byte) {
 		t.Fatal(err)
 	}
 	a := &Appliance{
-		Dir:        t.TempDir(),
-		KeyDir:     t.TempDir(),
-		Module:     module,
-		Tofu:       fakeTofu,
-		ProxmoxURL: "https://pve.example:8006",
-		ProxmoxCA:  "-----BEGIN CERTIFICATE-----\n",
-		Log:        slog.New(slog.DiscardHandler),
-		// age's own factor takes seconds per key under the race detector.
+		Dir:           t.TempDir(),
+		KeyDir:        t.TempDir(),
+		Module:        module,
+		Tofu:          fakeTofu,
+		ProxmoxURL:    "https://pve.example:8006",
+		ProxmoxCA:     "-----BEGIN CERTIFICATE-----\n",
+		Log:           slog.New(slog.DiscardHandler),
 		KeyWorkFactor: 10,
 		InterfaceKubeconfig: func(_ context.Context, admin []byte, endpoint, _ string) ([]byte, error) {
 			return []byte("interface for " + string(admin) + " at " + endpoint), nil
@@ -335,7 +332,6 @@ func TestApplyPassesTheExtraClusterNamespaces(t *testing.T) {
 	if err := a.Apply(settings("pve1"), nil, "correct horse battery staple", ticket(), ready); err != nil {
 		t.Fatal(err)
 	}
-	// The module's variable takes a list, never null.
 	if v := vars(); !strings.Contains(v, `"extraClusterNamespaces": []`) {
 		t.Fatalf("tfvars without an empty list of namespaces:\n%s", v)
 	}
@@ -411,8 +407,6 @@ func TestApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs := strings.Split(strings.TrimSpace(string(log)), "\n")
-	// init, the targeted apply and state pull that keep the talosconfig, plan, show, apply, and the
-	// outputs kubeconfig, api_endpoint and talosconfig.
 	if len(runs) != 9 {
 		t.Fatalf("tofu ran %d times: %s", len(runs), log)
 	}
@@ -483,7 +477,6 @@ func TestCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, a)
-	// The fake tofu writes no state. The real one does.
 	if err := os.WriteFile(filepath.Join(a.Dir, "management", "terraform.tfstate"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +504,6 @@ func TestRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Backups of the removed cluster's etcd stop with it.
 	if err := os.MkdirAll(filepath.Dir(a.etcdBackupFile("keys.json")), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +541,6 @@ func TestRemove(t *testing.T) {
 	if s := a.SavedSettings(); s == nil || !slices.Equal(s.Nodes, []string{"pve1"}) {
 		t.Fatal("the settings for the next setup are gone")
 	}
-	// The emptied state goes, so the next setup may choose a passphrase of its own.
 	if a.HasState() {
 		t.Fatal("the removed management cluster's state is still there")
 	}
@@ -558,7 +549,6 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-// compact is raw JSON without the spacing its record on disk has.
 func compact(t *testing.T, raw json.RawMessage) string {
 	t.Helper()
 	var b bytes.Buffer
@@ -576,7 +566,6 @@ func TestTemplateBuildIsRecorded(t *testing.T) {
 	if err := a.BuildTemplate(ticket(), asked, func(_ context.Context, j *Job) error { j.Add("cloning"); <-release; return errors.New("no storage") }); err != nil {
 		t.Fatal(err)
 	}
-	// A restart during the build finds it cut off.
 	cut := &Appliance{Dir: a.Dir}
 	cut.LoadLast()
 	if j := cut.TemplateJob(); j == nil || j.State != "failed" || j.Error != "the appliance stopped during the run" ||
@@ -642,8 +631,6 @@ func TestApplyFails(t *testing.T) {
 	}
 }
 
-// A run switching Proxmox VE HA off saves the settings first, so the release stays due until a run
-// with HA off gets through.
 func TestSwitchingHAOffLastsUntilARunGetsThrough(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -684,7 +671,6 @@ func TestSwitchingHAOffLastsUntilARunGetsThrough(t *testing.T) {
 	if err := a.HAReleased(); err != nil || a.ReleasesHA(off) {
 		t.Fatalf("still due once released: %v", err)
 	}
-	// Switched on again before the release, the controller looks after HA again.
 	apply(on, "succeeded")
 	apply(failing, "failed")
 	apply(on, "succeeded")
@@ -719,7 +705,6 @@ func TestOfferingHARulesReachesTheModule(t *testing.T) {
 	}
 }
 
-// Clusters may hold Sys.Audit on / unless the settings switch it off.
 func TestClusterSysAuditReachesTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -747,7 +732,6 @@ func TestClusterSysAuditReachesTheModule(t *testing.T) {
 	}
 }
 
-// The controller reads nodes' boot logs through the guest agent unless the settings switch it off.
 func TestNodeBootLogsReachTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -775,7 +759,6 @@ func TestNodeBootLogsReachTheModule(t *testing.T) {
 	}
 }
 
-// The API server logs people's changes unless the settings switch it off.
 func TestAPIAuditLogReachesTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -799,7 +782,6 @@ func TestAPIAuditLogReachesTheModule(t *testing.T) {
 	}
 }
 
-// Restores through the guest agent reach the module as its etcd_restore variable.
 func TestEtcdRestoreReachesTheModule(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -899,7 +881,6 @@ func TestJobLogIsAListEvenWithoutLines(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), `"log":[]`) {
 		t.Fatalf("running job: %s, %v", raw, err)
 	}
-	// A record saved while the log still went out as null.
 	err = os.MkdirAll(a.workdir(), 0o700)
 	if err == nil {
 		err = os.WriteFile(filepath.Join(a.workdir(), "last-apply.json"), []byte(`{"kind":"remove","state":"failed","log":null}`), 0o600)
@@ -1224,8 +1205,6 @@ func TestOneApplyAtATime(t *testing.T) {
 	}
 }
 
-// The job's goroutine writes its log and outcome while requests read them, so that the race
-// detector sees any read that skips the job's lock.
 func TestJobIsReadWhileItRunsAndEnds(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -1281,7 +1260,6 @@ func TestRanges(t *testing.T) {
 	if err != nil || r.pods[0] != "10.244.0.0/16" || r.services[0] != "10.96.0.0/12" {
 		t.Fatalf("10.0.0.0/24: %+v %v", r, err)
 	}
-	// 10.100.0.0/24 lies inside Kubernetes' default service range.
 	s.NodeAddresses, s.APIAddress, s.Gateway = []string{"10.100.0.11/24"}, "10.100.0.10", "10.100.0.1"
 	if r, err = s.ranges(); err != nil || r.pods[0] != "10.244.0.0/16" || r.services[0] != "172.20.0.0/16" {
 		t.Fatalf("10.100.0.0/24: %+v %v", r, err)
@@ -1341,8 +1319,6 @@ func TestApplyFromRefusesSettingsSavedOverSinceTheStamp(t *testing.T) {
 	waitFor(t, a)
 }
 
-// A state file cut short is no wrong passphrase. The error names the file, and the copy OpenTofu
-// keeps is offered when it parses.
 func TestATruncatedStateIsNamedNotBlamedOnThePassphrase(t *testing.T) {
 	t.Parallel()
 	a, _ := leased(t, 0)

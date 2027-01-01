@@ -35,7 +35,6 @@ type store struct {
 	made   int
 	now    func() time.Time
 	born   map[string]time.Time
-	// stuck fails End, unsure is what Save answers after keeping the tokens.
 	stuck  error
 	unsure error
 }
@@ -118,7 +117,6 @@ func (m *store) ProofKey(_ context.Context, hashed [sha256.Size]byte) ([]byte, e
 	return nil, nil
 }
 
-// signedOut reports whether every grant stays, without tokens.
 func (m *store) signedOut() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -162,7 +160,6 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
-// restart replaces the server with a new one on the same store and key.
 func (r *rig) restart() {
 	r.t.Helper()
 	s, err := New(&r.s.config)
@@ -258,7 +255,6 @@ func (r *rig) requestID(client, redirect string) string {
 	return location(r.t, to).Get("request")
 }
 
-// consent runs a request up to its code.
 func (r *rig) consent(client, redirect string) url.Values {
 	r.t.Helper()
 	id := r.requestID(client, redirect)
@@ -283,7 +279,6 @@ func refreshForm(client, token string) url.Values {
 	return url.Values{"grant_type": {grantRefresh}, "client_id": {client}, "refresh_token": {token}}
 }
 
-// signIn runs a whole round and returns the client and its tokens.
 func (r *rig) signIn() (string, map[string]any) {
 	r.t.Helper()
 	client := r.register(callback)
@@ -416,7 +411,6 @@ func TestRegistrationKeepsSupportedRedirects(t *testing.T) {
 func TestClientNameIsCleaned(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	// The bytes are a line separator, a no-break space, a zero width space and a direction override.
 	for name, want := range map[string]string{
 		"Claude\nVerified\xe2\x80\xa8by\xc2\xa0us": "Claude Verified by us",
 		"\tCl\xe2\x80\x8ba\xe2\x80\xaeude\x00\n":   "Claude",
@@ -506,7 +500,6 @@ func TestOneAddressCannotFillThePendingRequests(t *testing.T) {
 	}
 }
 
-// waits tells whether a request still waits, without opening it.
 func (r *rig) waits(id string) bool {
 	_, ok := r.s.pending[id]
 	return ok
@@ -800,7 +793,6 @@ func TestUnrecordedSaveIsSuccess(t *testing.T) {
 	r.wantAccess(text(decode(t, w), "access_token"), nil)
 }
 
-// race sends one form fifty times at once and returns the bodies of those that got tokens.
 func (r *rig) race(form url.Values) []string {
 	var wg sync.WaitGroup
 	answers := make([]*httptest.ResponseRecorder, 50)

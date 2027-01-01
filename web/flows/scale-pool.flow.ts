@@ -21,7 +21,6 @@ test("scales a worker pool through Add to plan and Review plan", async ({ page }
   await expect(review.getByText("No problems", { exact: true }).first()).toBeVisible();
   await expect(review.getByRole("row", { name: /Workers 4 6/u })).toBeVisible();
 
-  // The demo applies nothing, so Apply is off up front. The plan stays staged and the dialog usable.
   await expectOff(review.getByRole("button", { name: "Apply" }));
   await review.getByRole("button", { name: "Keep in plan" }).click();
   await expect(review).toBeHidden();

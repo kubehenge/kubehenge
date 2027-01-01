@@ -8,7 +8,6 @@ import (
 
 func TestEncodedKeyAtAnyOffsetIsTakenOut(t *testing.T) {
 	t.Parallel()
-	// Put together here so that no scanner takes a test value for a real one.
 	pem := "-----BEGIN " + "RSA PRIVATE KEY-----\nplanted\n-----END " + "RSA PRIVATE KEY-----\n"
 	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 	for _, text := range []string{pem, "a" + pem, "ab" + pem, "users:\n    client-key-data: " + encode(pem)} {
@@ -60,7 +59,6 @@ func TestAmountsStay(t *testing.T) {
 
 func TestWrappedEncodedKeyIsTakenOut(t *testing.T) {
 	t.Parallel()
-	// Put together here so that no scanner takes a test value for a real one.
 	pem := "-----BEGIN " + "RSA PRIVATE KEY-----\n" + strings.Repeat("planted", 40) + "\n-----END " + "RSA PRIVATE KEY-----\n"
 	var rows []string
 	for rest := base64.StdEncoding.EncodeToString([]byte(pem)); rest != ""; {

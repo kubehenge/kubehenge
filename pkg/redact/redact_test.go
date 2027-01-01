@@ -72,7 +72,6 @@ func as[T any](t *testing.T, v any) T {
 func TestLineTakesShapedSecretsOut(t *testing.T) {
 	t.Parallel()
 	const planted = "Zx9planted"
-	// Put together here so that no scanner takes a test value for a real one.
 	shapes := map[string]string{
 		"jwt":    "eyJ" + planted + ".eyJ" + planted + ".sig",
 		"github": "ghp_" + planted + strings.Repeat("a1", 18),
@@ -117,7 +116,6 @@ func TestLineTakesShapedSecretsOut(t *testing.T) {
 func TestTextTakesPrivateKeysOut(t *testing.T) {
 	t.Parallel()
 	const body = "MIIEplantedplantedplanted0123456789"
-	// Put together here so that no scanner takes a test value for a real one.
 	begin, end := "-----BEGIN "+"OPENSSH PRIVATE KEY-----", "-----END "+"OPENSSH PRIVATE KEY-----"
 	for name, in := range map[string]string{
 		"whole":    "before\n" + begin + "\n" + body + "\nabc=\n" + end + "\nafter",
@@ -137,7 +135,6 @@ func TestTextTakesPrivateKeysOut(t *testing.T) {
 
 func TestAnOpenKeyEndsAtTheFirstLineThatIsNotPartOfIt(t *testing.T) {
 	t.Parallel()
-	// Put together here so that no scanner takes a test value for a real one.
 	begin := "-----BEGIN " + "PRIVATE KEY-----"
 	const body = "MIIEplantedplantedplanted0123456789"
 	after := "failed to load the certificate\nretrying\nstarted"
@@ -193,7 +190,6 @@ func TestLinesBoundAnUnterminatedKey(t *testing.T) {
 
 func TestSecretsGoAndOrdinaryLinesStay(t *testing.T) {
 	t.Parallel()
-	// Put together here so that no scanner takes a test value for a real one.
 	const s = "Zx9planted"
 	slack := "https://hooks.slack" + ".com/services/"
 	discord := "https://discord" + ".com/api/webhooks/"
@@ -252,7 +248,6 @@ func TestSecretsGoAndOrdinaryLinesStay(t *testing.T) {
 func TestSecretsInCommandsAndFilesAreTakenOut(t *testing.T) {
 	t.Parallel()
 	for _, line := range []string{
-		// Put together here so that no scanner takes a test value for a real one.
 		"curl -u " + "admin:planted https://x", "curl -fsS --user=" + "admin:planted https://x",
 		"echo planted | docker login -u u --password-stdin reg", "printf '%s' \"planted\" | helm registry login --password-stdin reg",
 		"machine m login u password planted", "  password planted", `auth = "cGxhbnRlZDpwbGFudGVk"`, "pwd: planted",

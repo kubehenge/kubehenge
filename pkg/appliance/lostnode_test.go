@@ -15,7 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// appliedVersions are the version_overrides of every apply the fake tofu ran, in order.
 func appliedVersions(t *testing.T, a *Appliance) []map[string]string {
 	t.Helper()
 	calls, err := os.ReadFile(filepath.Join(a.Dir, "fake-tofu.log"))
@@ -43,12 +42,10 @@ func TestALostNodeIsMadeAgainBeforeAVersionChanges(t *testing.T) {
 	held := map[string]string{"talos": "v1.0.0", "kubernetes": "v1.1.0"}
 	gone, healthy := []bool{true, true, false}, []bool{true, true, true}
 	for name, c := range map[string]struct {
-		health []bool
-		listed []int
-		// unnamed is the host of a VM listed without a name, or "".
+		health  []bool
+		listed  []int
 		unnamed string
 		fail    bool
-		// applies are the version_overrides of each apply.
 		applies []map[string]string
 		want    string
 	}{
@@ -97,7 +94,6 @@ func TestALostNodeIsMadeAgainBeforeAVersionChanges(t *testing.T) {
 	}
 }
 
-// writeNodeState writes the state of three nodes on the Talos versions given.
 func writeNodeState(t *testing.T, a *Appliance, talos ...string) {
 	t.Helper()
 	resource := func(kind string, attributes map[string]any) map[string]any {

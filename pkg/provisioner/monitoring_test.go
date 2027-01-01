@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -35,7 +36,6 @@ func TestParseImage(t *testing.T) {
 	}
 }
 
-// monitoringProxies are the cluster's proxies with monitoring on, by name, each with its values.
 func monitoringProxies(t *testing.T, distribution templates.Distribution, m *Monitoring) (map[string]map[string]any, map[string]string) {
 	t.Helper()
 	enabled := *m
@@ -63,7 +63,6 @@ func proxiesOf(t *testing.T, distribution templates.Distribution, addons *Addons
 	return values, raw
 }
 
-// manifests are the release's extra manifests, by kind and name.
 func manifests(t *testing.T, values map[string]any) map[string]any {
 	t.Helper()
 	out := map[string]any{}
@@ -144,8 +143,28 @@ func TestMonitoringVerifiesEveryScrape(t *testing.T) {
 	}
 }
 
-// Every container the chart runs requests CPU: without, a node every add-on keeps busy starves it
-// past its probes.
+func TestGrafanaGetsTimeToStart(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(chartValues)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chart map[string]any
+	if err = yaml.Unmarshal(raw, &chart); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := monitoringProxies(t, templates.Kubeadm, &Monitoring{})
+	grafana := lookup[map[string]any](t, overlay(lookup[map[string]any](t, chart, "addons", "monitoring", "values"), own["web-monitoring"]), "grafana")
+	probe := lookup[map[string]any](t, grafana, "startupProbe")
+	allowed := lookup[float64](t, probe, "periodSeconds") * lookup[float64](t, probe, "failureThreshold")
+	if allowed < 600 || lookup[float64](t, grafana, "progressDeadlineSeconds") <= allowed {
+		t.Errorf("Grafana's first start has %v s within %v", allowed, grafana["progressDeadlineSeconds"])
+	}
+	if !lookup[bool](t, grafana, "sidecar", "useUniqueHealthPorts") {
+		t.Error("Grafana's sidecars share a health port")
+	}
+}
+
 func TestMonitoringRequestsWhatItRuns(t *testing.T) {
 	t.Parallel()
 	values, _ := monitoringProxies(t, templates.RKE2, &Monitoring{})
@@ -167,9 +186,6 @@ func TestMonitoringRequestsWhatItRuns(t *testing.T) {
 	}
 }
 
-// checkControlPlaneScrapes checks how the controller manager, the scheduler and kube-proxy are
-// reached: through the kubelet on k3s, or through their proxies elsewhere, which verify the two
-// that serve HTTPS against the cluster CA.
 func checkControlPlaneScrapes(t *testing.T, distribution templates.Distribution, v, objects map[string]any) {
 	t.Helper()
 	kcm := lookup[map[string]any](t, v, "kubeControllerManager")
@@ -206,9 +222,6 @@ func checkControlPlaneScrapes(t *testing.T, distribution templates.Distribution,
 	}
 }
 
-// The scheduler books a host network port for the whole node, and the components' static pods
-// declare theirs for their probes, so a proxy that declared the same port would never be placed on
-// a control-plane node.
 func TestMetricsProxiesDeclareNoPorts(t *testing.T) {
 	t.Parallel()
 	for _, distribution := range []templates.Distribution{templates.Kubeadm, templates.RKE2} {
@@ -237,7 +250,6 @@ func TestMonitoringReachesCoreDNSPastRKE2sCISPolicies(t *testing.T) {
 		cis, policy  bool
 	}{
 		{templates.RKE2, true, true},
-		// Elsewhere no policy isolates CoreDNS, and this one would.
 		{templates.RKE2, false, false},
 		{templates.Kubeadm, true, false},
 		{templates.K3s, true, false},
@@ -276,7 +288,6 @@ func TestReconcileSwitchesMonitoringOnAndOff(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: "monitoring", Value: apiextensionsv1.JSON{Raw: []byte(`{"enabled":true}`)}})
-	// cert-manager waits for the Gateway API.
 	c.Annotations = map[string]string{gatewayAPIAnnotation: "v1.6.3"}
 	r, kube := newReconciler(t, &fakeCloud{}, c)
 	answering(r, c)

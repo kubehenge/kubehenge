@@ -21,8 +21,6 @@ const backedUp: Cluster = {
   },
 };
 
-// unreadForm waits for a dialog whose form needs a read that failed to show the error with a retry
-// and none of the form's fields.
 async function unreadForm(title: string): Promise<HTMLElement> {
   const shown = await screen.findByRole("dialog", { name: title });
   const dialog = within(shown);

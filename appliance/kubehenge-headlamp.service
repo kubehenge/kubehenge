@@ -1,32 +1,21 @@
 [Unit]
 Description=Headlamp for Kubehenge's clusters, reached only through the interface's sign-in
 Documentation=https://github.com/kubehenge/kubehenge
-# Started by the first connection to kubehenge-headlamp.socket, and stopped once its proxy has
-# exited or the interface, which writes its kubeconfig and is the only way to reach it, stops.
 PartOf=kubehenge.service
 After=kubehenge.service
 StopWhenUnneeded=yes
 
-# Its kubeconfig holds each cluster's address and CA, no credentials: users sign in to every
-# cluster themselves. A user of its own, with nothing of the interface's readable.
 [Service]
 Type=simple
 DynamicUser=yes
 StateDirectory=kubehenge-headlamp-server
 Environment=HOME=/var/lib/kubehenge-headlamp-server
-# HEADLAMP_CONFIG_OIDC_CALLBACK_URL, written by the installer: the address identity providers send
-# people back to, https://<appliance>:8443/oidc-callback. Headlamp answers only to its loopback
-# address, so it cannot work this out from requests. The interface writes the second file when an
-# administrator changes the public address on its certificate page. Read last, it wins.
-# The proxy saved in Setup, written by the interface, which the unit picks up at its next start.
+# Headlamp cannot work out its OIDC callback URL behind the proxy, so these files name it.
 EnvironmentFile=-/var/lib/kubehenge/headlamp-proxy.env
 EnvironmentFile=-/etc/kubehenge/headlamp.env
 EnvironmentFile=-/var/lib/kubehenge/headlamp.env
-# The plugins Headlamp ships, which the interface serves only while the shared Headlamp offers its
-# actions.
 Environment=HEADLAMP_STATIC_PLUGINS_DIR=/usr/local/share/kubehenge/headlamp/static-plugins
-# Helm takes a chart named repository/chart for a directory of that name where one exists: here,
-# in Headlamp's own state, none does.
+# Helm takes a chart named repository/chart for a local directory of that name where one exists.
 WorkingDirectory=/var/lib/kubehenge-headlamp-server
 ExecStart=/usr/local/share/kubehenge/headlamp/headlamp-server \
     -listen-addr 127.0.0.1 \
@@ -37,8 +26,6 @@ ExecStart=/usr/local/share/kubehenge/headlamp/headlamp-server \
     -user-plugins-dir /usr/local/share/kubehenge/headlamp/plugins \
     -watch-plugins-changes=false \
     -oidc-use-pkce
-# Started only once it listens, so that the proxy's first connection, the one that started it,
-# reaches it.
 ExecStartPost=/bin/bash -c 'for _ in {1..300}; do (: </dev/tcp/127.0.0.1/4467) 2>/dev/null && exit 0; sleep 0.1; done; exit 1'
 Restart=on-failure
 RestartSec=5s

@@ -14,8 +14,6 @@ import (
 
 var removedPSP = UpgradeFindings{RemovedAPIs: []RemovedAPI{{API: "policy/v1beta1 podsecuritypolicies", RemovedIn: "1.36"}}}
 
-// The controller stores what an upgrade to the next minor and to the next patch would run into, as
-// conditions, and takes them away once nothing is found. What could not be read is no finding.
 func TestControllerStoresWhatTheNextUpgradesMeet(t *testing.T) {
 	t.Parallel()
 	c := settledCluster("web", "v1.35.4+rke2r1", nil)
@@ -63,8 +61,6 @@ func movedTo(c *clusterv1.Cluster, version string) *clusterv1.Cluster {
 	return n
 }
 
-// A version change gets the stored findings of its step as warnings, and only that step's. A
-// cluster without stored findings, a change of anything else and a target of another minor get none.
 func TestUpgradeWarningsFollowTheVersionChange(t *testing.T) {
 	t.Parallel()
 	minor := withFindings(UpgradeFindingsMinorCondition, "v1.36.5+rke2r1")
@@ -96,7 +92,6 @@ func TestUpgradeWarningsFollowTheVersionChange(t *testing.T) {
 	}
 }
 
-// kubectl and GitOps hear what the stored findings say, and the change goes through.
 func TestClusterValidatorWarnsOfStoredUpgradeFindings(t *testing.T) {
 	t.Parallel()
 	h, _ := hooksFor(t)

@@ -59,7 +59,6 @@ func rebuilt(t *testing.T, h *harness, edit func(c *clusterv1.Cluster)) (*browse
 	return dev, c, rec.Body.String()
 }
 
-// plain drops the order of a variable's JSON keys, which the spec does not keep.
 func plain(t *testing.T, v any) any {
 	t.Helper()
 	var out any

@@ -19,7 +19,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// writeFile is one of a cloud-config's write_files.
 type writeFile struct {
 	Path        string `json:"path"`
 	Permissions string `json:"permissions"`
@@ -27,7 +26,6 @@ type writeFile struct {
 	Content     string `json:"content"`
 }
 
-// cloudConfig is the part of a bake's cloud-config the tests read.
 type cloudConfig struct {
 	Bootcmd    []string    `json:"bootcmd"`
 	WriteFiles []writeFile `json:"write_files"`
@@ -81,7 +79,6 @@ var (
 	repoKeyRE     = regexp.MustCompile(`(?m)^gpgkey=file:///etc/pki/rpm-gpg/kubehenge-([a-z-]+)\.asc$`)
 )
 
-// filesDir is the directory of a build mode's own files.
 func filesDir(t *testing.T, m BuildMode) string {
 	t.Helper()
 	switch m {
@@ -94,8 +91,6 @@ func filesDir(t *testing.T, m BuildMode) string {
 	return ""
 }
 
-// Every family's recipe for each distribution: what the bake's first boot writes and runs, the
-// keys it carries, and the checks that prove the node.
 func TestRecipesOfEveryNodeOS(t *testing.T) {
 	t.Parallel()
 	bakes := []Bake{{Distribution: RKE2}, {Distribution: K3s}, {Distribution: Kubeadm, KubernetesVersion: "v1.37.1"}}
@@ -159,7 +154,6 @@ func checkRecipe(t *testing.T, f Family, r *Release, b *Bake) {
 	}
 }
 
-// checkKeys finds every key named once, fetched over https and pinned by its fingerprints.
 func checkKeys(t *testing.T, keys []RepositoryKey) map[string]bool {
 	t.Helper()
 	names := map[string]bool{}
@@ -177,7 +171,6 @@ func checkKeys(t *testing.T, keys []RepositoryKey) map[string]bool {
 	return names
 }
 
-// checkGuestExec finds guest-exec allowed before anything else, with the embedded policy.
 func checkGuestExec(t *testing.T, bootcmd []string) {
 	t.Helper()
 	cil, err := recipeFiles.ReadFile("node/kubehenge-qga.cil")
@@ -190,8 +183,6 @@ func checkGuestExec(t *testing.T, bootcmd []string) {
 	}
 }
 
-// checkFiles finds the bake carrying its scripts, each of its keys and nothing else of the kind,
-// and repositories that check their packages against those keys.
 func checkFiles(t *testing.T, files map[string]string, dir string, keys []RepositoryKey, names map[string]bool) {
 	t.Helper()
 	for _, name := range []string{
@@ -226,9 +217,6 @@ func checkFiles(t *testing.T, files map[string]string, dir string, keys []Reposi
 	}
 }
 
-// checkOfflineFiles finds an offline bake carrying its scripts and the list of packages, and no
-// key, repository or release file: the runner's medium holds the packages and their keys, and the
-// builder has no network device.
 func checkOfflineFiles(t *testing.T, recipe *Recipe, files map[string]string) {
 	t.Helper()
 	for _, name := range []string{
@@ -262,8 +250,6 @@ func checkOfflineFiles(t *testing.T, recipe *Recipe, files map[string]string) {
 
 var bakePathRE = regexp.MustCompile(`\b(?:el|leap|node)/[A-Za-z0-9_.+-]+`)
 
-// checkScriptPaths finds build.sh working in the bake's root, builtCheck's marker there, and every
-// file of the bake it names carried.
 func checkScriptPaths(t *testing.T, files map[string]string, dir, script string) {
 	t.Helper()
 	build := files[dir+"/"+script]
@@ -282,7 +268,6 @@ func checkScriptPaths(t *testing.T, files map[string]string, dir, script string)
 	}
 }
 
-// nodeBootChecks are the checks of the node's own boot, past what the build mode runs first.
 func nodeBootChecks(t *testing.T, recipe *Recipe, m BuildMode, b *Bake, _ map[string]string) [][]string {
 	t.Helper()
 	switch m {
@@ -318,7 +303,6 @@ func nodeBootChecks(t *testing.T, recipe *Recipe, m BuildMode, b *Bake, _ map[st
 	return nil
 }
 
-// distributionChecks are what nodeChecks must hold for the distribution beyond the shared ones.
 func distributionChecks(t *testing.T, d Distribution) []string {
 	t.Helper()
 	switch d {
@@ -356,8 +340,6 @@ func TestNodeChecks(t *testing.T) {
 	}
 }
 
-// A FIPS bake marks itself for node.sh, which sets the kernel's argument and the policy, and its node
-// is proven in FIPS mode. Every other bake has neither.
 func TestFIPSBakes(t *testing.T) {
 	t.Parallel()
 	for _, f := range Families {
@@ -396,8 +378,6 @@ func TestFIPSBakes(t *testing.T) {
 	}
 }
 
-// RKE2's Cilium installs portmap into /opt/cni/bin from a confined container, which an image-mode
-// node keeps in /var/opt, where RKE2 would make the directory with /var/opt's label.
 func TestImageModeRKE2NodesLetContainersInstallCNIPlugins(t *testing.T) {
 	t.Parallel()
 	if _, r, err := ReleaseOf(DefaultNodeOS); err != nil || r.Mode != ImageMode {
@@ -430,8 +410,6 @@ func TestImageModeRKE2NodesLetContainersInstallCNIPlugins(t *testing.T) {
 	}
 }
 
-// The Tigera operator runs confined and reads the MTU calico-node writes into /var/lib/calico on
-// the host. Every family's node labels it for containers to read before Calico writes there.
 func TestNodesLetTheTigeraOperatorReadCalicosMTU(t *testing.T) {
 	t.Parallel()
 	cil, err := recipeFiles.ReadFile("node/kubehenge-calico.cil")
@@ -459,7 +437,6 @@ func TestNodesLetTheTigeraOperatorReadCalicosMTU(t *testing.T) {
 	}
 }
 
-// The patches the spc_t check reads are those node/kubeadm.sh writes, one per control-plane pod.
 func TestKubeadmPatchesRunTheControlPlaneAsSPC(t *testing.T) {
 	t.Parallel()
 	script, err := recipeFiles.ReadFile("node/kubeadm.sh")
@@ -476,7 +453,6 @@ func TestKubeadmPatchesRunTheControlPlaneAsSPC(t *testing.T) {
 	}
 }
 
-// kubeadm's preflight checks the default IPv6 forwarding of every IPv6 or dual-stack node.
 func TestKubeadmNodesForwardBothFamilies(t *testing.T) {
 	t.Parallel()
 	script, err := recipeFiles.ReadFile("node/kubeadm.sh")
@@ -490,7 +466,6 @@ func TestKubeadmNodesForwardBothFamilies(t *testing.T) {
 	}
 }
 
-// A stalled registry request is cancelled only on containerd's local pull path.
 func TestKubeadmNodesPullLocally(t *testing.T) {
 	t.Parallel()
 	script, err := recipeFiles.ReadFile("node/kubeadm.sh")
@@ -562,8 +537,6 @@ includepkgs=containerd runc
 	}
 }
 
-// RKE2's and k3s's policies come only from repositories that sign their metadata, k3s's from its
-// testing channel, which alone has it for EL 10 and signs its metadata for SUSE.
 func TestPolicyRepositoriesSignTheirMetadata(t *testing.T) {
 	t.Parallel()
 	for _, r := range []*repository{rke2SELinux, k3sSELinux, rke2SELinuxSUSE, k3sSELinuxSUSE} {
@@ -578,9 +551,6 @@ func TestPolicyRepositoriesSignTheirMetadata(t *testing.T) {
 	}
 }
 
-// The compose reads the minor release of the family's pinned build. Fails a manifest that names the
-// major release alone, which reads whichever minor release is newest. The release is a YAML string,
-// since rpm-ostree refuses a float.
 func TestManifest(t *testing.T) {
 	t.Parallel()
 	want := `releasever: "10.2"
@@ -606,7 +576,6 @@ include:
 	if got, ok := parsed["releasever"].(string); !ok || got != "10.2" {
 		t.Errorf("releasever parses as %T %v, want the string 10.2", parsed["releasever"], parsed["releasever"])
 	}
-	// RKE2 and k3s install into /usr/local at boot, so it lives in /var on their nodes.
 	for _, d := range []Distribution{RKE2, K3s} {
 		if got := almaLinux10EL.manifest(d, "10.2"); !strings.Contains(got, "\nopt-usrlocal: \"var\"\n") {
 			t.Errorf("%s's manifest:\n%s", d, got)
@@ -630,8 +599,6 @@ include:
 	}
 }
 
-// guestAgent answers guest-exec as an EL cloud image's agent does until the bake's first boot
-// allows it: refused a number of times, then run.
 type guestAgent struct {
 	t       *testing.T
 	mu      sync.Mutex

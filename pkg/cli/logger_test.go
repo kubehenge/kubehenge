@@ -18,12 +18,8 @@ import (
 
 const loggerArgs = "KUBEHENGE_TEST_LOGGER_ARGS"
 
-// noticeDelay is past the 30 seconds after which controller-runtime says no logger was set.
 const noticeDelay = 31 * time.Second
 
-// TestLoggerProcess is the program the tests below run: a command through Execute, then a
-// controller-runtime line. A process takes one logger, so each command needs its own.
-//
 //nolint:paralleltest // it only runs on its own, in a process of its own
 func TestLoggerProcess(t *testing.T) {
 	var args []string
@@ -41,7 +37,6 @@ func TestLoggerProcess(t *testing.T) {
 	ctrl.Log.WithName("probe").Info("a line")
 }
 
-// runForLogger runs args in a process of its own and returns what it wrote to stderr.
 func runForLogger(t *testing.T, args ...string) string {
 	t.Helper()
 	encoded, err := json.Marshal(args)
@@ -91,8 +86,7 @@ func TestServiceCommandsKeepTheirLogger(t *testing.T) {
 	}
 	for name, args := range map[string][]string{
 		"controller": controller,
-		// Each stops on its own, after it has set its logger.
-		"serve": {"serve", "--demo", "--demo-time=never"},
+		"serve":      {"serve", "--demo", "--demo-time=never"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

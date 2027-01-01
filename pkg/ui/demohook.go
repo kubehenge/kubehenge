@@ -21,7 +21,6 @@ import (
 
 const demoHookGrant = "Test runner"
 
-// demoAssistant is what a test asks the demo to start with.
 type demoAssistant struct {
 	Choice   string                  `json:"choice"`
 	Switches map[string]assist.State `json:"switches"`
@@ -35,8 +34,6 @@ type demoLog struct {
 	Lines     []string `json:"lines"`
 }
 
-// AddDemoAssistant makes the grant a test asks for, plants its log lines and returns the grant's key.
-// It withdraws the sample's waiting requests, so that none holds a cluster. Only the demo does this.
 func (s *Server) AddDemoAssistant(ctx context.Context, raw []byte) (string, error) {
 	if s.demo == nil {
 		return "", errors.New("only the demo takes a test assistant")
@@ -110,8 +107,6 @@ func (s *Server) withdrawDemoRequests(ctx context.Context) error {
 	return nil
 }
 
-// dispatchDemo makes an approved change in the sample data where a handler holds it there. Any other
-// change only ends as done, so that the demo never reaches a real cluster or host.
 func (s *Server) dispatchDemo(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string) {
 	if !strings.HasPrefix(rep.Path, "/api/clusters") && !strings.HasPrefix(rep.Path, "/api/release-pins") ||
 		strings.Contains(rep.Route, "/credentials/{purpose}") {

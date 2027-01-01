@@ -6,23 +6,16 @@ import { credentialDeleted } from "./consequences";
 import type { ClusterRef, StoredCredential } from "./types";
 import { dateOnly, ErrorBox, Field, ReadError, Skeleton, errorMessage, filled, pollIdle, usePoll } from "./ui";
 
-/** One value a credential holds. */
 export interface CredentialKey {
   key: string;
   label: string;
-  /** Shown as typed, as a user name is. The others are masked. */
   plain?: boolean;
-  /** May be left empty. */
   optional?: boolean;
-  /** An http or https address, which Save refuses otherwise. */
   address?: boolean;
-  /** Shown under the field while it is typed in. */
   hint?: string;
-  /** A tick box instead of a field, "true" when ticked, with what ticking it risks. */
   tick?: { warning: string };
 }
 
-/** Tick is a value that is ticked rather than typed, with what ticking it risks beside it. */
 export function Tick({
   label,
   warning,
@@ -57,7 +50,6 @@ const opened = (open: boolean | undefined): Record<string, string> | undefined =
 
 const isAddress = (v: string): boolean => /^https?:\/\/[^\s/]+/u.test(v.trim());
 
-/** setText tells when and by whom a credential was stored, or that none is. */
 export function setText(c: StoredCredential): string {
   if (!c.set) {
     return "Not set";
@@ -70,7 +62,6 @@ export function setText(c: StoredCredential): string {
 const refOf = (namespace?: string, name?: string): ClusterRef | undefined =>
   namespace === undefined || name === undefined ? undefined : { namespace, name };
 
-// firstUnfinished is the first field that is empty, or holds no address where one is due.
 const firstUnfinished = (
   keys: CredentialKey[],
   values: Record<string, string> | undefined,
@@ -84,10 +75,6 @@ const firstUnfinished = (
       ),
   );
 
-/**
- * CredentialField is the field of one credential. A field whose purpose or cluster changes, as an
- * output's does while its name is typed, is another credential's, so it reads that one at once.
- */
 export function CredentialField({
   label,
   purpose,
@@ -123,18 +110,13 @@ interface CredentialFieldProps {
   cluster?: ClusterRef | undefined;
   keys: CredentialKey[];
   hint?: ReactNode;
-  /** What became of the credential's last use, shown while one is set. */
   status?: ReactNode;
-  /** Told whether the stored credential was read, and whether one is set, for actions that need it. */
   onRead?: ((read: boolean, set: boolean) => void) | undefined;
-  /** Opens with the values to type, as a target being added does. */
   startOpen?: boolean | undefined;
-  /** Called when typing is cancelled, so a field that was only being added can go. */
   onCancel?: (() => void) | undefined;
   setLabel?: string | undefined;
 }
 
-/** ValueInput is a value being typed. A masked one has a button that shows what was typed. */
 function ValueInput({
   id,
   plain,
@@ -173,12 +155,6 @@ function ValueInput({
   );
 }
 
-/**
- * StoredCredentialField stores, replaces or removes one credential: a cluster's, or with no cluster, the
- * one for every cluster. What is typed goes to the server and never comes back. The field shows
- * only whether one is set, when and by whom, and offers changes only to those who may make them.
- * It is no form of its own, so it sits in a dialog's form without submitting it.
- */
 function StoredCredentialField({
   label,
   purpose,
@@ -195,9 +171,7 @@ function StoredCredentialField({
   const name = cluster?.name;
   const read = usePoll(async () => api.storedCredential(purpose, refOf(namespace, name)), pollIdle);
   const { data: stored, error: readError, put } = read;
-  // The values being typed. None while the field only shows what is stored.
   const [values, setValues] = useState<Record<string, string> | undefined>(opened(startOpen));
-  // The stored version the form was opened against, which a poll meanwhile does not change.
   const [openedOn, setOpenedOn] = useState<string>();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -205,7 +179,6 @@ function StoredCredentialField({
   const group = useRef<HTMLFieldSetElement>(null);
   const typing = values !== undefined;
 
-  // Opening the form puts the cursor in it, so that Escape reaches it.
   useEffect(() => {
     if (typing) {
       group.current?.querySelector("input")?.focus();
@@ -229,7 +202,6 @@ function StoredCredentialField({
     try {
       const now = await step();
       put(() => now);
-      // What was typed does not linger in the page once the server has it.
       setValues(undefined);
       setConfirming(false);
     } catch (err) {
@@ -258,14 +230,11 @@ function StoredCredentialField({
     });
   };
 
-  // Enter stores what was typed rather than submitting the form around the field, whose own Save is
-  // a different action.
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === "Enter") {
       e.preventDefault();
       save();
     } else if (e.key === "Escape") {
-      // A dialog around the field would close on Escape too, so it is taken here.
       e.preventDefault();
       cancel();
     }

@@ -122,12 +122,11 @@ func TestAChangeOfNodesIsExplainedBeforeItRuns(t *testing.T) {
 }
 
 type fakeReads struct {
-	members []string
-	vms     []pve.Member
-	disks   []string
-	stores  []pve.Storage
-	nodes   []pve.Node
-	// noMigrate withholds VM.Migrate from the user.
+	members   []string
+	vms       []pve.Member
+	disks     []string
+	stores    []pve.Storage
+	nodes     []pve.Node
 	noMigrate bool
 	err       error
 	// detachedAfter, where set, is how many reads of a VM's disks list a volume's before only its own.
@@ -162,7 +161,6 @@ func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string
 	return f.disks, nil
 }
 
-// stateOn writes the state a management cluster of three members on a, b and gone leaves.
 func stateOn(t *testing.T, a *Appliance) {
 	t.Helper()
 	instance := func(index int, node string, id int) map[string]any {
@@ -344,7 +342,7 @@ func TestAMoveWaitsForAVolumesDiskToLeave(t *testing.T) { //nolint:paralleltest 
 	moveOffA(t, a)
 	j := waitFor(t, a)
 	log := strings.Join(j.Log, "\n")
-	if strings.Count(log, "Waiting for the backup to be done: kubehenge-cp-2") != 1 || !strings.Contains(log, "Moving kubehenge-cp-2 to d while it runs") {
+	if strings.Count(log, "Waiting for the backup to finish. kubehenge-cp-2 moves") != 1 || !strings.Contains(log, "Moving kubehenge-cp-2 to d while it runs") {
 		t.Errorf("job %s: %s: %v", j.State, j.Error, j.Log)
 	}
 }
@@ -363,7 +361,7 @@ func TestCancelEndsTheWaitForAVolumesDisk(t *testing.T) { //nolint:paralleltest 
 	a := appliedOn(t, volumeDiskOnAMover())
 	moveOffA(t, a)
 	waitUntil(t, func() bool {
-		return strings.Contains(strings.Join(a.Current().Log, "\n"), "Waiting for the backup to be done")
+		return strings.Contains(strings.Join(a.Current().Log, "\n"), "Waiting for the backup to finish.")
 	})
 	if err := a.Cancel("admin@pve"); err != nil {
 		t.Fatal(err)

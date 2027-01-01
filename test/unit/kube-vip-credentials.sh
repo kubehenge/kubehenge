@@ -1,13 +1,4 @@
 #!/bin/sh
-# Unit test of charts/kubehenge/files/kube-vip-credentials.sh, which moves kube-vip on the node
-# kubeadm init runs on from super-admin.conf to admin.conf: stand-ins for systemctl, crictl, kubectl
-# and sleep play the kubelet, kube-vip and the API server behind the virtual IP and record what the
-# script does, and a copy of the script works on a manifest here instead of the node's.
-#
-# The stand-ins are shell functions and the copy runs in a subshell that sources it, as each process
-# started costs most of this test's time on Windows. The copy retries a few times, not 180.
-#
-#   test/unit/kube-vip-credentials.sh
 set -eu
 
 here=$(dirname "$0")
@@ -16,7 +7,6 @@ root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0 got=
-# expect <what> <wanted> <command>...: whether the command sets got to what is wanted.
 expect() {
     what=$1 wanted=$2
     shift 2
@@ -30,7 +20,6 @@ expect() {
     fi
 }
 
-# The chart's kube-vip manifest mounts the kubeconfig at the path the script moves.
 mounted() {
     got=$(
         grep -c -F 'path: {{ .kubeconfig }}' "${chart}/templates/_helpers.tpl"
@@ -57,7 +46,6 @@ if [ "${has_retries}" = no ]; then
     exit 1
 fi
 
-# kubeconfig: sets got to the path under /etc/kubernetes the manifest names.
 kubeconfig() {
     got=
     while IFS= read -r line; do
@@ -68,8 +56,6 @@ kubeconfig() {
         esac
     done < "${root}/kube-vip.yaml"
 }
-# systemctl records each start and stop of the kubelet with the kubeconfig the manifest names at
-# that moment. Once started, the kubelet replaces the running kube-vip after $root/handover seconds.
 systemctl() {
     kubeconfig
     printf '%s %s: %s\n' "$1" "$2" "${got}" >> "${root}/events"
@@ -88,7 +74,6 @@ crictl() {
     read -r kube_vip < "${root}/running"
     printf '%s\n' "${kube_vip}"
 }
-# The API server answers through the virtual IP while a kube-vip holds it, unless $unanswered.
 kubectl() {
     read -r kube_vip < "${root}/running"
     echo "readyz ${kube_vip:-none}" >> "${root}/events"
@@ -96,7 +81,6 @@ kubectl() {
 }
 
 unanswered=
-# node <first|joining> <running kube-vip, or ""> <seconds to hand over>: a node before the script.
 node() {
     if [ -f "${root}/kubeadm.yaml" ]; then rm "${root}/kubeadm.yaml"; fi
     [ "$1" = joining ] || : > "${root}/kubeadm.yaml"
@@ -106,7 +90,6 @@ node() {
     : > "${root}/events"
     printf '  volumes:\n    - name: kubeconfig\n      hostPath:\n        path: /etc/kubernetes/admin.conf\n        type: File\n' > "${root}/kube-vip.yaml"
 }
-# run <init|done>: sets got to the script's exit status; what it said is in $root/said.
 run() {
     if (
         countdown=

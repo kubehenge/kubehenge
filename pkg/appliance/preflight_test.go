@@ -9,7 +9,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// healthy is an inventory the settings("pve1") pass against.
 func healthy() *Inventory {
 	return &Inventory{
 		Storages: []pve.Storage{
@@ -28,8 +27,6 @@ func healthy() *Inventory {
 	}
 }
 
-// bucketed is settings with a bucket target, so the warning that the backups share a host stays out of
-// the way of the checks that expect none.
 func bucketed(node string) *Settings {
 	s := settings(node)
 	s.BackupTargets = []BackupTarget{{Name: "minio", Bucket: "kubehenge"}}
@@ -101,7 +98,6 @@ func TestPreflightStoragesNeedTheContentActiveAndEnabledOnEveryNode(t *testing.T
 		c.change(inv)
 		mentions(t, settings("pve1").Preflight(inv, false).Errors, c.parts...)
 	}
-	// pve2 has neither storage.
 	f := two.Preflight(healthy(), false)
 	mentions(t, f.Errors, "Storage local-lvm is not enabled on node pve2")
 	mentions(t, f.Errors, "Storage local is not enabled on node pve2")
@@ -278,7 +274,6 @@ func TestPreflightRefusesAnMTUAboveTheBridges(t *testing.T) {
 	if f := s.Preflight(inv, false); len(f.Errors) != 0 {
 		t.Errorf("an MTU equal to the bridge's: %+v", f.Errors)
 	}
-	// A VNet is judged by its zone's MTU.
 	s.Bridge, s.MTU = "evpn/tenants", 1500
 	inv.Networks = map[string]pve.Network{"tenants": {Zone: "evpn", ZoneType: "evpn"}}
 	inv.Bridges["pve1"] = []pve.Bridge{{Bridge: "tenants", Node: "pve1", Zone: "evpn", MTU: 1450}}
@@ -289,7 +284,6 @@ func TestPreflightLeavesTheMTUAloneWhereTheBridgesIsUnknown(t *testing.T) {
 	t.Parallel()
 	s := settings("pve1")
 	s.MTU = 9000
-	// Proxmox VE did not list the bridge's MTU (0), nor the bridges at all, nor a VNet's zone MTU.
 	inv := healthy()
 	if f := s.Preflight(inv, false); len(f.Errors) != 0 {
 		t.Errorf("a bridge without a known MTU: %+v", f.Errors)
@@ -317,7 +311,6 @@ func TestPreflightVNetMustReachEveryNodeWhereItCanBeRead(t *testing.T) {
 	if f := s.Preflight(inv, false); len(f.Errors) != 0 {
 		t.Errorf("a VNet the node carries: %+v", f.Errors)
 	}
-	// A VNet the user may not read is listed on no node, and Proxmox VE judges it at the clone.
 	inv = healthy()
 	if f := s.Preflight(inv, false); len(f.Errors) != 0 {
 		t.Errorf("a VNet that could not be read must not fail the run: %+v", f.Errors)
@@ -332,7 +325,6 @@ func TestPreflightTemplateBuildPlace(t *testing.T) {
 		s.TemplateRefresh = &r
 		return s
 	}
-	// pve2 is online but carries no storage.
 	inv := healthy()
 	f := build(TemplateRefresh{Node: "pve2"}).Preflight(inv, false)
 	mentions(t, f.Errors, "Storage local-lvm is not enabled on node pve2", "template build storage")
@@ -357,7 +349,6 @@ func TestPreflightTemplateBuildPlace(t *testing.T) {
 
 func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
 	t.Parallel()
-	// Unset, the build takes the first management node, workload storage and workload bridge.
 	s := settings("pve1")
 	s.WorkloadDatastores, s.WorkloadBridges = []string{"fast", "local-lvm"}, []string{"vmbr7", "vmbr0"}
 	s.TemplateRefresh = &TemplateRefresh{Enabled: true}
@@ -371,7 +362,6 @@ func TestPreflightTemplateBuildDefaultsAndOff(t *testing.T) {
 		t.Errorf("refresh off must not check the build place: %v", f.Errors)
 	}
 
-	// An inventory without storages, bridges or nodes leaves the checks out.
 	s.TemplateRefresh = &TemplateRefresh{Enabled: true, Node: "pve2"}
 	inv := healthy()
 	inv.Storages, inv.Bridges, inv.Nodes = nil, nil, nil
@@ -432,7 +422,6 @@ func TestPreflightNamesTheModuleWouldCreate(t *testing.T) {
 	if f := settings("pve1").Preflight(inv, true); len(f.Errors) != 0 {
 		t.Errorf("the state owns them: %+v", f)
 	}
-	// A role of a feature that is off is no collision.
 	inv = healthy()
 	inv.Roles["kubehenge-ha"] = true
 	if f := settings("pve1").Preflight(inv, false); len(f.Errors) != 0 {
@@ -494,8 +483,6 @@ func TestPreflightWarnsWhenTheAPIAddressIsOneNodes(t *testing.T) {
 	}
 }
 
-// Fails on a build without checkAPIFamily, which lets an IPv4-only management cluster be set up
-// against an IPv6 API address and fail only once capmox cannot reach it.
 func TestPreflightRefusesAnAPIAddressTheNodesHaveNoFamilyFor(t *testing.T) {
 	t.Parallel()
 	ipv6Only := settings("pve1")

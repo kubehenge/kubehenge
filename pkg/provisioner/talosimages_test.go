@@ -19,13 +19,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// answerStatus is a scripted answer with that status and no body.
 func answerStatus(code int) func(w http.ResponseWriter) {
 	return func(w http.ResponseWriter) { w.WriteHeader(code) }
 }
 
-// cutOff sends half of what it promises and drops the connection, so that the answer has begun and
-// the transport cannot send the request again by itself.
 func cutOff(w http.ResponseWriter) {
 	w.Header().Set("Content-Length", "1000")
 	_, _ = w.Write([]byte(strings.Repeat("x", 500)))
@@ -38,7 +35,6 @@ func cutOff(w http.ResponseWriter) {
 
 type tarFile struct{ name, body string }
 
-// gzipTar is a layer: a gzipped tar of files, with mtime in the gzip header.
 func gzipTar(files []tarFile, mtime time.Time) []byte {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -53,21 +49,15 @@ func gzipTar(files []tarFile, mtime time.Time) []byte {
 	return buf.Bytes()
 }
 
-// releaseSpec is how a fake Sidero release differs from a good one.
 type releaseSpec struct {
 	docker         bool
 	imagerLabel    string
 	installerLabel string
-	// layers replace the extensions image's one layer, and digests the content of its image-digests.
-	layers  [][]tarFile
-	digests string
-	// skip is a repository with no tag for the release, bigConfig makes the imager's config over
-	// the cap.
-	skip      string
-	bigConfig bool
-	// platforms are the entries of the imager's index besides the amd64 one: "arm64", "attestation",
-	// "no amd64" drops the amd64 one, "two amd64" adds a second.
-	platforms []string
+	layers         [][]tarFile
+	digests        string
+	skip           string
+	bigConfig      bool
+	platforms      []string
 }
 
 func goodDigests(release string) string {
@@ -86,14 +76,11 @@ func agentOf(release string) string { return "11.1.1@sha256:" + hexSHA256([]byte
 
 func agentLine(release string) string { return talosGuestAgent + agentOf(release) }
 
-// fakeSidero is ghcr.io's registry API for Sidero's three repositories, with its token service.
 type fakeSidero struct {
-	mu    sync.Mutex
-	blobs map[string][]byte
-	tags  map[string]map[string]string
-	// pins are the pins of the releases as served.
-	pins map[string]templates.TalosPin
-	// layerFiles are the files of each release's extensions layers, to write a layer again.
+	mu         sync.Mutex
+	blobs      map[string][]byte
+	tags       map[string]map[string]string
+	pins       map[string]templates.TalosPin
 	layerFiles map[string][][]tarFile
 
 	paths        []string
@@ -133,8 +120,6 @@ func (r *fakeSidero) tag(repo, release, digest string) {
 	r.tags[repo][release] = digest
 }
 
-// add serves a release: its imager, installer base and extensions image, each as an index of one
-// linux/amd64 manifest.
 func (r *fakeSidero) add(release string, s releaseSpec) { //nolint:gocritic // a fixture's options, read once
 	indexType, manifestType := ociIndex, ociManifest
 	layerType := "application/vnd.oci.image.layer.v1.tar+gzip"
@@ -283,10 +268,8 @@ func (r *fakeSidero) serve(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// regPath is the address of a manifest or blob.
 func regPath(repo, kind, ref string) string { return "/v2/siderolabs/" + repo + "/" + kind + "/" + ref }
 
-// start serves the registry beside a GitHub that lists releases, and returns a pinner for both.
 func (r *fakeSidero) start(t *testing.T, github map[string][]githubRelease) *ReleasePinner {
 	t.Helper()
 	files := &fakeReleases{files: map[string]string{}}
@@ -317,7 +300,6 @@ func talosListing(tags ...string) map[string][]githubRelease {
 	return map[string][]githubRelease{"siderolabs/talos": list}
 }
 
-// only v1.14.6 listed and served, as every refusal case starts.
 func serveOne(t *testing.T, s releaseSpec) (*fakeSidero, *ReleasePinner) { //nolint:gocritic // a fixture's options, read once
 	t.Helper()
 	r := newFakeSidero()
@@ -406,7 +388,6 @@ func TestPinReturnsWhatItAddedBeforeAnError(t *testing.T) {
 	github := talosListing("v1.14.6", "v1.13.9")
 	github["rancher/rke2"] = []githubRelease{tag("v1.37.1+rke2r1")}
 	p := r.start(t, github)
-	// start's server has no release files, so a second one serves the RKE2 release's.
 	files := &fakeReleases{files: map[string]string{}}
 	maps.Copy(files.files, releaseFiles(rke2Release, "v1.37.1+rke2r1", rke2Listing))
 	fileSrv := httptest.NewServer(files)
@@ -547,7 +528,6 @@ func TestTalosImagesRefusesABodyOffItsDigest(t *testing.T) {
 	}
 }
 
-// firstManifest is the digest of the first manifest of an index.
 func (r *fakeSidero) firstManifest(index string) string {
 	var doc manifestDocument
 	_ = json.Unmarshal(r.blobs[index], &doc)
@@ -692,7 +672,6 @@ func TestTalosImagesTakesTheOneAmd64Manifest(t *testing.T) {
 	}
 }
 
-// Each run asks the registry for its tokens again, so a token from an earlier run is never sent.
 func TestPinStartsEachRunWithoutTokens(t *testing.T) {
 	t.Parallel()
 	r := newFakeSidero()
@@ -712,7 +691,6 @@ func TestPinStartsEachRunWithoutTokens(t *testing.T) {
 	}
 }
 
-// A registry read starts its waits at two seconds, and a test's own wait replaces that.
 func TestTalosImagesFirstWaitIsTwoSeconds(t *testing.T) {
 	t.Parallel()
 	if got := (&ReleasePinner{}).firstWait(); got != 2*time.Second {
@@ -726,7 +704,6 @@ func TestTalosImagesFirstWaitIsTwoSeconds(t *testing.T) {
 	}
 }
 
-// Only a SHA-256 digest can be checked against its bytes, so any other is refused unread.
 func TestRegistryGetRefusesWhatIsNoSHA256Digest(t *testing.T) {
 	t.Parallel()
 	r := newFakeSidero()
@@ -767,13 +744,11 @@ func TestCheckTalosReadsEachPinByDigest(t *testing.T) {
 			t.Errorf("an RKE2 pin was read: %s", served)
 		}
 	}
-	// A tag that moves changes nothing, as the pin names a digest.
 	r.tag("extensions", "v1.14.6", r.pins["v1.14.5"].Extensions)
 	if err := p.CheckTalos(context.Background(), pins); err != nil {
 		t.Errorf("a moved tag failed the check: %v", err)
 	}
 
-	// One pinner holds one run's tokens, so these run one after another.
 	t.Run("another release's imager", func(t *testing.T) {
 		bad := maps.Clone(pins)
 		pin := r.pins["v1.14.6"]

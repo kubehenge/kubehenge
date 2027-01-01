@@ -19,13 +19,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// managementTalos answers the appliance's Talos calls: a snapshot that ends in etcd's checksum,
-// and a restore it records.
 type managementTalos struct {
-	mu       sync.Mutex
-	restored []byte
-	release  chan struct{}
-	// A restore says it started on restoring, then waits for holdRestore to close, when set.
+	mu                     sync.Mutex
+	restored               []byte
+	release                chan struct{}
 	restoring, holdRestore chan struct{}
 }
 
@@ -99,7 +96,6 @@ func TestManagementBackups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Those who may not set the management cluster up see none of it.
 	d := h.browser()
 	d.signIn("dev@pve")
 	expect(t, d.do("GET", "/api/appliance/etcd-backups", ""), http.StatusForbidden)
@@ -123,7 +119,6 @@ func TestManagementBackups(t *testing.T) {
 		t.Fatalf("set up: %+v", v)
 	}
 
-	// Taking one shows at once, and a second is refused while it runs.
 	rec = b.do("POST", "/api/appliance/etcd-backups/snapshots", "")
 	expect(t, rec, http.StatusAccepted)
 	if !strings.Contains(rec.Body.String(), `"taking":true`) {
@@ -150,7 +145,6 @@ func TestManagementBackups(t *testing.T) {
 	before := h.accounts.renewals
 	h.accounts.mu.Unlock()
 	expect(t, b.do("POST", restore, `{"passphrase":"`+statePassphrase+`"}`), http.StatusAccepted)
-	// The restore runs on a renewed ticket, so a session near its end does not cut it short.
 	h.accounts.mu.Lock()
 	renewed := h.accounts.renewals - before
 	h.accounts.mu.Unlock()

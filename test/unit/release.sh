@@ -1,11 +1,4 @@
 #!/bin/sh
-# Unit test of the download of an RKE2 or k3s release on a node (pkg/provisioner/release.sh): a
-# stand-in curl serves files from a directory by their address, and stand-ins for install, mv,
-# mkdir, touch and mktemp record what the script would install. It covers GitHub, a release mirror, a
-# mirror with its own authority, a mirror missing a file, one serving a file that is not pinned and
-# the releases whose restarts import no archive again.
-#
-#   test/unit/release.sh
 set -eu
 
 here=$(dirname "$0")
@@ -18,7 +11,6 @@ real_mkdir=$(command -v mkdir)
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# truth <what> <command>...: whether the command succeeds.
 truth() {
     what=$1
     shift
@@ -29,7 +21,6 @@ truth() {
         failures=$((failures + 1))
     fi
 }
-# has <what> <file> <text>: whether the file holds the text.
 has() {
     if grep -qF -- "$3" "$2"; then
         passes=$((passes + 1))
@@ -39,7 +30,6 @@ has() {
         failures=$((failures + 1))
     fi
 }
-# lacks <what> <file> <text>: whether the file leaves the text out.
 lacks() {
     if grep -qF -- "$3" "$2"; then
         printf 'FAIL: %s\n  wanted %s not to hold: %s\n' "$1" "$2" "$3"
@@ -49,8 +39,6 @@ lacks() {
     fi
 }
 
-# curl serves ${SERVED}/<host>/<path> for http(s)://<host>/<path>, records each address with the
-# authority it was given, and answers 404 for a file it lacks, as curl --fail does.
 cat > "${bin}/curl" << 'EOF'
 #!/bin/sh
 output= write= ca= url=
@@ -85,13 +73,12 @@ chmod +x "${bin}"/*
 distribution=k3s
 repository=k3s-io/k3s
 version=v1.37.1+k3s1
-# publish <host and path beneath which GitHub's paths start> <raw host>: the release's files there.
 publish() {
     assets=${served}/$1/${repository}/releases/download/${version}
     "${real_mkdir}" -p "${assets}" "${served}/$2"
     echo "k3s binary" > "${assets}/k3s"
     echo "k3s images" > "${assets}/k3s-airgap-images-amd64.tar.zst"
-    # As the release lists them, in text mode, which sha256sum on Windows does not default to.
+    # The release lists them in text mode, which sha256sum on Windows does not default to.
     for asset in k3s k3s-airgap-images-amd64.tar.zst; do
         sum=$(sha256sum < "${assets}/${asset}")
         printf '%s  %s\n' "${sum%% *}" "${asset}"
@@ -103,7 +90,6 @@ publish mirror.example.org/github "mirror.example.org/github/k3s-io/k3s/raw/${ve
 sums=$(sha256sum < "${served}/github.com/k3s-io/k3s/releases/download/${version}/sha256sum-amd64.txt" | cut -d' ' -f1)
 script_sum=$(sha256sum < "${served}/raw.githubusercontent.com/k3s-io/k3s/${version}/install.sh" | cut -d' ' -f1)
 
-# run <name> [option...]: runs the script with the options, its record under ${root}/<name>.
 run() {
     name=$1
     shift
@@ -150,9 +136,7 @@ run listing --mirror https://mirror.example.org/github
 truth "a checksum file other than the pinned one is refused" [ "${status}" != 0 ]
 lacks "and installs nothing" "${root}/listing.installs" "install"
 
-# installed <name>: what a run installed, apart from the file that stops the next import.
 installed() { sed '/\.cache\.json$/d; s/work\.[0-9]*/work/g' "${root}/$1.installs"; }
-# restart <has|lacks> <version>: whether the release's install leaves that file.
 restart() {
     version=$2
     raw=raw.githubusercontent.com/${repository}/${version}

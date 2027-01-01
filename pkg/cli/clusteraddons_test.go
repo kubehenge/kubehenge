@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// recordingAPI answers the one cluster "web" and records each request that changes it.
 type recordingAPI struct {
 	mu   sync.Mutex
 	sent []string

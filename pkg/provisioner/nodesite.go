@@ -19,33 +19,22 @@ import (
 const (
 	registryMirrorsVariable = "registryMirrors"
 	trustedCAsVariable      = "trustedCAs"
-	// The limits of the class's schemas.
-	maxRegistryMirrors = 16
-	maxMirrorEndpoints = 4
-	maxTrustedCAs      = 8
-	maxNodePEMBytes    = 65536
-	certificateBlock   = "CERTIFICATE"
-	mirrorAPIPath      = "/v2"
+	maxRegistryMirrors      = 16
+	maxMirrorEndpoints      = 4
+	maxTrustedCAs           = 8
+	maxNodePEMBytes         = 65536
+	certificateBlock        = "CERTIFICATE"
+	mirrorAPIPath           = "/v2"
 )
 
-// RegistryMirror is one entry of a cluster's registryMirrors variable: where the nodes pull a
-// registry's images from, before the registry itself.
 type RegistryMirror struct {
-	// Registry is a host name with its port, or * for every registry.
-	Registry string `json:"registry"`
-	// Endpoints are tried in order. A path, which ends in /v2, is used as given.
+	Registry  string   `json:"registry"`
 	Endpoints []string `json:"endpoints"`
-	// CABundle is the PEM authority that signed the endpoints' certificates.
-	CABundle string `json:"caBundle,omitempty"`
+	CABundle  string   `json:"caBundle,omitempty"`
 }
 
-// registryName holds a registry to a lower-case host name, as the chart's schema does.
 var registryName = regexp.MustCompile(`^(\*|[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:\d{1,5})?)$`)
 
-// validateNodeSite holds the site settings a cluster's nodes take, the mirrors and the trusted
-// authorities, to the rules the schema cannot state: certificates that parse and have not
-// expired, endpoints that are addresses, and a mirror host that has one authority. On an update
-// each setting is checked only when it changes, since a certificate expires without one.
 func validateNodeSite(old, c *clusterv1.Cluster, now time.Time) field.ErrorList {
 	variables := field.NewPath("spec", "topology", "variables")
 	changed := func(name string) bool { return old == nil || variableChanged(old, c, name) }
@@ -82,7 +71,6 @@ func validateNodeSite(old, c *clusterv1.Cluster, now time.Time) field.ErrorList 
 	case set && release.URL == "":
 		errs = append(errs, field.Required(variables.Key(releaseMirrorVariable).Child("url"), "a release mirror needs its address"))
 	default:
-		// The address stays out of the error, as it may hold a password.
 		if checkErr := release.Check(now); checkErr != nil {
 			errs = append(errs, field.Invalid(variables.Key(releaseMirrorVariable), nil, checkErr.Error()))
 		}
@@ -96,7 +84,6 @@ func checkMirrors(mirrors []RegistryMirror, path *field.Path, now time.Time) fie
 		errs = append(errs, field.TooMany(path, len(mirrors), maxRegistryMirrors))
 	}
 	registries := map[string]bool{}
-	// authorities is the PEM each endpoint host was given, since a node trusts one per host.
 	authorities := map[string]string{}
 	for i, m := range mirrors {
 		at := path.Index(i)
@@ -147,9 +134,6 @@ func checkEndpoints(m RegistryMirror, at *field.Path, authorities map[string]str
 	return errs
 }
 
-// mirrorAddress parses a mirror endpoint: http:// or https://, a host, and no credentials or
-// query. A path has to end in /v2, which is how a registry's API starts and what the nodes'
-// container runtimes take as given.
 func mirrorAddress(endpoint string) (*url.URL, error) {
 	u, err := url.Parse(endpoint)
 	switch {
@@ -167,17 +151,11 @@ func mirrorAddress(endpoint string) (*url.URL, error) {
 	return u, nil
 }
 
-// checkCertificates holds a PEM bundle to certificates alone, none of them expired or not yet valid,
-// as Talos and the nodes' trust stores would otherwise refuse it only after a node was built. A zero
-// now leaves the validity unchecked.
 func checkCertificates(bundle string, now time.Time) error {
 	_, err := certificatesWithin(bundle, maxNodePEMBytes, now)
 	return err
 }
 
-// PlainAuthorityBundle holds a bundle of at most maxBytes, such as the appliance's proxy authority,
-// to the layout and the certificates a cluster's bundles are held to, their validity aside. It
-// gives the bundle as NormaliseCertificateBundle writes it, so no text between the blocks is kept.
 func PlainAuthorityBundle(bundle string, maxBytes int) (string, error) {
 	blocks, err := certificatesWithin(bundle, maxBytes, time.Time{})
 	if err != nil {
@@ -186,8 +164,6 @@ func PlainAuthorityBundle(bundle string, maxBytes int) (string, error) {
 	return encodeCertificates(blocks), nil
 }
 
-// certificatesWithin is the bundle's certificate blocks, each a valid certificate. A zero now leaves
-// their validity unchecked.
 func certificatesWithin(bundle string, maxBytes int, now time.Time) ([]*pem.Block, error) {
 	blocks, err := certificateBlocksWithin(bundle, maxBytes)
 	if err != nil {
@@ -209,9 +185,6 @@ func certificatesWithin(bundle string, maxBytes int, now time.Time) ([]*pem.Bloc
 	return blocks, nil
 }
 
-// certificateBlocks splits a bundle into its PEM blocks and holds them to one or more certificates.
-// The interface checks the same layout (web/src/pem.ts), and web/src/testdata/pem-bundles.json
-// holds both to the same verdicts.
 func certificateBlocks(bundle string) ([]*pem.Block, error) {
 	return certificateBlocksWithin(bundle, maxNodePEMBytes)
 }
@@ -235,8 +208,6 @@ func certificateBlocksWithin(bundle string, maxBytes int) ([]*pem.Block, error) 
 	return blocks, nil
 }
 
-// NormaliseCertificateBundle writes a bundle whose layout passes as the classes' schemas, the chart
-// and the module take it: its certificates alone, with LF line ends and one after the last.
 func NormaliseCertificateBundle(bundle string) (string, error) {
 	blocks, err := certificateBlocks(bundle)
 	if err != nil {
@@ -245,7 +216,6 @@ func NormaliseCertificateBundle(bundle string) (string, error) {
 	return encodeCertificates(blocks), nil
 }
 
-// encodeCertificates writes certificate blocks with nothing but their data.
 func encodeCertificates(blocks []*pem.Block) string {
 	var out strings.Builder
 	for _, block := range blocks {
@@ -254,19 +224,12 @@ func encodeCertificates(blocks []*pem.Block) string {
 	return out.String()
 }
 
-// bundleMembers are the cluster variables that hold PEM bundles, each with the member of the
-// variable, or of each of its items, that holds one. "" is the item itself.
 var bundleMembers = map[string]string{
 	trustedCAsVariable:      "",
 	registryMirrorsVariable: "caBundle",
 	releaseMirrorVariable:   "caBundle",
 }
 
-// plainBundles writes the PEM bundles of a cluster's variables as NormaliseCertificateBundle does,
-// so that a bundle laid out as curl's cacert.pem or openssl's text output is taken from kubectl as
-// from the interface, and the classes' schemas, which Cluster API checks after this webhook, see
-// certificates alone. On an update only a variable that changes is rewritten. A bundle whose layout
-// is refused is named by its line, never repeated in the message.
 func plainBundles(old, c *clusterv1.Cluster) field.ErrorList {
 	variables := field.NewPath("spec", "topology", "variables")
 	var errs field.ErrorList
@@ -280,11 +243,9 @@ func plainBundles(old, c *clusterv1.Cluster) field.ErrorList {
 	return errs
 }
 
-// plainVariable rewrites the bundles of one variable, at member of it or of each of its items.
 func plainVariable(v *clusterv1.ClusterVariable, member string, path *field.Path) field.ErrorList {
 	var value any
 	if json.Unmarshal(v.Value.Raw, &value) != nil {
-		// The schema refuses it.
 		return nil
 	}
 	var b bundleRewrite
@@ -306,13 +267,11 @@ func plainVariable(v *clusterv1.ClusterVariable, member string, path *field.Path
 	return b.errs
 }
 
-// bundleRewrite is what plainVariable has found: the bundles it refused and whether it rewrote one.
 type bundleRewrite struct {
 	errs    field.ErrorList
 	changed bool
 }
 
-// at rewrites the bundle that value is, or holds at member.
 func (b *bundleRewrite) at(value any, member string, path *field.Path) any {
 	if member == "" {
 		return b.plain(value, path)
@@ -338,17 +297,10 @@ func (b *bundleRewrite) plain(bundle any, path *field.Path) any {
 }
 
 var (
-	// pemLabelLine finds a BEGIN or END with an upper-case label, as left of a boundary that lost
-	// its dashes or some of them. A comment such as "# BEGIN of the chain" has no label.
 	pemLabelLine = regexp.MustCompile(`\b(BEGIN|END) [A-Z][A-Z0-9 ]*[A-Z0-9](-|$)`)
-	// pemBodyLine is a line of base64 as long as most of a PEM block's lines, which openssl's own
-	// text (attributes, subject, hex dumps with colons) never holds.
-	pemBodyLine = regexp.MustCompile(`^[A-Za-z0-9+/=]{40,}$`)
+	pemBodyLine  = regexp.MustCompile(`^[A-Za-z0-9+/=]{40,}$`)
 )
 
-// checkOutsidePEMBlocks refuses line n, which lies outside the PEM blocks, when it is what is left
-// of a boundary or a block's body. Comment separators made of dashes and the line of = under each
-// name in curl's cacert.pem are neither.
 func checkOutsidePEMBlocks(line string, n int) error {
 	line = strings.TrimSpace(line)
 	switch {
@@ -360,18 +312,15 @@ func checkOutsidePEMBlocks(line string, n int) error {
 	return nil
 }
 
-// numberedLine is a line of a bundle with its number, as messages name it.
 type numberedLine struct {
 	n    int
 	text string
 }
 
-// pemLines splits a bundle into its lines without their line ends.
 func pemLines(bundle string) []numberedLine {
 	var lines []numberedLine
 	for i, line := range strings.Split(bundle, "\n") {
 		line = strings.TrimRight(line, "\r")
-		// A block may start on the line another ends on, as when bundles are joined without a break.
 		for j := strings.Index(line[min(1, len(line)):], "-----BEGIN "); j >= 0; j = strings.Index(line[1:], "-----BEGIN ") {
 			lines = append(lines, numberedLine{i + 1, line[:j+1]})
 			line = line[j+1:]
@@ -381,16 +330,11 @@ func pemLines(bundle string) []numberedLine {
 	return lines
 }
 
-// pemBlocks splits a bundle into its PEM blocks, line by line. Decoding the whole bundle at once
-// would pass over a block whose BEGIN or END line is damaged and keep the next. Text outside the
-// blocks is kept for openssl's output and the names and comments of hand-kept bundles, but a line
-// that looks like a damaged boundary or a certificate's body refuses the bundle, naming its line.
 func pemBlocks(bundle string) ([]*pem.Block, error) {
 	lines := pemLines(bundle)
 	var blocks []*pem.Block
 	var open []string
 	inBlock := false
-	// after is the index of the first line after the last block.
 	after := 0
 	for i, l := range lines {
 		line := l.text
@@ -419,7 +363,6 @@ func pemBlocks(bundle string) ([]*pem.Block, error) {
 		return nil, fmt.Errorf("block %d is not a complete PEM block", len(blocks)+1)
 	}
 	for _, l := range lines[after:] {
-		// openssl writes its text before each block, so text after the last one is no part of it.
 		if len(blocks) > 0 && strings.TrimSpace(l.text) != "" {
 			return nil, fmt.Errorf("has text after its last PEM block on line %d", l.n)
 		}

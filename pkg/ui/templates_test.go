@@ -22,8 +22,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// withTemplates makes the harness an appliance with a management cluster and three templates: two
-// builds of RKE2's on the default node OS, and one of kubeadm at v1.36.5.
 func withTemplates(t *testing.T, h *harness) {
 	t.Helper()
 	h.server.Appliance = &appliance.Appliance{Dir: t.TempDir(), Log: slog.New(slog.DiscardHandler)}
@@ -35,9 +33,6 @@ func withTemplates(t *testing.T, h *harness) {
 	}
 }
 
-// templateBuildEnded waits until the appliance no longer reports a template build as running. It
-// has no clock of its own: a build records itself on disk first, which a busy machine stretches past
-// any fixed wait, and the test run's timeout ends a build that never ends.
 func templateBuildEnded(a *appliance.Appliance) *appliance.JobView {
 	for {
 		if job := a.TemplateJob(); job == nil || job.State != appliance.StateRunning {
@@ -47,8 +42,6 @@ func templateBuildEnded(a *appliance.Appliance) *appliance.JobView {
 	}
 }
 
-// A template whose tags name no line is an old build no new machine is cloned from, and never a
-// Talos one.
 func TestTemplateOfNoLineIsUnused(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -76,7 +69,6 @@ func TestTemplateOfNoLineIsUnused(t *testing.T) {
 
 func TestTemplatesListedWithTheClustersThatNeedThem(t *testing.T) {
 	t.Parallel()
-	// Its nodes went to the build of 1 October. The newer one is not offered by its node image time.
 	one := cluster("default", "one")
 	one.Annotations = map[string]string{"kubehenge.dev/node-image": "2026-10-10T00:00:00Z"}
 	h := newHarness(t, one)
@@ -107,8 +99,6 @@ func TestTemplatesListedWithTheClustersThatNeedThem(t *testing.T) {
 	expect(t, d.do("GET", "/api/templates", ""), http.StatusForbidden)
 }
 
-// Rolling a build out asks each cluster on its line that runs an older build to move, through the
-// annotation kubectl writes too. A line no cluster uses, or a cluster that is busy, says why.
 func TestTemplateRollsOutToTheClustersOnItsLine(t *testing.T) {
 	t.Parallel()
 	one := cluster("default", "one")
@@ -167,7 +157,6 @@ func TestTemplateRollsOutToTheClustersOnItsLine(t *testing.T) {
 	expect(t, d.do("POST", "/api/templates/9004/rollout", ""), http.StatusForbidden)
 }
 
-// A template on a node that is down is reported beside the list, which still holds the others.
 func TestTemplatesOnADownNodeAreReportedAndFailNothing(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -193,8 +182,6 @@ func TestTemplatesOnADownNodeAreReportedAndFailNothing(t *testing.T) {
 	}
 }
 
-// A build the controller recorded as older than the previous build is marked on the page, and
-// no cluster is shown cloning from it.
 func TestTemplateWithAnOlderKernelIsMarkedOlder(t *testing.T) {
 	t.Parallel()
 	one := cluster("default", "one")
@@ -263,7 +250,6 @@ func TestTemplateBuiltOnTheAdministratorsSession(t *testing.T) {
 	a.signIn("admin@pve")
 	body := `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","nodeOS":"rocky-10","node":"pve1","storage":"ceph","importStorage":"local"}`
 	expect(t, a.do("POST", "/api/templates", body), http.StatusAccepted)
-	// One job at a time, of any kind.
 	expect(t, a.do("POST", "/api/templates", body), http.StatusConflict)
 	close(release)
 	job := templateBuildEnded(h.server.Appliance)
@@ -278,7 +264,6 @@ func TestTemplateBuiltOnTheAdministratorsSession(t *testing.T) {
 	if gotTicket == nil || gotTicket.Username != "admin@pve" || h.accounts.renewals == 0 {
 		t.Fatalf("ticket %+v after %d renewals", gotTicket, h.accounts.renewals)
 	}
-	// The setup's own record stays about the management cluster.
 	if h.server.Appliance.Current() != nil {
 		t.Fatal("the template build shows as a run of the management cluster")
 	}
@@ -303,7 +288,6 @@ func TestFinishedTemplateBuildIsListed(t *testing.T) {
 	a.signIn("admin@pve")
 	expect(t, a.do("POST", "/api/templates", `{"distribution":"kubeadm","kubernetesVersion":"v1.37.1","node":"pve1","storage":"ceph","importStorage":"local"}`),
 		http.StatusAccepted)
-	// The build ends while the templates are being listed.
 	h.accounts.mu.Lock()
 	h.accounts.listed = func() {
 		h.accounts.mu.Lock()
@@ -385,7 +369,6 @@ func TestTemplateInUseIsKept(t *testing.T) {
 	kubeadm := cluster("default", "two")
 	kubeadm.Spec.Topology.ClassRef.Name = "kubehenge-kubeadm"
 	kubeadm.Spec.Topology.Version = "v1.37.1"
-	// Mid-upgrade: a machine still runs the version before.
 	old := &clusterv1.Machine{}
 	old.Namespace, old.Name = "default", "two-old"
 	old.Labels = map[string]string{clusterv1.ClusterNameLabel: "two"}
@@ -400,7 +383,6 @@ func TestTemplateInUseIsKept(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "default/also, default/one") {
 		t.Fatalf("refusal = %s", rec.Body)
 	}
-	// A build no cluster's node image time picks can go.
 	expect(t, a.do("DELETE", "/api/templates/9004", ""), http.StatusNoContent)
 	expect(t, a.do("DELETE", "/api/templates/9002", ""), http.StatusConflict)
 	expect(t, a.do("DELETE", "/api/templates/9003", ""), http.StatusNotFound)
@@ -415,8 +397,6 @@ func TestTemplateInUseIsKept(t *testing.T) {
 	}
 }
 
-// A template build cannot start while a job holds the appliance, which the listing says before the
-// form is filled in, with the same words for every action that waits for the job.
 func TestTemplatesListNoActionBlockedUntilAJobHoldsTheAppliance(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -459,7 +439,6 @@ func TestTemplatesListNoActionBlockedUntilAJobHoldsTheAppliance(t *testing.T) {
 func TestClusterBeingDeletedBlocksItsActions(t *testing.T) {
 	t.Parallel()
 	c := &clusterv1.Cluster{}
-	// A cluster without backups cannot be backed up or restored, and nothing else waits.
 	if got := clusterBlocks(c, time.Now()); len(got) != 3 || got[actionBackUp].Why != backupsOff {
 		t.Fatalf("blocked = %v", got)
 	}
@@ -473,8 +452,6 @@ func TestClusterBeingDeletedBlocksItsActions(t *testing.T) {
 	}
 }
 
-// A class with no VM template on any node OS it offers cannot make a cluster yet, which the create
-// form says before it is filled in.
 func TestNoUsableTemplateBlocksCreate(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -492,8 +469,6 @@ func TestNoUsableTemplateBlocksCreate(t *testing.T) {
 	}
 }
 
-// While a cluster rolls out an upgrade or a change, the actions that would pile on it are off with the
-// run in the way named and linked, and the write handlers refuse them the same way. Pausing stays.
 func TestClusterBeingUpgradedBlocksItsActions(t *testing.T) {
 	t.Parallel()
 	c := cluster("default", "one")
@@ -504,7 +479,7 @@ func TestClusterBeingUpgradedBlocksItsActions(t *testing.T) {
 	got := clusterBlocks(c, time.Now())
 	for _, action := range changeActions {
 		if action == actionBackUp || action == actionRestore {
-			continue // Off for want of backups as well, which says so first.
+			continue
 		}
 		if got[action].Why != "Upgrading to "+c.Spec.Topology.Version {
 			t.Errorf("%s = %v", action, got[action])
@@ -521,8 +496,6 @@ func TestClusterBeingUpgradedBlocksItsActions(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters/default/one/addon-changes", ""), http.StatusConflict)
 }
 
-// An upgrade whose machines have stalled waits for someone to act on the cluster, so it blocks nothing,
-// while the same upgrade not yet stalled still does.
 func TestStalledUpgradeBlocksNothing(t *testing.T) {
 	t.Parallel()
 	upgrading := func(name string, stall bool) *clusterv1.Cluster {
@@ -559,8 +532,6 @@ func TestStalledUpgradeBlocksNothing(t *testing.T) {
 	expect(t, b.do("DELETE", "/api/clusters/default/stuck/machines/stuck-w-1", ""), http.StatusNoContent)
 }
 
-// A management cluster upgrade or apply keeps a cluster from being created, and a template from
-// being built, with the run's name and page as the reason.
 func TestManagementRunNamesItselfAsTheReason(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -591,7 +562,6 @@ func TestCreateWaitsForAReachableNode(t *testing.T) {
 	}
 }
 
-// notAnswering makes the harness's management cluster refuse every read, as one that is down does.
 func notAnswering(t *testing.T, h *harness) {
 	t.Helper()
 	kube, ok := h.kube.(client.WithWatch)
@@ -605,8 +575,6 @@ func notAnswering(t *testing.T, h *harness) {
 	}))
 }
 
-// A management cluster that does not answer keeps a cluster from being created, from the wizard or
-// from a spec, with the reason the create form shows.
 func TestCreateWaitsForTheManagementClusterToAnswer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -625,8 +593,6 @@ func TestCreateWaitsForTheManagementClusterToAnswer(t *testing.T) {
 	}
 }
 
-// What starts work on the management cluster, a template build or a rollout, is refused while it
-// does not answer.
 func TestTemplateWorkWaitsForTheManagementClusterToAnswer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

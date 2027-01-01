@@ -12,8 +12,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// The units, the script and the policy agree on where the boot log is and how its journals are
-// marked, which the controller reads by BootLogFile and BootLogMark.
 func TestBootLogUnits(t *testing.T) {
 	t.Parallel()
 	read := func(name string) string {
@@ -58,8 +56,6 @@ func TestBootLogUnits(t *testing.T) {
 	}
 }
 
-// fileReads answers the guest agent's file reads of VM 120 on pve1 from files, and refuses those
-// of anything else as Proxmox VE does a file it cannot open.
 func fileReads(t *testing.T, files map[string]string) *proxmox.Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

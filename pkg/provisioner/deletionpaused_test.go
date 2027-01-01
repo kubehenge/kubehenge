@@ -8,8 +8,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// A paused cluster's deletion says that it is paused and how to resume it. It stays paused: clusterctl
-// move pauses the clusters it deletes, and resuming one would destroy VMs that are still in use.
 func TestDeletionOfAPausedClusterSaysSoAndStaysPaused(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

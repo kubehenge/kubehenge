@@ -14,7 +14,6 @@ import {
   weekdays,
 } from "./ui";
 
-// When the build runs unless the settings say otherwise, as the module has it.
 const defaultDay = "Sun";
 const defaultTime = "01:00";
 
@@ -39,7 +38,6 @@ function ScheduleForm({
   if (status.settings === undefined) {
     return null;
   }
-  // The schedule is a setting of the management cluster, so it is saved and applied as the rest are.
   const settings = { ...status.settings, templateRefresh: { ...saved, enabled: true, weekday: day, time } };
   const unchanged = refresh !== undefined && day === refresh.weekday && time === refresh.time;
   const problem = passphraseMissing(ask, passphrase) ? "Enter the state passphrase." : undefined;
@@ -105,10 +103,6 @@ function ScheduleForm({
   );
 }
 
-/**
- * ScheduleEdit shows when the automatic builds run, as children, and turns it into its fields in
- * place to change it or switch the builds on. It applies the management cluster.
- */
 export function ScheduleEdit({
   status,
   refresh,

@@ -12,18 +12,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// switchableAddons are the add-ons the interface switches on and off with one setting, by the name of
-// the cluster variable that holds it.
 var switchableAddons = []string{"headlamp", "monitoring", "logs", "certificates", "istio", "clusterMesh"}
 
-// variableOf reads a copy of one of a cluster's variables as the interface describes the cluster,
-// with the generation of the read, which the change built from it goes back with.
 func (o *clusterOptions) variableOf(ctx context.Context, path, name string) (map[string]any, int64, error) {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, 0, err
 	}
-	// Some variables are plain values, such as cis, so only the one asked for is read as an object.
 	var view struct {
 		Generation int64                      `json:"generation"`
 		Variables  map[string]json.RawMessage `json:"variables"`
@@ -40,8 +35,6 @@ func (o *clusterOptions) variableOf(ctx context.Context, path, name string) (map
 	return held, view.Generation, nil
 }
 
-// addonCommand switches an add-on on or off as the interface's add-on forms do. The settings the
-// add-on holds stay as they are, and the checks are the interface's.
 func (o *clusterOptions) addonCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "addon",
@@ -69,8 +62,6 @@ func (o *clusterOptions) addonCommand() *cobra.Command {
 	return cmd
 }
 
-// backupScheduleCommand sets when a cluster's Velero backups run and how long they are kept, as the
-// interface's Edit backups does.
 func (o *clusterOptions) backupScheduleCommand() *cobra.Command {
 	var schedule, zone string
 	var days int
@@ -117,7 +108,6 @@ func (o *clusterOptions) backupScheduleCommand() *cobra.Command {
 	return cmd
 }
 
-// enabledIn tells whether a variable's enabled switch is on.
 func enabledIn(variable map[string]any) bool {
 	on, ok := variable["enabled"].(bool)
 	return ok && on

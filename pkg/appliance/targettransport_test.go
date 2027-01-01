@@ -14,8 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// A backup target without a CA of its own is trusted through the saved Site CA, as AWS S3 behind an
-// inspecting proxy needs.
 func TestOpenTargetTrustsTheSavedSiteCA(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))

@@ -12,7 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// targetUsers names, by backup target, what backs up to it: clusters and the management cluster.
 func (s *Server) targetUsers(ctx context.Context) (map[string][]string, error) {
 	users := map[string][]string{}
 	if st := s.Appliance.EtcdBackups().Settings; st != nil {
@@ -42,7 +41,6 @@ func (s *Server) targetUsers(ctx context.Context) (map[string][]string, error) {
 	return users, nil
 }
 
-// droppedTargets are the targets a save would take away.
 func (s *Server) droppedTargets(next *appliance.Settings) []string {
 	saved := s.Appliance.SavedSettings()
 	if saved == nil {
@@ -57,7 +55,6 @@ func (s *Server) droppedTargets(next *appliance.Settings) []string {
 	return dropped
 }
 
-// droppedInUse says which of them something backs up to, or is "".
 func (s *Server) droppedInUse(ctx context.Context, dropped []string) (string, error) {
 	if len(dropped) == 0 {
 		return "", nil

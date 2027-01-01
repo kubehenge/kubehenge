@@ -35,8 +35,6 @@ func pemOf(cert *tls.Certificate) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})
 }
 
-// signedBy is a certificate for 127.0.0.1 valid from notBefore to notAfter, signed by parent and
-// its key, or self-signed as a CA where parent is nil.
 func signedBy(t *testing.T, parent *tls.Certificate, notBefore, notAfter time.Time) tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -64,8 +62,6 @@ func signedBy(t *testing.T, parent *tls.Certificate, notBefore, notAfter time.Ti
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
-// writeCertificate writes a certificate for 127.0.0.1 and localhost that is its own CA, and its
-// key, into dir, and returns their files.
 func writeCertificate(t *testing.T, dir string) (string, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

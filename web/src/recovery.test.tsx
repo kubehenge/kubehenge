@@ -160,7 +160,6 @@ const withVM = (name: string, created: string, vm: string): Machine => ({
   vm,
 });
 
-/** lostWith is a three-control-plane cluster whose control planes' VMs are in the states given. */
 const lostWith = (...vms: string[]): Cluster => ({
   ...stalled,
   conditions: [

@@ -17,9 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationTokenJobsHoldTheTokens holds the controller to the chart's token Jobs: it starts
-// them as their PodTemplates say, with the defaults the API server gives both, and no Job that gets
-// a token any other way.
 func TestIntegrationTokenJobsHoldTheTokens(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, _ := startAPIConfig(t, "testdata/proxmox-ha-values.yaml", "testdata/etcd-restore-values.yaml")
 	ctx := context.Background()
@@ -48,8 +45,6 @@ func TestIntegrationTokenJobsHoldTheTokens(t *testing.T) { //nolint:paralleltest
 		if err = controller.Create(ctx, input); err != nil {
 			t.Fatalf("the controller cannot leave a request: %v", err)
 		}
-		// The policy takes a moment to reach the API server's admission after the chart is applied:
-		// until it refuses a Job with another command, none of this tells anything.
 		for n, deadline := 0, time.Now().Add(time.Minute); ; n++ {
 			probe := TokenJobFrom(tmpl, template+"-probe-"+strconv.Itoa(n), time.Minute)
 			probe.Spec.Template.Spec.Containers[0].Args = []string{"controller"}
@@ -116,7 +111,6 @@ func TestIntegrationTokenJobsHoldTheTokens(t *testing.T) { //nolint:paralleltest
 		}
 	}
 
-	// A Job that gets no token is no concern of the policy's: the template refresh's runs are such.
 	plain := &batchv1.Job{Namespace: classNamespace, Name: "plain", Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
 		RestartPolicy: corev1.RestartPolicyNever,
 		Containers:    []corev1.Container{{Name: "c", Image: "registry.example.org/c@sha256:" + strings.Repeat("0", 64)}},

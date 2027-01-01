@@ -20,7 +20,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// servingRequest is what a kubelet named node asks for, as it asks: its node's name and addresses.
 func servingRequest(t *testing.T, name, node string, edit func(*x509.CertificateRequest, *certificatesv1.CertificateSigningRequestSpec)) *certificatesv1.CertificateSigningRequest {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -63,7 +62,6 @@ func servingMachines() []clusterv1.Machine {
 				},
 			},
 		},
-		// Its node has yet to be seen. Its kubelet asks as soon as it registers.
 		{
 			Name:   "web-md-0-def",
 			Status: clusterv1.MachineStatus{Addresses: []clusterv1.MachineAddress{{Type: clusterv1.MachineInternalIP, Address: "10.0.0.12"}}},

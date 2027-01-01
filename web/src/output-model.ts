@@ -9,14 +9,11 @@ export type OutputStream = (typeof outputStreams)[number];
 export const outputAuths = ["none", "basic", "bearer"] as const;
 export type OutputAuth = (typeof outputAuths)[number];
 
-/** A destination every log also goes to, beside the cluster's Loki. */
 export interface LogOutput {
   name: string;
   kind: OutputKind;
   endpoint: string;
-  /** PEM certificates for a private CA. */
   caBundle: string;
-  /** Empty sends every stream. */
   streams: OutputStream[];
   auth: OutputAuth;
 }
@@ -26,7 +23,6 @@ export const maxOutputName = 20;
 
 const namePattern = /^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/u;
 
-/** newOutput is an empty output, which names and addresses nothing yet. */
 export const newOutput = (): LogOutput => ({
   name: "",
   kind: "syslog",
@@ -51,7 +47,6 @@ export function outputsOf(v: unknown): LogOutput[] {
   });
 }
 
-/** outputVariable is an output as the logs variable holds it, with defaults left out. */
 export const outputVariable = (o: LogOutput): Record<string, unknown> => ({
   name: o.name,
   kind: o.kind,
@@ -61,7 +56,6 @@ export const outputVariable = (o: LogOutput): Record<string, unknown> => ({
   ...(o.auth === "none" ? {} : { auth: o.auth }),
 });
 
-/** The credential purpose of an output, as the server names it. */
 export const outputPurpose = (name: string): string => `log-${name}`;
 
 const syslogSchemes = ["tcp://", "tls://", "udp://"];
@@ -90,10 +84,6 @@ function endpointProblem(o: LogOutput): string | undefined {
 
 const encrypted = (o: LogOutput): boolean => o.endpoint.startsWith("https://") || o.endpoint.startsWith("tls://");
 
-/**
- * outputProblems says what is wrong with each output, keyed `<index>.<field>`. It mirrors the
- * webhook, which refuses the same.
- */
 export function outputProblems(outputs: LogOutput[]): Record<string, string> {
   const p: Record<string, string> = {};
   if (outputs.length > maxOutputs) {

@@ -1,11 +1,4 @@
-{{- /*
-The cluster autoscalers the controller runs, one for each cluster with an autoscaled pool, in a
-namespace of their own, with an account each. An autoscaler's account may read the machines of
-its cluster's namespace and scale pools there (kubehenge-autoscaler, bound for it in that
-namespace); the admission policy holds it to its own cluster, as the interface's clusters share
-one namespace. The controller records each autoscaler's cluster and pools in the policy's
-ConfigMap before it binds the role, and an autoscaler the ConfigMap does not name changes nothing.
-*/}}
+
 {{- $ns := .Values.autoscaler.namespace }}
 {{- $controller := "kubehenge-controller" }}
 {{- $name := "kubehenge-autoscaler" }}

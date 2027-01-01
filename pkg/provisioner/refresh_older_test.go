@@ -19,7 +19,6 @@ const (
 	rke2Line    = "kubehenge-rke2-almalinux-10"
 )
 
-// olderRefresh is a refresh of the RKE2 line with one good build, whose next builds install kernels.
 func olderRefresh(t *testing.T, kernels ...string) (*TemplateRefresh, *fakePool, *[]string) {
 	t.Helper()
 	pool := &fakePool{kernels: map[string][]string{rke2Line: kernels}}
@@ -40,7 +39,6 @@ func TestTemplateRefreshNeverWaitsForABuildWithAnOlderKernel(t *testing.T) {
 	if err := r.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// One build, kept as the newest of the line, with the controller asked for the next.
 	if len(pool.built) != 1 || len(pool.deleted) != 0 || len(pool.list) != 2 {
 		t.Errorf("built %v, deleted %v, left %d templates", pool.built, pool.deleted, len(pool.list))
 	}
@@ -111,7 +109,6 @@ func TestOlderBuildsAreLeftOutOfWhatClustersMoveTo(t *testing.T) {
 		}
 		p.add(build.Tags, &templates.BuildFacts{Kernel: kernel})
 	}
-	// A build from before builds recorded their kernel never counts as older.
 	legacy, err := line.Build(day(1).Add(-24 * time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -159,12 +156,10 @@ func TestOlderBuildStaysOnlyWhileItIsTheNewest(t *testing.T) {
 	}
 	key := "kubehenge;rke2-almalinux-10"
 	builds := map[string][]templates.Built{key: {res(4, day(22)), res(3, day(15)), res(2, day(8)), res(1, day(1))}}
-	// Build 4 has an older kernel than 3: it stays as the newest, and 3 and 2 fill the two places.
 	got := unneededBuilds(builds, map[uint64]bool{4: true}, nil, nil, 2, DefaultNodeImageSoak)
 	if len(got) != 1 || got[0].Resource.VMID != 1 {
 		t.Errorf("deleted %v, want only the oldest", got)
 	}
-	// A newer build exists beside it: the older one no longer stays.
 	builds[key] = append([]templates.Built{res(5, day(29))}, builds[key]...)
 	got = unneededBuilds(builds, map[uint64]bool{4: true}, nil, nil, 2, DefaultNodeImageSoak)
 	ids := make([]uint64, 0, len(got))

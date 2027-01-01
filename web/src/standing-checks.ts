@@ -9,17 +9,13 @@ import type { Cluster, ClusterHealth, PodSecurityCheck, PveNode } from "./types"
 import { age, errorMessage } from "./ui";
 import type { Check, NodesRead } from "./Upgrade";
 
-// The checks of the cluster as it stands: its pods, backups, health and nodes.
-
 export const counted = (n: number, what: string): string => `${n} ${what}${n === 1 ? "" : "s"}`;
 
-/** Said of a line whose node list failed, its cause behind Detail. */
 export const notChecked = "Could not be checked";
 
 const admissionOf = (c: Cluster, unset: AdmissionLevel): AdmissionLevel =>
   enforced(podSecurityOf(c.variables["podSecurity"], unset), c.variables["cis"] === true).admission;
 
-/** useTightensTo is the level the change has Pod Security Admission start to enforce, if stricter. */
 export function useTightensTo(before: Cluster, after: Cluster): AdmissionLevel | undefined {
   const unset = useAdmissionDefault(before.class);
   const to = admissionOf(after, unset);
@@ -29,7 +25,6 @@ export function useTightensTo(before: Cluster, after: Cluster): AdmissionLevel |
 const shownPods = 10;
 
 export function podsCheck(read: PodSecurityCheck | string | undefined): Check {
-  // It only informs: the change neither waits for it nor asks to accept what it finds.
   const line = { what: "Pods", informs: true } as const;
   if (read === undefined) {
     return { ...line, state: "progress", text: "Checking" };
@@ -66,7 +61,6 @@ interface Sources {
   etcd: boolean;
 }
 
-// The newest backup of each kind the cluster takes: undefined while reading, and a kind that is off says nothing.
 export interface LastBackups {
   found: string[];
   unread: string[];
@@ -102,7 +96,6 @@ async function lastBackups(c: Sources): Promise<LastBackups> {
   return read;
 }
 
-// It only informs: an upgrade goes ahead without a backup.
 export function backupCheck(read: LastBackups | undefined): Check {
   const what = "Backup";
   if (read === undefined) {
@@ -116,7 +109,6 @@ export function backupCheck(read: LastBackups | undefined): Check {
     : { what, state: "warning", text: "None", informs: true };
 }
 
-/** usePods reads the running pods the level would refuse, or why it could not. */
 export function usePods(
   c: Cluster,
   level: AdmissionLevel | undefined,
@@ -149,7 +141,6 @@ export function usePods(
   return result?.of === of ? result.pods : undefined;
 }
 
-/** useBackups reads the newest backup of each kind the cluster takes. */
 export function useBackups(c: Cluster, wanted: boolean, tries: number): LastBackups | undefined {
   const [result, setResult] = useState<{ tries: number; backups: LastBackups }>();
   const { namespace, name } = c;
@@ -197,13 +188,11 @@ export function healthCheck(health: ClusterHealth | string | undefined): Check {
   };
 }
 
-// Counted as the fleet counts them: silenced items count for nothing, and pods have their own list.
 const problemsOf = (health: ClusterHealth): ClusterHealth["attention"] =>
   health.attention.filter(
     (a) => (a.severity === "error" || a.severity === "warning") && a.silenced === undefined && a.section !== "pods",
   );
 
-// awayClause is what an accept box says of the nodes that do not answer.
 function awayClause(away: PveNode[]): string {
   const [first] = away;
   if (away.length > 1) {
@@ -214,8 +203,6 @@ function awayClause(away: PveNode[]): string {
     : `${first?.node} is not answering`;
 }
 
-// nodesCheck names the Proxmox VE nodes that run the cluster's machines and are offline, or are up
-// and out of the appliance's reach, which a change that deletes or makes a VM there runs into.
 export function nodesCheck(
   c: Cluster,
   nodes: NodesRead,
@@ -244,7 +231,6 @@ export function nodesCheck(
     };
   }
   const lost = used.filter((n) => unreachable(n));
-  // A node the Health line already names is not said twice.
   const named =
     typeof health === "object" && health.verdict !== "unreachable" ? problemsOf(health).map((a) => a.what) : [];
   const away = lost.filter((n) => !named.includes(`${n.node} ${silentWord(n.fault)}`));

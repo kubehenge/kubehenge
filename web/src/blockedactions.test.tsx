@@ -111,7 +111,6 @@ describe("the tip on a blocked button", () => {
     );
     const tips = document.querySelectorAll<HTMLElement>("[data-reason]");
     const user = userEvent.setup({ delay: null });
-    // jsdom matches no :hover, so the two open tips are handed to the page's own query.
     const query = vi.spyOn(document, "querySelectorAll").mockReturnValueOnce(tips);
     await user.keyboard("{Escape}");
     query.mockRestore();

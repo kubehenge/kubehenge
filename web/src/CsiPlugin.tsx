@@ -5,16 +5,13 @@ import type { Cluster } from "./types";
 import { Info, useClasses, type Once } from "./ui";
 import { flag, record, text } from "./values";
 
-/** snapshotsOn reads whether the cluster's CSI plugin takes volume snapshots. */
 export const snapshotsOn = (c: Cluster): boolean => flag(record(c.variables["csi"])["volumeSnapshots"]) === true;
 
-/** csiWith is the cluster's csi variable with volume snapshots switched, the rest as it is. */
 export const csiWith = (c: Cluster, on: boolean): Record<string, unknown> => ({
   ...record(c.variables["csi"]),
   volumeSnapshots: on,
 });
 
-/** SnapshotsField chooses volume snapshots. One with a problem can be switched off, not on. */
 export function SnapshotsField({
   checked,
   onChange,
@@ -55,9 +52,7 @@ export function SnapshotsField({
   );
 }
 
-/** useSnapshotsOffer reads whether an existing cluster may take volume snapshots, and what stands in the way. */
 export function useSnapshotsOffer(c: Cluster): SnapshotsOffer & { unread?: Once<unknown> } {
-  // Until the classes answer, the row shows that read instead of dropping. The cluster keeps its setting.
   const classes = useClasses();
   const { data } = classes;
   if (data === undefined) {

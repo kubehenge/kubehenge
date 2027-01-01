@@ -14,7 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// samples are calls of each change tool, one for every request it can stand for.
 var samples = map[string][]string{
 	"pause_or_resume_cluster": {`{"namespace":"a","cluster":"b"}`, `{"namespace":"a","cluster":"b","undo":true}`},
 	"cordon_machine": {
@@ -146,7 +145,6 @@ func TestANewClusterKeepsItsVersion(t *testing.T) {
 	}
 }
 
-// A value a change takes and drops is asked for again and again.
 func TestEverySettingOfACallReachesItsRequest(t *testing.T) {
 	t.Parallel()
 	for name, c := range changes() {
@@ -163,7 +161,6 @@ func TestEverySettingOfACallReachesItsRequest(t *testing.T) {
 				}
 			}
 			for setting := range c.body {
-				// Accepted findings name their version as the request's own.
 				taken := name == assist.ActionContinue && setting == argVersion && of.Version != ""
 				if _, given := args[setting]; given && body[setting] == nil && !taken {
 					t.Errorf("%s drops %s of %s", name, setting, raw)
@@ -205,7 +202,7 @@ func TestEverySampleReachesTheQueue(t *testing.T) {
 				}
 				asked := f.asked[0].args
 				if name == assist.ActionChangeAccess {
-					asked.Grant = "g" // The server sets it.
+					asked.Grant = "g"
 				}
 				if _, err := assist.ReplayOf(name, &asked); err != nil {
 					t.Errorf("%s: %v", raw, err)

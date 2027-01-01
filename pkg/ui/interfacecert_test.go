@@ -38,8 +38,6 @@ const certificateHost = "kubehenge.example.org"
 
 var certificateAddress = netip.MustParseAddr("192.0.2.40")
 
-// issueCertificate makes a certificate that is its own CA for names and ips, valid from notBefore
-// to notAfter, with its key.
 func issueCertificate(t *testing.T, notBefore, notAfter time.Time, names []string, ips ...string) *certfiles.Bundle {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -64,8 +62,6 @@ func issueCertificate(t *testing.T, notBefore, notAfter time.Time, names []strin
 	return b
 }
 
-// serveCertificate makes the installer's certificate for names and ips, valid until notAfter, and
-// has h's interface serve it from files, with an appliance directory of its own.
 func (h *harness) serveCertificate(notAfter time.Time, names []string, ips ...string) *InterfaceCertificate {
 	h.t.Helper()
 	b := issueCertificate(h.t, h.clock.Add(-24*time.Hour), notAfter, names, ips...)
@@ -87,8 +83,6 @@ func (h *harness) serveCertificate(notAfter time.Time, names []string, ips ...st
 	return c
 }
 
-// administered is a harness whose interface serves a certificate for certificateHost, with an
-// administrator signed in.
 func administered(t *testing.T) (*harness, *browser, *InterfaceCertificate) {
 	t.Helper()
 	h := newHarness(t)
@@ -104,7 +98,6 @@ func (c *InterfaceCertificate) fingerprint() string {
 	return appliance.Fingerprint(c.served().pair.Leaf)
 }
 
-// goodCertificate is a certificate for the public name, valid for a year, as files.
 func goodCertificate(t *testing.T, h *harness) *certfiles.Bundle {
 	t.Helper()
 	return issueCertificate(t, h.clock.Add(-time.Hour), h.clock.AddDate(1, 0, 0), []string{certificateHost}, certificateAddress.String())
@@ -120,7 +113,6 @@ func filePart(name string, data []byte) formPart { return formPart{"file", name,
 func multipartBody(t *testing.T, preamble int, parts ...formPart) (*bytes.Buffer, string) {
 	t.Helper()
 	var buf bytes.Buffer
-	// Text before the first boundary is skipped line by line, so it is made of short lines.
 	buf.WriteString(strings.Repeat("xxxxxxx\r\n", preamble/9+1))
 	w := multipart.NewWriter(&buf)
 	for _, p := range parts {
@@ -141,7 +133,6 @@ func multipartBody(t *testing.T, preamble int, parts ...formPart) (*bytes.Buffer
 	return &buf, w.FormDataContentType()
 }
 
-// upload sends the files as a browser's form does.
 func (b *browser) upload(parts ...formPart) *httptest.ResponseRecorder {
 	b.h.t.Helper()
 	return b.uploadWith(0, parts...)
@@ -164,7 +155,6 @@ func (b *browser) uploadWith(preamble int, parts ...formPart) *httptest.Response
 	return rec
 }
 
-// refusal is the code a change was refused with.
 func refusal(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
 	var v certificateRefusal
@@ -200,8 +190,6 @@ func storedFiles(t *testing.T, c *InterfaceCertificate) []string {
 	return names
 }
 
-// handshake connects to a listener that takes its certificate from get, and returns the
-// fingerprint of the one it presents.
 func handshake(t *testing.T, get func(*tls.ClientHelloInfo) (*tls.Certificate, error)) string {
 	t.Helper()
 	server, client := net.Pipe()
@@ -217,8 +205,6 @@ func handshake(t *testing.T, get func(*tls.ClientHelloInfo) (*tls.Certificate, e
 	return appliance.Fingerprint(conn.ConnectionState().PeerCertificates[0])
 }
 
-// Both listeners ask one function for their certificate on each handshake, so a change reaches the
-// next connection of either with no restart.
 func TestBothListenersTakeTheirCertificateFromOneFunction(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -243,7 +229,6 @@ func TestBothListenersTakeTheirCertificateFromOneFunction(t *testing.T) {
 	}
 }
 
-// failingFiles fails one step of a change, or holds the rename until released.
 type failingFiles struct {
 	step    string
 	entered chan struct{}
@@ -302,8 +287,6 @@ func (f *failingFile) Close() error {
 	return err
 }
 
-// A certificate is written whole to a temporary file, synced and renamed over the stored one, in a
-// file only the service reads. A failure at any step leaves the old file and the old certificate.
 func TestACertificateIsWrittenAtomicallyAndAFailureChangesNothing(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -337,8 +320,6 @@ func TestACertificateIsWrittenAtomicallyAndAFailureChangesNothing(t *testing.T) 
 	}
 }
 
-// A stored certificate is served when it reads cleanly. When it does not, the installer's is served,
-// the file stays, and the reason is logged and shown to administrators.
 func TestAStoredCertificateIsServedOnlyWhenItReadsCleanly(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -403,8 +384,6 @@ func TestAStoredCertificateIsServedOnlyWhenItReadsCleanly(t *testing.T) {
 	}
 }
 
-// The installer's certificate is served even after it ran out, since an administrator locked out
-// by it needs the page to replace it.
 func TestAnExpiredInstallerCertificateIsStillServed(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -414,7 +393,6 @@ func TestAnExpiredInstallerCertificateIsStillServed(t *testing.T) {
 	}
 }
 
-// Leftovers of a change a crash cut off hold a key, so a start removes them.
 func TestAStartRemovesWhatACutOffChangeLeft(t *testing.T) {
 	t.Parallel()
 	h, _, c := administered(t)
@@ -431,8 +409,6 @@ func TestAStartRemovesWhatACutOffChangeLeft(t *testing.T) {
 	}
 }
 
-// Only the installer's certificate, which the node renews, brings the moved-address banner. A
-// public address set by hand may be a proxy's or a NAT's, so it brings none either.
 func TestOnlyTheInstallersCertificateTellsOfAMove(t *testing.T) {
 	t.Parallel()
 	for _, change := range []func(a *browser){
@@ -451,8 +427,6 @@ func TestOnlyTheInstallersCertificateTellsOfAMove(t *testing.T) {
 	}
 }
 
-// What Setup tells about the certificate follows the one served: its expiry and the names and
-// addresses it is for.
 func TestTheExpiryAndNamesFollowTheServedCertificate(t *testing.T) {
 	t.Parallel()
 	h, a, _ := administered(t)
@@ -475,7 +449,6 @@ func TestTheExpiryAndNamesFollowTheServedCertificate(t *testing.T) {
 	}
 }
 
-// A stored certificate comes back after a restart, with the source it had.
 func TestAStoredCertificateSurvivesARestart(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -501,7 +474,6 @@ func TestAStoredCertificateSurvivesARestart(t *testing.T) {
 	}
 }
 
-// Administrators see what is served, who it is for and whether the public name leads here.
 func TestAdministratorsSeeTheServedCertificate(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -521,19 +493,16 @@ func TestAdministratorsSeeTheServedCertificate(t *testing.T) {
 	if v = certificateOf(t, a.do("GET", "/api/appliance/certificate", "")); v.PublicNameResolves == nil || *v.PublicNameResolves {
 		t.Errorf("a public name leading elsewhere says it resolves: %v", v.PublicNameResolves)
 	}
-	// A trusted proxy in front of the appliance is where the name should lead.
 	h.server.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("192.0.2.96/30")}
 	if v = certificateOf(t, a.do("GET", "/api/appliance/certificate", "")); v.PublicNameResolves == nil || !*v.PublicNameResolves {
 		t.Errorf("a public name leading to the proxy says it does not resolve: %v", v.PublicNameResolves)
 	}
-	// An address has no name to look up.
 	moveTo(t, a, "198.51.100.7")
 	if v = certificateOf(t, a.do("GET", "/api/appliance/certificate", "")); v.PublicNameResolves != nil {
 		t.Errorf("an IP address is looked up: %v", *v.PublicNameResolves)
 	}
 }
 
-// An upload is refused, with a code and a sentence, before it changes anything.
 func TestAnUploadIsLimitedAndRefusedBeforeItChangesAnything(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -594,9 +563,6 @@ func TestAnUploadIsLimitedAndRefusedBeforeItChangesAnything(t *testing.T) {
 	}
 }
 
-// An encrypted key or PKCS#12 file needs its passphrase, and a wrong one is refused with its own
-// code. Files come in any order, with text before the PEM, and what the chain does not use is
-// reported.
 func TestAnUploadTakesEncryptedFilesInAnyFormat(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -650,8 +616,6 @@ func pemBlock(t *testing.T, data []byte) []byte {
 	return der
 }
 
-// A self-signed certificate covers the names and addresses of the one served, lasts the installer's
-// 824 days, and is not valid before the hour before it was made.
 func TestASelfSignedCertificateCoversTheNamesOfTheServedOne(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -673,7 +637,6 @@ func TestASelfSignedCertificateCoversTheNamesOfTheServedOne(t *testing.T) {
 	if _, ok := leaf.PublicKey.(*ecdsa.PublicKey); !ok || leaf.KeyUsage != x509.KeyUsageDigitalSignature || len(leaf.ExtKeyUsage) != 1 || leaf.ExtKeyUsage[0] != x509.ExtKeyUsageServerAuth {
 		t.Errorf("key %T usage %v %v", leaf.PublicKey, leaf.KeyUsage, leaf.ExtKeyUsage)
 	}
-	// A certificate that names nothing, with no public address, leaves nothing to cover.
 	h.server.PublicURL = ""
 	nameless := issueCertificate(t, h.clock.Add(-time.Hour), h.clock.AddDate(1, 0, 0), nil)
 	c.live.Store(&servedCertificate{pair: tlsPair(t, nameless), source: certificateInstaller})
@@ -689,7 +652,6 @@ func tlsPair(t *testing.T, b *certfiles.Bundle) tls.Certificate {
 	return served.pair
 }
 
-// A reset serves the installer's certificate and forgets the stored one, also after a restart.
 func TestAResetServesTheInstallersCertificateAndForgetsTheStoredOne(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -717,7 +679,6 @@ func TestAResetServesTheInstallersCertificateAndForgetsTheStoredOne(t *testing.T
 	}
 }
 
-// A reset whose file cannot be removed changes nothing, and serving does not outrun the file.
 func TestAResetThatCannotForgetTheFileChangesNothing(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -734,8 +695,6 @@ type removeFails struct{ osFiles }
 
 func (removeFails) Remove(string) error { return errors.New("read-only file system") }
 
-// Changes run one at a time: a second asks to try again while the first is under way, and many at
-// once leave the stored file and the certificate served the same.
 func TestCertificateChangesAreSerialised(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -791,7 +750,6 @@ func TestCertificateChangesAreSerialised(t *testing.T) {
 	}
 }
 
-// Only administrators read or change the certificate, and a change needs the CSRF token.
 func TestOnlyAdministratorsChangeTheCertificate(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -841,8 +799,6 @@ func TestOnlyAdministratorsChangeTheCertificate(t *testing.T) {
 	}
 }
 
-// With no appliance directory a certificate has nowhere to be kept, so a change is refused and a
-// show says so.
 func TestWithoutAnApplianceDirectoryTheCertificateCannotChange(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -856,8 +812,6 @@ func TestWithoutAnApplianceDirectoryTheCertificateCannotChange(t *testing.T) {
 	refusal(t, a.do("DELETE", "/api/appliance/certificate", ""), http.StatusConflict, "no-appliance-directory")
 }
 
-// No answer, log line or activity entry holds a key or a passphrase, and each change is recorded
-// with who made it and the new fingerprint.
 func TestNoKeyOrPassphraseIsAnsweredOrLogged(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -900,7 +854,6 @@ func TestNoKeyOrPassphraseIsAnsweredOrLogged(t *testing.T) {
 	}
 }
 
-// The activity log shows who changed the certificate, from what and to what, and no secret.
 func TestTheActivityLogRecordsCertificateChanges(t *testing.T) {
 	t.Parallel()
 	h, a, _ := administered(t)
@@ -914,8 +867,6 @@ func TestTheActivityLogRecordsCertificateChanges(t *testing.T) {
 	}
 }
 
-// A swap signs no one out and leaves Headlamp as it is: its sessions and its upstream are not
-// touched, and a session made before the swap works after it.
 func TestASwapSignsNoOneOutAndLeavesHeadlampAlone(t *testing.T) {
 	t.Parallel()
 	h, a, _ := administered(t)
@@ -942,7 +893,6 @@ func TestASwapSignsNoOneOutAndLeavesHeadlampAlone(t *testing.T) {
 	}
 }
 
-// The demo shows the certificate and refuses every change to it, as it refuses all others.
 func TestTheDemoRefusesCertificateChanges(t *testing.T) {
 	t.Parallel()
 	_, b := newDemo(t)

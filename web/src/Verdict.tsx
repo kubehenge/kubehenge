@@ -6,7 +6,6 @@ import { RestoreSecrets } from "./RestoreSecrets";
 import type { Cluster, ClusterHealth } from "./types";
 import { dateTime, timeOnly, Detail, filled, Status } from "./ui";
 
-/** useUpgradeTold tells whether the cluster upgrades and the line of a run above the page says so. */
 export function useUpgradeTold(c: Cluster): boolean {
   const listed = useFleet()?.runs?.some(
     (r) => r.state !== "succeeded" && r.namespace === c.namespace && r.cluster === c.name,
@@ -14,8 +13,6 @@ export function useUpgradeTold(c: Cluster): boolean {
   return listed === true && standing(c).verdict === "Upgrading";
 }
 
-// Verdict is the cluster's verdict as its badge gives it, from this read, and behind it why nothing
-// from inside the cluster shows when nothing does.
 export function Verdict({
   cluster: c,
   health: h,
@@ -25,7 +22,6 @@ export function Verdict({
   cluster: Cluster;
   health: ClusterHealth;
   stale: boolean;
-  /** Whether the page says the verdict already. */
   told: boolean;
 }): JSX.Element {
   const at = timeOnly(h.read);

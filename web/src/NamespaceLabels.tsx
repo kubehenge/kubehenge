@@ -7,7 +7,6 @@ import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
 
 const labelRows = 4;
 
-/** NamespaceLabelsField takes the labels every namespace Kubehenge makes carries, one key=value per line. */
 export function NamespaceLabelsField({
   value,
   onChange,

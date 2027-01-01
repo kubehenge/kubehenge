@@ -8,11 +8,9 @@ import { quantity, record } from "./values";
 const mibPerGiB = 1024;
 const gibStep = 0.5;
 
-// memoryOf is a typed amount in MiB. A GiB amount is held to the 8 MiB steps the API takes.
 const memoryOf = (typed: number, unit: number): number =>
   unit === 1 ? typed : Math.round((typed * unit) / memoryStepMiB) * memoryStepMiB;
 
-/** sizeOf reads a machine variable's value, or undefined where it holds none. */
 export function sizeOf(v: unknown): MachineSize | undefined {
   const r = record(v);
   const cores = quantity(r["cores"]);
@@ -23,7 +21,6 @@ export function sizeOf(v: unknown): MachineSize | undefined {
     : { cores, memoryMiB, diskGiB };
 }
 
-/** MachineFields edit a machine's cores, memory and disk, with a problem shown at the part it names. */
 export function MachineFields({
   label,
   value,
@@ -38,9 +35,7 @@ export function MachineFields({
   min: Machine;
   error?: string | undefined;
   onChange: (m: Machine) => void;
-  /** Shows the memory in GiB, as a Proxmox VE administrator counts it. The value stays in MiB. */
   inGiB?: boolean;
-  /** Why the least is what it is, in one short line. */
   note?: string | undefined;
 }): JSX.Element {
   const unit = inGiB ? mibPerGiB : 1;

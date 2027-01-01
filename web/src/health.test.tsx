@@ -205,7 +205,6 @@ const degraded: ClusterHealth = {
   logs: true,
 };
 
-// fault is a fault's line by its title, with its steps open.
 async function lineOf(title: string): Promise<HTMLElement> {
   const heading = await screen.findByText(title);
   const item = heading.closest("li");
@@ -221,7 +220,6 @@ async function fault(user: ReturnType<typeof userEvent.setup>, title: string): P
   return within(item);
 }
 
-// faultLink is the link a fault's steps lead with.
 async function faultLink(user: ReturnType<typeof userEvent.setup>, title: string): Promise<HTMLElement> {
   const steps = await fault(user, title);
   return steps.getByRole("link", { name: "Open it" });
@@ -231,7 +229,6 @@ const healthPath = "GET /api/clusters/default/web/health";
 const logsPath = (container: string): string =>
   `GET /api/clusters/default/web/pods/shop/api-7d9f/logs?container=${container}`;
 
-// machineOnly is a node as the server sends it when the cluster did not answer: only its machine.
 const machineOnly = (name: string, role: "control-plane" | "worker") => ({
   name,
   machine: name,
@@ -280,9 +277,7 @@ describe("health page", () => {
     expect(tiles.getByRole("link", { name: /Node pressure\s*1 of 2 nodes/u })).toBeInTheDocument();
     expect(tiles.getByRole("link", { name: /Unhealthy pods\s*1/u })).toHaveAttribute("href", "#health-faults");
     expect(tiles.getByRole("link", { name: /Add-ons\s*1 of 2 deployed/u })).toHaveAttribute("href", "#health-addons");
-    // The backups view, not this page, has the details of the cluster's backups.
     await expect(faultLink(user, "Backups overdue")).resolves.toHaveAttribute("href", "/clusters/default/web/backups");
-    // A machine's row is where what holds it up is acted on.
     await expect(faultLink(user, "Worker web-md-0-a cordoned")).resolves.toHaveAttribute(
       "href",
       "/clusters/default/web/machines?machine=web-md-0-a",
@@ -368,7 +363,6 @@ describe("health page", () => {
     });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
 
-    // Once as a fault, once named on the Alerts tile.
     await expect(screen.findAllByText("Node not ready")).resolves.toHaveLength(2);
     expect(screen.queryByRole("heading", { name: "Alerts" })).not.toBeInTheDocument();
     expect(
@@ -564,7 +558,6 @@ describe("health page", () => {
 
     fakeServer({ [healthPath]: { body: { ...degraded, verdict: "healthy", attention: [] } } });
     render(<HealthView cluster={cluster} headlamp={undefined} />);
-    // The page first shows the cached answer, so the fault drops only once the new one arrives.
     await waitFor(() => expect(screen.queryByText("pve3 not answering")).not.toBeInTheDocument());
     expect(standing(cluster, fleet("healthy", []))).toMatchObject({ group: "healthy", verdict: "Available" });
   });
@@ -730,12 +723,10 @@ describe("health page", () => {
       "dedicated:PreferNoSchedule",
       "node.kubernetes.io/unreachable:NoExecute",
     ]);
-    // The tags sit in the name's cell, and the status cell holds no taint text.
     const cells = row.getAllByRole("cell");
     expect(cells[0]).toContainElement(row.getByRole("list", { name: "web-cp-a taints" }));
     expect(cells[1]).not.toHaveTextContent(/taint/iu);
     expect(screen.queryByText(/^Taint /u)).not.toBeInTheDocument();
-    // A node without taints has no empty list.
     expect(screen.queryByRole("list", { name: "web-md-0-a taints" })).not.toBeInTheDocument();
   });
 
@@ -753,7 +744,6 @@ describe("health page", () => {
         .map((h) => h.textContent),
     );
     expect(heads).toStrictEqual(expect.arrayContaining([["Name", "Status", "CPU", "Memory", "Pods", "Kubelet", "Up"]]));
-    // Each cell after the heading cell names its column, which the phone layout shows beside the value.
     const labels = stacked.map((t) =>
       [...t.querySelectorAll<HTMLElement>("tbody tr:first-child td:not(.row-action)")]
         .slice(1)

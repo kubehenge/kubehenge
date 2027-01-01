@@ -1,4 +1,3 @@
-# The Python linters `make lint` runs, installed from uv.lock with every file's hash checked.
 [project]
 name = "kubehenge-lint"
 version = "0"

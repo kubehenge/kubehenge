@@ -507,7 +507,6 @@ CIS hardening applies the CIS Kubernetes Benchmark beyond the baseline every clu
 - **Options** lists the running pods the `restricted` level would refuse, before you save, leaving out namespaces with a `pod-security.kubernetes.io/enforce` label of their own. They keep running until their node is replaced.
 - Pod Security Admission enforces `restricted` outside the exempt namespaces.
 - Every container that asks for no seccomp profile runs under the container runtime's default.
-- Exec, attach and port-forward sessions end after five idle minutes.
 - RKE2 runs its own CIS profile. Pods in `kube-system`, `kube-public` and `default` then take connections only from their own namespace.
 
 #### Istio

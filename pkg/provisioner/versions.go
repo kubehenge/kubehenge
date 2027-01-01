@@ -16,24 +16,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// versionFresh is how long a node's Proxmox VE version is kept. A node changes major version only
-// through an upgrade that restarts it, so a minute is soon enough to see one.
 const versionFresh = time.Minute
 
-// ProxmoxVersionsAnnotation is on each Cluster while the Proxmox VE nodes run different major
-// versions. It lists the nodes of each, in the form ParseVersionNote reads.
 const ProxmoxVersionsAnnotation = "kubehenge.dev/proxmox-versions"
 
-// NodeMTUsAnnotation is on each Cluster while its VMs, on different nodes, are set to different
-// interface sizes. It lists the smallest MTU of each node's VMs as `node=mtu` pairs.
 const NodeMTUsAnnotation = "kubehenge.dev/node-mtus"
 
-// versionCache keeps each node's pve-manager version for versionFresh. The zero value works.
 type versionCache struct {
 	mu   sync.Mutex
 	seen map[string]versionRead
-	// now is the clock, time.Now when nil.
-	now func() time.Time
+	now  func() time.Time
 }
 
 type versionRead struct {
@@ -42,8 +34,6 @@ type versionRead struct {
 	at      time.Time
 }
 
-// read gives the node's version and major version. A read that fails gives the last one known, and
-// zero before there is one: a node whose version is unknown is never left out for it.
 func (v *versionCache) read(ctx context.Context, c *proxmox.Client, node string) (string, int) {
 	now := time.Now
 	if v.now != nil {
@@ -72,7 +62,6 @@ func (v *versionCache) read(ctx context.Context, c *proxmox.Client, node string)
 	return got.version, got.major
 }
 
-// keep forgets the nodes that are not in names.
 func (v *versionCache) keep(names []string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -83,8 +72,6 @@ func (v *versionCache) keep(names []string) {
 	}
 }
 
-// oldestMajor splits the nodes into those on the oldest major version and those on a newer one.
-// A node whose version is unknown stays with the first: it is judged by nothing it did not say.
 func oldestMajor(online []Node) ([]Node, []Node) {
 	oldest := 0
 	for _, n := range online {
@@ -103,11 +90,6 @@ func oldestMajor(online []Node) ([]Node, []Node) {
 	return kept, left
 }
 
-// preferOldest narrows hosts, as fit does, to those on the oldest major version while they have
-// room: a VM started on an older node can move to any node later. When none of them has room, or
-// there are none, every host is offered as before, and newer reports that the result holds a node
-// of a newer version, which the VM cannot leave for an older one. A machine is never refused for
-// the versions alone.
 func preferOldest(online []Node, hosts []string, fit func([]string) ([]string, *roomOn)) ([]string, *roomOn, bool) {
 	kept, left := oldestMajor(online)
 	if len(left) == 0 {
@@ -129,7 +111,6 @@ func preferOldest(online []Node, hosts []string, fit func([]string) ([]string, *
 	return fitted, short, newer
 }
 
-// versionGroups are the nodes of each known major version, by version.
 func versionGroups(online []Node) map[int][]string {
 	groups := map[int][]string{}
 	for _, n := range online {
@@ -143,16 +124,13 @@ func versionGroups(online []Node) map[int][]string {
 	return groups
 }
 
-// mixedMajors tells whether the nodes run more than one major version.
 func mixedMajors(online []Node) bool { return len(versionGroups(online)) > 1 }
 
-// VersionGroup is the nodes that run one Proxmox VE major version.
 type VersionGroup struct {
 	Major int
 	Nodes []string
 }
 
-// versionNote is ProxmoxVersionsAnnotation's value: empty while one major version runs.
 func versionNote(online []Node) string {
 	groups := versionGroups(online)
 	if len(groups) <= 1 {
@@ -175,7 +153,6 @@ func mapKeys[K comparable, V any](m map[K]V) func(yield func(K) bool) {
 	}
 }
 
-// ParseVersionNote reads ProxmoxVersionsAnnotation, oldest version first. Text that is none gives nil.
 func ParseVersionNote(note string) []VersionGroup {
 	var groups []VersionGroup
 	for part := range strings.SplitSeq(note, ";") {
@@ -190,8 +167,6 @@ func ParseVersionNote(note string) []VersionGroup {
 	return groups
 }
 
-// mixedPVE reads each online node's version and tells whether the major versions differ. It is for
-// those that have no Nodes to ask.
 func mixedPVE(ctx context.Context, c *proxmox.Client, cache *versionCache) (bool, error) {
 	var nodes []pveNode
 	if err := c.Get(ctx, "/nodes", &nodes); err != nil {

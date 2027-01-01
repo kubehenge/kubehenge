@@ -27,22 +27,15 @@ import (
 
 const addressKey, prefixKey = "address", "prefix"
 
-// HoldAddressPath is the admission webhook that keeps an address a VM no machine owns from being
-// given to a machine.
 const HoldAddressPath = "/hold-address"
 
 const (
-	// HeldForVMLabel marks an IPAddress as an address hold, with the ID of the VM that has the address.
-	HeldForVMLabel = "kubehenge.dev/held-for-vm"
-	// HeldVMNameAnnotation is the name that VM had when the hold was made.
+	HeldForVMLabel       = "kubehenge.dev/held-for-vm"
 	HeldVMNameAnnotation = "kubehenge.dev/held-vm-name"
-	// AddressHeld is the reason of the event on a Cluster whose address was held.
-	AddressHeld = "AddressHeld"
+	AddressHeld          = "AddressHeld"
 )
 
 const (
-	// agentReadTimeout bounds one guest agent's answer, agentReadsTotal all of them, and
-	// agentReadsParallel how many are asked at once.
 	agentReadTimeout   = 3 * time.Second
 	agentReadsTotal    = 8 * time.Second
 	agentReadsParallel = 16
@@ -62,36 +55,25 @@ func ipAddressList() *unstructured.UnstructuredList {
 	return l
 }
 
-// AddressHolds keeps an address that a running VM reports, where no machine owns the VM, from being
-// given to a machine: the address of an IPAddress about to be created is refused and held, and the
-// hold, an IPAddress that no claim asked for, ends once the VM is gone or a machine owns it. Every
-// answer comes from a fresh read of Proxmox VE, so a restart loses nothing.
 type AddressHolds struct {
 	Client         client.Client
 	ClassNamespace string
-	// WorkloadPool is the pool the clusters' own pools nest under.
-	WorkloadPool string
-	Proxmox      proxmoxReader
-	// AgentReads is set where the controller's token may read the guest agents (--boot-logs). Without
-	// it nothing is held.
-	AgentReads bool
-	Events     events.EventRecorder
+	WorkloadPool   string
+	Proxmox        proxmoxReader
+	AgentReads     bool
+	Events         events.EventRecorder
 
-	// agentWait and totalWait replace agentReadTimeout and agentReadsTotal where set.
 	agentWait, totalWait time.Duration
 }
 
 var _ admission.Handler = &AddressHolds{}
 
-// vmAddresses is what one VM's guest agent answered.
 type vmAddresses struct {
 	guest     pveGuest
 	addresses []netip.Addr
 	err       error
 }
 
-// Handle implements admission.Handler, for the creation of an IPAddress of an in-cluster pool.
-//
 //nolint:gocritic // the signature of admission.Handler
 func (h *AddressHolds) Handle(ctx context.Context, req admission.Request) admission.Response {
 	if !h.AgentReads {
@@ -147,7 +129,6 @@ func (h *AddressHolds) Handle(ctx context.Context, req admission.Request) admiss
 	return admission.Allowed("")
 }
 
-// clusterOf is the Kubehenge cluster the IPAddress's claim is for, nil where there is none.
 func (h *AddressHolds) clusterOf(ctx context.Context, namespace string, ip *unstructured.Unstructured) (*clusterv1.Cluster, error) {
 	name, _, _ := unstructured.NestedString(ip.Object, "spec", "claimRef", "name")
 	if name == "" {
@@ -177,7 +158,6 @@ func (h *AddressHolds) clusterOf(ctx context.Context, namespace string, ip *unst
 	return c, nil
 }
 
-// runningUnowned lists the running VMs in Kubehenge's pools that no machine owns, from a fresh read.
 func (h *AddressHolds) runningUnowned(ctx context.Context) ([]pveGuest, error) {
 	var guests []pveGuest
 	if err := h.Proxmox.Get(ctx, "/cluster/resources?type=vm", &guests); err != nil {
@@ -192,9 +172,6 @@ func (h *AddressHolds) runningUnowned(ctx context.Context) ([]pveGuest, error) {
 	return h.confirmLive(ctx, own, candidates), nil
 }
 
-// confirmLive reads each candidate's own status again, because /cluster/resources lags behind a
-// reused VM ID: it keeps the deleted VM's name and state for some seconds. A read that fails keeps
-// the candidate as listed.
 func (h *AddressHolds) confirmLive(ctx context.Context, own *ownership, candidates []pveGuest) []pveGuest {
 	wait := h.agentWait
 	if wait == 0 {
@@ -231,7 +208,6 @@ func (h *AddressHolds) confirmLive(ctx context.Context, own *ownership, candidat
 	return out
 }
 
-// ask reads the addresses of the VMs' guest agents, agentReadsParallel at a time.
 func (h *AddressHolds) ask(ctx context.Context, guests []pveGuest) []vmAddresses {
 	wait := h.agentWait
 	if wait == 0 {
@@ -257,8 +233,6 @@ func (h *AddressHolds) ask(ctx context.Context, guests []pveGuest) []vmAddresses
 	return answers
 }
 
-// holdAll holds every address of the VMs that is of the requested address's family and in the
-// cluster's node ranges, in the pool the request names.
 func (h *AddressHolds) holdAll(ctx context.Context, c *clusterv1.Cluster, refused *unstructured.Unstructured, answers []vmAddresses) error {
 	spans, err := NodeAddresses(c)
 	if err != nil {
@@ -281,7 +255,6 @@ func (h *AddressHolds) holdAll(ctx context.Context, c *clusterv1.Cluster, refuse
 	return errors.Join(errs...)
 }
 
-// hold writes the IPAddress that holds addr for the VM, in the pool of the refused one.
 func (h *AddressHolds) hold(ctx context.Context, c *clusterv1.Cluster, refused *unstructured.Unstructured, g *pveGuest, addr netip.Addr) error {
 	name := "held-" + strings.NewReplacer(".", "-", ":", "-").Replace(addr.String())
 	spec := map[string]any{addressKey: addr.String(), "claimRef": map[string]any{"name": name}}
@@ -315,8 +288,6 @@ func (h *AddressHolds) hold(ctx context.Context, c *clusterv1.Cluster, refused *
 	return nil
 }
 
-// release deletes the holds whose VM is gone from the list, has another name now, is owned by a
-// machine now, or whose Cluster is being deleted. A list with no VM at all is no list to go by.
 func (h *AddressHolds) release(ctx context.Context, guests map[int64]pveGuest) error {
 	if len(guests) == 0 {
 		return nil
@@ -351,7 +322,6 @@ func (h *AddressHolds) release(ctx context.Context, guests map[int64]pveGuest) e
 	return errors.Join(errs...)
 }
 
-// clusterEnding tells whether the hold's Cluster is gone or being deleted.
 func (h *AddressHolds) clusterEnding(ctx context.Context, hold *unstructured.Unstructured) bool {
 	for _, ref := range hold.GetOwnerReferences() {
 		if ref.Kind != "Cluster" {

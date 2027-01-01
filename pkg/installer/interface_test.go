@@ -25,12 +25,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/certfiles"
 )
 
-// testNow is the clock of the certificate tests, which the runner's clock matches.
 var testNow = time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
 
 func atTestNow() time.Time { return testNow }
 
-// ownPKI makes the certificates and files an administrator brings.
 type ownPKI struct {
 	dir string
 	ca  ca
@@ -41,7 +39,6 @@ func newOwnPKI(t *testing.T) *ownPKI {
 	return &ownPKI{dir: t.TempDir(), ca: newCA(t, "Example Issuing CA")}
 }
 
-// leafSpec is a leaf certificate: its names and how many days it lasts from testNow.
 type leafSpec struct {
 	cn       string
 	dns, ips []string
@@ -86,14 +83,12 @@ func (p *ownPKI) write(t *testing.T, name string, data []byte) string {
 	return path
 }
 
-// pair writes a leaf's certificate and key as two PEM files and returns their paths.
 func (p *ownPKI) pair(t *testing.T, name string, s leafSpec) (string, string) {
 	t.Helper()
 	cert, key := p.leaf(t, s)
 	return p.write(t, name+".pem", encodeCerts(cert)), p.write(t, name+".key", keyPEM(t, key))
 }
 
-// pfx writes a leaf with its key and the issuing CA as a PKCS#12 file under the passphrase.
 func (p *ownPKI) pfx(t *testing.T, name, pass string, s leafSpec) string {
 	t.Helper()
 	cert, key := p.leaf(t, s)
@@ -106,7 +101,6 @@ func (p *ownPKI) pfx(t *testing.T, name, pass string, s leafSpec) string {
 
 var corpName = leafSpec{cn: "kubehenge.example.org", dns: []string{"kubehenge.example.org"}, days: 400}
 
-// ownSession is a prepared session for the harness, on the test clock, with the options given.
 func ownSession(t *testing.T, h *harness, cfg Config) *Session { //nolint:gocritic // tests pass a Config literal.
 	t.Helper()
 	s := prepared(t, h, cfg)
@@ -114,7 +108,6 @@ func ownSession(t *testing.T, h *harness, cfg Config) *Session { //nolint:gocrit
 	return s
 }
 
-// until presses Enter on each question until the screen holds the text.
 func (u *ui) until(want string) {
 	u.t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -134,7 +127,6 @@ func (u *ui) until(want string) {
 	u.settle()
 }
 
-// paste types a whole text as one key, as a terminal's paste does.
 func (u *ui) paste(s string) {
 	u.t.Helper()
 	u.press(tea.KeyPressMsg{Code: rune(s[0]), Text: s})
@@ -142,14 +134,12 @@ func (u *ui) paste(s string) {
 
 func (u *ui) esc() { u.press(tea.KeyPressMsg{Code: tea.KeyEscape}) }
 
-// ownUI starts the terminal installer on the DHCP road with the test clock.
 func ownUI(t *testing.T, h *harness, cfg Config, w, l int) *ui { //nolint:gocritic // tests pass a Config literal.
 	t.Helper()
 	cfg.PVEEntry = "no"
 	return startUIWith(t, h, cfg, w, l, func(s *Session) { s.Now = atTestNow })
 }
 
-// toFiles opens the files form of the certificate question.
 func (u *ui) toFiles() {
 	u.t.Helper()
 	u.until("Made here, signed by")
@@ -158,7 +148,6 @@ func (u *ui) toFiles() {
 	u.waitFor("Certificate files")
 }
 
-// 1. The Interface step sits between Network and Storage in the header, which fits 80 columns.
 func TestInterfaceStepSitsBetweenNetworkAndStorage(t *testing.T) {
 	t.Parallel()
 	at := -1
@@ -185,8 +174,6 @@ func TestInterfaceStepSitsBetweenNetworkAndStorage(t *testing.T) {
 	}
 }
 
-// 2. The name question follows DNS, is asked unless an option or a saved answer gave it, and its
-// placeholder says what empty opens.
 func TestNameQuestionRoadAndPlaceholder(t *testing.T) {
 	t.Parallel()
 	order := func(id string) int {
@@ -223,7 +210,6 @@ func TestNameQuestionRoadAndPlaceholder(t *testing.T) {
 	}
 }
 
-// 3. Pasted input becomes the name, and the rules are refused in the form with an example.
 func TestNameInputIsNormalisedAndRefused(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{"https://kubehenge.example.org/": "kubehenge.example.org", "\tKubeHenge.Example.ORG": "kubehenge.example.org", "": ""} {
@@ -250,7 +236,6 @@ func TestNameInputIsNormalisedAndRefused(t *testing.T) {
 	}
 }
 
-// 4. The lookup runs beside the interface, and keeps one of four outcomes on the session.
 func TestNameLookupHasFourOutcomesAndDoesNotBlock(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true, hosts: map[string][]string{
@@ -295,7 +280,6 @@ func TestNameLookupHasFourOutcomesAndDoesNotBlock(t *testing.T) {
 	}
 }
 
-// 5. The result shown is the one for the name and address the options hold now.
 func TestNameResultNeverGoesStale(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true, hosts: map[string][]string{"here.example.org": {"192.0.2.40"}}})
@@ -349,7 +333,6 @@ func TestNameResultNeverGoesStale(t *testing.T) {
 	}
 }
 
-// 6. The summary always has an Interface row, and no DNS name row.
 func TestSummaryInterfaceRow(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true, hosts: map[string][]string{"here.example.org": {"192.0.2.40"}}})
@@ -379,8 +362,6 @@ func TestSummaryInterfaceRow(t *testing.T) {
 	}
 }
 
-// 7. No record and another address each add a caution, in the summary, the plain output and the
-// dry run.
 func TestDNSCautionsAreInEveryOutput(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{hosts: map[string][]string{"there.example.org": {"198.51.100.9"}}})
@@ -406,7 +387,6 @@ func TestDNSCautionsAreInEveryOutput(t *testing.T) {
 	}
 }
 
-// 8. A name that does not lead to the appliance gets its address beside it on the end screens.
 func TestEndGivesTheAddressWhereTheNameDoesNotResolve(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -430,8 +410,6 @@ func TestEndGivesTheAddressWhereTheNameDoesNotResolve(t *testing.T) {
 	}
 }
 
-// 9. The certificate question follows the name, offers two choices, and is asked unless --cert or a
-// saved answer gave it.
 func TestCertificateQuestionRoad(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -467,8 +445,6 @@ func TestCertificateQuestionRoad(t *testing.T) {
 	}
 }
 
-// 10. A homelab node preselects the made certificate, and its note says browsers warn as they do
-// for the node's own interface.
 func TestHomelabNodePreselectsTheMadeCertificate(t *testing.T) {
 	t.Parallel()
 	u := ownUI(t, newHarness(t, opts{dhcp: true}), Config{}, 100, 40)
@@ -491,8 +467,6 @@ func TestHomelabNodePreselectsTheMadeCertificate(t *testing.T) {
 	}
 }
 
-// 11. A company node names the CA whose files avoid the browsers' warning, preselects files, and
-// cautions on the made certificate.
 func TestCompanyNodeNoteAndCaution(t *testing.T) {
 	t.Parallel()
 	u := ownUI(t, newHarness(t, opts{dhcp: true, untrusted: true}), Config{}, 100, 40)
@@ -522,7 +496,6 @@ func TestCompanyNodeNoteAndCaution(t *testing.T) {
 	}
 }
 
-// 12. Files of any format and order are read, with spaces around the commas.
 func TestOwnFilesInAnyFormatAndOrder(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -563,7 +536,6 @@ func TestOwnFilesInAnyFormatAndOrder(t *testing.T) {
 	}
 }
 
-// 12. The files input completes file and directory names under the path typed so far.
 func TestFilesFormCompletesPaths(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -581,7 +553,6 @@ func TestFilesFormCompletesPaths(t *testing.T) {
 	}
 }
 
-// 13. A path that is missing, a directory or unreadable returns to the form naming it.
 func TestUnusablePathReturnsToTheFilesForm(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -617,7 +588,6 @@ func TestUnusablePathReturnsToTheFilesForm(t *testing.T) {
 	}
 }
 
-// 14. A passphrase is asked in a masked form, retried on a wrong one, left with Esc, and never kept.
 func TestPassphraseFormMasksAndKeepsNothing(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -676,7 +646,6 @@ func mustRead(t *testing.T, path string) []byte {
 	return data
 }
 
-// 15. Any other reader error returns to the files form with the reader's sentence.
 func TestReaderErrorReturnsToTheFilesForm(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -691,8 +660,6 @@ func TestReaderErrorReturnsToTheFilesForm(t *testing.T) {
 	}
 }
 
-// 16. The certificate must be valid for the name, else the fixed address, and the form lists what it
-// does carry. A DHCP address with no name is not known to check.
 func TestCertificateMustCoverTheNameOrAddress(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -725,7 +692,6 @@ func TestCertificateMustCoverTheNameOrAddress(t *testing.T) {
 	}
 }
 
-// 17. Under a day left is refused, under 30 days is taken with a caution giving the date.
 func TestCertificateEndMargins(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -760,8 +726,6 @@ func TestCertificateEndMargins(t *testing.T) {
 	}
 }
 
-// 18. A chain that lacks its issuer is taken with a caution, the node's trust store counts as
-// roots, and left-out certificates are a note.
 func TestIncompleteChainDroppedCertificatesAndRoots(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -808,7 +772,6 @@ func TestIncompleteChainDroppedCertificatesAndRoots(t *testing.T) {
 	u.waitFor("Left out, since the chain does not use them")
 }
 
-// 19. The summary always has a Certificate row.
 func TestCertificateRow(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -835,7 +798,6 @@ func TestCertificateRow(t *testing.T) {
 	}
 }
 
-// 20. A name or address that changes after an own certificate was accepted checks it again.
 func TestChangingTheNameChecksTheCertificateAgain(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -870,7 +832,6 @@ func TestChangingTheNameChecksTheCertificateAgain(t *testing.T) {
 	}
 }
 
-// 21. Both settings stay in the list of changes.
 func TestNameAndCertificateStayInTheChangeList(t *testing.T) {
 	t.Parallel()
 	u := ownUI(t, newHarness(t, opts{dhcp: true}), Config{}, 100, 40)
@@ -888,8 +849,6 @@ func TestNameAndCertificateStayInTheChangeList(t *testing.T) {
 	}
 }
 
-// 22. --cert takes a list of files in any format, --key joins it, --cert-passphrase-file gives the
-// passphrase, and a run that cannot ask stops before anything is created.
 func TestCertOptionsListKeyAndPassphraseFile(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -927,7 +886,6 @@ func TestCertOptionsListKeyAndPassphraseFile(t *testing.T) {
 	}
 }
 
-// 23. --yes, --dry-run and the plain run take the defaults without asking, and print the same rows.
 func TestYesDryRunAndPlainTakeTheDefaults(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true, untrusted: true})
@@ -953,7 +911,6 @@ func TestYesDryRunAndPlainTakeTheDefaults(t *testing.T) {
 	}
 }
 
-// 24. An install and a certificate replacement read an own certificate the same way, in any format.
 func TestInstallAndReplacementReadEveryFormat(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -973,7 +930,6 @@ func TestInstallAndReplacementReadEveryFormat(t *testing.T) {
 	if res, err := r.ReplaceCertificate(context.Background(), rout); err != nil || res.Fingerprint == "" {
 		t.Fatalf("replacement: %v\n%s", err, rout)
 	}
-	// Pushed under other names and renamed together, so that a cut-off leaves the pair whole.
 	replaced := strings.Join(rh.exec.calls, "\n")
 	for _, want := range []string{"/etc/kubehenge/tls.crt.new --perms 0644", "/etc/kubehenge/tls.key.new --perms 0600", "mv /etc/kubehenge/tls.key.new /etc/kubehenge/tls.key"} {
 		if !strings.Contains(replaced, want) {
@@ -989,7 +945,6 @@ func TestInstallAndReplacementReadEveryFormat(t *testing.T) {
 	}
 }
 
-// 25. The container gets the leaf with its intermediates and an unencrypted PEM key, as before.
 func TestPushedCertificateKeepsItsShape(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -1015,7 +970,6 @@ func TestPushedCertificateKeepsItsShape(t *testing.T) {
 	}
 }
 
-// 26. Saved answers keep the files, read them again on restore, and drop what no longer fits.
 func TestSavedCertificateRestoresOrIsNamedAsDropped(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -1056,7 +1010,6 @@ func TestSavedCertificateRestoresOrIsNamedAsDropped(t *testing.T) {
 	u.waitFor("the saved certificate, which fail the checks")
 }
 
-// 27. The repeat command carries the name, every certificate file and the passphrase file.
 func TestRepeatCommandCarriesTheInterfaceOptions(t *testing.T) {
 	t.Parallel()
 	cfg := Config{Name: "kubehenge.example.org", CertFile: "/root/a.pem,/root/b.key", CertPassphraseFile: "/root/pass.txt", passphrase: "typed-secret"} //nolint:gosec // test data.
@@ -1071,7 +1024,6 @@ func TestRepeatCommandCarriesTheInterfaceOptions(t *testing.T) {
 	}
 }
 
-// 29. The screens of the Interface step at both sizes, each fitting its terminal.
 func TestInterfaceScreens(t *testing.T) {
 	t.Parallel()
 	pki := newOwnPKI(t)
@@ -1129,7 +1081,6 @@ func TestInterfaceScreens(t *testing.T) {
 	}
 }
 
-// --name is lowercased, as DNS names are compared.
 func TestNormaliseLowercasesTheNameOption(t *testing.T) {
 	t.Parallel()
 	c := Config{Name: " KubeHenge.Example.org "}
@@ -1138,8 +1089,6 @@ func TestNormaliseLowercasesTheNameOption(t *testing.T) {
 	}
 }
 
-// The files input completes what is typed into it, not only what it opened with.
-// It changes the working folder, since a temporary folder's path is wider than the field.
 func TestFilesFormCompletesWhileTyping(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "zz-target.pem"), []byte("x"))

@@ -32,11 +32,8 @@ const testCSIProxy = "ghcr.io/kubehenge/kubehenge@sha256:0123456789abcdef0123456
 
 var testVolumeSnapshots = VolumeSnapshots{ProxyImage: testCSIProxy}
 
-// snapshotting asks for volume snapshots.
 var snapshotting = variableOf(csiVariable, `{"volumeSnapshots":true}`)
 
-// snapshotStoragesOf publishes the storages one of the kubehenge-system ClusterClasses takes
-// volume snapshots on.
 func snapshotStoragesOf(t *testing.T, kube client.Client, name, storages string) {
 	t.Helper()
 	class := &clusterv1.ClusterClass{}
@@ -111,7 +108,6 @@ func TestVolumeSnapshotsRefusedAtAdmissionAndCreation(t *testing.T) {
 		t.Errorf("volume snapshots refused on node-local storage: %v", err)
 	}
 
-	// Switching volume snapshots off is never refused.
 	off := storedCluster("web", "ceph", variableOf(csiVariable, `{}`))
 	if _, err := validator.ValidateUpdate(context.Background(), shared, off); err != nil {
 		t.Errorf("switching volume snapshots off was refused: %v", err)
@@ -184,7 +180,6 @@ func TestResourceSetSecretProxiesTheCSIPlugin(t *testing.T) {
 	}
 }
 
-// proxyOf reads one of web's HelmChartProxies, its chart version and values.
 func proxyOf(t *testing.T, kube client.Client, name string) (string, map[string]any, bool) {
 	t.Helper()
 	hcp := &unstructured.Unstructured{}
@@ -199,7 +194,6 @@ func proxyOf(t *testing.T, kube client.Client, name string) (string, map[string]
 	return lookup[string](t, hcp.Object, "spec", "version"), values, true
 }
 
-// setProxyReady marks one of web's HelmChartProxies Ready for its current generation.
 func setProxyReady(t *testing.T, kube client.Client, name string) {
 	t.Helper()
 	hcp := &unstructured.Unstructured{}
@@ -302,7 +296,6 @@ func TestReconcileSwitchesVolumeSnapshotsOnAndOff(t *testing.T) {
 		t.Errorf("the VolumeSnapshotClass: %v", class)
 	}
 
-	// What the resource set applied, and a copy a restored volume still uses.
 	applied := []client.Object{
 		&corev1.Secret{Namespace: "kube-system", Name: "kubehenge-proxmox-proxied"},
 		&rbacv1.Role{Namespace: "kube-system", Name: "kubehenge-csi-proxy"},
@@ -340,7 +333,6 @@ func TestReconcileSwitchesVolumeSnapshotsOnAndOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCopiesGone(t, wrapper, workload, applied)
-	// Once done, the cluster is no longer asked for copies, nor Proxmox VE for empty holders.
 	if err := reconcile(t, r, web); err != nil {
 		t.Fatal(err)
 	}
@@ -355,8 +347,6 @@ func TestReconcileSwitchesVolumeSnapshotsOnAndOff(t *testing.T) {
 	}
 }
 
-// checkCopiesGone checks that once the last copy is gone, the resource set applies only the proxied
-// configuration, and the copies' namespace and the proxy's rights are gone from the workload cluster.
 func checkCopiesGone(t *testing.T, wrapper *corev1.Secret, workload client.Client, applied []client.Object) {
 	t.Helper()
 	if keys := slices.Sorted(maps.Keys(wrapper.Data)); !slices.Equal(keys, []string{"kubehenge-proxmox-proxied.yaml", "kubehenge-proxmox.yaml"}) {
@@ -370,9 +360,6 @@ func checkCopiesGone(t *testing.T, wrapper *corev1.Secret, workload client.Clien
 	}
 }
 
-// checkProxiedCSI checks that web's CSI plugin reaches Proxmox VE through
-// the proxy beside it, which makes copies, with the snapshot sidecar, or only finds those made
-// before, and that its values name no root@pam.
 func checkProxiedCSI(t *testing.T, kube client.Client, copies bool) { //nolint:revive // flag-parameter: copies is the state the check expects, not a mode
 	t.Helper()
 	version, csi, _ := proxyOf(t, kube, "web-proxmox-csi")
@@ -409,9 +396,6 @@ func checkProxiedCSI(t *testing.T, kube client.Client, copies bool) { //nolint:r
 	}
 }
 
-// checkHeldCSIBehindTheProxy checks that web's CSI plugin is its held release again, still reaching
-// Proxmox VE through the proxy, which only finds copies, without the snapshot sidecar or the longer
-// timeout.
 func checkHeldCSIBehindTheProxy(t *testing.T, kube client.Client) {
 	t.Helper()
 	version, csi, _ := proxyOf(t, kube, "web-proxmox-csi")
@@ -507,7 +491,6 @@ func TestSnapshotStorages(t *testing.T) {
 			map[string]any{"type": "storage", "storage": "ceph", "node": "pve1", "plugintype": "rbd", "shared": 1},
 			map[string]any{"type": "storage", "storage": "backup", "node": "pve1", "plugintype": "pbs", "shared": 1},
 			map[string]any{"type": "storage", "storage": "smb", "node": "pve1", "plugintype": "cifs", "shared": 1},
-			// A directory one node shares with the rest is not local to each.
 			map[string]any{"type": "storage", "storage": "nfs-dir", "node": "pve1", "plugintype": "dir", "shared": 0},
 			map[string]any{"type": "storage", "storage": "nfs-dir", "node": "pve2", "plugintype": "dir", "shared": 1},
 		}}

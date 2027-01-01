@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// A failing sync reads the host's keys only when the engine names the host key, and then once in ten
-// minutes.
 func TestAFailingSyncReadsTheHostOnlyForAHostKeyError(t *testing.T) {
 	t.Parallel()
 	host := newSSHHost(t)

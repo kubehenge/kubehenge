@@ -35,7 +35,6 @@ describe("upgrade screen", () => {
     expect(within(list).getByText("Read the release index").closest("li")).toHaveClass("stage-done");
     expect(screen.getByText("0:00")).toBeInTheDocument();
 
-    // The interface is down while it restarts, and the screen waits.
     state.body = { version: "0.1.0", state: "updating", to: "0.2.0", step: "Restart the interface" };
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);

@@ -20,9 +20,6 @@ func TestMirrorsAndAuthoritiesChangeAfterCreation(t *testing.T) {
 	}
 }
 
-// TestAChangeOffersNoRanges holds the interface to the rule the admission enforces: a cluster's pod
-// and service ranges are set when it is created, so a change that names them is refused as it is
-// sent, with the field named.
 func TestAChangeOffersNoRanges(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))

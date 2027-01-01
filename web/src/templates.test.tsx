@@ -28,7 +28,6 @@ describe("vM templates", () => {
     expect(buildProblems({ ...form, kubernetesVersion: "1.37" })).toStrictEqual({
       kubernetesVersion: "Enter a version such as v1.36.5",
     });
-    // Hardware left open is not sent, so the newest build's stands.
     expect(buildRequest(form)).not.toHaveProperty("cpuType");
     expect(buildRequest(form)).not.toHaveProperty("ssd");
     expect(
@@ -45,7 +44,6 @@ describe("vM templates", () => {
       importStorage: "local",
     });
     expect(buildRequest(form)).toMatchObject({ kubernetesVersion: "v1.37.1" });
-    // A Talos template has no node OS of its own.
     const talos = { ...form, distribution: "talos" as const, nodeOS: "almalinux-10", talosVersion: "v1.14" };
     expect(buildProblems(talos)).toStrictEqual({ talosVersion: "Enter a release such as v1.14.4" });
     expect(buildProblems({ ...talos, talosVersion: "v1.14.4" })).toStrictEqual({});
@@ -88,19 +86,16 @@ describe("vM templates", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
-    // A Talos template is made once, never rebuilt.
     expect(within(await screen.findByRole("row", { name: /9002/u })).getByText("Made once")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Build template" }));
     const dialog = within(screen.getByRole("dialog", { name: "Build template" }));
     await user.selectOptions(dialog.getByLabelText("Distribution"), "talos");
-    // The default release has its template already, so the newest without one is chosen.
     await waitFor(() => expect(dialog.getByLabelText("Talos release")).toHaveValue("v1.15.1"));
     expect(
       within(dialog.getByLabelText("Talos release"))
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toStrictEqual(["v1.15.1", "v1.14.4 (default, has a template)"]);
-    // The build has no network, so it asks for no bridge, VLAN or address.
     expect(dialog.getByLabelText("Cloud-init image")).toBeInTheDocument();
     expect(dialog.queryByLabelText("Bridge")).not.toBeInTheDocument();
     expect(dialog.queryByLabelText("VLAN tag")).not.toBeInTheDocument();
@@ -218,9 +213,7 @@ describe("vM templates", () => {
     const inUse = within(await screen.findByRole("row", { name: /9001/u }));
     expect(inUse.getByText("In use")).toBeInTheDocument();
     expect(screen.getByText("RKE2, AlmaLinux 10")).toBeInTheDocument();
-    // Every build here has its own hardware, so each row says it.
     expect(inUse.getByText("x86-64-v2-AES, SSD, discard")).toBeInTheDocument();
-    // A build in use has no Delete, and the Used by column names the cluster.
     expect(inUse.queryByRole("button", { name: /^Delete/u })).not.toBeInTheDocument();
     expect(inUse.getByRole("cell", { name: "default/web" })).toBeVisible();
     const kubeadm = within(screen.getByRole("row", { name: /9002/u }));
@@ -234,7 +227,6 @@ describe("vM templates", () => {
     expect(old.getByRole("button", { name: "Delete kubehenge-rke2-almalinux-10" })).toBeEnabled();
     expect(screen.getByText("Build by root@pam failed")).toBeInTheDocument();
     expect(screen.getByText("no import storage")).toBeInTheDocument();
-    // The weekly build is off on this appliance.
     expect(within(screen.getByRole("region", { name: "Automatic builds" })).getByText("Off")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Build template" }));
@@ -243,11 +235,9 @@ describe("vM templates", () => {
       .getAllByRole("option")
       .map((o) => o.textContent);
     expect(distributions).toStrictEqual(["RKE2", "k3s", "kubeadm", "Talos"]);
-    // The default node OS comes chosen. One not released yet is shown but cannot be chosen.
     const nodeOS = within(dialog).getByLabelText("Node OS");
     expect(nodeOS).toHaveValue("almalinux-10");
     expect(within(nodeOS).getByRole("option", { name: "openSUSE Leap 16.1 (not released)" })).toBeDisabled();
-    // FIPS mode is offered for RKE2 alone. A distribution without it goes back to the default.
     await user.selectOptions(nodeOS, "almalinux-10-fips");
     await user.selectOptions(within(dialog).getByLabelText("Distribution"), "k3s");
     expect(within(dialog).getByLabelText("Node OS")).toHaveValue("almalinux-10");
@@ -257,30 +247,25 @@ describe("vM templates", () => {
     await user.selectOptions(within(dialog).getByLabelText("Distribution"), "rke2");
     await user.selectOptions(within(dialog).getByLabelText("Node OS"), "rocky-10");
     expect(nodeOS).toHaveAccessibleDescription("Needs Proxmox VE nodes with x86-64-v3 CPUs");
-    // Talos is its own OS, so it offers none. The choice stays for the others.
     await user.selectOptions(within(dialog).getByLabelText("Distribution"), "talos");
     expect(within(dialog).queryByLabelText("Node OS")).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("Distribution"), "kubeadm");
     expect(within(dialog).getByLabelText("Node OS")).toHaveValue("rocky-10");
-    // The versions kubeadm templates exist of are offered, the newest taken, and any other typed.
     const version = within(dialog).getByLabelText("Kubernetes version");
     await waitFor(() => expect(version).toHaveValue("v1.37.1"));
     await user.selectOptions(version, "v1.36.5");
     await user.selectOptions(version, "Other…");
     await user.type(within(dialog).getByLabelText("Kubernetes version, other"), "v1.37.1");
     await waitFor(() => expect(within(dialog).getByRole("option", { name: "ceph" })).toBeInTheDocument());
-    // Shared storage comes first.
     const disks = within(within(dialog).getByLabelText("Template disk"))
       .getAllByRole("option")
       .map((o) => o.textContent);
     expect(disks).toStrictEqual(["Choose…", "ceph", "local-lvm"]);
     await user.selectOptions(within(dialog).getByLabelText("Template disk"), "ceph");
     await user.selectOptions(within(dialog).getByLabelText("Downloaded image"), "local");
-    // The build has no network, so it asks for no bridge, VLAN or address.
     expect(within(dialog).queryByLabelText("Bridge")).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText("VLAN tag")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Static address")).not.toBeInTheDocument();
-    // Hardware keeps the newest build's unless set.
     await user.selectOptions(within(dialog).getByLabelText("CPU type"), "host");
     await user.selectOptions(within(dialog).getByLabelText("NUMA"), "on");
     expect(within(dialog).getByLabelText("SSD")).toHaveValue("");
@@ -378,7 +363,6 @@ describe("vM templates", () => {
     expect(screen.getByText("Template VM 9007 on node pve1 is unread.")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /9002/u })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    // On a phone the table scrolls inside its card. Outside a scroller it widens the whole page.
     expect(screen.getByRole("table").closest(".scroll")).not.toBeNull();
   });
 

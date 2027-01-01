@@ -19,10 +19,6 @@ import (
 	"time"
 )
 
-// The cosign that checks the signatures of Kubernetes' release, and the identity those are made with.
-// It is the pin of node/images.sh, which checks the same signatures on a node that pulls its images.
-// Not v3.1.6: it verifies only signatures of cosign's own predicate type, so it refuses the ones
-// Kubernetes' release signs its images with.
 const (
 	// renovate: datasource=github-release-attachments depName=sigstore/cosign
 	cosignVersion      = "v3.1.7"
@@ -36,14 +32,8 @@ const (
 	sigstoreWait       = 5 * time.Second
 )
 
-// sigstoreNetwork matches the errors of Go's HTTP client and of go-tuf's fetcher that a later
-// attempt can cure. Anything else, an expired root or a bad signature on its metadata, is refused
-// the same way every time.
 var sigstoreNetwork = regexp.MustCompile(`dial tcp|i/o timeout|connection refused|connection reset|no such host|network is unreachable|TLS handshake timeout|Client\.Timeout|unexpected EOF|: EOF$|proxyconnect|http status code: (429|5[0-9][0-9])`)
 
-// verifyImages checks that every image, named by its digest, carries a signature of Kubernetes'
-// release, with the keys and identity the nodes check them with before. The runner checks them
-// because the node that bakes the template has no network to do it with.
 func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 	if s.VerifyImages != nil {
 		return s.VerifyImages(ctx, refs)
@@ -65,9 +55,7 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 		return err
 	}
 	for _, ref := range refs {
-		// The release's signature is the image's .sig tag. Images promoted since late 2026 also
-		// carry a verification summary as an OCI referrer, signed by another account, and cosign
-		// reads only the referrers once it finds one, so it is told to read the tag.
+		// cosign reads only the OCI referrers once an image has one, so it is told to read the tag.
 		cmd := exec.CommandContext(ctx, cosign, "verify", "--new-bundle-format=false", "--trusted-root", trust.path, "--certificate-identity", releaseIdentity, //nolint:gosec // a pinned binary, checked by its sum
 			"--certificate-oidc-issuer", releaseIssuer, ref)
 		env, err := s.cosignEnv("HOME=" + dir)
@@ -86,8 +74,6 @@ func (s *Sources) verifyImages(ctx context.Context, refs []string) error {
 	return nil
 }
 
-// cosignEnv is the process environment with extra, and with Outbound's variables over it, so that
-// cosign reaches Sigstore through the proxy and trusts the Site CA the service has saved.
 func (s *Sources) cosignEnv(extra ...string) ([]string, error) {
 	env := os.Environ()
 	if s.Outbound != nil {
@@ -100,7 +86,6 @@ func (s *Sources) cosignEnv(extra ...string) ([]string, error) {
 	return append(env, extra...), nil
 }
 
-// fetchCosign downloads the pinned cosign to name and checks its sum.
 func (s *Sources) fetchCosign(ctx context.Context, name string) error {
 	err := retryingOn(ctx, s, sourcesAttempts, sourcesFirstWait, func() error {
 		address := s.at(cosignAddress)
@@ -140,15 +125,11 @@ func (s *Sources) fetchCosign(ctx context.Context, name string) error {
 	return err
 }
 
-// trust is the file every check reads Sigstore's trusted root from. unfetched is why that is the
-// shipped one.
 type trust struct {
 	path      string
 	unfetched error
 }
 
-// trustedRoot fetches Sigstore's trusted root first, for the newest keys, and takes the shipped one
-// where Sigstore cannot be reached.
 func trustedRoot(ctx context.Context, s *Sources, cosign, dir string) (trust, error) {
 	root, unfetched := sigstoreRoot(ctx, s, cosign, dir)
 	if unfetched == nil {
@@ -168,9 +149,6 @@ func trustedRoot(ctx context.Context, s *Sources, cosign, dir string) (trust, er
 	return trust{path: root, unfetched: unfetched}, nil
 }
 
-// sigstoreRoot fetches Sigstore's trusted root once, before any image is checked, so that every
-// check reads it from disk. A dropped connection to Sigstore is then never read as a missing
-// signature. Only a failed connection is retried, and a client that refuses a signature never is.
 func sigstoreRoot(ctx context.Context, s *Sources, cosign, dir string) (string, error) {
 	tuf := filepath.Join(dir, "tuf")
 	for attempt := 1; ; attempt++ {
@@ -209,8 +187,6 @@ func sigstoreRoot(ctx context.Context, s *Sources, cosign, dir string) (string, 
 	}
 }
 
-// tufError names the failed fetch of the release metadata and its address, ahead of cosign's own
-// words. attempts is 0 where the metadata was refused, not missed.
 func tufError(err error, attempts int, out string) error {
 	out = strings.TrimSpace(out)
 	if attempts == 0 {
@@ -219,8 +195,6 @@ func tufError(err error, attempts int, out string) error {
 	return fmt.Errorf("release metadata from %s unreachable after %d tries: %s", sigstoreTUF, attempts, out)
 }
 
-// findTrustedRoot copies the trusted root cosign keeps below a folder named for the mirror to one
-// line of a file of its own, which is what gh and cosign both read.
 func findTrustedRoot(tuf, dir string) (string, error) {
 	var found string
 	_ = filepath.WalkDir(tuf, func(p string, d fs.DirEntry, err error) error {

@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// pinRun runs release pin against an interface that reads a release's digests and saves pins.
 func pinRun(t *testing.T, args ...string) (string, bool, error) {
 	t.Helper()
 	var posted atomic.Bool
@@ -31,7 +30,6 @@ func pinRun(t *testing.T, args ...string) (string, bool, error) {
 	return out.String(), posted.Load(), err
 }
 
-// A pin that was not saved is a failure, so a pipeline does not go green without it.
 func TestReleasePinWithoutYesFailsAndSavesNothing(t *testing.T) {
 	t.Parallel()
 	out, saved, err := pinRun(t)

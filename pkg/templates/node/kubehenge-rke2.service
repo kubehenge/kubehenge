@@ -1,0 +1,12 @@
+[Unit]
+Description=Start the RKE2 unit that systemd could not read before /var was mounted
+After=local-fs.target
+ConditionPathIsSymbolicLink=|/etc/systemd/system/multi-user.target.wants/rke2-server.service
+ConditionPathIsSymbolicLink=|/etc/systemd/system/multi-user.target.wants/rke2-agent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kubehenge/rke2-start
+
+[Install]
+WantedBy=multi-user.target

@@ -32,7 +32,6 @@ import (
 var errUpgrading = errors.New("Kubehenge is upgrading") //nolint:staticcheck // the product's name opens it
 
 const (
-	// requestWait is how long one read of a request waits for it to end.
 	requestWait = 45 * time.Second
 	actTimeout  = 5 * time.Minute
 
@@ -55,7 +54,6 @@ func (s *Server) requestRoutes(mux router) {
 	mux.HandleFunc("POST /api/assistants/requests/{id}/withdraw", s.signedIn(s.handleWithdraw))
 }
 
-// AskChange takes a change an assistant asks for, and runs it or keeps it waiting.
 func (s *Server) AskChange(ctx context.Context, grantID, action string, args *assist.Args, reason string) (assist.Request, error) {
 	var none assist.Request
 	store := s.grants
@@ -119,7 +117,6 @@ func (s *Server) AskChange(ctx context.Context, grantID, action string, args *as
 	return s.submit(ctx, store, wanted, u)
 }
 
-// submit keeps the request and starts it where its verdict put it.
 func (s *Server) submit(ctx context.Context, store *assist.Store, wanted *assist.Request, u user) (assist.Request, error) {
 	var none assist.Request
 	q, added, err := store.Submit(ctx, wanted)
@@ -141,7 +138,6 @@ func (s *Server) submit(ctx context.Context, store *assist.Store, wanted *assist
 	return s.act(ctx, store, &q, u, false)
 }
 
-// stage is where a new request starts.
 func stage(v assist.Verdict) assist.RequestState {
 	switch v {
 	case assist.Run:
@@ -153,7 +149,6 @@ func stage(v assist.Verdict) assist.RequestState {
 	return assist.Waiting
 }
 
-// AwaitRequest is a request of the grant, after waiting a while for it to end.
 func (s *Server) AwaitRequest(ctx context.Context, grantID, id string) (assist.Request, error) {
 	store := s.grants
 	if store == nil {
@@ -168,7 +163,6 @@ func (s *Server) AwaitRequest(ctx context.Context, grantID, id string) (assist.R
 	return q, err
 }
 
-// WithdrawRequest ends a request of the grant that still waits.
 func (s *Server) WithdrawRequest(ctx context.Context, grantID, id string) (assist.Request, error) {
 	store := s.grants
 	if store == nil {
@@ -188,7 +182,6 @@ func ownRequest(ctx context.Context, store *assist.Store, grantID, id string) (a
 	return q, err //nolint:wrapcheck // the store's own words
 }
 
-// closed lets a change that is on disk stand, although its counter was not kept.
 func closed(q assist.Request, err error) (assist.Request, error) { //nolint:gocritic // it takes a store call's results as they come
 	if errors.Is(err, assist.ErrCounter) {
 		err = nil
@@ -213,7 +206,6 @@ func await(ctx context.Context, store *assist.Store, id string) (assist.Request,
 	}
 }
 
-// grantUser is the person who connected the assistant, with the rights of its Proxmox VE token.
 func (s *Server) grantUser(ctx context.Context, store *assist.Store, g *assist.Grant) (user, error) {
 	token, err := store.PVEToken(ctx, g.ID)
 	if err != nil {
@@ -226,16 +218,13 @@ func (s *Server) grantUser(ctx context.Context, store *assist.Store, g *assist.G
 	if person(user{ticket: ticket}) != g.Person {
 		return user{}, fmt.Errorf("the assistant's token is not %s's", g.Person)
 	}
-	// A read that needs no cluster is not held up by one that does not answer.
 	bounded, cancel := context.WithTimeout(ctx, kubeAnswers)
 	defer cancel()
 	return s.kubeUser(bounded, user{ticket: ticket})
 }
 
-// kubeAnswers is how long the management cluster has for the first read of an assistant's person.
 const kubeAnswers = 5 * time.Second
 
-// kubeUser gives the user the management cluster, once there is one.
 func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {
 	if u.kube = s.currentKube(); u.kube == nil {
 		return u, nil
@@ -247,7 +236,6 @@ func (s *Server) kubeUser(ctx context.Context, u user) (user, error) {
 	return u, nil
 }
 
-// decide reads the read-only marks and asks the policy.
 func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action string, p *preview, secrets []string, answers map[string]string) assist.Decision {
 	clusters := p.clusters()
 	facts := &assist.Facts{Loses: !p.oneWorker && len(p.Lost) > 0, NeedsSecret: len(secrets) > 0, Clusters: clusters}
@@ -269,7 +257,6 @@ func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action str
 		call.Action = also
 		if more := assist.Decide(&call); slices.Index(strictness, more.Verdict) > slices.Index(strictness, d.Verdict) {
 			d = more
-			// The question to allow it names the action that stops the call.
 			if d.Code == assist.CodeSwitchOff {
 				d.Reason = actionTitle(also) + " is switched off for this assistant"
 				d.Action = also
@@ -282,7 +269,6 @@ func (s *Server) decide(ctx context.Context, u user, g *assist.Grant, action str
 	return d
 }
 
-// readOnlyMarks is nil when a mark cannot be read, which refuses.
 func readOnlyMarks(ctx context.Context, u user, clusters []string) map[string]bool {
 	marks := map[string]bool{}
 	for _, name := range clusters {
@@ -314,11 +300,8 @@ func (p *preview) clusters() []string {
 	return names
 }
 
-// liveFigures move on their own and decide nothing.
 var liveFigures = regexp.MustCompile(`[0-9.]+ [KMGT]iB free|, last requested [0-9-]+`)
 
-// digest orders the preview, whose lists come in no fixed order, and names what it would do: what it
-// touches, loses and changes, and what stops it.
 func (p *preview) digest() (string, json.RawMessage, error) {
 	byName := func(a, b previewItem) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) }
 	slices.SortFunc(p.Read, func(a, b previewObject) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name)) })
@@ -351,7 +334,6 @@ func (p *preview) digest() (string, json.RawMessage, error) {
 	return hex.EncodeToString(sum[:]), raw, nil
 }
 
-// act runs a claimed request, after checking everything again. Changes run one after another.
 func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.Request, error) { //nolint:revive // whether a person approved is a fact of the run
 	s.changing.Lock()
 	defer s.changing.Unlock()
@@ -369,8 +351,6 @@ func (s *Server) act(ctx context.Context, store *assist.Store, q *assist.Request
 	return kept, err
 }
 
-// perform checks the request as of now and sends it. It answers with what to keep of a request that
-// cannot run yet.
 func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Request, u user, approved bool) (assist.RequestState, string, *assist.Later) {
 	rep, err := replayOfRequest(q)
 	if err != nil {
@@ -422,7 +402,6 @@ func (s *Server) perform(ctx context.Context, store *assist.Store, q *assist.Req
 	return state, outcome, nil
 }
 
-// sendChecked sends a checked request and answers how it went.
 func (s *Server) sendChecked(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, generation int64) (assist.RequestState, string) {
 	state, outcome, answer := s.dispatch(ctx, u, rep, generation)
 	var renewed managementAutomatic
@@ -436,7 +415,6 @@ func (s *Server) sendChecked(ctx context.Context, u user, q *assist.Request, rep
 	return state, outcome
 }
 
-// beforeSend takes the backup and stores the secrets the change waits for.
 func (s *Server) beforeSend(ctx context.Context, u user, q *assist.Request, rep *assist.Replay, approved bool) *assist.Later {
 	if later := s.backupGate(ctx, u, q, rep, approved); later != nil {
 		return later
@@ -478,10 +456,8 @@ func clusterBusy(ctx context.Context, u user, clusters []string) bool {
 
 type callerKey struct{}
 
-// caller marks a request the server sends itself, which no client can make.
 type caller struct{ user user }
 
-// serve sends the request to the interface's own routes.
 func (s *Server) serve(ctx context.Context, u user, rep *assist.Replay, generation int64) (*answer, error) {
 	s.inner.once.Do(func() {
 		s.inner.mux = http.NewServeMux()
@@ -522,7 +498,6 @@ func (a *answer) refusal() string {
 	return said.Error
 }
 
-// dispatch runs the request. A failure that leaves open whether it happened is unknown.
 func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, generation int64) (assist.RequestState, string, []byte) {
 	if s.demo != nil {
 		state, outcome := s.dispatchDemo(ctx, u, rep, generation)
@@ -541,7 +516,6 @@ func (s *Server) dispatch(ctx context.Context, u user, rep *assist.Replay, gener
 	return assist.Failed, a.refusal(), nil
 }
 
-// readSettings reads a replayed body as the route's own handler does.
 func readSettings(body json.RawMessage, into any) *previewRefusal {
 	if len(body) == 0 {
 		return nil
@@ -558,8 +532,6 @@ type applianceVersion struct {
 	Version string `json:"version"`
 }
 
-// previewReplay runs the preview of the route a call replays, and names the secrets a person has to
-// enter for it.
 func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	if action == assist.ActionChangeAccess {
 		p, no := s.accessPreview(ctx, u, rep)
@@ -620,7 +592,6 @@ func (s *Server) previewReplay(ctx context.Context, u user, action string, rep *
 	return p, nil, nil
 }
 
-// previewData previews the backups, snapshots and restores, and hands on what acts on no one cluster.
 func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	var p *preview
 	var no *previewRefusal
@@ -654,10 +625,9 @@ func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, 
 	return p, nil, nil
 }
 
-// previewAppliance previews the routes that act on no one cluster.
 func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	version := rep.Values["version"]
-	vmid, _ := strconv.Atoi(rep.Values["vmid"]) // the replay writes it from a number
+	vmid, _ := strconv.Atoi(rep.Values["vmid"])
 	var p *preview
 	var no *previewRefusal
 	switch rep.Route {
@@ -706,7 +676,6 @@ func (s *Server) previewAppliance(ctx context.Context, u user, rep *assist.Repla
 	return p, nil, nil
 }
 
-// withSettings reads a change's settings and previews them.
 func withSettings[T any](body json.RawMessage, then func(*T) (*preview, *previewRefusal)) (*preview, *previewRefusal) {
 	var req T
 	if no := readSettings(body, &req); no != nil {
@@ -715,7 +684,6 @@ func withSettings[T any](body json.RawMessage, then func(*T) (*preview, *preview
 	return then(&req)
 }
 
-// previewSetup previews a change of the management cluster's settings and names its secrets.
 func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (*preview, []string, *previewRefusal) {
 	var req struct {
 		Settings appliance.Settings `json:"settings"`
@@ -738,15 +706,12 @@ func (s *Server) previewSetup(ctx context.Context, u user, rep *assist.Replay) (
 	if s.Appliance.PassphraseNeeded() {
 		secrets = append(secrets, cardPassphrase)
 	}
-	// The checks filled in the saved password of an unchanged user.
 	if proxy != nil && proxy.User != "" && proxy.Password == "" {
 		secrets = append(secrets, cardProxyLogin)
 	}
 	return p, secrets, nil
 }
 
-// classified adds what a cluster's change does, all of it of one action, and names the secrets it
-// takes.
 func (p *preview) classified(changes []assist.Change, action string) ([]string, *previewRefusal) {
 	var secrets []string
 	for _, c := range changes {
@@ -768,19 +733,15 @@ func (p *preview) classified(changes []assist.Change, action string) ([]string, 
 	return slices.Compact(secrets), nil
 }
 
-// costs says what a change takes from the cluster.
 func (p *preview) costs(ch *changed) {
 	if provisioner.RemovesEveryWorker(ch.before, ch.c) {
 		p.note(warnEveryWorker, provisioner.NoWorkersLeft)
 	}
-	// A warning that stops makes a change an assistant may otherwise run wait for a person.
 	if provisioner.SwitchesCISOff(ch.before, ch.c) {
 		p.stop(warnCISOff, provisioner.CISSwitchedOff)
 	}
 }
 
-// previewChangeCluster previews a change of a cluster's settings, and refuses one that is another
-// tool's by what it does to the objects.
 func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.ObjectKey, action string, body json.RawMessage) (*preview, []string, *previewRefusal) {
 	var req changeRequest
 	if no := readSettings(body, &req); no != nil {
@@ -846,15 +807,11 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 type requestView struct {
 	assist.Request
 
-	Title string `json:"title"`
-	// Confirm is what the approver types, empty when nothing.
-	Confirm string `json:"confirm,omitempty"`
-	// Input is every value the assistant wrote that will run.
-	Input []assist.Input `json:"input,omitempty"`
-	// Once is a new API token, answered to the approver this one time and never stored.
-	Once string `json:"once,omitempty"`
-	// CannotApprove is why whoever reads this may not approve it, empty when they may.
-	CannotApprove string `json:"cannotApprove,omitempty"`
+	Title         string         `json:"title"`
+	Confirm       string         `json:"confirm,omitempty"`
+	Input         []assist.Input `json:"input,omitempty"`
+	Once          string         `json:"once,omitempty"`
+	CannotApprove string         `json:"cannotApprove,omitempty"`
 }
 
 func actionTitle(name string) string {
@@ -864,7 +821,6 @@ func actionTitle(name string) string {
 	return name
 }
 
-// requestTitle names what a request does, which for a way back is not the action's own title.
 func requestTitle(q *assist.Request) string {
 	if r, ok := assist.ReverseOf(q.Action, q.Preview); ok {
 		return r.Button
@@ -886,7 +842,6 @@ func (s *Server) viewRequest(q *assist.Request) requestView {
 	return v
 }
 
-// changingInput drops from a change of settings the values the cluster has already.
 func changingInput(q *assist.Request, inputs []assist.Input) []assist.Input {
 	var p preview
 	switch q.Action {
@@ -904,7 +859,6 @@ func changingInput(q *assist.Request, inputs []assist.Input) []assist.Input {
 	return assist.Changing(inputs, names)
 }
 
-// viewFor is viewRequest for one reader, with why they may not approve.
 func (s *Server) viewFor(ctx context.Context, u user, q *assist.Request) requestView {
 	v := s.viewRequest(q)
 	if q.State == assist.Waiting || q.State == assist.Delayed {
@@ -913,7 +867,6 @@ func (s *Server) viewFor(ctx context.Context, u user, q *assist.Request) request
 	return v
 }
 
-// cannotApprove is the refusal the change's own checks give u, empty when u has the rights for it.
 func (s *Server) cannotApprove(ctx context.Context, u user, q *assist.Request) string {
 	u, err := s.kubeUser(ctx, u)
 	if err != nil {
@@ -932,8 +885,6 @@ func (s *Server) cannotApprove(ctx context.Context, u user, q *assist.Request) s
 	return ""
 }
 
-// outcomeOf takes an appliance upgrade's outcome from the updater's report, as the request that
-// started it only learns that it began.
 func (s *Server) outcomeOf(q *assist.Request) {
 	if q.Action != upgradeAppliance || q.State != assist.Done && q.State != assist.Unknown {
 		return
@@ -958,15 +909,11 @@ func (s *Server) outcomeOf(q *assist.Request) {
 	}
 }
 
-// sees tells whether a person may see a request: one they asked for or decided, or one for
-// clusters they may change.
 func (s *Server) sees(ctx context.Context, u user, q *assist.Request) bool {
-	// A decided deletion's cluster is gone, so its rights cannot be read.
 	if by, _, _ := strings.Cut(q.By, "!"); q.Person == person(u) || by == person(u) {
 		return true
 	}
 	if q.Action == createClusterAction {
-		// The cluster may not exist yet, so who may create it sees it.
 		return ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
 			return s.require(w, r, u, s.workloadPoolPath(), privChange)
 		}) == nil
@@ -1009,7 +956,6 @@ func (s *Server) requestError(w http.ResponseWriter, r *http.Request, err error)
 	}
 }
 
-// seenRequest is the request of the path, when the user may see it.
 func (s *Server) seenRequest(w http.ResponseWriter, r *http.Request, u user) (*assist.Store, assist.Request, bool) {
 	store, ok := s.requestStore(w)
 	if !ok {
@@ -1062,13 +1008,10 @@ func (s *Server) readRequest(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 type decisionRequest struct {
-	Confirm string `json:"confirm"`
-	Note    string `json:"note"`
-	// Digest names the preview the approver saw.
-	Digest string `json:"digest"`
-	// Answers are what the approver chose on the card, by the name after "answers.".
+	Confirm string            `json:"confirm"`
+	Note    string            `json:"note"`
+	Digest  string            `json:"digest"`
 	Answers map[string]string `json:"answers,omitempty"`
-	// Secrets are the values of the request's secrets, used once and never stored.
 	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
@@ -1119,7 +1062,6 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, u user, store *
 		s.requestError(w, r, err)
 		return
 	}
-	// Claimed without its counter kept, the change would fail for good instead of waiting.
 	if _, _, err = s.assistantsState(ctx); err != nil {
 		s.assistantError(w, r, unreadState(err))
 		return
@@ -1184,12 +1126,10 @@ func (s *Server) endRequest(w http.ResponseWriter, r *http.Request, store *assis
 	writeJSON(w, http.StatusOK, s.viewRequest(&q))
 }
 
-// tellWaiting sends the notice of a waiting request through the notification targets.
 func (s *Server) tellWaiting(q *assist.Request) {
 	s.tell(q, "Approval waiting")
 }
 
-// tell queues a notice of a request for every notification target.
 func (s *Server) tell(q *assist.Request, title string) {
 	s.notifier.mu.Lock()
 	defer s.notifier.mu.Unlock()
@@ -1216,7 +1156,6 @@ func (s *Server) requestNotice(q *assist.Request, title string) notify.Notice {
 	return notice
 }
 
-// queueNotice queues the notice for the targets of kinds. The caller holds the notifier's lock.
 func (s *Server) queueNotice(notice *notify.Notice, kinds []string) {
 	n := &s.notifier
 	if !n.loaded {

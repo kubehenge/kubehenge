@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// renderedJob is the part of a rendered document the hook tests read.
 type renderedJob struct {
 	Kind string          `json:"kind"`
 	Spec renderedJobSpec `json:"spec"`
@@ -21,8 +20,6 @@ type renderedJobSpec struct {
 	Template corev1.PodTemplateSpec `json:"template"`
 }
 
-// hookPods renders the providers chart with the given values and returns the pod spec of each hook
-// Job that runs a kubehenge subcommand, by container name.
 func hookPods(t *testing.T, set ...string) map[string]*corev1.PodSpec {
 	t.Helper()
 	args := []string{
@@ -59,8 +56,6 @@ func hookPods(t *testing.T, set ...string) map[string]*corev1.PodSpec {
 	return pods
 }
 
-// authorityMounted reports whether the pod mounts the authority file from the named Secret and has
-// SSL_CERT_FILE name it.
 func authorityMounted(pod *corev1.PodSpec, secret string) bool {
 	c := pod.Containers[0]
 	named := slices.ContainsFunc(c.Env, func(e corev1.EnvVar) bool {

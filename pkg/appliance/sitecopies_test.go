@@ -20,10 +20,6 @@ import (
 	"time"
 )
 
-// TestSiteBundleAnchorsAnIntermediateThatALeafNamesInOtherBytes accepts what OpenSSL accepts where
-// the leaf names its intermediate in other bytes than the intermediate's subject. The anchor
-// expires with the root and stays in the bundle of a later run. A root that constrains names, which
-// the anchor would drop, keeps the chain refused.
 func TestSiteBundleAnchorsAnIntermediateThatALeafNamesInOtherBytes(t *testing.T) {
 	t.Parallel()
 	rootEnd := time.Now().Add(6 * time.Hour).Truncate(time.Second)
@@ -62,9 +58,6 @@ func TestSiteBundleAnchorsAnIntermediateThatALeafNamesInOtherBytes(t *testing.T)
 	}
 }
 
-// TestASaveThatKeepsTheSiteCAKeepsTheCopiesTheOtherHostsNeed saves a Site CA while no host answers,
-// then again while one host needs a copy and another presents an expired intermediate. The nodes
-// get the copy, though the fault keeps the last run's bundle, which is empty.
 func TestASaveThatKeepsTheSiteCAKeepsTheCopiesTheOtherHostsNeed(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -97,8 +90,6 @@ func TestASaveThatKeepsTheSiteCAKeepsTheCopiesTheOtherHostsNeed(t *testing.T) {
 	}
 }
 
-// TestAFirstSiteCheckReadsThroughAnHTTPSProxyThatNeedsACopy reads the hosts through an https proxy
-// whose own chain names the pasted root in other bytes, with nothing saved before.
 func TestAFirstSiteCheckReadsThroughAnHTTPSProxyThatNeedsACopy(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)
@@ -119,9 +110,6 @@ func TestAFirstSiteCheckReadsThroughAnHTTPSProxyThatNeedsACopy(t *testing.T) {
 	}
 }
 
-// TestAVisibleStringIssuerIsRefusedAndNamedAsText refuses an intermediate that names its root in
-// VisibleString, which OpenSSL cannot load, though the rest of the name differs only in its string
-// type. The fault shows the name as text.
 func TestAVisibleStringIssuerIsRefusedAndNamedAsText(t *testing.T) {
 	t.Parallel()
 	name := func(organisationTag int) []byte {
@@ -170,8 +158,6 @@ func TestTheRunLogNamesTheProxyCertificateWhereItAloneIsChecked(t *testing.T) {
 	}
 }
 
-// TestASaveThatChangesOnlyTheProxyCARefusesAChainFault refuses a chain fault where the Site CA stays
-// as saved and the proxy's CA changes, as a changed authority has no last run to go on with.
 func TestASaveThatChangesOnlyTheProxyCARefusesAChainFault(t *testing.T) {
 	t.Parallel()
 	c := newInspected(t)

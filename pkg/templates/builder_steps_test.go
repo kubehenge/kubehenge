@@ -27,59 +27,44 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// The CPU flags of a node that reaches x86-64-v2 and of one that reaches x86-64-v3.
 const (
 	v2Flags = "fpu cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3"
 	v3Flags = v2Flags + " avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
 )
 
-// guestResult is how a command run through the guest agent ends.
 type guestResult struct {
 	code int
 	out  string
 }
 
-// bakeCPUs is how many CPUs a bake VM's status gives.
 const bakeCPUs = 8
 
-// bakeHost is one Proxmox VE node, pve1, in memory, as far as making a template takes it: its
-// storages and their volumes, its VMs with their state and guest agents, and the tasks it runs. It
-// writes every call that changes something into changes, in the order made, as a short step.
 type bakeHost struct {
 	t  *testing.T
 	mu sync.Mutex
 
-	vms     map[int]map[string]any // configuration by VM ID
+	vms     map[int]map[string]any
 	running map[int]bool
-	volumes []string // the volume IDs of every storage
+	volumes []string
 	nextID  int
 	flags   string
 
-	// failing is the type of the task that fails, such as resize or qmtemplate.
-	failing string
-	// pingFails is how many reads of a task's status fail, as when the network drops.
-	pingFails int
-	// agentDown keeps the guest agent from ever answering. keepsRunning ignores a shutdown.
-	agentDown    bool
-	keepsRunning bool
-	// noISO leaves the node without a storage for ISO images.
-	noISO bool
-	// exit is how each guest command ends, by its words joined with spaces. Others exit 0.
-	exit map[string]guestResult
-	// hangs are the guest commands that never end, by their words.
-	hangs map[string]bool
-	// logGrows has each stat of a file answer a larger size than the one before.
-	logGrows bool
-	// Each read of a VM's status counts netInStep more bytes received and diskWriteStep more
-	// written, and finds its bakeCPUs CPUs at cpu, the share of all of them in use.
+	failing                                    string
+	pingFails                                  int
+	agentDown                                  bool
+	keepsRunning                               bool
+	noISO                                      bool
+	exit                                       map[string]guestResult
+	hangs                                      map[string]bool
+	logGrows                                   bool
 	netIn, diskWrite, netInStep, diskWriteStep uint64
 	cpu                                        float64
 	stats                                      int
 	pidOut                                     map[int]string
 
 	changes []string
-	uploads [][]byte // each cloud-init ISO uploaded, in turn
-	pids    []string // the command of each guest process, by pid - 1
+	uploads [][]byte
+	pids    []string
 }
 
 func newBakeHost(t *testing.T) *bakeHost {
@@ -97,13 +82,10 @@ var (
 	taskLog     = regexp.MustCompile(`^/nodes/pve1/tasks/([^/]+)/log$`)
 )
 
-// client reaches the host without a network, so that the tests can run in a synctest bubble.
 func (h *bakeHost) client() *proxmox.Client {
 	return proxmox.NewClient("http://pve1.test/api2/json", proxmox.WithHTTPClient(&http.Client{Transport: roundTrip(h.roundTrip)}))
 }
 
-// roundTrip answers as Proxmox VE does: the data under "data", and a refusal as a 500 whose status
-// line says why, which is all go-proxmox keeps of it.
 func (h *bakeHost) roundTrip(r *http.Request) (*http.Response, error) {
 	h.mu.Lock()
 	data, refusal := h.answer(r)
@@ -254,7 +236,6 @@ func (h *bakeHost) vm(r *http.Request, vmid int, rest string) (any, string) {
 	return nil, "not implemented"
 }
 
-// power reads and changes whether a VM runs.
 func (h *bakeHost) power(r *http.Request, vmid int, rest string, step func(change, task string) (any, string)) (any, string) {
 	switch {
 	case r.Method == http.MethodGet && rest == "/status/current":
@@ -282,7 +263,6 @@ func (h *bakeHost) power(r *http.Request, vmid int, rest string, step func(chang
 	return nil, "not implemented"
 }
 
-// agent answers for a VM's guest agent, which answers only while the VM runs.
 func (h *bakeHost) agent(r *http.Request, vmid int, rest string) (any, string) {
 	switch rest {
 	case "/agent/get-osinfo":
@@ -399,7 +379,6 @@ func upid(task string, vmid int) string {
 	return fmt.Sprintf("UPID:pve1:00001234:00005678:6700AB12:%s:%d:root@pam:", task, vmid)
 }
 
-// taskStatus ends every task at once, the failing type's with Proxmox VE's own word for it.
 func (h *bakeHost) taskStatus(upid string) map[string]any {
 	parts := strings.Split(upid, ":")
 	if len(parts) > 5 && parts[5] == h.failing {
@@ -422,17 +401,14 @@ func (h *bakeHost) steps() []string {
 	return slices.Clone(h.changes)
 }
 
-// forget clears the steps so far, so that a test reads only those of the step it drives.
 func (h *bakeHost) forget() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.changes = nil
 }
 
-// testKernel is the kernel the fake host's guests boot.
 const testKernel = "6.12.0-124.8.1.el10_1.x86_64"
 
-// imageRecipe is a bake in image mode that reboots into what it installed.
 func imageRecipe() *Recipe {
 	return &Recipe{
 		UserData:     "#cloud-config\n# bake\n",
@@ -446,7 +422,6 @@ func imageRecipe() *Recipe {
 	}
 }
 
-// bake is a build's VM made as Create makes it, ready for the rest of the bake.
 type bake struct {
 	b      *Builder
 	node   *proxmox.Node
@@ -459,7 +434,6 @@ func (k *bake) finish(ctx context.Context) error {
 	return k.b.finish(ctx, k.node, k.vm, 101, &k.tmpl, DefaultHardware(DefaultCPUType), k.recipe)
 }
 
-// bakeVM creates the VM of an RKE2 build as Create does.
 func bakeVM(ctx context.Context, t *testing.T, h *bakeHost, recipe *Recipe) *bake {
 	t.Helper()
 	line, _ := rke2(t)
@@ -486,7 +460,6 @@ func bakeVM(ctx context.Context, t *testing.T, h *bakeHost, recipe *Recipe) *bak
 	return &bake{b: b, node: node, vm: vm, tmpl: tmpl, recipe: recipe}
 }
 
-// seedFile reads one file of a cloud-init ISO the host was sent.
 func seedFile(t *testing.T, iso []byte, name string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "seed.iso")
@@ -528,17 +501,14 @@ func TestFinishBakesAnImageModeBuildStepByStep(t *testing.T) {
 	attach := "config ide2=" + seed + ",media=cdrom"
 	want := []string{
 		"config tags=" + kubehengeTag + ";" + buildingTag,
-		// The builder's disk grows, as the image boots from it.
 		"resize scsi1 12G",
 		"upload " + seed, attach, "start",
 		"run true", "run cloud-init status --wait",
 		"shutdown", "start",
 		"run true", "run test -e /run/rebooted",
-		// The node image boots from the template's own disk, the builder's gone for good.
 		"shutdown", "unlink scsi1", "config boot=order=scsi0 delete=ide2", "remove " + seed,
 		"upload " + seed, attach, "start",
 		"run true", "run getenforce",
-		// Read before the clean-up, which leaves a first boot.
 		"run sh -c " + factsCommand,
 		"run cloud-init clean --logs",
 		"shutdown", "config delete=ide2,net0",
@@ -607,8 +577,6 @@ func TestAFailedCheckReportsCloudInitAndTheBakeLog(t *testing.T) {
 	}
 }
 
-// A node image's boot keeps no bake log, so what its failed cloud-init module printed is all that
-// names the cause, and it has to be read before the VM goes.
 func TestAFailedNodeBootReportsWhatCloudInitsModulePrinted(t *testing.T) {
 	t.Parallel()
 	h := newBakeHost(t)
@@ -640,7 +608,6 @@ func TestAFailedNodeBootReportsWhatCloudInitsModulePrinted(t *testing.T) {
 	if read < 0 || slices.Contains(steps, "run getenforce") {
 		t.Fatalf("cloud-init's account was not read, or the checks went on, in steps %v", steps)
 	}
-	// Create removes the VM once finish returns, so nothing but the seed's removal may come between.
 	if rest := steps[read+1:]; !slices.Equal(rest, []string{"remove local:iso/user-data-101.iso"}) {
 		t.Errorf("after reading cloud-init's account the bake went on with %v", rest)
 	}
@@ -679,7 +646,6 @@ func TestABakeThatShowsNoWorkFailsOnceItHasStalled(t *testing.T) {
 		h := newBakeHost(t)
 		recipe := imageRecipe()
 		h.hangs[strings.Join(recipe.Checks[0], " ")] = true
-		// An idle guest's own traffic and journal, below what counts as work.
 		h.netInStep, h.diskWriteStep, h.cpu = 64<<10, 1<<20, 0.05
 		ctx := t.Context()
 		k := bakeVM(ctx, t, h, recipe)
@@ -865,7 +831,6 @@ func TestCreateRefusesANodeOSTheNodesCPUCannotRun(t *testing.T) {
 func TestCreateRefusesARepositoryKeyOfAnotherFingerprint(t *testing.T) {
 	t.Parallel()
 	sources, files := fakePublishers(t)
-	// AlmaLinux's key is a valid key, but not the one pkgs.k8s.io signs with.
 	files[k8sKeyPath] = almaLinux10Key
 	h := newBakeHost(t)
 	tmpl := nodeOSTemplate(t, Kubeadm, "almalinux-10", "v1.37.1")
@@ -880,14 +845,10 @@ func TestCreateRefusesARepositoryKeyOfAnotherFingerprint(t *testing.T) {
 	}
 }
 
-// importVolume is where the import storage holds a downloaded image.
 func importVolume(image Resolved) string { return "local:import/" + image.FileName }
 
-// downloadSum is the checksum a download of the image carries, as the fake host writes it.
 func downloadSum(image Resolved) string { return image.ChecksumAlgorithm + ":" + image.Checksum }
 
-// talosBuilder is a builder of Talos's template, which bakes it in a VM of the default node OS's
-// image, and that image.
 func talosBuilder(t *testing.T, h *bakeHost) (*Builder, Template, Resolved) {
 	t.Helper()
 	sources, _ := fakePublishers(t)
@@ -903,7 +864,6 @@ func talosBuilder(t *testing.T, h *bakeHost) (*Builder, Template, Resolved) {
 	b := &Builder{
 		Client: h.client(), Sources: sources, Node: "pve1", ImportStorage: "local", Storage: "local-lvm", Pool: testPool,
 		selectableSettle: time.Nanosecond, selectablePoll: time.Millisecond,
-		// The medium holds the imager and its images, which no test has a registry for.
 		buildMedium: func(_ context.Context, _ *MediumPlan, iso string) error {
 			return os.WriteFile(iso, []byte("medium"), 0o600)
 		},
@@ -916,7 +876,6 @@ func TestCreateMakesATemplateAndRemovesItsDownload(t *testing.T) {
 	h := newBakeHost(t)
 	b, tmpl, image := talosBuilder(t, h)
 	volume, sum := importVolume(image), downloadSum(image)
-	// A download an interrupted run left, which is fetched again.
 	h.volumes = []string{volume}
 
 	vmid, err := b.Create(t.Context(), &tmpl)
@@ -929,12 +888,10 @@ func TestCreateMakesATemplateAndRemovesItsDownload(t *testing.T) {
 		"download " + volume + " " + sum,
 		"create 101",
 		"config tags=" + kubehengeTag + ";" + buildingTag,
-		// The builder's disk grows, as the builder VM boots from it and the imager works on it.
 		"resize scsi1 20G",
 		"upload " + medium, "config ide3=" + medium + ",media=cdrom",
 		"upload " + seed, "config ide2=" + seed + ",media=cdrom", "start",
 		"run true", "run sh -c " + builtCheck[2],
-		// The image is written and never booted, so there are no facts and no clean-up.
 		"shutdown", "unlink scsi1", "config boot=order=scsi0 delete=ide2,ide3", "remove " + medium, "remove " + seed,
 		"config boot=order=scsi0 cores=1 description=" + Notes(templateDescription, DefaultHardware(DefaultCPUType), nil) + " memory=512 tags=" + strings.Join(tmpl.Tags, ";"),
 		"template",

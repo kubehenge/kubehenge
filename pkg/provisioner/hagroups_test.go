@@ -15,7 +15,6 @@ import (
 
 const testSysAuditGroup = "kubehenge-clusters-audit"
 
-// auditing asks for the cloud controller manager's HA group labels.
 var auditing = variableOf(ccmVariable, `{"haGroups":true}`)
 
 func TestSysAudit(t *testing.T) {
@@ -60,8 +59,6 @@ func TestSysAuditRefusedAtAdmissionAndCreation(t *testing.T) {
 		t.Errorf("BeforeClusterCreate let Sys.Audit on / through where none may hold it: %s %q", resp.Status, resp.Message)
 	}
 
-	// A cluster that asked before its administrator withdrew the choice is not held to it for
-	// unrelated changes, and may switch it off.
 	again := web.DeepCopy()
 	again.Spec.Topology.Variables = append(again.Spec.Topology.Variables, variableOf("headlamp", `{"enabled":true}`))
 	if _, err := v.ValidateUpdate(context.Background(), web, again); err != nil {
@@ -97,8 +94,6 @@ func TestReconcileGivesSysAuditAsTheCCMVariableAsks(t *testing.T) {
 		t.Error("the cluster's user was not given Sys.Audit on /")
 	}
 
-	// Without the group, as when the administrator withdraws the choice, the user goes without and
-	// the Cluster says why.
 	r.SysAuditGroup = ""
 	if err := reconcile(t, r, web); err != nil {
 		t.Fatal(err)
@@ -149,7 +144,6 @@ func TestUserJoinsTheSysAuditGroupWhileAccessAsks(t *testing.T) {
 		return err
 	}
 
-	// Created in both groups at once, then left as it is.
 	for range 2 {
 		if err := ensureUser(Access{SysAudit: true}); err != nil {
 			t.Fatal(err)
@@ -159,7 +153,6 @@ func TestUserJoinsTheSysAuditGroupWhileAccessAsks(t *testing.T) {
 		t.Fatalf("writes %v", f.userWrites)
 	}
 
-	// Out again. The user's other groups stay.
 	f.groups = append(f.groups, "operators")
 	if err := ensureUser(Access{}); err != nil {
 		t.Fatal(err)
@@ -171,7 +164,6 @@ func TestUserJoinsTheSysAuditGroupWhileAccessAsks(t *testing.T) {
 		t.Fatalf("groups %v", f.groups)
 	}
 
-	// Back in, appended so that the other groups stay.
 	if err := ensureUser(Access{SysAudit: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +174,6 @@ func TestUserJoinsTheSysAuditGroupWhileAccessAsks(t *testing.T) {
 		t.Fatalf("groups %v", f.groups)
 	}
 
-	// Without the group nothing is changed, and Sys.Audit is refused.
 	p.Settings.SysAuditGroup = ""
 	if err := ensureUser(Access{}); err != nil || len(f.userWrites) != 3 {
 		t.Errorf("without the group: %v, writes %v", err, f.userWrites)

@@ -36,8 +36,6 @@ const (
 	nodeUUID   = "0B6E3F4A-1C2D-4E5F-8A9B-0C1D2E3F4A5B"
 )
 
-// storeObjects is a store with replicas, its claim and volume, and the node the volume is
-// attached to.
 func storeObjects(replicas int32) []runtime.Object {
 	labels := map[string]string{"app": backupstore.Service}
 	return []runtime.Object{
@@ -87,7 +85,6 @@ func noDetach(t *testing.T) func(context.Context, storeAttachment) error {
 	}
 }
 
-// fakeVM is a qemu VM in nodeVMs.
 type fakeVM struct {
 	id          int
 	name, node  string
@@ -96,29 +93,21 @@ type fakeVM struct {
 	description string
 	digest      int
 	drives      map[string]string
-	// offline answers every request as Proxmox VE does for a VM on a node that is down.
-	offline bool
-	running bool
+	offline     bool
+	running     bool
 }
 
-// nodeVMs answers as Proxmox VE does for its VMs: it refuses to unlink a drive of a protected VM
-// and to change a configuration whose digest moved on, and records each change.
 type nodeVMs struct {
 	mu    sync.Mutex
 	vms   []*fakeVM
 	calls []string
 
-	failUnlink bool
-	// liftAnswerLost applies a lift and then answers 502, as a proxy that drops the answer does.
-	liftAnswerLost bool
-	// pluginLiftsFirst has the CSI plugin lift the protection, with its marker, just before the
-	// appliance's lift arrives.
+	failUnlink       bool
+	liftAnswerLost   bool
 	pluginLiftsFirst bool
 	failProtect      bool
 }
 
-// withNodeVM is cp-0's VM, protected and holding disk on scsi1. A VM named after the node but
-// with another SMBIOS UUID is listed before it, so that only the UUID tells them apart.
 func withNodeVM(disk string) *nodeVMs {
 	return &nodeVMs{vms: []*fakeVM{
 		{id: 901, name: "cp-0", node: "pve1", uuid: "11111111-2222-3333-4444-555555555555", running: true, drives: map[string]string{}},
@@ -142,7 +131,6 @@ func (f *nodeVMs) vm(id int) *fakeVM {
 	return nil
 }
 
-// reply writes data as Proxmox VE's answer.
 func reply(t *testing.T, w http.ResponseWriter, data any) {
 	t.Helper()
 	if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
@@ -286,7 +274,6 @@ func (f *nodeVMs) callList() []string {
 
 var detachedCalls = []string{"1001 protection=0", "1001 unlink scsi1", "1001 protection=1"}
 
-// A destroy starts only once the store is stopped, with no pod left and its volume detached.
 func TestStopStoreScalesTheStoreToZero(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientset(append(storeObjects(1), attachment("another-volume"))...)
@@ -298,8 +285,6 @@ func TestStopStoreScalesTheStoreToZero(t *testing.T) {
 	}
 }
 
-// A store whose pod does not go fails the removal and is left with the replicas it had: 0 while it
-// sleeps between backups.
 func TestStopStoreWaitsForThePod(t *testing.T) {
 	t.Parallel()
 	for _, had := range []int32{0, 1, 2} {
@@ -314,8 +299,6 @@ func TestStopStoreWaitsForThePod(t *testing.T) {
 	}
 }
 
-// A volume the CSI plugin leaves attached is unlinked from its node VM with the protection lifted
-// for the unlink alone.
 func TestStopStoreDetachesWhatThePluginLeft(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -331,8 +314,6 @@ func TestStopStoreDetachesWhatThePluginLeft(t *testing.T) {
 	}
 }
 
-// A detach that fails names the VM and the disk, sets the protection again and starts the store
-// again with the replicas it had.
 func TestStopStoreStartsTheStoreAgainWhenTheDetachFails(t *testing.T) {
 	t.Parallel()
 	for _, had := range []int32{0, 2} {
@@ -352,7 +333,6 @@ func TestStopStoreStartsTheStoreAgainWhenTheDetachFails(t *testing.T) {
 	}
 }
 
-// A deadline that cuts off a look at the store in flight still ends in the appliance's detach.
 func TestStopStoreDetachesWhenTheDeadlineCutsALookOff(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -373,8 +353,6 @@ func TestStopStoreDetachesWhenTheDeadlineCutsALookOff(t *testing.T) {
 	}
 }
 
-// A management cluster that does not answer is removed all the same, as the interface allows once
-// its VMs are gone.
 func TestStopStoreOnAClusterThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	kube := fake.NewClientset(storeObjects(1)...)
@@ -398,7 +376,6 @@ func TestStopStoreWithoutAStore(t *testing.T) {
 	}
 }
 
-// The handle's disk is everything after the storage, which on file storage holds a slash itself.
 func TestDetachVolumeOnEveryStorage(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ handle, disk string }{
@@ -424,8 +401,6 @@ func TestDetachVolumeOnEveryStorage(t *testing.T) {
 	}
 }
 
-// The node's VM is the one with its SMBIOS UUID, not one of its name. Without such a VM the detach
-// fails naming the node, since the volume may still be attached.
 func TestDetachVolumeFindsTheVMByItsUUID(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -443,7 +418,6 @@ func TestDetachVolumeFindsTheVMByItsUUID(t *testing.T) {
 	}
 }
 
-// A node's zone is where the VM with its SMBIOS UUID runs, not a VM of its name.
 func TestFollowZonesFindsTheVMByItsUUID(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -486,9 +460,6 @@ func zoneOf(t *testing.T, kube kubernetes.Interface, node string) string {
 	return n.Labels[corev1.LabelTopologyZone]
 }
 
-// A VM on a Proxmox VE node that is down leaves the nodes on healthy hosts working: their zone
-// labels follow, the store wakes and the backup volume is detached. Only the node on the host that
-// is down stays as it is, and a detach from it names the VM that could not be read.
 func TestAVMOnANodeThatIsDownLeavesTheOthersWorking(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -525,8 +496,6 @@ func TestAVMOnANodeThatIsDownLeavesTheOthersWorking(t *testing.T) {
 	}
 }
 
-// Two VMs with the node's SMBIOS UUID, as a restore without a new UUID leaves, stop the detach and
-// the zone labels. The error names both VMs and the command that gives one a new UUID.
 func TestTwoVMsWithTheNodesUUIDFailLoudly(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -548,9 +517,6 @@ func TestTwoVMsWithTheNodesUUIDFailLoudly(t *testing.T) {
 	}
 }
 
-// A stopped copy restored with the node's UUID is never the node's VM. With the node's own VM
-// unreadable on a Proxmox VE node that is down, the detach fails naming it and cp-0's zone stays.
-// With the node's VM readable, the detach takes it.
 func TestAStoppedCopyIsNeverTheNodesVM(t *testing.T) {
 	t.Parallel()
 	copied := func() *nodeVMs {
@@ -585,8 +551,6 @@ func TestAStoppedCopyIsNeverTheNodesVM(t *testing.T) {
 	}
 }
 
-// A lift that takes effect but loses its answer still ends with the protection set again. When
-// that fails too, the error says how to set it.
 func TestDetachVolumeSetsProtectionAgainWhenTheLiftsAnswerIsLost(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -605,8 +569,6 @@ func TestDetachVolumeSetsProtectionAgainWhenTheLiftsAnswerIsLost(t *testing.T) {
 	}
 }
 
-// A VM the CSI plugin lifted, with its marker, while the appliance read it is the plugin's to
-// protect again.
 func TestDetachVolumeLeavesAVMThePluginLiftedToIt(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -619,7 +581,6 @@ func TestDetachVolumeLeavesAVMThePluginLiftedToIt(t *testing.T) {
 	}
 }
 
-// An unprotected VM is unlinked without any change to its protection.
 func TestDetachVolumeLeavesAnUnprotectedVMUnprotected(t *testing.T) {
 	t.Parallel()
 	f := withNodeVM(backupDisk)
@@ -645,8 +606,6 @@ func TestDriveKey(t *testing.T) {
 	}
 }
 
-// A removal stops the store before its destroy, which would otherwise uninstall the CSI plugin
-// under a pod still mounting the volume.
 func TestRemoveStopsTheStoreBeforeTheDestroy(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)

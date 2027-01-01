@@ -32,46 +32,30 @@ import {
 
 export { hasKeptPlan } from "./staging-context";
 
-// How often the fleet is read again while any cluster is changing.
 const pollChanging = 10_000;
 
-// A cluster that is still not available an hour after it was created is no longer coming up on
-// its own.
 const provisioningGrace = 3_600_000;
 
-/** The clusters the user may see, read once for the whole page: the rail, the list and the runs. */
 export interface Fleet {
   clusters: Cluster[] | undefined;
-  /** How each cluster's health page sums it up, by cluster key. Undefined until read. */
   health: Map<string, FleetHealth> | undefined;
-  /** The work running or lately finished that the user may see. Undefined until read. */
   runs: RunInfo[] | undefined;
   error: string | undefined;
   errorStatus?: number | undefined;
-  /** How the health read stands: why it failed, if it did, and how to read it again. */
   healthRead: ReadOf;
-  /** The same for the runs. */
   runsRead: ReadOf;
-  /** What assistants have asked to change that the user may see, newest first. Undefined until read. */
   requests: AssistantRequest[] | undefined;
   requestsRead: ReadOf;
-  /** showRequest puts a request as a call just returned it into the list. */
   showRequest: (q: AssistantRequest) => void;
-  /** Whether the clusters shown may no longer hold, as usePoll tells. */
   stale: boolean;
-  /** Whether what is shown is what this tab kept from before a refresh, not yet read again. */
   kept: boolean;
   reload: () => Promise<void>;
-  /** When the clusters are next read. */
   next: () => number;
-  /** show puts a cluster as a request just returned it into the list, before the list is read again. */
   show: (c: Cluster) => void;
 }
 
-/** What a failed read offers: its message, when it is next read, and reading it now. */
 export interface ReadOf {
   error: string | undefined;
-  /** What is shown was read before and a later read failed. */
   stale: boolean;
   next: () => number;
   reload: () => Promise<void>;
@@ -89,21 +73,17 @@ interface Named {
   name: string;
 }
 
-/** clusterLabel names a cluster as people say it: the name, with its namespace only where another cluster shares the name. */
 export const clusterLabel = (c: Named, all: readonly Named[] | undefined): string =>
   all?.some((o) => o.name === c.name && o.namespace !== c.namespace) === true ? fleetKey(c) : c.name;
 
-/** useClusterLabel is clusterLabel over the fleet the page reads. */
 export function useClusterLabel(): (c: Named) => string {
   const clusters = use(FleetContext)?.clusters;
   return (c) => clusterLabel(c, clusters);
 }
 
-// The fleet as this tab last read it, shown at once after a refresh.
 const keptClusters = keptCache<Cluster[]>("clusters");
 const keptHealth = keptCache<FleetHealth[]>("fleet-health");
 
-// Until the appliance is set up there is no fleet to read, and what the tab kept stays shown.
 const noFleet =
   <T,>(cache: Map<string, T>) =>
   (): Promise<T | undefined> =>
@@ -111,12 +91,7 @@ const noFleet =
 const noRuns = (): Promise<undefined> => Promise.resolve(undefined);
 const noRequests = (): Promise<undefined> => Promise.resolve(undefined);
 
-/**
- * FleetProvider reads the fleet for everything inside it, once `reads` is on. It stays in place
- * while it is off, so the page round it is not built again when reading starts.
- */
 export function FleetProvider({ reads = true, children }: { reads?: boolean; children: ReactNode }): JSX.Element {
-  // Which kept answers show and have not been read again since.
   const [kept, setKept] = useState(() => ({
     clusters: keptClusters.has(""),
     health: keptHealth.has(""),
@@ -136,7 +111,6 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
     (list) => (list?.every((c) => settled(c)) === true ? pollIdle : pollChanging),
     { cache: keptClusters, key: "" },
   );
-  // The clusters show without their health, which only adds why some need someone.
   const {
     data: read,
     error: healthError,
@@ -187,8 +161,6 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
       void reloadRequests();
     }
   }, [reads, reload, reloadHealth, reloadRuns, reloadRequests]);
-  // Not read again at once: the server's view of the clusters may not have the change yet, and the
-  // list polls often while a cluster is not settled anyway.
   const show = useCallback(
     (c: Cluster) => {
       put((list) => withCluster(list, c));
@@ -249,22 +221,17 @@ export function FleetProvider({ reads = true, children }: { reads?: boolean; chi
   return <FleetContext value={fleet}>{children}</FleetContext>;
 }
 
-/** useFleet is the fleet the page reads, or null outside a FleetProvider. */
 export function useFleet(): Fleet | null {
   return use(FleetContext);
 }
 
-/** Where a cluster stands in the fleet: whether it needs someone, is on its way, or is well. */
 export type Group = "needs" | "running" | "healthy" | "unknown";
 
 export interface Standing {
   group: Group;
   state: "ok" | "progress" | "error" | "warning" | "deleting" | "idle";
-  /** Why it stands there, in a few words. */
   reason: string;
-  /** The view of the cluster's page that shows more of why. */
   view: View;
-  /** What its status badge says, so that the badge, the rail and the header never disagree. */
   verdict: string;
 }
 
@@ -277,10 +244,8 @@ export const groups: { group: Group; label: string }[] = [
 
 const steady = (r: Replicas): boolean => r.ready === r.desired && r.available === r.desired && r.upToDate === r.desired;
 
-// firstWord is the node a Talos record names first: "<node> to <release> ...".
 const firstWord = (s: string): string => s.split(" ")[0] ?? s;
 
-// rollout says how far a set of machines is on its way to its desired state.
 function rollout(what: string, r: Replicas): string {
   if (r.upToDate < r.desired) {
     return `${what}: ${r.upToDate} of ${r.desired} replaced`;
@@ -288,10 +253,6 @@ function rollout(what: string, r: Replicas): string {
   return `${what}: ${r.ready} of ${r.desired} ready`;
 }
 
-/**
- * standing sums up a cluster for the fleet: from what its own answer says first, then, for one
- * that says nothing is wrong or under way, from what its health page found.
- */
 export function standing(c: Cluster, found?: FleetHealth, now = Date.now()): Standing {
   if (c.deleting) {
     if (
@@ -334,7 +295,6 @@ export function standing(c: Cluster, found?: FleetHealth, now = Date.now()): Sta
   );
 }
 
-// failure is what has failed in a cluster and waits for someone, if anything has.
 function failure(c: Cluster): Standing | undefined {
   if (c.phase === "Failed") {
     return { group: "needs", state: "error", reason: "Failed", view: "health", verdict: "Failed" };
@@ -378,8 +338,6 @@ function failure(c: Cluster): Standing | undefined {
   return undefined;
 }
 
-// templateWait is a cluster whose machines wait for a template line the controller builds. Its nodes
-// are fine, so it is no more than waiting, unless the build failed.
 function templateWait(c: Cluster): Standing | undefined {
   const cond = c.conditions.find((x) => x.type === "TemplateMissing" && x.status === "True");
   if (cond === undefined) {
@@ -404,7 +362,6 @@ function templateWait(c: Cluster): Standing | undefined {
   };
 }
 
-// comingUp is how far a cluster that is not available yet is, or why it stopped coming up.
 function comingUp(c: Cluster, now: number): Standing {
   if (c.conditions.some((x) => x.type === "TopologyReconciled" && x.reason === "ClusterClassNotReconciled")) {
     return {
@@ -442,13 +399,10 @@ const moving = (reason: string, verdict = "Updating"): Standing => ({
   verdict,
 });
 
-/** The condition Kubehenge sets while it holds back the Kubernetes upgrade a cluster asks for. */
 export const upgradeHeldCondition = "UpgradeHeld";
 
-// The reasons of upgradeHeldCondition for which Rancher holds the upgrade.
 const rancherHolds = new Set(["RancherKubernetes", "RancherElsewhere"]);
 
-// held is why the cluster's upgrade is held back, if it is.
 function held(c: Cluster): Standing | undefined {
   const hold = c.conditions.find((x) => x.type === upgradeHeldCondition && x.status === "True");
   if (hold === undefined) {
@@ -461,25 +415,18 @@ function held(c: Cluster): Standing | undefined {
   return { group: "needs", state: "warning", reason, view: "health", verdict: "Upgrade held" };
 }
 
-/** The condition Kubehenge sets while an add-on is not installed because the cluster already holds that software. */
 export const addonConflictCondition = "AddonConflict";
 
-/** The condition Kubehenge sets while add-ons wait, and its reason when only a volume they need is missing. */
 export const addonsWaitingCondition = "AddonsWaiting";
 export const volumeMissingReason = "VolumeMissing";
 
-/** The condition Kubehenge sets while add-on chart changes wait for the upgrade window. */
 export const addonChangesPendingCondition = "AddonChangesPending";
 
 const isTrue = (c: Cluster, type: string): boolean => c.conditions.some((x) => x.type === type && x.status === "True");
 
-/** windowTime is when a cluster's upgrade window opens, in the window's own zone. */
 export const windowTime = (c: Cluster, opens: string): string =>
   scheduleTime(opens, upgradePolicy(c.variables["upgrades"]).window?.timeZone);
 
-// addonStanding is what the add-ons hold up: a conflict, or a volume an add-on cannot get, which
-// needs someone. Changes that wait for the upgrade window leave the cluster as it is, since nothing
-// runs until the window opens.
 function addonStanding(c: Cluster): Standing | undefined {
   if (isTrue(c, addonConflictCondition)) {
     return {
@@ -504,11 +451,9 @@ function addonStanding(c: Cluster): Standing | undefined {
     : undefined;
 }
 
-/** shownVersion is the Kubernetes version as shown: both while machines still differ. */
 export const shownVersion = (c: Cluster): string =>
   c.running === undefined ? shortVersion(c.version) : `${shortVersion(c.running)} to ${shortVersion(c.version)}`;
 
-// restingReason is the line of a cluster that is available and has nothing going on.
 function restingReason(c: Cluster): string {
   if (isTrue(c, addonChangesPendingCondition) && c.addonChanges !== undefined) {
     return `Add-ons update ${windowTime(c, c.addonChanges.opens)}`;
@@ -517,11 +462,9 @@ function restingReason(c: Cluster): string {
   return c.talos ? `Talos ${c.talos.version}, Kubernetes ${version}` : `${distributionName(c.distribution)} ${version}`;
 }
 
-/** upgrading tells whether the cluster is rolling out a new Kubernetes version. */
 export const rollingOut = (c: Cluster): boolean =>
   c.conditions.some((x) => x.type === "TopologyReconciled" && x.status !== "True" && x.reason === "ClusterUpgrading");
 
-// underWay is the change going on in an available cluster, if one is.
 function underWay(c: Cluster): Standing | undefined {
   if (filled(c.talos?.upgrading)) {
     return moving(`Upgrading Talos on ${firstWord(c.talos.upgrading)}`, "Upgrading");
@@ -552,9 +495,7 @@ function underWay(c: Cluster): Standing | undefined {
   return undefined;
 }
 
-// finding is the worst its health page found in a cluster, if it found anything.
 export function faultsOf(h: FleetHealth): { worst: Attention; more: number } | undefined {
-  // A workload's pods are listed on the health page, and say nothing of the cluster itself.
   const items = h.attention.filter((x) => x.silenced === undefined && x.section !== "pods");
   const [worst] = items;
   if (worst === undefined) {
@@ -586,7 +527,6 @@ function finding(h: FleetHealth | undefined): Standing | undefined {
   }
   const { worst, more } = faults;
   const reason = more > 0 ? `${worst.what} and ${more} more` : worst.what;
-  // The backups view, not the health page, has the details of the cluster's backups.
   const view: View = worst.section === "backups" ? "backups" : "health";
   if (worst.severity === "progress") {
     return { group: "running", state: "progress", reason, view, verdict: "Updating" };
@@ -608,10 +548,6 @@ export function PodsNote({ cluster: c }: { cluster: Cluster }): JSX.Element | nu
   );
 }
 
-/**
- * ClusterStatus is a cluster's badge, with what its health page found where the fleet has read it.
- * Unread, as when the cluster's own read failed, it is Unknown whatever the fleet list says.
- */
 export function ClusterStatus({
   cluster,
   unread: notRead = false,
@@ -623,7 +559,6 @@ export function ClusterStatus({
   if (notRead) {
     return <Status state="idle" text="Unknown" />;
   }
-  // Without a fleet, as on a page shown on its own, no health has been read.
   const s = standingIn(cluster, fleet?.health, fleet?.healthRead.error !== undefined);
   const badge =
     fleet?.kept === true ? (
@@ -633,7 +568,6 @@ export function ClusterStatus({
     ) : (
       <Status state={s.state} text={s.verdict} />
     );
-  // A figure that is not current says so beside the state, not only in the rail.
   return fleet?.stale === true || fleet?.healthRead.stale === true ? (
     <>
       {badge}
@@ -646,7 +580,6 @@ export function ClusterStatus({
   );
 }
 
-/** groupLabel names a group: the unknown one says Loading while the health is still being read. */
 export const groupLabel = (g: { group: Group; label: string }, failed: boolean): string =>
   g.group === "unknown" && !failed ? "Loading" : g.label;
 
@@ -661,12 +594,10 @@ const downWhy = (fleet: Fleet | null): string | undefined => {
   return fleet.errorStatus === 0 ? noConnection : notAnswering;
 };
 
-/** useNotAnswering is the reason to hold back what starts work on the management cluster, while its read fails. */
 export function useNotAnswering(): string | undefined {
   return downWhy(useFleet());
 }
 
-/** CreateButton opens the create form, or says why it cannot while the management cluster does not answer. */
 export function CreateButton({ refused, title }: { refused: boolean; title: string | undefined }): JSX.Element {
   const fleet = useFleet();
   const why = downWhy(fleet);
@@ -703,11 +634,9 @@ function RailCreate({ refused, onCreate }: { refused: boolean; onCreate: () => v
   );
 }
 
-// staleNote is the rail's note on a read that failed, with how old the health it shows is.
 const staleNote = (readAt: string | undefined): string =>
   readAt === undefined ? "Stale" : `Stale, read ${age(readAt)} ago`;
 
-/** healthReadAt is when the newest health shown was read. */
 export function healthReadAt(health: Map<string, FleetHealth> | undefined): string | undefined {
   const times = [...(health?.values() ?? [])].map((h) => h.read).toSorted();
   return times.at(-1);
@@ -722,8 +651,6 @@ const severity: Record<Standing["state"], number> = {
   idle: 5,
 };
 
-// unread is where a cluster stands that its own answer calls well, while its health is not read: a
-// cluster is known to be well only once its health page has said so.
 const unread = (failed: boolean): Standing => ({
   group: "unknown",
   state: "idle",
@@ -732,15 +659,12 @@ const unread = (failed: boolean): Standing => ({
   verdict: failed ? "Unknown" : "Loading…",
 });
 
-// standingIn is standing in the fleet, where a missing health read leaves a well cluster unknown. A
-// cluster that a health answer left out is not being read: it stays unknown until one names it.
 function standingIn(c: Cluster, health: Map<string, FleetHealth> | undefined, failed: boolean): Standing {
   const found = health?.get(fleetKey(c));
   const s = standing(c, found);
   return found === undefined && s.group === "healthy" ? unread(failed || health !== undefined) : s;
 }
 
-/** ranked is the fleet in the rail's order: by group, the worst first within it, then by name. */
 export function ranked(
   clusters: Cluster[],
   found?: Map<string, FleetHealth>,
@@ -758,7 +682,6 @@ export function ranked(
     );
 }
 
-// RailRead is the rail's loading look while the clusters are read, and the error of a read that failed.
 function RailRead({
   fleet,
   listed,
@@ -777,7 +700,6 @@ function RailRead({
       </p>
     );
   }
-  // The fleet's own page shows this error itself.
   if (!onCluster || fleet.healthRead.error === undefined) {
     return null;
   }
@@ -790,7 +712,6 @@ function RailRead({
 
 const railClass = (greyed: boolean): string => `rail${greyed ? " rail-stale" : ""}`;
 
-/** FleetRail lists every cluster by where it stands, each with why, beside every page. */
 export function FleetRail({
   current,
   canCreate,
@@ -806,8 +727,6 @@ export function FleetRail({
     fleet?.clusters === undefined
       ? undefined
       : ranked(fleet.clusters, fleet.health, fleet.healthRead.error !== undefined);
-  // The last list read stays shown, greyed, once it or its health may no longer hold, and so does
-  // what the tab kept until it is read again.
   const stale = (fleet?.stale === true || fleet?.healthRead.stale === true) && list !== undefined;
   const kept = fleet?.kept === true && list !== undefined;
   const failed = fleet?.healthRead.error !== undefined;
@@ -865,7 +784,6 @@ export function FleetRail({
   );
 }
 
-/** ApprovalsLink is the way to the Approvals page, with how many requests wait. */
 export function ApprovalsLink({ path }: { path: string }): JSX.Element {
   const waiting = useFleet()?.requests?.filter((q) => toDecide(q)).length ?? 0;
   return (
@@ -885,7 +803,6 @@ export function ApprovalsLink({ path }: { path: string }): JSX.Element {
 const tick = 1000;
 const minute = 60;
 
-/** Countdown is how long a delayed change can still be cancelled. */
 export function Countdown({ at, words }: { at: string; words: string }): JSX.Element {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -898,10 +815,6 @@ export function Countdown({ at, words }: { at: string; words: string }): JSX.Ele
   return <span>{left > 0 ? `${words} ${clock} unless you cancel` : "Due now"}</span>;
 }
 
-/**
- * PendingDeletions is each assistant's deletion that is counting down, of one cluster or of all, with
- * the button that cancels it. Naming the cluster is for a page that shows several.
- */
 export function PendingDeletions({ cluster, named = false }: { cluster?: string; named?: boolean }): JSX.Element {
   const fleet = useFleet();
   const label = useClusterLabel();
