@@ -261,11 +261,12 @@ func (s *Server) backupNamespaces(w http.ResponseWriter, r *http.Request, u user
 		s.kubeError(w, r, err)
 		return
 	}
+	request := r.Context()
 	var contents sync.WaitGroup
 	if access.held.Has(privKubeconfig) && u.namespaces.has(c.Namespace) {
 		contents.Go(func() {
 			view.Size = volumeDataSize(ctx, v, o.GetName())
-			held, err := s.heldNamespaces(r.Context(), u, c, v, o.GetName())
+			held, err := s.heldNamespaces(request, u, c, v, o.GetName())
 			if err != nil {
 				s.Log.InfoContext(ctx, "reading a backup's contents", "cluster", c.Namespace+"/"+c.Name, "backup", o.GetName(), "error", err)
 			}

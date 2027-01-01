@@ -13,12 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kubehenge/kubehenge/pkg/appliance"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
 func auditLine(id, verb, user, stage, extra string) string {
@@ -693,7 +694,7 @@ func TestTheAuditLogLeavesOutWhatARunWroteItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := []string{}
+	got := make([]string, 0, len(kept))
 	for i := range kept {
 		got = append(got, strings.TrimPrefix(kept[i].What, "changed configmaps "))
 	}

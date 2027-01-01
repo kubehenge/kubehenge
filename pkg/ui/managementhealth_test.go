@@ -32,11 +32,11 @@ func managementNodeObject(name string, ready corev1.ConditionStatus, message str
 	}
 }
 
-func managementDeployment(namespace, name string, wanted, ready int32) *appsv1.Deployment {
+func managementDeployment(namespace, name string, ready int32) *appsv1.Deployment {
 	return &appsv1.Deployment{
 		Namespace: namespace,
 		Name:      name,
-		Spec:      appsv1.DeploymentSpec{Replicas: new(wanted)},
+		Spec:      appsv1.DeploymentSpec{Replicas: new(int32(1))},
 		Status:    appsv1.DeploymentStatus{ReadyReplicas: ready},
 	}
 }
@@ -61,8 +61,8 @@ func TestManagementHealthListsNodesAndControllers(t *testing.T) {
 	h := newHarness(t,
 		managementNodeObject("mgmt-2", corev1.ConditionFalse, "kubelet stopped posting node status"),
 		managementNodeObject("mgmt-1", corev1.ConditionTrue, ""),
-		managementDeployment("capmox-system", "capmox-controller-manager", 1, 0),
-		managementDeployment("capi-system", "capi-controller-manager", 1, 1),
+		managementDeployment("capmox-system", "capmox-controller-manager", 0),
+		managementDeployment("capi-system", "capi-controller-manager", 1),
 	)
 	got := readHealth(t, h, "admin@pve", http.StatusOK)
 	want := managementHealthView{
@@ -88,9 +88,9 @@ func TestManagementHealthCountsAControllerOnItsFirstStartAsNoFault(t *testing.T)
 	ago := func(d time.Duration) metav1.Time { return metav1.NewTime(now.Add(-d)) }
 	labels := map[string]string{"app": "store"}
 	deployment := func(created, unavailable time.Duration, extra ...appsv1.DeploymentCondition) *appsv1.Deployment {
-		d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 1, 0)
+		d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 0)
 		d.CreationTimestamp, d.Spec.Selector = ago(created), &metav1.LabelSelector{MatchLabels: labels}
-		d.Status.Conditions = append(extra, appsv1.DeploymentCondition{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionFalse, LastTransitionTime: ago(unavailable)})
+		d.Status.Conditions = slices.Concat(extra, []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionFalse, LastTransitionTime: ago(unavailable)}})
 		return d
 	}
 	pod := func(age time.Duration, restarts int32, ready corev1.ConditionStatus) *corev1.Pod {
@@ -169,7 +169,7 @@ func TestAReplacedPodLeavesTheControllersNoticeAsItIs(t *testing.T) {
 	t.Parallel()
 	now := newHarness(t).server.now()
 	labels := map[string]string{"app": "store"}
-	d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 1, 0)
+	d := managementDeployment("kubehenge-system", "kubehenge-backup-store", 0)
 	d.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}
 	d.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionFalse, LastTransitionTime: metav1.NewTime(now)}}
 	pod := func(name string, created time.Time) *corev1.Pod {

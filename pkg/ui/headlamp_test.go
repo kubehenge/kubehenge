@@ -47,7 +47,8 @@ func TestHeadlampDoesNotLogAnApiServerThatRefusesForAMoment(t *testing.T) {
 	refusals := 0
 	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
 		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
-			if refusals++; refusals > 5 {
+			refusals++
+			if refusals > 5 {
 				stop()
 			}
 			return apierrors.NewForbidden(corev1.Resource("clusters"), "", errors.New("not ready"))

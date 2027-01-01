@@ -101,7 +101,9 @@
 }
 
 .switch-row > .hint {
+  margin-block-start: 3px;
   padding-inline-start: 24px;
+  line-height: 1.4;
 }
 
 .switch-row > .info-text {
@@ -252,11 +254,6 @@
 
 .advanced-group[open] > summary::before {
   rotate: 45deg;
-}
-
-.switch-row > .hint {
-  margin-block-start: 3px;
-  line-height: 1.4;
 }
 
 .toolbar h2 + button {
