@@ -43,7 +43,7 @@ func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config
 		logs:              logOptions{level: "info"},
 	}
 	for _, f := range []*string{
-		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.headlampChart, &o.certManagerChart, &o.rancherChart,
+		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.certManagerChart, &o.rancherChart,
 		&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.kyvernoChart, &o.kyvernoPolicies, &o.istioChart,
 		&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 		&o.argoCDChart, &o.fluxOperatorChart,
@@ -51,6 +51,7 @@ func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config
 		*f = "https://charts.example.test/chart:1.0.0" + chartDigest
 	}
 	o.r.WorkloadPool = "kubehenge"
+	o.pluginDir = "../../charts/kubehenge/plugins"
 	o.r.ClassNamespace = "kubehenge-system"
 	o.autoscaler.Namespace = "kubehenge-autoscaler"
 	return o, &pve.Config{URL: url, CAFile: caFile, Token: testToken}

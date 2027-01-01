@@ -61,6 +61,7 @@ type Reconciler struct {
 	ClassNamespace       string
 	Endpoint             Endpoint
 	Charts               Charts
+	HeadlampChart        func(*clusterv1.Cluster) (Chart, error)
 	Egress               Egress
 	SiteCA               string
 	SiteCAProblem        string
@@ -583,7 +584,8 @@ func (r *Reconciler) applyAddons(ctx context.Context, cluster *clusterv1.Cluster
 	if isTalos(cluster) && addons.Monitoring.Enabled {
 		addons.talosServing = r.talosServesControlPlaneMetrics(ctx, cluster)
 	}
-	proxies, err := helmChartProxies(cluster, &r.Charts, distributionOf(cluster), storage, cni, addons)
+	charts := r.chartsOf(cluster, addons)
+	proxies, err := helmChartProxies(cluster, &charts, distributionOf(cluster), storage, cni, addons)
 	if err != nil {
 		return false, err
 	}
@@ -663,6 +665,7 @@ func (r *Reconciler) applyProxies(ctx context.Context, cluster *clusterv1.Cluste
 	if labelsWait {
 		addons.waits = namespaceLabelWaits(labels)
 	}
+	addons.waits = append(addons.waits, addons.pluginWaits...)
 	for _, p := range proxies {
 		if labelsWait && slices.Contains(labels, specText(p.Object["spec"], "namespace")) {
 			continue

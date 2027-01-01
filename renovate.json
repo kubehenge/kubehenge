@@ -47,7 +47,7 @@
     },
     {
       "description": "What Kubehenge installs into clusters and the appliance serves: the add-on charts and images in the chart's values, and the OpenTofu and Headlamp the appliance installs.",
-      "matchFileNames": ["charts/kubehenge/values.yaml", "appliance/install.sh"],
+      "matchFileNames": ["charts/kubehenge/values.yaml", "charts/kubehenge/plugins/**", "appliance/install.sh"],
       "groupName": "Bundled add-ons"
     },
     {
@@ -286,6 +286,7 @@
         "/^management-cluster/versions\\.tf$/",
         "/^pkg/templates/plan\\.go$/",
         "/^charts/kubehenge/values\\.yaml$/",
+        "/^charts/kubehenge/plugins/[^/]+\\.yaml$/",
         "/^test/e2e/[^/]+\\.sh$/",
         "/^test/e2e/ci/up\\.sh$/",
         "/^pkg/provisioner/releasepins\\.txt$/"
@@ -297,7 +298,7 @@
     {
       "description": "The add-on charts published in a Helm repository, which values.yaml names by repository, chart and version with the SHA-256 of its archive; the digest moves with the version, from the digest the repository's index lists.",
       "customType": "regex",
-      "managerFilePatterns": ["/^charts/kubehenge/values\\.yaml$/"],
+      "managerFilePatterns": ["/^charts/kubehenge/values\\.yaml$/", "/^charts/kubehenge/plugins/[^/]+\\.yaml$/"],
       "matchStrings": [
         "repository: (?<registryUrl>https://\\S+)\\n\\s+chart: (?<depName>\\S+)\\n\\s+version: (?<currentValue>[^\\s@]+)@sha256:(?<currentDigest>[0-9a-f]{64})"
       ],

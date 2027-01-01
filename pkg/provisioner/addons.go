@@ -155,6 +155,8 @@ type Addons struct {
 	VolumeSnapshots bool
 
 	proxmoxTrust string
+	headlampPin  string
+	pluginWaits  []addonWait
 
 	copyProxy           copyProxy
 	backupTarget        *BackupTarget

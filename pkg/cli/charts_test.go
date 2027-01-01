@@ -40,7 +40,12 @@ func TestChartsListsEveryPinnedChartToMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	headlamp, err := bundledHeadlamp()
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := "https://charts.jetstack.io/cert-manager:v1.21.3@sha256:" + pinDigest + "\n" +
+		headlamp.String() + "\n" +
 		"oci://ghcr.io/sergelogvinov/charts/proxmox-cloud-controller-manager:0.2.32@sha256:" + pinDigest + "\n"
 	if out != want {
 		t.Errorf("charts printed\n%s\nwant\n%s", out, want)
@@ -95,8 +100,13 @@ func TestControllerHoldsMirrorsToItsCharts(t *testing.T) {
 	}
 	o := &controllerOptions{chartMirrors: []string{"quay.io=oci://registry.example.org/q"}, egressProxy: "http://proxy.example.org:3128", egressNoProxy: "pve.example.org, .corp.example"}
 	o.r.Charts.CCM = ccm
+	o.pluginDir = "../../charts/kubehenge/plugins"
 	if err = o.parseMirrors(); err == nil || !strings.Contains(err.Error(), "--chart-mirror") {
 		t.Fatalf("a mirror of a host no chart uses gave %v", err)
+	}
+	o.chartMirrors = []string{"kubernetes-sigs.github.io=https://charts.example.org/headlamp"}
+	if err = o.parseMirrors(); err != nil {
+		t.Fatalf("a mirror of the bundled Headlamp chart's host gave %v", err)
 	}
 	o.chartMirrors = []string{"ghcr.io=oci://registry.example.org/ghcr"}
 	if err = o.parseMirrors(); err != nil {

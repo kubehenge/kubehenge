@@ -32,6 +32,8 @@ The release names and namespaces of Kubehenge's own add-ons are reserved, as are
 
 The sections `pins` and `provider` take the place of `addon` in official plugins only.
 
+Kubehenge's chart bundles the official plugin `kubehenge.headlamp`, which pins Headlamp's chart and image. While that file is missing or damaged, clusters keep Headlamp as it is, and **Add-ons wait** names the plugin.
+
 A field Kubehenge does not know is refused with its name and line. A file is at most 1 MiB.
 
 ## Check it

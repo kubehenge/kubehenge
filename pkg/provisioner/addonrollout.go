@@ -118,7 +118,13 @@ func stamp(parts ...string) string {
 }
 
 func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster, p *unstructured.Unstructured, addons *Addons) (bool, error) {
-	g := &addons.rollout
+	if specText(p.Object["spec"], "chartName") == "" {
+		return false, nil
+	}
+	g := addons.rollout
+	if p.GetName() == headlampProxy(cluster) && addons.headlampPin != "" {
+		g.release = stamp(g.release, addons.headlampPin)
+	}
 	desired := p.Object["spec"]
 	settings := settingsStamp(cluster, strings.TrimPrefix(p.GetName(), cluster.Name+"-"))
 	var held *AddonChange

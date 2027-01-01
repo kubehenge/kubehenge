@@ -120,7 +120,7 @@ need=
         management-cluster/* | pkg/provisioner/operator.go | pkg/cli/wait.go | scripts/provider-image.sh | scripts/*-patches/*)
             need="${need} ${all} management-cluster-upgrade"
             ;;
-        charts/kubehenge/values.yaml)
+        charts/kubehenge/values.yaml | charts/kubehenge/plugins/*)
             need="${need} ${all}"
             # shellcheck disable=SC2310 # its answer is the condition.
             if rancher_changed; then need="${need} rancher"; fi
