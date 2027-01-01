@@ -5,6 +5,11 @@
 proof_busybox=public.ecr.aws/docker/library/busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
 proof_signed=registry.k8s.io/kube-scheduler:v1.34.0@sha256:8fbe6d18415c8af9b31e177f6e444985f3a87349e083fe6eadd36753dddb17ff
 proof_zot_image=ghcr.io/project-zot/zot:v2.1.24@sha256:d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030
+proof_fresh=public.ecr.aws/docker/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+proof_all=${KUBEHENGE_E2E_SERVICES_PROOF_ALL:-}
+proof_modes=healthy
+proof_pulling=${proof_fresh}
+[ -z "${proof_all}" ] || { proof_modes='healthy off blackhole slow 500 507' proof_pulling=${proof_busybox}; }
 proof_zot_port=32380
 proof_echo_port=32381
 proof_mirror_port=8947
@@ -25,7 +30,7 @@ proof_url_host() {
 proof_cert() {
     openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$1" \
         -keyout "${proof_dir}/$1.key" -out "${proof_dir}/$1.csr" 2> /dev/null
-    printf 'subjectAltName = %s\nextendedKeyUsage = serverAuth\n' "$2" > "${proof_dir}/$1.san"
+    printf 'subjectAltName = %s\nextendedKeyUsage = serverAuth\nauthorityKeyIdentifier = keyid\n' "$2" > "${proof_dir}/$1.san"
     openssl x509 -req -in "${proof_dir}/$1.csr" -CA "${proof_dir}/ca.crt" -CAkey "${proof_dir}/ca.key" -CAcreateserial \
         -days 2 -extfile "${proof_dir}/$1.san" -out "${proof_dir}/$1.crt" 2> /dev/null
 }
@@ -72,6 +77,7 @@ proof_setup() {
     proof_zot=$(proof_url_host "${proof_node_ip}"):${proof_zot_port}
     proof_mirror=$(proof_url_host "${KUBEHENGE_E2E_OIDC_ADDRESS}"):${proof_mirror_port}
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=kubehenge-proof-ca \
+        -addext keyUsage=critical,keyCertSign,cRLSign \
         -keyout "${proof_dir}/ca.key" -out "${proof_dir}/ca.crt" 2> /dev/null
     proof_cert zot "IP:${proof_node_ip}"
     proof_cert mirror "IP:${KUBEHENGE_E2E_OIDC_ADDRESS}"
@@ -117,7 +123,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             answer = urllib.request.urlopen(request, context=verify, timeout=300)
         except urllib.error.HTTPError as error:
             answer = error
-        except OSError:
+        except OSError as error:
+            self.log_message("relay failed: %s", error)
             self.send_error(502)
             return
         self.send_response(answer.code)
@@ -324,7 +331,8 @@ proof_images() {
         wl get pods -A -o json | jq -r '.items[].spec | (.initContainers // [])[], .containers[] | .image | select(contains("@sha256:"))'
     } | grep / | sort -u > "${proof_dir}/images"
     python3 -I "${proof_dir}/fetch.py" "${proof_zot}" "${proof_dir}/ca.crt" "${proof_dir}/images" 420 > "${proof_dir}/images.txt"
-    cp "${proof_dir}/images.txt" "${proof_diagnostics}/services-proof-images.txt"
+    echo "-- fetch.py"
+    cat "${proof_dir}/images.txt"
     proof_summary=$(sed -n 's/^SUMMARY //p' "${proof_dir}/images.txt")
     proof_say 1 "pinned images fetched through zot and compared with the source" "${proof_summary}"
     sed -n 's/^WRONG //p' "${proof_dir}/images.txt" | while read -r wrong; do
@@ -346,6 +354,11 @@ proof_mirror_mode() {
         "https://${proof_zot}" "${proof_dir}/ca.crt" > /dev/null 2> "${proof_dir}/mirror.log" &
     echo "$!" > "${proof_dir}/mirror.pid"
     sleep 2
+}
+
+proof_mirror_log() {
+    echo "-- the relay's log"
+    head -n 100 "${proof_dir}/mirror.log"
 }
 
 proof_mirror_saw() {
@@ -401,16 +414,17 @@ nohup sh /tmp/kubehenge-proof.sh > /dev/null 2>&1 &" || return 1
 }
 
 proof_scenarios() {
-    for proof_mode in healthy off blackhole slow 500 507; do
+    for proof_mode in ${proof_modes}; do
         proof_mirror_mode "${proof_mode}"
         if [ "${proof_mode}" = blackhole ]; then
             proof_code=0
             curl -sk --connect-timeout 3 -o /dev/null "https://${proof_mirror}/v2/" || proof_code=$?
             proof_say 2 "black hole in force (curl exit 28 is a dropped connect)" "curl exit ${proof_code}"
         fi
-        proof_pull "${proof_busybox}"
+        proof_pull "${proof_pulling}"
         proof_saw=$(proof_mirror_saw)
         proof_say 2 "fresh pull, mirror ${proof_mode}$1" "${proof_took}; mirror answered: ${proof_saw}"
+        proof_mirror_log
     done
     proof_mirror_mode healthy
 }
@@ -460,6 +474,10 @@ awk -v ca=\$dir/kubehenge-proof-ca.pem '{ print }
 /^mirrors:/ { print \"  \\\"public.ecr.aws\\\":\\n    endpoint:\\n      - \\\"https://${proof_mirror}/v2/public.ecr.aws\\\"\" }
 /^configs:/ { print \"  \\\"${proof_mirror}\\\":\\n    tls:\\n      ca_file: \" ca }' \$file > \$file.new
 cat \$file.new > \$file && rm \$file.new"
+    if [ -z "${proof_all}" ]; then
+        proof_service_restart
+        return 0
+    fi
     proof_mirror_mode healthy
     proof_pull "${proof_busybox}"
     proof_saw=$(proof_mirror_saw)
@@ -479,6 +497,7 @@ proof_mirror_part() {
         kubeadm)
             proof_hosts_toml ''
             proof_scenarios ", no dial_timeout"
+            [ -n "${proof_all}" ] || return 0
             proof_hosts_toml '  dial_timeout = "3s"'
             proof_scenarios ", dial_timeout 3s"
             ;;
@@ -548,13 +567,16 @@ proof_talos_part() {
     proof_patched=$(date +%s)
     proof_say 3 "the mirror documents taken in no-reboot mode" yes
     proof_mirror_mode healthy
-    proof_pull "${proof_busybox}"
+    proof_pull "${proof_pulling}"
     proof_saw=$(proof_mirror_saw)
     proof_say 3 "a pull goes through the mirror at once" "${proof_took}; mirror answered: ${proof_saw}"
-    proof_scenarios ""
-    proof_wait=$((proof_patched + 600 - $(date +%s)))
-    [ "${proof_wait}" -le 0 ] || sleep "${proof_wait}"
-    proof_talos_kept "after ten minutes"
+    proof_mirror_log
+    if [ -n "${proof_all}" ]; then
+        proof_scenarios ""
+        proof_wait=$((proof_patched + 600 - $(date +%s)))
+        [ "${proof_wait}" -le 0 ] || sleep "${proof_wait}"
+        proof_talos_kept "after ten minutes"
+    fi
     proof_boot_now=$(node_boot "${proof_node}")
     proof_cp_boot_now=$(node_boot "${proof_cp_node}")
     proof_rebooted=no
@@ -565,7 +587,7 @@ proof_talos_part() {
     proof_saw=$(proof_mirror_saw)
     proof_asked=$(grep -cE 'registry\.k8s\.io/.*(referrers|\.sig|manifests/sha256-)' "${proof_dir}/mirror.log" || true)
     proof_say 3 "signed registry.k8s.io image accepted through the mirror (talosctl pull)" "${proof_took}; mirror answered: ${proof_saw}; ${proof_asked} signature requests"
-    cp "${proof_dir}/mirror.log" "${proof_diagnostics}/services-proof-signed-requests.log"
+    proof_mirror_log
     wl -n e2e-proof apply -f - << EOF
 apiVersion: v1
 kind: Pod
@@ -607,7 +629,7 @@ proof_talos_undo() {
 services_proof_after_upgrade() {
     [ -n "${proof_talos_mirrored}" ] || return 0
     proof_cp_ip=$(cat "${proof_dir}/cp")
-    proof_talos_kept "after the Talos upgrade"
+    [ -z "${proof_all}" ] || proof_talos_kept "after the Talos upgrade"
     for proof_address in "${proof_node_ip}" "${proof_cp_ip}"; do
         proof_talos_remove "${proof_address}" RegistryMirrorConfig public.ecr.aws || true
         proof_talos_remove "${proof_address}" RegistryTLSConfig "${proof_mirror}" || true
@@ -692,6 +714,60 @@ proof_nodeport_part() {
 
 proof_nodeport_firewalled() {
     proof_nodeport_ask "datacenter firewall on"
+}
+
+proof_proxy_has() {
+    wl -n kube-system get daemonset kube-proxy -o json | grep -q -e "--nodeport-addresses=${proof_cidrs}\""
+}
+
+proof_api_ready() {
+    wl get --raw /readyz > /dev/null 2>&1
+}
+
+# On k3s only the control plane, which holds the API address, needs the setting.
+proof_k3s_nodeport() {
+    (
+        proof_machine=$(cat "${proof_dir}/cp.machine")
+        proof_on_node "$1
+systemctl restart --no-block k3s"
+    )
+    sleep 30
+    until_true 300 "the API server back after k3s restarted" proof_api_ready
+    wl -n e2e-proof wait --for=condition=Ready pod/echo --timeout=5m
+}
+
+proof_nodeport_addresses() {
+    proof_cidrs=$(kubectl -n "${ns}" get proxmoxclusters.infrastructure.cluster.x-k8s.io -l "cluster.x-k8s.io/cluster-name=${name}" -o json |
+        jq -r '[.items[0].spec | .ipv4Config, .ipv6Config | select(. != null) | "\(.gateway)/\(.prefix)"] | join(",")')
+    [ -n "${proof_cidrs}" ]
+    kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name},cluster.x-k8s.io/control-plane" \
+        -o jsonpath='{.items[0].metadata.name}' > "${proof_dir}/cp.machine"
+    if [ "${distribution}" = k3s ]; then
+        proof_k3s_nodeport "mkdir -p /etc/rancher/k3s/config.yaml.d && printf 'kube-proxy-arg+:\n  - nodeport-addresses=%s\n' '${proof_cidrs}' > /etc/rancher/k3s/config.yaml.d/90-proof-nodeport.yaml"
+        proof_nodeport_ask "nodeport-addresses ${proof_cidrs}"
+        proof_k3s_nodeport "rm /etc/rancher/k3s/config.yaml.d/90-proof-nodeport.yaml"
+        return 0
+    fi
+    proof_cp_ip=$(kubectl -n "${ns}" get machine "$(cat "${proof_dir}/cp.machine")" -o json |
+        jq -r '[.status.addresses[] | select(.type == "InternalIP")][0].address')
+    if wl -n kube-system get daemonset kube-proxy -o json | grep -q -e '"--config='; then
+        proof_say 4 "nodeport-addresses" "not measured: kube-proxy reads a config file here, not flags"
+        return 0
+    fi
+    proof_taken=yes
+    proof_talos "${proof_cp_ip}" patch machineconfig --mode=no-reboot \
+        --patch "{\"cluster\":{\"proxy\":{\"extraArgs\":{\"nodeport-addresses\":\"${proof_cidrs}\"}}}}" || proof_taken=no
+    proof_say 4 "Talos takes cluster.proxy.extraArgs.nodeport-addresses in no-reboot mode" "${proof_taken}"
+    sleep 60
+    proof_live=yes
+    if ! proof_proxy_has; then
+        proof_live=no
+        wl -n kube-system patch daemonset kube-proxy --type=json \
+            -p "[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/command/-\",\"value\":\"--nodeport-addresses=${proof_cidrs}\"}]"
+    fi
+    proof_say 4 "Talos puts the argument into the running kube-proxy DaemonSet by itself" "${proof_live}"
+    wl -n kube-system rollout status daemonset/kube-proxy --timeout=5m
+    proof_nodeport_ask "nodeport-addresses ${proof_cidrs}"
 }
 
 proof_logs_settle() {
@@ -876,7 +952,7 @@ proof_store() {
         set --
     fi
     curl -sS -o /dev/null -w '%{http_code}' --max-time 20 --cacert "${proof_dir}/ca.crt" --aws-sigv4 aws:amz:us-east-1:s3 --user "${proof_auth}" \
-        "${proof_verb}" "https://127.0.0.1:28333/${proof_path}" "$@" || true
+        "${proof_verb}" "https://127.0.0.1:24333/${proof_path}" "$@" || true
 }
 
 proof_store_ready() {
@@ -898,16 +974,20 @@ proof_store_part() {
     jq -n --arg k "${proof_admin}" --arg s "${proof_admin_secret}" \
         '{identities: [{name: "e2e", credentials: [{accessKey: $k, secretKey: $s}], actions: ["Admin", "Read", "Write", "List", "Tagging"]}]}' \
         > "${proof_store_dir}/s3.json"
-    "${proof_store_dir}/weed" server -dir="${proof_store_dir}/s3-data" -ip=127.0.0.1 -ip.bind=127.0.0.1 -master.port=29333 \
-        -master.volumeSizeLimitMB=64 -volume.max=20 -volume.port=28080 -filer.port=28888 \
-        -s3 -s3.port=28333 -s3.config="${proof_store_dir}/s3.json" -s3.iam=false \
+    # weed's gRPC ports are each port plus 10000, so these stay clear of the lane's own store.
+    "${proof_store_dir}/weed" server -dir="${proof_store_dir}/s3-data" -ip=127.0.0.1 -ip.bind=127.0.0.1 -master.port=21333 \
+        -master.volumeSizeLimitMB=64 -volume.max=20 -volume.port=22080 -filer.port=23888 \
+        -s3 -s3.port=24333 -s3.port.iceberg=0 -s3.port.lance=0 -s3.config="${proof_store_dir}/s3.json" -s3.iam=false \
         -s3.cert.file="${proof_dir}/store.crt" -s3.key.file="${proof_dir}/store.key" > "${proof_store_dir}/s3.log" 2>&1 &
     proof_weed=$!
     echo "${proof_weed}" > "${proof_dir}/weed.pid"
-    until_true 120 "the second S3 store takes a bucket" proof_store_ready
+    if ! (until_true 120 "the second S3 store takes a bucket" proof_store_ready); then
+        tail -n 40 "${proof_store_dir}/s3.log"
+        return 1
+    fi
     proof_store "${proof_admin}" "${proof_admin_secret}" -XPUT velero/two/object content > /dev/null
     printf 's3.configure -user=one -access_key=%s -secret_key=%s -buckets=velero/one/* -actions=Read,Write,List,Tagging -apply\n' "${proof_key}" "${proof_secret}" |
-        timeout 60 "${proof_store_dir}/weed" shell -master=127.0.0.1:29333 -filer=127.0.0.1:28888 > /dev/null 2>&1 || true
+        timeout 60 "${proof_store_dir}/weed" shell -master=127.0.0.1:21333 -filer=127.0.0.1:23888 > /dev/null 2>&1 || true
     proof_from=$(date +%s)
     proof_until=$((proof_from + 60))
     until proof_store_granted; do
@@ -963,18 +1043,34 @@ services_proof() {
     proof_setup
     proof_say 0 "distribution, network plugin, worker under test" "${distribution}, ${cni}, ${proof_node}"
 
-    proof_run 4 240 proof_nodeport_up
-    proof_run 4 240 proof_nodeport_part
-    datacenter_firewall 1
-    proof_run 4 200 proof_nodeport_firewalled
-    datacenter_firewall "${datacenter_before}"
+    case ${proof_all}:${distribution} in
+        :k3s | :talos)
+            proof_run 4 240 proof_nodeport_up
+            proof_run 4 300 proof_nodeport_part
+            proof_run 4 900 proof_nodeport_addresses
+            ;;
+        :*) ;;
+        *)
+            proof_run 4 240 proof_nodeport_up
+            proof_run 4 240 proof_nodeport_part
+            datacenter_firewall 1
+            proof_run 4 200 proof_nodeport_firewalled
+            datacenter_firewall "${datacenter_before}"
+            case ${distribution} in
+                k3s | talos) proof_run 4 900 proof_nodeport_addresses ;;
+                *) ;;
+            esac
+            ;;
+    esac
 
     proof_run 1 360 proof_zot_up
 
-    proof_start 900 proof_logs_product
-    proof_product=${proof_pid} proof_product_dog=${proof_dog}
-    proof_start 960 proof_logs_variants
-    proof_variants=${proof_pid} proof_variants_dog=${proof_dog}
+    if [ -n "${proof_all}" ]; then
+        proof_start 900 proof_logs_product
+        proof_product=${proof_pid} proof_product_dog=${proof_dog}
+        proof_start 960 proof_logs_variants
+        proof_variants=${proof_pid} proof_variants_dog=${proof_dog}
+    fi
     proof_start 300 proof_store_part
     proof_seaweed=${proof_pid} proof_seaweed_dog=${proof_dog}
 
@@ -985,6 +1081,8 @@ services_proof() {
         if [ -s "${proof_dir}/cp" ]; then
             proof_talos_mirrored=true
             proof_talos_undo
+            [ -n "${proof_all}" ] || services_proof_after_upgrade
+            [ -n "${proof_all}" ] || proof_talos_mirrored=
         fi
     else
         proof_run 2 1100 proof_mirror_part
@@ -992,13 +1090,18 @@ services_proof() {
     fi
     proof_mirror_stop
 
-    proof_finish "${proof_product}" "${proof_product_dog}" 5
-    proof_finish "${proof_variants}" "${proof_variants_dog}" 5
+    if [ -n "${proof_all}" ]; then
+        proof_finish "${proof_product}" "${proof_product_dog}" 5
+        proof_finish "${proof_variants}" "${proof_variants_dog}" 5
+    fi
     proof_finish "${proof_seaweed}" "${proof_seaweed_dog}" 6
     proof_store_undo
     (proof_logs_undo) || proof_say 5 "the logs variable put back" no
 
-    wl -n e2e-proof logs pod/zot --tail=2000 > "${proof_diagnostics}/services-proof-zot.log" 2>&1 || true
+    echo "-- zot's log: warnings and errors, then its end"
+    wl -n e2e-proof logs pod/zot > "${proof_dir}/zot.log" 2>&1 || true
+    grep -E '"level":"(warn|error|fatal|panic)"' "${proof_dir}/zot.log" | head -n 60 | cut -c1-600 || true
+    tail -n 60 "${proof_dir}/zot.log" | cut -c1-600
     wl delete namespace e2e-proof --wait --timeout=5m
     kubectl delete namespace e2e-proof --ignore-not-found --wait --timeout=5m
     echo "-- the services proof's findings"
