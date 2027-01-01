@@ -498,6 +498,7 @@ proof2() {
 image_digest() {
     pull=$(curl -fsS "https://ghcr.io/token?scope=repository:kubehenge/kubehenge:pull" | jq -r .token)
     curl -fsSI -H "Authorization: Bearer ${pull}" -H "Accept: application/vnd.oci.image.index.v1+json" \
+        -H "Accept: application/vnd.oci.image.manifest.v1+json" \
         "https://ghcr.io/v2/kubehenge/kubehenge/manifests/$1" |
         tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }'
 }
