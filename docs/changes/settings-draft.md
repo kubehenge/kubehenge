@@ -1,11 +1,11 @@
 ### Added
 
-- **Settings forms:** saving keeps what others changed meanwhile. Where both changed a field, it shows theirs beside yours, and saving again keeps yours.
+- **Settings forms:** saving keeps what others changed meanwhile. Where both changed a field or list entry, it says so and who did, and saving again keeps yours.
 - **Cluster plans:** a plan stays when someone else changes the cluster, and marks a setting they changed too.
 
 ### Changed
 
-- **Automatic upgrades:** the policy, hour and time zone are stored when you press Save.
+- **Automatic upgrades:** one Save stores the policy, hour, time zone and the management cluster switch.
 
 ### Fixed
 

@@ -7,7 +7,7 @@ import { changeLines, effects, planRows, scaleText, settingsOfRow, shownChanges,
 import { DockContext, navigate, useQuery } from "./router";
 import { keep, readKept, StagingContext, useStaging, type Staging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass, Plan } from "./types";
-import { Dialog, ErrorBox, errorMessage, replacedBy, Theirs } from "./ui";
+import { Dialog, ErrorBox, errorMessage, PlanTheirs, replacedBy } from "./ui";
 import { Accept, blocked, type Check, ChecksList, needsAccepting, stillChecking, useChecks } from "./Upgrade";
 
 const requestKeys = [
@@ -387,19 +387,21 @@ function PlanDialog({
           <tbody>
             {rows.flatMap((change) =>
               planRows({ before: c, after: plan.cluster }, [change], cls).map((r, i) => (
-                // oxlint-disable-next-line react/no-array-index-key
-                <tr key={`${change.setting}-${r.label}-${i}`}>
+                <tr
+                  // oxlint-disable-next-line react/no-array-index-key
+                  key={`${change.setting}-${r.label}-${i}`}
+                  className={staged.clashes.includes(change.setting) ? "clashed" : undefined}
+                >
                   <th scope="row">{r.label}</th>
                   <td data-label="Now">
-                    {staged.clashes.includes(change.setting) ? (
-                      <Theirs
-                        now={r.now}
+                    {r.now}
+                    {staged.clashes.includes(change.setting) && (
+                      <PlanTheirs
+                        cluster={c}
                         onUse={() => {
                           void drop(change.setting);
                         }}
                       />
-                    ) : (
-                      r.now
                     )}
                   </td>
                   <td data-label="After">{r.after}</td>

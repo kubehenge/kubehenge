@@ -2,6 +2,7 @@ import { useState, type JSX } from "react";
 
 import { api } from "./api";
 import { Reason, blockOf, GateButton } from "./blocked";
+import { DiscardDialog, useDiscardPrompt } from "./Discard";
 import { ApplyDialog } from "./Setup";
 import type { ManagementAutomatic, ManagementUpgrade, SetupStatus } from "./types";
 import { dateTime, ErrorBox, Field, errorMessage, minPassphrase, passphraseShort, useStatePassphrase } from "./ui";
@@ -96,36 +97,132 @@ export function ManagementBehind({
   );
 }
 
+export function LeaveGuard({ held }: { held: boolean }): JSX.Element {
+  const discard = useDiscardPrompt(held);
+  return <DiscardDialog discard={discard} title="Discard changes" />;
+}
+
+export interface ManagementSwitch {
+  on: boolean;
+  switching: boolean;
+  passphrase: string;
+  setPassphrase: (passphrase: string) => void;
+  choose: (on: boolean) => void;
+  problem: string | undefined;
+  busy: boolean;
+  error: string | undefined;
+  apply: (onChanged: () => Promise<void>) => Promise<void>;
+}
+
+export function useManagementSwitch(m: ManagementAutomatic | undefined): ManagementSwitch {
+  const [wanted, setWanted] = useState<boolean>();
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const ask = useStatePassphrase();
+  const now = m?.on === true;
+  const on = wanted ?? now;
+  const switching = on !== now;
+  return {
+    on,
+    switching,
+    passphrase,
+    setPassphrase,
+    choose: (chosen) => {
+      setWanted(chosen === now ? undefined : chosen);
+      setError(undefined);
+      if (!chosen) {
+        setPassphrase("");
+      }
+    },
+    problem:
+      switching && on && ask && passphraseShort(passphrase) ? `Use at least ${minPassphrase} characters` : undefined,
+    busy,
+    error,
+    apply: async (onChanged) => {
+      setBusy(true);
+      setError(undefined);
+      try {
+        await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
+        await onChanged();
+        setWanted(undefined);
+        setPassphrase("");
+      } catch (err) {
+        setError(errorMessage(err));
+        await onChanged();
+      } finally {
+        setBusy(false);
+      }
+    },
+  };
+}
+
+function StatePassphraseField({
+  value,
+  busy,
+  onChange,
+  onRenew,
+}: {
+  value: string;
+  busy: boolean;
+  onChange: (value: string) => void;
+  onRenew: (() => void) | undefined;
+}): JSX.Element {
+  return (
+    <>
+      <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
+        {(id) => (
+          <input
+            id={id}
+            type="password"
+            autoComplete="current-password"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        )}
+      </Field>
+      {onRenew !== undefined && (
+        <button type="button" disabled={busy || passphraseShort(value)} onClick={onRenew}>
+          Switch on
+        </button>
+      )}
+    </>
+  );
+}
+
 export function AutomaticManagement({
   management: m,
   hour,
   timeZone,
+  draft,
   onChanged,
 }: {
   management: ManagementAutomatic;
   hour: number;
   timeZone: string;
+  draft: ManagementSwitch;
   onChanged: () => Promise<void>;
 }): JSX.Element | null {
   const [asking, setAsking] = useState(false);
-  const [passphrase, setPassphrase] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [renewing, setRenewing] = useState(false);
   const [error, setError] = useState<string>();
   const [left, setLeft] = useState<string>();
   const ask = useStatePassphrase();
+  const { passphrase, setPassphrase } = draft;
+  const busy = renewing || draft.busy;
   if (!m.possible && !m.on) {
     return null;
   }
-  const change = async (on: boolean | "token"): Promise<void> => {
-    setBusy(true);
+  const renew = async (what: "switch" | "token"): Promise<void> => {
+    setRenewing(true);
     setError(undefined);
     setLeft(undefined);
     try {
-      if (on === "token") {
+      if (what === "token") {
         const renewed = await api.replaceUpgradeToken();
         setLeft(renewed.left);
       } else {
-        await (on ? api.automaticManagement(passphrase) : api.stopAutomaticManagement());
+        await api.automaticManagement(passphrase);
       }
       setAsking(false);
       setPassphrase("");
@@ -133,7 +230,7 @@ export function AutomaticManagement({
       setError(errorMessage(err));
     } finally {
       await onChanged();
-      setBusy(false);
+      setRenewing(false);
     }
   };
   const since = m.since === undefined ? "" : dateTime(m.since);
@@ -147,19 +244,12 @@ export function AutomaticManagement({
         {(id) => (
           <select
             id={id}
-            value={m.on || asking ? "on" : "off"}
+            value={draft.on ? "on" : "off"}
             disabled={busy}
             onChange={(e) => {
-              if (e.target.value === "off") {
-                setAsking(false);
-                if (m.on) {
-                  void change(false);
-                }
-              } else if (ask) {
-                setAsking(true);
-              } else {
-                void change(true);
-              }
+              setAsking(false);
+              setLeft(undefined);
+              draft.choose(e.target.value === "on");
             }}
           >
             <option value="off">By hand</option>
@@ -168,61 +258,67 @@ export function AutomaticManagement({
         )}
       </Field>
       <ManagementNotes management={m} left={left} />
-      {asking && (
-        <Field label="State passphrase" hint={`At least ${minPassphrase} characters`}>
-          {(id) => (
-            <input
-              id={id}
-              type="password"
-              autoComplete="current-password"
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-            />
-          )}
-        </Field>
-      )}
-      {asking && (
-        <button
-          type="button"
-          disabled={busy || passphraseShort(passphrase)}
-          onClick={() => {
-            void change(true);
-          }}
-        >
-          Switch on
-        </button>
+      {(asking || (ask && draft.switching && draft.on)) && (
+        <StatePassphraseField
+          value={passphrase}
+          onChange={setPassphrase}
+          busy={busy}
+          onRenew={
+            asking
+              ? () => {
+                  void renew("switch");
+                }
+              : undefined
+          }
+        />
       )}
       <ErrorBox
         message={
-          error ?? m.failed ?? (m.keyLost === true ? "Automatic upgrades are off. Their API token is gone." : undefined)
+          draft.error ??
+          error ??
+          m.failed ??
+          (m.keyLost === true ? "Automatic upgrades are off. Their API token is gone." : undefined)
         }
       />
-      {m.on && (m.keyLost === true || m.refused === true) && !asking && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
+      {m.on && !asking && (
+        <TokenButtons
+          management={m}
+          busy={busy}
+          onRenew={() => {
             if (ask) {
               setAsking(true);
             } else {
-              void change(true);
+              void renew("switch");
             }
           }}
-        >
-          Renew token
-        </button>
-      )}
-      {m.on && m.keyLost !== true && m.refused !== true && !asking && (
-        <NewToken
-          blocked={m.tokenBlocked}
-          busy={busy}
-          onClick={() => {
-            void change("token");
+          onReplace={() => {
+            void renew("token");
           }}
         />
       )}
     </>
   );
+}
+
+function TokenButtons({
+  management: m,
+  busy,
+  onRenew,
+  onReplace,
+}: {
+  management: ManagementAutomatic;
+  busy: boolean;
+  onRenew: () => void;
+  onReplace: () => void;
+}): JSX.Element {
+  if (m.keyLost === true || m.refused === true) {
+    return (
+      <button type="button" disabled={busy} onClick={onRenew}>
+        Renew token
+      </button>
+    );
+  }
+  return <NewToken blocked={m.tokenBlocked} busy={busy} onClick={onReplace} />;
 }
 
 function ManagementNotes({

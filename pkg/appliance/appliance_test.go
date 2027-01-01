@@ -1433,6 +1433,26 @@ func TestTheFirstRunsSettingsAreUnappliedWhenItFailsAfterStoringThem(t *testing.
 	}
 }
 
+func TestSettingsAreUnappliedByNoRecordOfAnEarlierRelease(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	if a.SettingsUnapplied() {
+		t.Error("an appliance that never ran shows its settings as not applied")
+	}
+	failing := settings("pve1")
+	failing.ControllerImage = "fail"
+	if err := a.Apply(failing, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	if err := os.WriteFile(a.appliedPath(), []byte(`{"release":"v0.8.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a.SettingsUnapplied() {
+		t.Error("a record without a settings stamp shows the settings as not applied")
+	}
+}
+
 func TestATruncatedStateIsNamedNotBlamedOnThePassphrase(t *testing.T) {
 	t.Parallel()
 	a, _ := leased(t, 0)

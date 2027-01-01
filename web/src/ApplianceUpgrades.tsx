@@ -4,7 +4,7 @@ import { api, sendAgain } from "./api";
 import { Submit } from "./blocked";
 import { interfaceRestarts } from "./consequences";
 import { sameValue, useDraft } from "./draft";
-import { AutomaticManagement } from "./ManagementUpgrade";
+import { AutomaticManagement, LeaveGuard, useManagementSwitch } from "./ManagementUpgrade";
 import { RunStages, type Stage } from "./RunStages";
 import type { UpgradePolicy, Upgrades } from "./types";
 import {
@@ -27,6 +27,7 @@ import {
   ReadError,
   Theirs,
   Toast,
+  settingsWrites,
 } from "./ui";
 import { oneOf } from "./values";
 
@@ -536,10 +537,19 @@ function AutomaticUpgrades({
   const saved = shownSettings({ settings, management });
   const draft = useDraft(saved);
   const { values, theirs } = draft;
-  const scheduled = values.policy !== "off" || management?.on === true;
+  const switched = useManagementSwitch(management);
+  const scheduled = values.policy !== "off" || switched.on;
+  const typed = !sameValue(values, saved);
   const save = async (): Promise<void> => {
-    if (await onSave((newest) => draft.check(shownSettings(newest)))) {
+    const first = switched.switching && switched.on && !timed({ settings, management });
+    if (typed || first) {
+      if (!(await onSave((newest) => draft.check(shownSettings(newest))))) {
+        return;
+      }
       draft.reset();
+    }
+    if (switched.switching) {
+      await switched.apply(onManagementChanged);
     }
   };
   return (
@@ -550,7 +560,11 @@ function AutomaticUpgrades({
         disabled={busy}
         onChange={(policy) => draft.set({ policy })}
       />
-      <Theirs now={theirs.policy && policyLabel(theirs.policy, version)} onUse={() => draft.takeTheirs("policy")} />
+      <Theirs
+        value={theirs.policy && policyLabel(theirs.policy, version)}
+        what={settingsWrites.upgrades}
+        onUse={() => draft.takeTheirs("policy")}
+      />
       {scheduled && (
         <>
           <Field label="Hour">
@@ -570,7 +584,8 @@ function AutomaticUpgrades({
             )}
           </Field>
           <Theirs
-            now={theirs.hour === undefined ? undefined : hourLabel(theirs.hour)}
+            value={theirs.hour === undefined ? undefined : hourLabel(theirs.hour)}
+            what={settingsWrites.upgrades}
             onUse={() => draft.takeTheirs("hour")}
           />
           <Field label="Time zone">
@@ -589,14 +604,24 @@ function AutomaticUpgrades({
               </select>
             )}
           </Field>
-          <Theirs now={theirs.timeZone} onUse={() => draft.takeTheirs("timeZone")} />
+          <Theirs value={theirs.timeZone} what={settingsWrites.upgrades} onUse={() => draft.takeTheirs("timeZone")} />
         </>
+      )}
+      {management && (
+        <AutomaticManagement
+          management={management}
+          hour={settings.hour}
+          timeZone={saved.timeZone}
+          draft={switched}
+          onChanged={onManagementChanged}
+        />
       )}
       <div className="actions">
         <Submit
           type="button"
-          busy={busy}
-          unchanged={sameValue(values, saved)}
+          busy={busy || switched.busy}
+          unchanged={!typed && !switched.switching}
+          problem={switched.problem}
           onClick={() => {
             void save();
           }}
@@ -604,19 +629,7 @@ function AutomaticUpgrades({
           Save
         </Submit>
       </div>
-      {management && (
-        <AutomaticManagement
-          management={management}
-          hour={settings.hour}
-          timeZone={saved.timeZone}
-          onChanged={async () => {
-            if (!timed({ settings, management })) {
-              await onSave((newest) => ({ ...newest.settings, timeZone: browserZone() }));
-            }
-            await onManagementChanged();
-          }}
-        />
-      )}
+      <LeaveGuard held={typed || switched.switching} />
     </div>
   );
 }

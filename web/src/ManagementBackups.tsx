@@ -30,6 +30,7 @@ import {
   usePoll,
   useStatePassphrase,
   Toast,
+  settingsWrites,
 } from "./ui";
 
 const when = (iso: string | undefined): string => (iso === undefined ? "" : dateTime(iso));
@@ -642,7 +643,7 @@ function SetUpDialog({
       <Field label="Target">
         {(id) => <Choice id={id} value={target} options={b.targets} onChoose={(v) => draft.set({ target: v })} />}
       </Field>
-      <Theirs now={theirs.target} onUse={() => draft.takeTheirs("target")} />
+      <Theirs value={theirs.target} what={settingsWrites.backups} onUse={() => draft.takeTheirs("target")} />
       <Field label="Hours between backups" error={shown("every")}>
         {(id) => (
           <input
@@ -657,7 +658,8 @@ function SetUpDialog({
         )}
       </Field>
       <Theirs
-        now={theirs.everyHours === undefined ? undefined : String(theirs.everyHours)}
+        value={theirs.everyHours === undefined ? undefined : String(theirs.everyHours)}
+        what={settingsWrites.backups}
         onUse={() => draft.takeTheirs("everyHours")}
       />
       <Field label="Backups to keep" error={shown("keep")}>
@@ -674,7 +676,8 @@ function SetUpDialog({
         )}
       </Field>
       <Theirs
-        now={theirs.keep === undefined ? undefined : String(theirs.keep)}
+        value={theirs.keep === undefined ? undefined : String(theirs.keep)}
+        what={settingsWrites.backups}
         onUse={() => draft.takeTheirs("keep")}
       />
       <KeyFields
@@ -721,7 +724,8 @@ function SetUpDialog({
         )}
       </Field>
       <Theirs
-        now={theirs.recipients === undefined ? undefined : keyCount(recipientLines(theirs.recipients).length)}
+        value={theirs.recipients === undefined ? undefined : keyCount(recipientLines(theirs.recipients).length)}
+        what={settingsWrites.backups}
         onUse={() => draft.takeTheirs("recipients")}
       />
       <ErrorBox message={error} />

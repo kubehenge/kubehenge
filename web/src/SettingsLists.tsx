@@ -4,11 +4,11 @@ import { targetKeyAnchor } from "./admin-views";
 import { api } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, type TargetKeys } from "./BackupTargets";
 import { blockOf, GateButton, Reason } from "./blocked";
-import { sameValue, useDraft } from "./draft";
+import { useListDraft, type EntryClash } from "./draft";
 import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
 import { ApplyDialog } from "./Setup";
-import type { BackupTarget, ManagementSettings, SetupStatus, TargetKeyChanges } from "./types";
-import { ErrorBox, errorMessage, Theirs } from "./ui";
+import type { BackupTarget, ManagementSettings, OIDCProvider, SetupStatus, TargetKeyChanges } from "./types";
+import { EntryTheirs, ErrorBox, errorMessage, settingsWrites } from "./ui";
 
 const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): ManagementSettings => {
   const rest = { ...s };
@@ -18,7 +18,14 @@ const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): M
 
 const listed = (list: BackupTarget[]): string => JSON.stringify(cleanTargets(list));
 
-const named = (names: string[]): string => (names.length === 0 ? "None" : names.join(", "));
+const clashNotes = <T extends object>(clashes: EntryClash<T>[], use: (clash: EntryClash<T>) => void): ReactNode =>
+  clashes.map((c) => (
+    <EntryTheirs key={c.key} name={c.key} change={c.change} what={settingsWrites.apply} onUse={() => use(c)} />
+  ));
+
+const targetName = (t: BackupTarget): string => t.name;
+
+const issuer = (p: OIDCProvider): string => p.issuerURL;
 
 async function storeKey(name: string, values: TargetKeyChanges[string]): Promise<string> {
   if (values === null) {
@@ -114,11 +121,14 @@ export function BackupTargetsSection({
   onStarted: () => void;
 }): JSX.Element | null {
   const saved = status.settings;
-  const [opened, setOpened] = useState(saved?.backupTargets ?? []);
-  const [shownAgain, setShownAgain] = useState(0);
-  const draft = useDraft({ targets: saved?.backupTargets ?? [] }, (v) => ({ targets: cleanTargets(v.targets) }));
-  const { targets } = draft.values;
   const [editing, setEditing] = useState(false);
+  const draft = useListDraft({
+    saved: saved?.backupTargets ?? [],
+    held: editing,
+    clean: cleanTargets,
+    keyOf: targetName,
+  });
+  const targets = draft.list;
   const [pending, setPending] = useState<TargetKeyChanges>({});
   const [refused, setRefused] = useState<string>();
   const [error, setError] = useState<string>();
@@ -130,15 +140,6 @@ export function BackupTargetsSection({
   }, [shown]);
   if (saved === undefined) {
     return null;
-  }
-  if (
-    !editing &&
-    sameValue(cleanTargets(targets), cleanTargets(opened)) &&
-    !sameValue(cleanTargets(opened), cleanTargets(saved.backupTargets ?? []))
-  ) {
-    setOpened(saved.backupTargets ?? []);
-    setShownAgain((n) => n + 1);
-    draft.reset();
   }
   const cleaned = cleanTargets(targets);
   const store = async (changes: TargetKeyChanges): Promise<void> => {
@@ -165,7 +166,6 @@ export function BackupTargetsSection({
     },
   };
   const unapplied = Object.fromEntries(Object.entries(pending).filter(([n]) => cleaned.some((t) => t.name === n)));
-  const { theirs } = draft;
   return (
     <ListSection
       id={targetKeyAnchor}
@@ -173,36 +173,26 @@ export function BackupTargetsSection({
       status={status}
       settings={saved}
       merge={(newest) => {
-        const merged = draft.check({ targets: newest.backupTargets ?? [] });
-        return merged && withTargets(newest, merged.targets);
+        const merged = draft.check(newest.backupTargets ?? []);
+        return merged && withTargets(newest, merged);
       }}
-      theirs={
-        <Theirs
-          now={theirs.targets && named(theirs.targets.map((t) => t.name))}
-          onUse={() => {
-            draft.takeTheirs("targets");
-            setOpened(theirs.targets ?? []);
-            setShownAgain((n) => n + 1);
-          }}
-        />
-      }
+      theirs={clashNotes(draft.clashes, draft.takeTheirs)}
       problem={targetProblems(targets)[0]}
-      unchanged={editing || (listed(targets) === listed(opened) && Object.keys(unapplied).length === 0)}
+      unchanged={editing || (draft.unchanged && Object.keys(unapplied).length === 0)}
       targetKeys={Object.keys(unapplied).length === 0 ? undefined : unapplied}
       onStarted={() => {
         setPending({});
-        setOpened(targets);
-        draft.reset();
+        draft.sent();
         onStarted();
       }}
     >
       <BackupTargets
-        key={shownAgain}
-        initial={opened}
+        key={draft.shown}
+        initial={draft.initial}
         usedBy={status.targetUsers}
         keys={keys}
         onForm={setEditing}
-        onChange={(list) => draft.set({ targets: list }, { targets: opened })}
+        onChange={(list) => draft.set(list)}
       />
       {refused !== undefined && (
         <p>
@@ -222,21 +212,15 @@ export function IdentityProvidersSection({
   onStarted: () => void;
 }): JSX.Element | null {
   const saved = status.settings;
-  const [opened, setOpened] = useState(saved?.clusterOIDC ?? []);
-  const [shownAgain, setShownAgain] = useState(0);
-  const draft = useDraft({ providers: saved?.clusterOIDC ?? [] }, (v) => ({ providers: cleanProviders(v.providers) }));
-  const { providers } = draft.values;
-  const { theirs } = draft;
+  const draft = useListDraft({
+    saved: saved?.clusterOIDC ?? [],
+    held: false,
+    clean: cleanProviders,
+    keyOf: issuer,
+  });
+  const providers = draft.list;
   if (saved === undefined) {
     return null;
-  }
-  if (
-    sameValue(cleanProviders(providers), cleanProviders(opened)) &&
-    !sameValue(cleanProviders(opened), cleanProviders(saved.clusterOIDC ?? []))
-  ) {
-    setOpened(saved.clusterOIDC ?? []);
-    setShownAgain((n) => n + 1);
-    draft.reset();
   }
   const cleaned = cleanProviders(providers);
   const put = (s: ManagementSettings, list: typeof cleaned): ManagementSettings =>
@@ -248,33 +232,19 @@ export function IdentityProvidersSection({
       status={status}
       settings={saved}
       merge={(newest) => {
-        const merged = draft.check({ providers: newest.clusterOIDC ?? [] });
-        return merged && put(newest, merged.providers);
+        const merged = draft.check(newest.clusterOIDC ?? []);
+        return merged && put(newest, merged);
       }}
-      theirs={
-        <Theirs
-          now={theirs.providers && named(theirs.providers.map((p) => p.issuerURL))}
-          onUse={() => {
-            draft.takeTheirs("providers");
-            setOpened(theirs.providers ?? []);
-            setShownAgain((n) => n + 1);
-          }}
-        />
-      }
+      theirs={clashNotes(draft.clashes, draft.takeTheirs)}
       problem={oidcProblems(providers)[0]}
       held={providers.some((p) => p.issuerURL === "" && p.clientID === "" && Object.keys(p).length === 2)}
-      unchanged={sameValue(cleaned, cleanProviders(opened))}
+      unchanged={draft.unchanged}
       onStarted={() => {
-        setOpened(providers);
-        draft.reset();
+        draft.sent();
         onStarted();
       }}
     >
-      <OIDCProviders
-        key={shownAgain}
-        initial={opened}
-        onChange={(list) => draft.set({ providers: list }, { providers: opened })}
-      />
+      <OIDCProviders key={draft.shown} initial={draft.initial} onChange={(list) => draft.set(list)} />
     </ListSection>
   );
 }

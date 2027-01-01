@@ -1822,6 +1822,10 @@ button.go {
   white-space: nowrap;
 }
 
+.grid.plan tr.clashed {
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+}
+
 .grid.plan td.plan-replaces {
   color: var(--warning);
 }

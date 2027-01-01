@@ -69,7 +69,8 @@ describe("appliance upgrades", () => {
     await user.selectOptions(await screen.findByLabelText("Hour"), "4");
     routes["GET /api/appliance/upgrades"] = upgrades({ ...opened, hour: 5, timeZone: "Asia/Tokyo" });
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent("Now: 05:00");
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent("Changed to 05:00 meanwhile");
+    expect(screen.getByRole("button", { name: "Use 05:00" })).toBeEnabled();
     expect(sent()).toStrictEqual([]);
     expect(screen.getByLabelText("Hour")).toHaveValue("4");
     await user.click(screen.getByRole("button", { name: "Save" }));

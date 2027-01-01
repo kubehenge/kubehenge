@@ -22,7 +22,7 @@ import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache, timesEmptied } from "./poll-cache";
 import { useStaging } from "./staging-context";
-import type { ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
+import type { ActivityEntry, ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
 import { useWriteSinceMount } from "./writes";
 
 export const minPassphrase = 16;
@@ -1597,22 +1597,106 @@ export function Dialog({
 
 export { stageLabel } from "./staging-context";
 
-export function Theirs({ now, onUse }: { now: string | undefined; onUse: () => void }): JSX.Element | null {
+const pageLoaded = Date.now();
+const clockSlack = 60_000;
+
+function useWho(what: string, cluster?: Cluster): ActivityEntry | undefined {
+  const [found, setFound] = useState<ActivityEntry>();
+  const ns = cluster?.namespace;
+  const name = cluster?.name;
+  useEffect(() => {
+    const read = async (): Promise<void> => {
+      try {
+        const { entries } =
+          ns === undefined || name === undefined ? await api.activity(1) : await api.clusterActivity(ns, name, 1);
+        const since = pageLoaded - clockSlack;
+        setFound(entries.find((e) => e.what === what && e.failed !== true && Date.parse(e.at) >= since));
+      } catch {
+        setFound(undefined);
+      }
+    };
+    void read();
+  }, [what, ns, name]);
+  return found;
+}
+
+const shortWords = 2;
+
+function Clash({ text, use, onUse }: { text: string; use: string; onUse: () => void }): JSX.Element {
   const said = useId();
-  if (now === undefined) {
-    return null;
-  }
   return (
     <p className="theirs">
       <span id={said} role="alert">
-        Now: {now}
+        {text}
       </span>
       <button type="button" aria-describedby={said} onClick={onUse}>
-        Use theirs
+        {use}
       </button>
     </p>
   );
 }
+
+function ChangedTo({ value, what, onUse }: { value: string; what: string; onUse: () => void }): JSX.Element {
+  const by = useWho(what);
+  const shown = value === "" ? "none" : value;
+  return (
+    <Clash
+      text={by === undefined ? `Changed to ${shown} meanwhile` : `${by.user} set ${shown} ${age(by.at)} ago`}
+      use={shown.split(" ").length > shortWords ? "Use theirs" : `Use ${shown}`}
+      onUse={onUse}
+    />
+  );
+}
+
+export function Theirs({
+  value,
+  what,
+  onUse,
+}: {
+  value: string | undefined;
+  what: string;
+  onUse: () => void;
+}): JSX.Element | null {
+  return value === undefined ? null : <ChangedTo value={value} what={what} onUse={onUse} />;
+}
+
+export function EntryTheirs({
+  name,
+  change,
+  what,
+  onUse,
+}: {
+  name: string;
+  change: "added" | "changed" | "removed";
+  what: string;
+  onUse: () => void;
+}): JSX.Element {
+  const by = useWho(what);
+  return (
+    <Clash
+      text={by === undefined ? `${name} was ${change} meanwhile` : `${by.user} ${change} ${name} ${age(by.at)} ago`}
+      use="Use theirs"
+      onUse={onUse}
+    />
+  );
+}
+
+export function PlanTheirs({ cluster, onUse }: { cluster: Cluster; onUse: () => void }): JSX.Element {
+  const by = useWho("changed cluster", cluster);
+  return (
+    <Clash
+      text={by === undefined ? "Changed meanwhile" : `Changed by ${by.user} ${age(by.at)} ago`}
+      use="Use theirs"
+      onUse={onUse}
+    />
+  );
+}
+
+export const settingsWrites = {
+  apply: "management cluster apply started",
+  backups: "management cluster backups set up",
+  upgrades: "appliance upgrade policy set",
+};
 
 export function replacedBy(c: Cluster, req: ChangeRequest): string {
   const pools = new Set([req.pools, req.workerPools, req.autoscaling].flatMap((p) => Object.keys(p ?? {})));

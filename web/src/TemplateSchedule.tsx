@@ -14,6 +14,7 @@ import {
   useStatePassphrase,
   weekdayName,
   weekdays,
+  settingsWrites,
 } from "./ui";
 
 const defaultDay = "Sun";
@@ -94,7 +95,8 @@ function ScheduleForm({
         )}
       </Field>
       <Theirs
-        now={draft.theirs.weekday === undefined ? undefined : weekdayName(draft.theirs.weekday)}
+        value={draft.theirs.weekday === undefined ? undefined : weekdayName(draft.theirs.weekday)}
+        what={settingsWrites.apply}
         onUse={() => draft.takeTheirs("weekday")}
       />
       <Field label="Time">
@@ -107,7 +109,7 @@ function ScheduleForm({
           />
         )}
       </Field>
-      <Theirs now={draft.theirs.time} onUse={() => draft.takeTheirs("time")} />
+      <Theirs value={draft.theirs.time} what={settingsWrites.apply} onUse={() => draft.takeTheirs("time")} />
       {ask && (
         <Field label="State passphrase">
           {(id) => (
