@@ -24,8 +24,6 @@ const (
 	refusalGrace        = time.Minute
 )
 
-// Refusal tells an API server that does not authorise anyone yet, just after it
-// starts, from a right that is missing.
 type Refusal struct{ since time.Time }
 
 func (r *Refusal) Passing(err error, now time.Time) bool {

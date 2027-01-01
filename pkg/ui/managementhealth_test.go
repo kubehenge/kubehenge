@@ -95,7 +95,7 @@ func TestManagementHealthCountsAControllerOnItsFirstStartAsNoFault(t *testing.T)
 	}
 	pod := func(age time.Duration, restarts int32, ready corev1.ConditionStatus) *corev1.Pod {
 		return &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "kubehenge-system", Name: "store-1", Labels: labels, CreationTimestamp: ago(age)},
+			Namespace: "kubehenge-system", Name: "store-1", Labels: labels, CreationTimestamp: ago(age),
 			Status: corev1.PodStatus{
 				Phase:             corev1.PodRunning,
 				Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}},
