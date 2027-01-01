@@ -144,6 +144,15 @@ func TestManagementHealthNamesEachTokenThatFailsItsTest(t *testing.T) {
 	}
 }
 
+func TestAnUntrustedCertificateNamesTheAppliancesNode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, reachMap(strings.Replace(failingTokenReach, `"problem":"Privileges"`, `"problem":"Certificate"`, 1)))
+	h.server.ApplianceVMID, h.server.ApplianceMACs = 151, nil
+	if got := readHealth(t, h, "admin@pve", http.StatusOK); got.ApplianceNode != "pve2" {
+		t.Errorf("the appliance's node = %q, want pve2", got.ApplianceNode)
+	}
+}
+
 func TestManagementHealthIsForThoseWhoMaySetUp(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

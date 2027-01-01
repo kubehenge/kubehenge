@@ -9,8 +9,8 @@ export interface FaultStep {
 
 export const fetchInstaller = "curl -fsSLO https://github.com/kubehenge/kubehenge/releases/latest/download/install.sh";
 
-export const caFix = (): Pick<FaultStep, "remedy" | "command"> => ({
-  remedy: "If Proxmox VE's own CA is not trusted, run as root on the appliance's node:",
+export const caFix = (node?: string): Pick<FaultStep, "remedy" | "command"> => ({
+  remedy: `If Proxmox VE's own CA is not trusted, run as root on the appliance's node${node === undefined ? "" : `, ${node}`}:`,
   command: [fetchInstaller, "sh install.sh --upgrade --proxmox-ca /etc/pve/pve-root-ca.pem"].join("\n"),
 });
 
@@ -19,6 +19,7 @@ type PlacedNode = Pick<HealthNode, "name" | "role" | "machine"> & { vm?: { id: n
 export interface FaultPlaces {
   online?: string | undefined;
   nodes?: readonly PlacedNode[] | undefined;
+  applianceNode?: string | undefined;
 }
 
 function etcdDisks(nodes: readonly PlacedNode[] = []): string {
@@ -76,7 +77,7 @@ export function faultStep(
           };
     }
     case "Proxmox VE certificate not trusted": {
-      return caFix();
+      return caFix(c.applianceNode);
     }
     case "etcd disk slow": {
       return {

@@ -694,6 +694,55 @@ func TestUpgradeRoads(t *testing.T) {
 	}
 }
 
+func TestUpgradeSaysWhatFollows(t *testing.T) {
+	t.Parallel()
+	const applied = "pct exec 100 -- cat /var/lib/kubehenge/management/applied.json"
+	const byItself = "pct exec 100 -- test -e /var/lib/kubehenge/unattended.json"
+	const passphrase = "pct exec 100 -- test -e /var/lib/kubehenge/management/state.key.age"
+	for _, tt := range []struct {
+		release string
+		failing []string
+		want    string
+	}{
+		{"", nil, "Go on with the set-up at https://192.0.2.40"},
+		{"9.9.9", nil, "Sign in at https://192.0.2.40"},
+		{"0.1.0", nil, "upgraded by itself next"},
+		{"0.1.0", []string{byItself}, "choose Upgrade… on the Administration page at https://192.0.2.40"},
+		{"0.1.0", []string{byItself, passphrase}, "when an administrator who may set it up next signs in at https://192.0.2.40"},
+	} {
+		h, r, out := upgradeHarness(t)
+		h.exec.on("pct exec 100 -- cat /etc/kubehenge/appliance.env", "KUBEHENGE_PUBLIC_URL=https://192.0.2.40\n")
+		if tt.release == "" {
+			h.exec.fail(applied, 1)
+		} else {
+			h.exec.on(applied, `{"release":"`+tt.release+`"}`)
+		}
+		for _, call := range tt.failing {
+			h.exec.fail(call, 1)
+		}
+		if _, err := r.Upgrade(context.Background(), out); err != nil || !strings.Contains(out.String(), tt.want) {
+			t.Errorf("want %q: %v\n%s", tt.want, err, out)
+		}
+		for _, line := range []string{"ok   Copy the software into container 100 (0s)", "ok   Start Kubehenge 9.9.9 and check that it serves (0s)"} {
+			if !strings.Contains(out.String(), line) {
+				t.Errorf("no stage %q: %s", line, out)
+			}
+		}
+	}
+}
+
+func TestUpgradeKeepsTheSameOpenTofu(t *testing.T) {
+	t.Parallel()
+	h, r, out := upgradeHarness(t)
+	h.exec.on("pct exec 100 -- /usr/local/bin/tofu version", "OpenTofu v1.0.0\non linux_amd64\n")
+	if _, err := r.Upgrade(context.Background(), out); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, pushed := h.exec.pushed["/usr/local/bin/tofu.new"]; pushed || !strings.Contains(out.String(), "OpenTofu 1.0.0, already installed") {
+		t.Errorf("the same OpenTofu is copied again: %s", out)
+	}
+}
+
 func TestReplaceCertificate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

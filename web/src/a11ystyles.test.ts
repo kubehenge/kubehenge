@@ -42,6 +42,15 @@ describe("accessible styles", () => {
     }
   });
 
+  it("keeps a switch's popover at its own padding", () => {
+    const setup = readFileSync(`${process.cwd()}/src/setup.css`, "utf8");
+    const indented = [...setup.matchAll(/(?<selector>[^{}]*)\{[^}]*padding-inline-start[^}]*\}/gu)]
+      .map((m) => m.groups?.["selector"] ?? "")
+      .filter((s) => s.includes(".switch-row >"));
+    expect(indented).not.toHaveLength(0);
+    expect(indented.join()).not.toContain(".info-text");
+  });
+
   it("leaves an add-on's cost unfaded", () => {
     expect(css).not.toMatch(/\.addon-cost \{[^}]*opacity/u);
   });

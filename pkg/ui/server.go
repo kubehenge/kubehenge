@@ -99,6 +99,7 @@ type Guests interface {
 	VMLoad(ctx context.Context, t *pve.Ticket, node string, vmid int) ([]pve.LoadPoint, error)
 	Templates(ctx context.Context, t *pve.Ticket, pool string) ([]pve.Member, error)
 	BackupCovers(ctx context.Context, t *pve.Ticket, vmid int) (bool, error)
+	GuestNode(ctx context.Context, t *pve.Ticket, vmid int) (string, error)
 	AddApplianceBackup(ctx context.Context, t *pve.Ticket, vmid int) (string, error)
 	ApplianceID(ctx context.Context, t *pve.Ticket, hint int, macs []string) (int, map[string]string, error)
 	NodeTime(ctx context.Context, t *pve.Ticket, node string) (time.Time, error)

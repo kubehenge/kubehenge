@@ -1737,7 +1737,22 @@ describe("setup", () => {
     fakeServer({
       ...administrator,
       ...oneNode,
-      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          managementVM: { cores: 4, memoryMiB: 4096, diskGiB: 32 },
+        },
+      },
+      "GET /api/appliance/upgrades": {
+        body: {
+          appliance: true,
+          version: "0.1.0",
+          available: [],
+          settings: { policy: "off", hour: 3, timeZone: "UTC" },
+        },
+      },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
@@ -1750,6 +1765,9 @@ describe("setup", () => {
     await user.click(screen.getByRole("button", { name: "Skip to review" }));
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
     expect(screen.queryByRole("button", { name: "Skip to review" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 × 4 vCPU, 4 GiB memory, 32 GiB disk")).toBeVisible();
+    const policy = await screen.findByText("Automatic upgrades", { selector: "dt" });
+    expect(policy.nextElementSibling).toHaveTextContent("Off");
   });
 
   it("offers the management cluster only what every chosen node has, and clusters what any node has", async () => {

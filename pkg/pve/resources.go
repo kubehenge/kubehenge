@@ -28,6 +28,7 @@ type Realm struct {
 	Type    string `json:"type"`
 	Comment string `json:"comment,omitempty"`
 	Default bool   `json:"default,omitempty"`
+	TFA     bool   `json:"-"`
 }
 
 type Storage struct {
@@ -234,13 +235,14 @@ func (a *Accounts) Realms(ctx context.Context) ([]Realm, error) {
 		Type    string `json:"type"`
 		Comment string `json:"comment"`
 		Default int    `json:"default"`
+		TFA     string `json:"tfa"`
 	}
 	if err := a.do(req, &res); err != nil {
 		return nil, err
 	}
 	realms := make([]Realm, 0, len(res))
 	for _, r := range res {
-		realms = append(realms, Realm{Realm: r.Realm, Type: r.Type, Comment: r.Comment, Default: r.Default != 0})
+		realms = append(realms, Realm{Realm: r.Realm, Type: r.Type, Comment: r.Comment, Default: r.Default != 0, TFA: r.TFA != ""})
 	}
 	slices.SortFunc(realms, func(x, y Realm) int { return strings.Compare(x.Realm, y.Realm) })
 	return realms, nil

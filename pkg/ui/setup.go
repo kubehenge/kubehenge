@@ -78,6 +78,7 @@ type setupView struct {
 	ActivityFollows    bool                      `json:"activityFollows,omitempty"`
 	SiteCAPlaces       []appliance.SitePlace     `json:"siteCAPlaces,omitempty"`
 	SiteFault          string                    `json:"siteFault,omitempty"`
+	ManagementVM       *appliance.VMSize         `json:"managementVM,omitempty"`
 	ManagementMembers  []managementMember        `json:"managementMembers,omitempty"`
 	TimeServers        []string                  `json:"timeServers,omitempty"`
 	HostProxy          string                    `json:"hostProxy,omitempty"`
@@ -127,6 +128,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.TargetKeys = s.targetKeyStates(r.Context())
 	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
+	v.ManagementVM = &appliance.ManagementVM
 	run := appliance.Settings{}
 	if saved := a.SavedSettings(); saved != nil {
 		run = *saved
@@ -259,6 +261,18 @@ func (s *Server) diskFull(ctx context.Context) *diskFull {
 		d.BackupCopy = &backupCopyView{MiB: tight.Bytes / mebibyte, CapMiB: tight.Cap / mebibyte}
 	}
 	return d
+}
+
+func (s *Server) applianceNode(ctx context.Context, u user) string {
+	id := s.applianceID(ctx, u)
+	if id == 0 {
+		return ""
+	}
+	node, err := s.Accounts.GuestNode(ctx, u.ticket, id)
+	if err != nil {
+		s.Log.WarnContext(ctx, "finding the appliance's node", "error", err)
+	}
+	return node
 }
 
 func (s *Server) applianceID(ctx context.Context, u user) int {
