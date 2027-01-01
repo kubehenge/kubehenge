@@ -53,7 +53,7 @@ func (w *rollout) apply() []AddonChange {
 	if err := w.kube.Get(context.Background(), client.ObjectKeyFromObject(w.cluster), w.cluster); err != nil {
 		w.t.Fatal(err)
 	}
-	charts := w.r.chartsOf(w.cluster, w.addons)
+	charts := w.r.chartsOf(context.Background(), w.cluster, w.addons)
 	proxies, err := helmChartProxies(w.cluster, &charts, "rke2", "local-lvm", CNI{}, w.addons)
 	if err != nil {
 		w.t.Fatal(err)

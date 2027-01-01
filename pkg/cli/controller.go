@@ -44,8 +44,10 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/kubehenge/kubehenge/pkg/backupstore"
+	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
+	"github.com/kubehenge/kubehenge/pkg/release"
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
@@ -99,6 +101,7 @@ type controllerOptions struct {
 	ciliumChart       string
 	calicoChart       string
 	pluginDir         string
+	pluginIndex       provisioner.PluginIndexSource
 	certManagerChart  string
 	rancherChart      string
 	rancherKubernetes string
@@ -230,6 +233,10 @@ func (o *controllerOptions) addonFlags(f *pflag.FlagSet) {
 	f.StringVar(&o.ciliumChart, "cilium-chart", "", "Cilium chart, for distributions without a CNI of their own, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.calicoChart, "calico-chart", "", "Calico's operator chart, for distributions without a CNI of their own, as REPOSITORY/NAME:VERSION@sha256:DIGEST")
 	f.StringVar(&o.pluginDir, "plugin-dir", "/etc/kubehenge/plugins", "the directory with the bundled plugin files, which pin the charts of the add-ons they hold")
+	f.StringVar(&o.pluginIndex.URL, "plugin-index", plugin.OfficialIndexURL, "the signed index of the official plugins, its signature at the same address with .sig appended")
+	f.StringVar(&o.pluginIndex.Key, "plugin-index-key", plugin.OfficialIndexKey, "the public key, in base64, the --plugin-index is signed with; without one nothing is fetched")
+	cobra.CheckErr(f.MarkHidden("plugin-index"))
+	cobra.CheckErr(f.MarkHidden("plugin-index-key"))
 	f.StringSliceVar(&o.calicoImages, "calico-images", nil, "the images the Tigera operator runs Calico from, all at its release, as REGISTRY/REPOSITORY:TAG@sha256:DIGEST (comma-separated)")
 	f.StringVar(&o.chartValues, "chart-values", "{}", "Helm values for each chart, beneath Kubehenge's own and naming its images by digest, as a JSON object keyed by the chart flag's name without -chart, such as {\"cert-manager\":{...}}")
 	f.StringArrayVar(&o.chartMirrors, "chart-mirror", nil, "a mirror of a chart repository, as HOST=ADDRESS, such as ghcr.io=oci://registry.example.org/ghcr or docs.tigera.io=https://charts.example.org/tigera. It serves the same charts under the same digests (repeatable)")
@@ -559,7 +566,7 @@ func (o *controllerOptions) parseCharts() error {
 	if len(values) > 0 {
 		return fmt.Errorf("--chart-values: no chart is called %s", strings.Join(slices.Sorted(maps.Keys(values)), ", "))
 	}
-	o.r.HeadlampChart = func(*clusterv1.Cluster) (provisioner.Chart, error) { return o.headlampPins() }
+	o.r.HeadlampChart = func(context.Context, *clusterv1.Cluster) (provisioner.Chart, error) { return o.headlampPins() }
 	if err := o.parseMirrors(); err != nil {
 		return err
 	}
@@ -730,6 +737,7 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 		deployments[ns] = cache.Config{}
 	}
 	cached[&appsv1.Deployment{}] = cache.ByObject{Namespaces: deployments}
+	cached[provisioner.PluginObject()] = cache.ByObject{Namespaces: map[string]cache.Config{o.r.ClassNamespace: {}}}
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                        scheme,
 		LeaderElection:                o.leaderElect,
@@ -815,7 +823,7 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err = vmFirewall.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the VM firewall: %w", err)
 	}
-	if err = addSweeps(mgr); err != nil {
+	if err = o.addSweeps(mgr); err != nil {
 		return err
 	}
 	for _, refresh := range []*provisioner.WebhookRefresh{
@@ -840,7 +848,28 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	return nil
 }
 
-func addSweeps(mgr manager.Manager) error {
+func (o *controllerOptions) addPlugins(mgr manager.Manager) error {
+	httpClient, err := releaseClient(o.releaseMirror.WithSiteCA(o.r.SiteCA))
+	if err != nil {
+		return fmt.Errorf("the plugins: %w", err)
+	}
+	plugins := &provisioner.Plugins{
+		R: &o.r, Dir: o.pluginDir, Source: o.pluginIndex,
+		HTTP: httpClient, Mirror: o.releaseMirror.URL, Kubehenge: release.Version,
+	}
+	o.r.HeadlampChart = func(ctx context.Context, c *clusterv1.Cluster) (provisioner.Chart, error) {
+		return plugins.Chart(ctx, c, "headlamp")
+	}
+	if err = mgr.Add(plugins); err != nil {
+		return fmt.Errorf("the plugins: %w", err)
+	}
+	return nil
+}
+
+func (o *controllerOptions) addSweeps(mgr manager.Manager) error {
+	if err := o.addPlugins(mgr); err != nil {
+		return err
+	}
 	if err := mgr.Add(&provisioner.CredentialOrphans{Client: mgr.GetClient(), Interval: credentialOrphansInterval, Grace: credentialOrphansGrace}); err != nil {
 		return fmt.Errorf("the credentials stored ahead of their clusters: %w", err)
 	}

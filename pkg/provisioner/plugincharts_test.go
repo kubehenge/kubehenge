@@ -33,8 +33,8 @@ func bundledFile(t *testing.T) []byte {
 	return raw
 }
 
-func headlampFrom(dir string) func(*clusterv1.Cluster) (Chart, error) {
-	return func(*clusterv1.Cluster) (Chart, error) { return BundledChart(dir, headlampAddon) }
+func headlampFrom(dir string) func(context.Context, *clusterv1.Cluster) (Chart, error) {
+	return func(context.Context, *clusterv1.Cluster) (Chart, error) { return BundledChart(dir, headlampAddon) }
 }
 
 func storedProxy(t *testing.T, kube client.Client, name string) (*unstructured.Unstructured, error) {
@@ -96,7 +96,7 @@ func TestTwoClustersRunTwoHeadlampVersions(t *testing.T) {
 	second := first.DeepCopy()
 	second.Name = "other"
 	r, kube := newReconciler(t, &fakeCloud{}, first, second)
-	r.HeadlampChart = func(c *clusterv1.Cluster) (Chart, error) {
+	r.HeadlampChart = func(_ context.Context, c *clusterv1.Cluster) (Chart, error) {
 		chart := testCharts.Headlamp
 		chart.Version = "1.0.0-" + c.Name
 		return chart, nil
@@ -200,7 +200,7 @@ func TestHeadlampPinChangeWaitsForTheClosedWindow(t *testing.T) {
 	t.Parallel()
 	w := newRollout(t, outsideWindow, variableJSON("upgrades", closedWindowPolicy))
 	chart := testCharts.Headlamp
-	w.r.HeadlampChart = func(*clusterv1.Cluster) (Chart, error) { return chart, nil }
+	w.r.HeadlampChart = func(context.Context, *clusterv1.Cluster) (Chart, error) { return chart, nil }
 	w.apply()
 	chart.Version = "9.9.9"
 	want := []AddonChange{{Addon: "headlamp", Chart: chart.Name, From: testCharts.Headlamp.Version, To: "9.9.9"}}

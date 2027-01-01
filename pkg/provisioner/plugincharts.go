@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -36,16 +37,16 @@ func BundledChart(dir, addon string) (Chart, error) {
 	return PinnedChart(raw, addon)
 }
 
-func (r *Reconciler) chartsOf(cluster *clusterv1.Cluster, addons *Addons) Charts {
+func (r *Reconciler) chartsOf(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) Charts {
 	charts := r.Charts
 	if r.HeadlampChart == nil || !addons.Headlamp.Enabled {
 		return charts
 	}
-	chart, err := r.HeadlampChart(cluster)
+	chart, err := r.HeadlampChart(ctx, cluster)
 	if err != nil {
 		addons.pluginWaits = []addonWait{chartWait(headlampAddon, "the plugin "+plugin.ReservedPrefix+headlampAddon+", which cannot be read: "+err.Error())}
 	} else {
-		addons.headlampPin = fmt.Sprintf("%#v", chart)
+		addons.headlampPin, addons.headlampVersion = fmt.Sprintf("%#v", chart), chart.PluginVersion
 	}
 	charts.Headlamp = chart
 	return charts

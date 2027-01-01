@@ -154,9 +154,10 @@ type Addons struct {
 	NamespaceLabels map[string]string
 	VolumeSnapshots bool
 
-	proxmoxTrust string
-	headlampPin  string
-	pluginWaits  []addonWait
+	proxmoxTrust    string
+	headlampPin     string
+	headlampVersion string
+	pluginWaits     []addonWait
 
 	copyProxy           copyProxy
 	backupTarget        *BackupTarget
@@ -278,11 +279,12 @@ type Headlamp struct {
 const headlampViewAccess = "view"
 
 type Chart struct {
-	Repository string
-	Name       string
-	Version    string
-	Digest     string
-	Values     map[string]any
+	Repository    string
+	Name          string
+	Version       string
+	Digest        string
+	Values        map[string]any
+	PluginVersion string
 }
 
 func ParseChart(s string) (Chart, error) {
@@ -295,7 +297,7 @@ func ParseChart(s string) (Chart, error) {
 	return Chart{Repository: name[:slash], Name: name[slash+1 : at], Version: name[at+1:], Digest: digest}, nil
 }
 
-func (c Chart) pinnedVersion() string {
+func (c Chart) pinnedVersion() string { //nolint:gocritic // a value receiver like String's, which printing needs.
 	return c.Version + "@sha256:" + c.Digest
 }
 

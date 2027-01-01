@@ -1,0 +1,540 @@
+package provisioner
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
+
+	"github.com/kubehenge/kubehenge/pkg/plugin"
+	"github.com/kubehenge/kubehenge/pkg/release"
+)
+
+const (
+	pluginPassEvery = 30 * time.Second
+	pluginReadyIn   = 15 * time.Minute
+)
+
+// Plugins runs the versions of the official plugins: it reads the signed index, keeps the accepted
+// files and moves one cluster to a newer version before the others.
+type Plugins struct {
+	R         *Reconciler
+	Dir       string
+	Source    PluginIndexSource
+	HTTP      *http.Client
+	Mirror    string
+	Kubehenge string
+}
+
+func (*Plugins) NeedLeaderElection() bool { return true }
+
+func (p *Plugins) Start(ctx context.Context) error {
+	tick := time.NewTicker(pluginPassEvery)
+	defer tick.Stop()
+	for {
+		if err := p.Pass(ctx); err != nil && ctx.Err() == nil {
+			ctrllog.FromContext(ctx).Error(err, "the plugins")
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// Chart is the pin a cluster runs of an official plugin: the version on trial for the first cluster,
+// the proven one for every other.
+func (p *Plugins) Chart(ctx context.Context, cluster *clusterv1.Cluster, addon string) (Chart, error) {
+	name := plugin.ReservedPrefix + addon
+	obj, err := ReadPlugin(ctx, p.R.Reader, p.R.ClassNamespace, name)
+	if err != nil {
+		return Chart{}, err
+	}
+	k, err := p.known(ctx, name)
+	if err != nil {
+		return Chart{}, err
+	}
+	version := obj.Status.Version
+	if obj.Status.Candidate != "" && obj.Status.FirstCluster == client.ObjectKeyFromObject(cluster).String() {
+		version = obj.Status.Candidate
+	}
+	if version == "" {
+		return Chart{}, errors.New(strings.Join(append(k.problems, "no version is chosen yet"), " "))
+	}
+	if why := p.unusable(&k, name, version); why != "" {
+		return Chart{}, errors.New(strings.Join(append(k.problems, why), " "))
+	}
+	chart, err := PinnedChart(k.versions[version].raw, addon)
+	chart.PluginVersion = version
+	return chart, err
+}
+
+// Pass moves every official plugin on by one step, from what is stored alone.
+func (p *Plugins) Pass(ctx context.Context) error {
+	objects, err := p.objects(ctx)
+	if err != nil {
+		return err
+	}
+	var got fetchedIndex
+	var failed error
+	look := p.due(ctx, objects)
+	if look {
+		got, failed = p.fetchIndex(ctx)
+	}
+	var errs []error
+	for _, obj := range objects {
+		was := obj.Status
+		obj.Status.Held = slices.Clone(was.Held)
+		if look {
+			p.looked(ctx, obj, &got, failed)
+		}
+		errs = append(errs, p.step(ctx, obj, &was))
+	}
+	return errors.Join(errs...)
+}
+
+func (p *Plugins) looked(ctx context.Context, obj *Plugin, got *fetchedIndex, failed error) {
+	problems := got.warnings
+	if failed != nil {
+		problems = []string{fmt.Sprintf("The plugin index could not be read: %v.", failed)}
+	} else {
+		problems = append(slices.Clone(problems), p.fetchVersions(ctx, obj, got)...)
+	}
+	obj.Status.Checked = &metav1.Time{Time: p.R.now()}
+	obj.Status.Look = strings.Join(problems, " ")
+}
+
+func (p *Plugins) objects(ctx context.Context) ([]*Plugin, error) {
+	names, err := p.officialNames()
+	if err != nil {
+		return nil, err
+	}
+	objects := make([]*Plugin, 0, len(names))
+	for _, name := range names {
+		obj, err := ReadPlugin(ctx, p.R.Reader, p.R.ClassNamespace, name)
+		if apierrors.IsNotFound(err) {
+			obj, err = p.create(ctx, name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		objects = append(objects, obj)
+	}
+	return objects, nil
+}
+
+func (p *Plugins) create(ctx context.Context, name string) (*Plugin, error) {
+	obj := &Plugin{Metadata: metav1.ObjectMeta{Name: name, Namespace: p.R.ClassNamespace}}
+	u, err := obj.unstructured()
+	if err != nil {
+		return nil, err
+	}
+	if err = p.R.Client.Create(ctx, u); err != nil {
+		return nil, fmt.Errorf("creating the plugin %s: %w", name, err)
+	}
+	return pluginFrom(u)
+}
+
+type pluginUser struct {
+	cluster *clusterv1.Cluster
+	proxy   *unstructured.Unstructured
+}
+
+func (u *pluginUser) key() string { return client.ObjectKeyFromObject(u.cluster).String() }
+
+func (u *pluginUser) runs() string {
+	if u.proxy == nil {
+		return ""
+	}
+	return u.proxy.GetAnnotations()[pluginVersionAnnotation]
+}
+
+// users are the live clusters that have the add-on switched on, with its release.
+func (p *Plugins) users(ctx context.Context, addon string) ([]pluginUser, error) {
+	clusters := &clusterv1.ClusterList{}
+	if err := p.R.Reader.List(ctx, clusters); err != nil {
+		return nil, fmt.Errorf("listing clusters: %w", err)
+	}
+	var users []pluginUser
+	for i := range clusters.Items {
+		c := &clusters.Items[i]
+		if !ownedAndLive(c, p.R.ClassNamespace) {
+			continue
+		}
+		on, _, err := optionalVariable[struct {
+			Enabled bool `json:"enabled"`
+		}](c, addon)
+		if err != nil || !on.Enabled {
+			continue
+		}
+		proxy := &unstructured.Unstructured{}
+		proxy.SetGroupVersionKind(helmChartProxyGVK)
+		err = p.R.Reader.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-" + addon}, proxy)
+		if apierrors.IsNotFound(err) {
+			proxy = nil
+		} else if err != nil {
+			return nil, fmt.Errorf("reading the release of %s in cluster %s: %w", addon, c.Name, err)
+		}
+		users = append(users, pluginUser{cluster: c, proxy: proxy})
+	}
+	return users, nil
+}
+
+type pluginTrial struct {
+	obj   *Plugin
+	known knownPlugin
+	users []pluginUser
+	addon string
+	notes []string
+}
+
+func (p *Plugins) step(ctx context.Context, obj *Plugin, was *PluginStatus) error {
+	name := obj.Metadata.Name
+	k, err := p.known(ctx, name)
+	if err != nil {
+		return err
+	}
+	t := &pluginTrial{obj: obj, known: k, addon: strings.TrimPrefix(name, plugin.ReservedPrefix), notes: slices.Clone(k.problems)}
+	if t.users, err = p.users(ctx, t.addon); err != nil {
+		return err
+	}
+	try := obj.Metadata.Annotations[PluginTryAnnotation]
+	retryHeld(&t.obj.Status, try)
+	if err = p.decide(ctx, t, try); err != nil {
+		return err
+	}
+	if err = p.save(ctx, t, was); err != nil {
+		return err
+	}
+	return p.settle(ctx, t, try)
+}
+
+func retryHeld(s *PluginStatus, version string) {
+	if !s.holds(version) {
+		return
+	}
+	s.Held = slices.DeleteFunc(s.Held, func(h PluginHold) bool { return h.Version == version })
+	if s.Candidate == version {
+		s.Step, s.Since = PluginStepFirst, nil
+	}
+}
+
+// proven is the version to start from when none is stored: what the releases run, else the newest.
+func (p *Plugins) proven(t *pluginTrial) string {
+	var running []release.SemVer
+	for i := range t.users {
+		v, err := release.ParseVersion(t.users[i].runs())
+		if err == nil && p.unusable(&t.known, t.obj.Metadata.Name, v.String()) == "" {
+			running = append(running, v)
+		}
+	}
+	if len(running) > 0 {
+		return slices.MinFunc(running, compareVersions).String()
+	}
+	return p.newest(t, release.SemVer{})
+}
+
+// newest is the highest usable version above base that is not held, or nothing.
+func (p *Plugins) newest(t *pluginTrial, base release.SemVer) string {
+	found := ""
+	for version, v := range t.known.versions {
+		if base.Less(v.semver) && p.unusable(&t.known, t.obj.Metadata.Name, version) == "" && !t.obj.Status.holds(version) {
+			base, found = v.semver, version
+		}
+	}
+	return found
+}
+
+func (s *PluginStatus) endTrial() {
+	s.Candidate, s.Step, s.FirstCluster, s.Since = "", "", "", nil
+}
+
+func (s *PluginStatus) take(version string) {
+	if version != s.Version {
+		s.Previous, s.Version = s.Version, version
+	}
+}
+
+func (p *Plugins) decide(ctx context.Context, t *pluginTrial, try string) error {
+	s, name := &t.obj.Status, t.obj.Metadata.Name
+	s.Available = ""
+	if s.Version == "" {
+		if s.Version = p.proven(t); s.Version == "" {
+			return nil
+		}
+	}
+	if want := t.obj.Spec.Version; want != "" {
+		if why := p.unusable(&t.known, name, want); why != "" && want != s.Version {
+			t.notes = append(t.notes, why+" "+s.Version+" stays.")
+			return nil
+		}
+		s.take(want)
+		s.endTrial()
+	}
+	if why := p.unusable(&t.known, name, s.Version); why != "" {
+		t.notes = append(t.notes, why+" Releases stay as they are, new installs wait.")
+	}
+	if t.obj.Spec.Version != "" {
+		return nil
+	}
+	p.choose(t, try)
+	if s.Candidate == "" || s.Step == PluginStepHeld {
+		return nil
+	}
+	return p.trial(ctx, t)
+}
+
+// choose sets the version to try next. A major one, or any with automatic off, waits for a click,
+// unless this Kubehenge bundles it.
+func (p *Plugins) choose(t *pluginTrial, try string) {
+	s, name := &t.obj.Status, t.obj.Metadata.Name
+	if s.Candidate != "" && s.Since == nil && p.unusable(&t.known, name, s.Candidate) != "" {
+		s.endTrial()
+	}
+	proven, err := release.ParseVersion(s.Version)
+	if err != nil {
+		return
+	}
+	above := proven
+	if cand, err := release.ParseVersion(s.Candidate); err == nil {
+		above = cand
+	}
+	target := p.newest(t, above)
+	if target == "" {
+		return
+	}
+	v := t.known.versions[target]
+	manual := t.obj.Spec.Automatic != nil && !*t.obj.Spec.Automatic
+	if !v.bundled && (v.semver.Major > proven.Major || manual) && target != try {
+		s.Available = target
+		return
+	}
+	s.endTrial()
+	s.Candidate, s.Step = target, PluginStepFirst
+}
+
+// able says why a cluster cannot take a version on trial, or nothing. The window counts until the
+// cluster has it.
+func (p *Plugins) able(u *pluginUser, candidate string) bool {
+	c := u.cluster
+	if paused(c) || RestoreBlocker(c) != "" || RestoreInProgress(c) ||
+		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneAvailableCondition) ||
+		meta.IsStatusConditionFalse(c.Status.Conditions, clusterv1.ClusterRemoteConnectionProbeCondition) ||
+		meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterRollingOutCondition) {
+		return false
+	}
+	if u.runs() == candidate {
+		return true
+	}
+	gate, err := p.R.rolloutGate(c)
+	return err == nil && !gate.hold
+}
+
+// pick is the first cluster: by spec.order, else the one with the fewest nodes.
+func (p *Plugins) pick(ctx context.Context, t *pluginTrial) (*pluginUser, error) {
+	type ranked struct {
+		user         *pluginUser
+		order, nodes int
+	}
+	var able []ranked
+	for i := range t.users {
+		u := &t.users[i]
+		if !p.able(u, t.obj.Status.Candidate) {
+			continue
+		}
+		machines := &clusterv1.MachineList{}
+		err := p.R.Reader.List(ctx, machines, client.InNamespace(u.cluster.Namespace),
+			client.MatchingLabels{clusterv1.ClusterNameLabel: u.cluster.Name})
+		if err != nil {
+			return nil, fmt.Errorf("listing the machines of %s: %w", u.cluster.Name, err)
+		}
+		order := slices.IndexFunc(t.obj.Spec.Order, func(n string) bool { return n == u.key() || n == u.cluster.Name })
+		if order < 0 {
+			order = len(t.obj.Spec.Order)
+		}
+		able = append(able, ranked{user: u, order: order, nodes: len(machines.Items)})
+	}
+	if len(able) == 0 {
+		return nil, nil //nolint:nilnil // no cluster can take it now
+	}
+	first := slices.MinFunc(able, func(a, b ranked) int {
+		return cmp.Or(cmp.Compare(a.order, b.order), cmp.Compare(a.nodes, b.nodes), cmp.Compare(a.user.key(), b.user.key()))
+	})
+	return first.user, nil
+}
+
+// first is the cluster on trial. One that cannot take the version hands over to one that can.
+func (p *Plugins) first(ctx context.Context, t *pluginTrial) (*pluginUser, error) {
+	s := &t.obj.Status
+	var first *pluginUser
+	if i := slices.IndexFunc(t.users, func(u pluginUser) bool { return u.key() == s.FirstCluster }); i >= 0 {
+		first = &t.users[i]
+	}
+	if first != nil && p.able(first, s.Candidate) {
+		return first, nil
+	}
+	next, err := p.pick(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	if next == nil && len(t.users) == 1 {
+		next = &t.users[0]
+	}
+	s.FirstCluster, s.Since = "", nil
+	if next != nil {
+		s.FirstCluster = next.key()
+	}
+	return next, nil
+}
+
+func (p *Plugins) trial(ctx context.Context, t *pluginTrial) error {
+	s := &t.obj.Status
+	if p.unusable(&t.known, t.obj.Metadata.Name, s.Candidate) != "" {
+		return nil
+	}
+	if len(t.users) == 0 {
+		s.take(s.Candidate)
+		s.endTrial()
+		return nil
+	}
+	first, err := p.first(ctx, t)
+	if err != nil || first == nil {
+		return err
+	}
+	if first.runs() != s.Candidate || !p.able(first, s.Candidate) {
+		s.Since = nil
+		return nil
+	}
+	if s.Since == nil {
+		s.Since = &metav1.Time{Time: p.R.now()}
+	}
+	ready, reason, err := p.releaseState(ctx, first)
+	switch {
+	case err != nil:
+		return err
+	case ready:
+		s.take(s.Candidate)
+		s.endTrial()
+		s.Step = PluginStepOthers
+	case p.R.now().Sub(s.Since.Time) >= pluginReadyIn:
+		s.Step = PluginStepHeld
+		s.Held = append(s.Held, PluginHold{Version: s.Candidate, Cluster: first.key(), Release: t.addon, Reason: reason})
+	}
+	return nil
+}
+
+// releaseState says whether the cluster's release of the proxy's current chart is Ready.
+func (p *Plugins) releaseState(ctx context.Context, u *pluginUser) (bool, string, error) {
+	const pending = "The release is not Ready."
+	if !observed(u.proxy) {
+		return false, pending, nil
+	}
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(helmChartProxyGVK.GroupVersion().WithKind("HelmReleaseProxyList"))
+	err := p.R.Reader.List(ctx, list, client.InNamespace(u.cluster.Namespace),
+		client.MatchingLabels{clusterv1.ClusterNameLabel: u.cluster.Name})
+	if err != nil {
+		return false, "", fmt.Errorf("listing the releases of %s: %w", u.cluster.Name, err)
+	}
+	want, _, _ := unstructured.NestedString(u.proxy.Object, "spec", "version")
+	for i := range list.Items {
+		hrp := &list.Items[i]
+		if !slices.ContainsFunc(hrp.GetOwnerReferences(), func(o metav1.OwnerReference) bool {
+			return o.Kind == helmChartProxyGVK.Kind && o.Name == u.proxy.GetName()
+		}) {
+			continue
+		}
+		runs, _, _ := unstructured.NestedString(hrp.Object, "spec", "version")
+		conditions, _, _ := unstructured.NestedSlice(hrp.Object, "status", "conditions")
+		for _, c := range conditions {
+			m, ok := c.(map[string]any)
+			if !ok || m["type"] != "Ready" {
+				continue
+			}
+			if m["status"] == string(metav1.ConditionTrue) && runs == want && observed(hrp) {
+				return true, "", nil
+			}
+			if message, ok := m["message"].(string); ok && message != "" {
+				return false, message, nil
+			}
+		}
+	}
+	return false, pending, nil
+}
+
+func observed(u *unstructured.Unstructured) bool {
+	generation, _, _ := unstructured.NestedInt64(u.Object, "status", "observedGeneration")
+	return generation == u.GetGeneration()
+}
+
+func (p *Plugins) save(ctx context.Context, t *pluginTrial, was *PluginStatus) error {
+	s, name := &t.obj.Status, t.obj.Metadata.Name
+	if s.Step == PluginStepOthers && !slices.ContainsFunc(t.users, func(u pluginUser) bool { return u.runs() != s.Version }) {
+		s.Step = ""
+	}
+	if ix := t.known.accepted; ix != nil && ix.Warning(p.R.now()) != "" {
+		t.notes = append(t.notes, ix.Warning(p.R.now()))
+	}
+	slices.Sort(t.notes)
+	s.Message = strings.Join(t.notes, " ")
+	s.ObservedGeneration = t.obj.Metadata.Generation
+	for _, version := range []string{s.Version, s.Candidate} {
+		if v, ok := t.known.versions[version]; ok {
+			if err := p.storeBundled(ctx, name, &v); err != nil {
+				return err
+			}
+		}
+	}
+	if equality.Semantic.DeepEqual(*was, *s) {
+		return nil
+	}
+	u, err := t.obj.unstructured()
+	if err != nil {
+		return err
+	}
+	if err = p.R.Client.Status().Update(ctx, u); err != nil {
+		return fmt.Errorf("writing the status of the plugin %s: %w", name, err)
+	}
+	t.obj.Metadata.ResourceVersion = u.GetResourceVersion()
+	return nil
+}
+
+// settle ends what the stored status no longer needs: a request that was acted on and old files.
+func (p *Plugins) settle(ctx context.Context, t *pluginTrial, try string) error {
+	s := &t.obj.Status
+	if try != "" {
+		delete(t.obj.Metadata.Annotations, PluginTryAnnotation)
+		if err := SavePlugin(ctx, p.R.Client, t.obj); err != nil {
+			return err
+		}
+	}
+	if s.Version == "" {
+		return nil
+	}
+	wanted := []string{s.Version, s.Previous, s.Candidate, s.Available, t.obj.Spec.Version}
+	for _, h := range s.Held {
+		wanted = append(wanted, h.Version)
+	}
+	if proven, err := release.ParseVersion(s.Version); err == nil {
+		for version, v := range t.known.versions {
+			if !v.semver.Less(proven) {
+				wanted = append(wanted, version)
+			}
+		}
+	}
+	return p.prune(ctx, t.obj.Metadata.Name, &t.known, wanted)
+}

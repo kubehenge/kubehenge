@@ -127,6 +127,10 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 	}
 	desired := p.Object["spec"]
 	settings := settingsStamp(cluster, strings.TrimPrefix(p.GetName(), cluster.Name+"-"))
+	version := ""
+	if p.GetName() == headlampProxy(cluster) {
+		version = addons.headlampVersion
+	}
 	var held *AddonChange
 	var removing bool
 	mutate := func(got *unstructured.Unstructured) {
@@ -146,6 +150,9 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 			annotations = map[string]string{}
 		}
 		annotations[releaseStampAnnotation], annotations[settingsStampAnnotation] = g.release, settings
+		if version != "" {
+			annotations[pluginVersionAnnotation] = version
+		}
 		got.SetAnnotations(annotations)
 	}
 	err := applyOwned(ctx, r.Client, cluster, p, mutate)

@@ -1,0 +1,216 @@
+package provisioner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/kubehenge/kubehenge/pkg/plugin"
+	"github.com/kubehenge/kubehenge/pkg/release"
+)
+
+const (
+	pluginFetchTimeout = time.Minute
+	pluginMaxBytes     = 1 << 20
+	pluginRedirects    = 5
+	pluginLookEvery    = 24 * time.Hour
+	githubAddress      = "https://github.com"
+)
+
+type PluginIndexSource struct{ URL, Key string }
+
+func (p *Plugins) download(ctx context.Context, address string) ([]byte, error) {
+	if rest, ok := strings.CutPrefix(address, githubAddress+"/"); ok && p.Mirror != "" {
+		address = p.Mirror + "/" + rest
+	}
+	bounded := *p.HTTP
+	bounded.Timeout = pluginFetchTimeout
+	bounded.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if len(via) > pluginRedirects {
+			return errors.New("too many redirects")
+		}
+		if via[0].URL.Scheme == schemeHTTPS && next.URL.Scheme != schemeHTTPS {
+			return errors.New("a redirect leaves https")
+		}
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", address, err)
+	}
+	res, err := bounded.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("downloading: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s answers %s", address, res.Status)
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, pluginMaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("downloading %s: %w", address, err)
+	}
+	if len(raw) > pluginMaxBytes {
+		return nil, fmt.Errorf("%s is larger than 1 MiB", address)
+	}
+	return raw, nil
+}
+
+type fetchedIndex struct {
+	raw       []byte
+	signature string
+	accepted  *plugin.Index
+	warnings  []string
+}
+
+func (p *Plugins) fetchIndex(ctx context.Context) (fetchedIndex, error) {
+	var got fetchedIndex
+	raw, err := p.download(ctx, p.Source.URL)
+	if err != nil {
+		return got, err
+	}
+	signature, err := p.download(ctx, p.Source.URL+".sig")
+	if err != nil {
+		return got, err
+	}
+	next, err := plugin.ReadIndex(raw, string(signature), p.indexKeys(), plugin.Official)
+	if err != nil {
+		return got, fmt.Errorf("the plugin index: %w", err)
+	}
+	held, err := p.acceptedIndex(ctx)
+	if err != nil {
+		return got, err
+	}
+	got.raw, got.signature = raw, string(signature)
+	got.accepted, got.warnings = plugin.Accept(held, next)
+	return got, p.storeAccepted(ctx, got.accepted)
+}
+
+// fetchVersions stores the newest version the index lists above what is held, as far as one fits,
+// and the version the object names.
+func (p *Plugins) fetchVersions(ctx context.Context, obj *Plugin, got *fetchedIndex) []string {
+	name := obj.Metadata.Name
+	k, err := p.known(ctx, name)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var base release.SemVer
+	for _, v := range []string{obj.Status.Version, bundledVersion(&k)} {
+		if have, err := release.ParseVersion(v); err == nil && base.Less(have) {
+			base = have
+		}
+	}
+	var problems []string
+	store := func(version string) bool {
+		if _, have := k.versions[version]; have {
+			return p.unusable(&k, name, version) == ""
+		}
+		fits, err := p.fetchVersion(ctx, name, version, got)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("Version %s was refused: %v.", version, err))
+		}
+		return fits
+	}
+	if _, listed := indexed(got.accepted, name, obj.Spec.Version); listed {
+		store(obj.Spec.Version)
+	}
+	for _, version := range newerThan(got.accepted, name, base) {
+		if store(version) {
+			break
+		}
+	}
+	return problems
+}
+
+func bundledVersion(k *knownPlugin) string {
+	for version, v := range k.versions {
+		if v.bundled {
+			return version
+		}
+	}
+	return ""
+}
+
+// newerThan lists the index's versions of a plugin above base, the highest first.
+func newerThan(ix *plugin.Index, name string, base release.SemVer) []string {
+	var found []release.SemVer
+	for _, e := range ix.Plugins {
+		if e.Name != name {
+			continue
+		}
+		for _, v := range e.Versions {
+			if have, err := release.ParseVersion(v.Version); err == nil && base.Less(have) {
+				found = append(found, have)
+			}
+		}
+	}
+	slices.SortFunc(found, compareVersions)
+	slices.Reverse(found)
+	out := make([]string, len(found))
+	for i, v := range found {
+		out[i] = v.String()
+	}
+	return out
+}
+
+func compareVersions(a, b release.SemVer) int {
+	switch {
+	case a.Less(b):
+		return -1
+	case b.Less(a):
+		return 1
+	}
+	return 0
+}
+
+func (p *Plugins) fetchVersion(ctx context.Context, name, version string, got *fetchedIndex) (bool, error) {
+	listed, ok := indexed(got.accepted, name, version)
+	if !ok {
+		return false, errors.New("the index does not list it")
+	}
+	raw, err := p.download(ctx, listed.URL)
+	if err != nil {
+		return false, err
+	}
+	digest := sha256Of(raw)
+	if digest != listed.SHA256 {
+		return false, errors.New("its bytes are not those the index names")
+	}
+	v, err := checkedVersion(name, raw)
+	if err != nil {
+		return false, err
+	}
+	if v.file.Version != version {
+		return false, fmt.Errorf("the file says version %s", v.file.Version)
+	}
+	if !v.file.Fits(p.Kubehenge) {
+		return false, nil
+	}
+	data := map[string]string{pluginFileKey: string(raw), pluginIndexKey: string(got.raw), pluginSignatureKey: got.signature}
+	return true, p.keep(ctx, pluginConfigMapName(name, version, digest), map[string]string{pluginFileLabel: name}, data)
+}
+
+// due says whether the index is to be read: once a day, and at once for a version named in spec that
+// is not held yet. The time of the last look is stored, so a restart neither resets nor skips it.
+func (p *Plugins) due(ctx context.Context, objects []*Plugin) bool {
+	if len(p.indexKeys()) == 0 {
+		return false
+	}
+	for _, o := range objects {
+		if o.Status.Checked == nil || p.R.now().Sub(o.Status.Checked.Time) >= pluginLookEvery {
+			return true
+		}
+		if o.Spec.Version == "" || o.Metadata.Generation == o.Status.ObservedGeneration {
+			continue
+		}
+		if k, err := p.known(ctx, o.Metadata.Name); err == nil && k.versions[o.Spec.Version].file == nil {
+			return true
+		}
+	}
+	return false
+}

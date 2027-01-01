@@ -13,24 +13,24 @@ import (
 const indexKind = "PluginIndexFile"
 
 type Index struct {
-	APIVersion string    `yaml:"apiVersion"`
-	Kind       string    `yaml:"kind"`
-	Serial     int       `yaml:"serial"`
-	Expires    time.Time `yaml:"expires"`
-	Plugins    []Entry   `yaml:"plugins"`
+	APIVersion string    `json:"apiVersion" yaml:"apiVersion"`
+	Kind       string    `json:"kind"       yaml:"kind"`
+	Serial     int       `json:"serial"     yaml:"serial"`
+	Expires    time.Time `json:"expires"    yaml:"expires"`
+	Plugins    []Entry   `json:"plugins"    yaml:"plugins"`
 }
 
 type Entry struct {
-	Name      string    `yaml:"name"`
-	Publisher string    `yaml:"publisher"`
-	PublicKey string    `yaml:"publicKey"`
-	Versions  []Version `yaml:"versions"`
+	Name      string    `json:"name"      yaml:"name"`
+	Publisher string    `json:"publisher" yaml:"publisher"`
+	PublicKey string    `json:"publicKey" yaml:"publicKey"`
+	Versions  []Version `json:"versions"  yaml:"versions"`
 }
 
 type Version struct {
-	Version string `yaml:"version"`
-	URL     string `yaml:"url"`
-	SHA256  string `yaml:"sha256"`
+	Version string `json:"version" yaml:"version"`
+	URL     string `json:"url"     yaml:"url"`
+	SHA256  string `json:"sha256"  yaml:"sha256"`
 }
 
 func ReadIndex(raw []byte, signatures string, keys []ed25519.PublicKey, from Publisher) (*Index, error) {

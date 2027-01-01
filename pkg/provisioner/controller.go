@@ -61,7 +61,7 @@ type Reconciler struct {
 	ClassNamespace       string
 	Endpoint             Endpoint
 	Charts               Charts
-	HeadlampChart        func(*clusterv1.Cluster) (Chart, error)
+	HeadlampChart        func(context.Context, *clusterv1.Cluster) (Chart, error)
 	Egress               Egress
 	SiteCA               string
 	SiteCAProblem        string
@@ -106,6 +106,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			predicate.GenerationChangedPredicate{},
 			predicate.AnnotationChangedPredicate{},
 		))).
+		Watches(PluginObject(), handler.EnqueueRequestsFromMapFunc(r.allClusters)).
 		Named("proxmox-provisioner").
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentReconciles, ReconciliationTimeout: reconcileTimeout}).
 		Complete(r)
@@ -584,7 +585,7 @@ func (r *Reconciler) applyAddons(ctx context.Context, cluster *clusterv1.Cluster
 	if isTalos(cluster) && addons.Monitoring.Enabled {
 		addons.talosServing = r.talosServesControlPlaneMetrics(ctx, cluster)
 	}
-	charts := r.chartsOf(cluster, addons)
+	charts := r.chartsOf(ctx, cluster, addons)
 	proxies, err := helmChartProxies(cluster, &charts, distributionOf(cluster), storage, cni, addons)
 	if err != nil {
 		return false, err
@@ -962,4 +963,18 @@ func optionalVariable[T any](c *clusterv1.Cluster, name string) (T, bool, error)
 		}
 	}
 	return v, false, nil
+}
+
+func (r *Reconciler) allClusters(ctx context.Context, _ client.Object) []ctrl.Request {
+	list := &clusterv1.ClusterList{}
+	if err := r.Client.List(ctx, list); err != nil {
+		return nil
+	}
+	var requests []ctrl.Request
+	for i := range list.Items {
+		if c := &list.Items[i]; Owns(c, r.ClassNamespace) {
+			requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)})
+		}
+	}
+	return requests
 }

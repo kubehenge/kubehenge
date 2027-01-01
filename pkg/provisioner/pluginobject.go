@@ -1,0 +1,124 @@
+package provisioner
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+const (
+	PluginTryAnnotation     = "kubehenge.dev/try"
+	pluginVersionAnnotation = "kubehenge.dev/plugin-version"
+
+	PluginStepFirst  = "first"
+	PluginStepOthers = "others"
+	PluginStepHeld   = "held"
+)
+
+var PluginGVK = schema.GroupVersionKind{Group: "kubehenge.dev", Version: "v1beta1", Kind: "Plugin"}
+
+type Plugin struct {
+	Metadata metav1.ObjectMeta `json:"metadata"`
+	Spec     PluginSpec        `json:"spec"`
+	Status   PluginStatus      `json:"status"`
+}
+
+type PluginSpec struct {
+	Version   string   `json:"version,omitempty"`
+	Automatic *bool    `json:"automatic,omitempty"`
+	Order     []string `json:"order,omitempty"`
+}
+
+type PluginStatus struct {
+	ObservedGeneration int64        `json:"observedGeneration,omitempty"`
+	Version            string       `json:"version,omitempty"`
+	Previous           string       `json:"previous,omitempty"`
+	Candidate          string       `json:"candidate,omitempty"`
+	Step               string       `json:"step,omitempty"`
+	FirstCluster       string       `json:"firstCluster,omitempty"`
+	Since              *metav1.Time `json:"since,omitempty"`
+	Held               []PluginHold `json:"held,omitempty"`
+	Available          string       `json:"available,omitempty"`
+	Message            string       `json:"message,omitempty"`
+	Checked            *metav1.Time `json:"checked,omitempty"`
+	Look               string       `json:"look,omitempty"`
+}
+
+type PluginHold struct {
+	Version string `json:"version"`
+	Cluster string `json:"cluster"`
+	Release string `json:"release"`
+	Reason  string `json:"reason"`
+}
+
+func (s *PluginStatus) holds(version string) bool {
+	return slices.ContainsFunc(s.Held, func(h PluginHold) bool { return h.Version == version })
+}
+
+// PluginObject is an empty Plugin, for a cache or a watch.
+func PluginObject() *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(PluginGVK)
+	return u
+}
+
+func pluginFrom(u *unstructured.Unstructured) (*Plugin, error) {
+	p := &Plugin{}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, p); err != nil {
+		return nil, fmt.Errorf("the plugin %s: %w", u.GetName(), err)
+	}
+	return p, nil
+}
+
+func (p *Plugin) unstructured() (*unstructured.Unstructured, error) {
+	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(p)
+	if err != nil {
+		return nil, fmt.Errorf("the plugin %s: %w", p.Metadata.Name, err)
+	}
+	u := &unstructured.Unstructured{Object: object}
+	u.SetGroupVersionKind(PluginGVK)
+	return u, nil
+}
+
+func ReadPlugin(ctx context.Context, reader client.Reader, namespace, name string) (*Plugin, error) {
+	u := PluginObject()
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, u); err != nil {
+		return nil, fmt.Errorf("reading the plugin %s: %w", name, err)
+	}
+	return pluginFrom(u)
+}
+
+func ListPlugins(ctx context.Context, reader client.Reader, namespace string) ([]*Plugin, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(PluginGVK.GroupVersion().WithKind("PluginList"))
+	if err := reader.List(ctx, list, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("listing the plugins: %w", err)
+	}
+	out := make([]*Plugin, 0, len(list.Items))
+	for i := range list.Items {
+		p, err := pluginFrom(&list.Items[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// SavePlugin writes the object's metadata and spec, refused when it changed since it was read.
+func SavePlugin(ctx context.Context, writer client.Writer, p *Plugin) error {
+	u, err := p.unstructured()
+	if err != nil {
+		return err
+	}
+	if err = writer.Update(ctx, u); err != nil {
+		return fmt.Errorf("saving the plugin %s: %w", p.Metadata.Name, err)
+	}
+	return nil
+}
