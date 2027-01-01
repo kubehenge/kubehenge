@@ -9,7 +9,7 @@ new_talos=$(tested_version talos)
 new_kubernetes=$(tested_version kubernetes)
 
 step "apply the older versions"
-TF_VAR_version_overrides=$(printf '%s' "${behind_versions}" | jq -c '. + {talos: "v1.14.3", kubernetes: "v1.36.5"}')
+TF_VAR_version_overrides=$(printf '%s' "${behind_versions}" | jq -c --arg k "${behind_kubernetes}" '. + {talos: "v1.14.3", kubernetes: $k}')
 export TF_VAR_version_overrides TF_VAR_provider_images="${behind_images}" TF_VAR_provider_manifests="${behind_manifests}"
 apply_management_cluster
 check_nodes

@@ -267,11 +267,11 @@ jobs:
       - name: Keep Proxmox VE's image
         if: >-
           env.E2E_RUN == 'true' && github.event_name == 'schedule'
-          && contains(format(',{0},', inputs.test), ',management-cluster,')
+          && (contains(format(',{0},', inputs.test), ',management-cluster,') || contains(inputs.test, ',management-cluster+'))
         run: docker save kubehenge-e2e-pve | zstd -T0 -q -o "$RUNNER_TEMP/pve-image.tar.zst"
       - if: >-
           env.E2E_RUN == 'true' && github.event_name == 'schedule'
-          && contains(format(',{0},', inputs.test), ',management-cluster,')
+          && (contains(format(',{0},', inputs.test), ',management-cluster,') || contains(inputs.test, ',management-cluster+'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/pve-image.tar.zst

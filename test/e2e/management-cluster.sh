@@ -23,6 +23,52 @@ check_mtu() {
     kubectl delete namespace e2e-mtu --wait=false
 }
 
+check_dual_stack() {
+    dual_nodes() {
+        kubectl get nodes -o json | jq -e '.items | length > 0 and all(.[];
+            [.status.addresses[] | select(.type == "InternalIP") | .address | contains(":")] == [false, true])' > /dev/null
+    }
+    until_true 300 "every node has an InternalIP of each family, IPv4 first" dual_nodes
+    new_namespace kubectl e2e-dual
+    netpol_probe e2e-dual web app=web netexec
+    netpol_probe e2e-dual client
+    kubectl -n e2e-dual apply -f - << 'EOF'
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  ipFamilyPolicy: RequireDualStack
+  selector:
+    app: web
+  ports:
+    - port: 8080
+EOF
+    ips=$(kubectl -n e2e-dual get pod/web service/web -o json |
+        jq -r '[.items[] | [.status.podIPs // empty | .[].ip] + (.spec.clusterIPs // [])] | add | .[]')
+    families=
+    for ip in ${ips}; do
+        case ${ip} in
+            *:*) families="${families}6" target="[${ip}]:8080" ;;
+            *) families="${families}4" target="${ip}:8080" ;;
+        esac
+        until_true 120 "a pod reaches ${ip}" netpol_reaches e2e-dual/client "${target}"
+    done
+    [ "${families}" = 4646 ] || fail "the pod and the Service do not each hold IPv4 and then IPv6: ${ips}"
+    # shellcheck disable=SC2016 # expanded by the pod's shell
+    kubectl -n e2e-dual exec client -- sh -c 'sa=/var/run/secrets/kubernetes.io/serviceaccount
+        curl -sS --fail --max-time 30 --cacert "${sa}/ca.crt" -H "Authorization: Bearer $(cat "${sa}/token")" \
+            https://kubernetes.default.svc/readyz > /dev/null' || fail "a pod cannot call the Kubernetes API"
+    until_true 120 "a pod reaches Proxmox VE's API over IPv6" \
+        netpol_reaches e2e-dual/client "[${KUBEHENGE_E2E_IPV6_GATEWAY:?}]:8006"
+    kubectl delete namespace e2e-dual --wait --timeout=5m
+}
+
+if [ "${TF_VAR_ipv6:-}" = true ]; then
+    # shellcheck disable=SC2089 # JSON for OpenTofu, not shell words
+    export TF_VAR_version_overrides="{\"kubernetes\":\"${behind_kubernetes}\"}"
+fi
+
 step apply
 apply_management_cluster
 
@@ -57,6 +103,24 @@ check_capmox_privileges
 
 step "the weekly template build signs in to Proxmox VE with least privilege"
 check_template_builder_privileges
+
+if [ "${TF_VAR_ipv6:-}" = true ]; then
+    step "dual stack: nodes, pods and Services hold both families"
+    check_dual_stack
+
+    step "the dual-stack cluster upgrades Kubernetes"
+    # shellcheck disable=SC2090 # JSON for OpenTofu, not shell words
+    export TF_VAR_version_overrides='{}'
+    apply_management_cluster
+    kubernetes=$(tested_version kubernetes)
+    upgraded() {
+        kubectl get nodes -o json | jq -e --arg k "${kubernetes}" 'all(.items[]; .status.nodeInfo.kubeletVersion == $k)' > /dev/null
+    }
+    until_true 600 "every node's kubelet at ${kubernetes}" upgraded
+    check_nodes
+    check_kubehenge
+    check_dual_stack
+fi
 
 if [ $# -gt 0 ]; then
     step "while the management cluster is up: $*"

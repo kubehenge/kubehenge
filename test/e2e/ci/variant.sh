@@ -82,8 +82,12 @@ variant() {
             echo 'export KUBEHENGE_E2E_DEAD_HOST=true'
             continue
         fi
+        if [ "${variant_test}" = management-cluster ] && [ "${variant_option}" = dual-stack ]; then
+            echo 'export KUBEHENGE_E2E_IP_FAMILIES=IPv4,IPv6'
+            continue
+        fi
         if [ "${variant_workload}" = false ]; then
-            echo "test ${variant_test} takes no option but management-<MiB> or, for appliance, recreate-bucket, recreate-volume or dead-host, not ${variant_option}" >&2
+            echo "test ${variant_test} takes no option but management-<MiB> or, for appliance, recreate-bucket, recreate-volume or dead-host or, for management-cluster, dual-stack, not ${variant_option}" >&2
             return 2
         fi
         case ${variant_option} in

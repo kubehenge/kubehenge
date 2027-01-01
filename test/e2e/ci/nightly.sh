@@ -93,6 +93,8 @@ cnis "${dual%-machines}"
 # shellcheck disable=SC2086 # one CNI per word
 pick $((day / 4)) ${cnis_all}
 dual=${dual}+${picked}+dual-stack
+pick "${day}" management-cluster management-cluster management-cluster management-cluster+dual-stack
+management=${picked}
 variants=
 i=0
 for distribution in kubeadm rke2 k3s talos; do
@@ -124,7 +126,7 @@ for distribution in kubeadm rke2 k3s talos; do
 done
 
 # shellcheck disable=SC2086 # one test per word
-jq -c '["^appliance,management-cluster$", "^appliance\\+(proxy|tls-inspection|proxy-inspecting)", "^node-image-refresh$", "^k3s-etcd.*cluster-mesh", "^kubeadm\\+.*rocky-10"] as $long
-    | (. + $ARGS.positional) | sort_by(. as $l | [$long | to_entries[] | select(.value as $p | $l | test($p)) | .key] | first // ($long | length))' --args management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow offline-templates change-mix host-networks appliance+recreate-bucket appliance+recreate-volume appliance+dead-host "${dual}" appliance+tls-inspection k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy k3s-addons-a+proxy appliance+proxy-inspecting k3s-addons-a+proxy-inspecting ${variants} << EOF
+jq -c --arg management "${management}" '["^appliance,management-cluster", "^appliance\\+(proxy|tls-inspection|proxy-inspecting)", "^node-image-refresh$", "^k3s-etcd.*cluster-mesh", "^kubeadm\\+.*rocky-10"] as $long
+    | (map(if . == "appliance,management-cluster" then "appliance," + $management else . end) + $ARGS.positional) | sort_by(. as $l | [$long | to_entries[] | select(.value as $p | $l | test($p)) | .key] | first // ($long | length))' --args management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow offline-templates change-mix host-networks appliance+recreate-bucket appliance+recreate-volume appliance+dead-host "${dual}" appliance+tls-inspection k3s-addons-a+tls-inspection appliance+tls-inspection-recovery appliance+proxy k3s-addons-a+proxy appliance+proxy-inspecting k3s-addons-a+proxy-inspecting ${variants} << EOF
 ${lanes_json}
 EOF
