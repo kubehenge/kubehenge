@@ -64,7 +64,6 @@ func leafPaths(path string, s *clusterv1.JSONSchemaProps) []string {
 	case listKeys[path] != nil:
 		return leafPaths(path, s.Items)
 	case s.Items != nil && len(s.Items.Properties) > 0:
-		// A list compared whole: its own rule, and one per field of its entries.
 		return append(leafPaths(path+"[]", s.Items), path)
 	default:
 		return []string{path}
@@ -92,7 +91,6 @@ func TestEveryVariableFieldIsClassed(t *testing.T) {
 	}
 }
 
-// newCluster is a cluster with one control plane and a pool md-0 of 2 workers.
 func newCluster(t *testing.T, variables map[string]string, edits ...edit) *clusterv1.Cluster {
 	t.Helper()
 	c := &clusterv1.Cluster{}

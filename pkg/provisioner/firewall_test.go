@@ -15,7 +15,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// fakeSecurityGroups answers with these groups, or none where unreadable.
 type fakeSecurityGroups struct {
 	groups   []string
 	readable bool
@@ -27,7 +26,6 @@ func (f *fakeSecurityGroups) SecurityGroups(context.Context) ([]string, bool) {
 	return f.groups, f.readable
 }
 
-// withSecurityGroups gives a networkCluster the securityGroups variable, as its JSON. Empty, none.
 func withSecurityGroups(c *clusterv1.Cluster, groups string) *clusterv1.Cluster {
 	if groups != "" {
 		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{
@@ -69,8 +67,6 @@ func TestValidatorHoldsTheFirewallToProxmoxVEsSecurityGroups(t *testing.T) {
 	}
 }
 
-// A cluster whose group was deleted later is not refused for an unrelated edit, but a change to its
-// groups or its firewall, which replaces the nodes, is held to those Proxmox VE has.
 func TestValidatorHoldsARunningClusterToItsSecurityGroupsOnlyWhenTheyChange(t *testing.T) {
 	t.Parallel()
 	hooks, _ := hooksFor(t)
@@ -99,8 +95,6 @@ func TestValidatorHoldsARunningClusterToItsSecurityGroupsOnlyWhenTheyChange(t *t
 	}
 }
 
-// Pausing or unpausing a cluster never reads the class or Proxmox VE, but a pause together with any
-// other change is checked as ever.
 func TestValidatorSkipsTheCheckForAChangeOfPausedAlone(t *testing.T) {
 	t.Parallel()
 	hooks, _ := hooksFor(t)

@@ -20,9 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// The certificate an administrator gave the interface is kept where the container's backups reach:
-// in the directory kubehenge.service gives the interface, on the root disk. The volumes backups
-// leave out hold none of it.
 func TestTheStoredCertificateIsInTheContainersBackups(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -51,8 +48,6 @@ func TestTheStoredCertificateIsInTheContainersBackups(t *testing.T) {
 	}
 }
 
-// certificateUntil is a certificate valid until notAfter, signed by a CA of its own that is not
-// this cluster's, as PEM.
 func certificateUntil(t *testing.T, notAfter time.Time) string {
 	t.Helper()
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -78,9 +73,6 @@ func certificateUntil(t *testing.T, notAfter time.Time) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-// While the interface serves a certificate an administrator gave it, an upgrade warns of that one's
-// expiry and not of the installer's, which is not served. One that ran out is not served, so the
-// warning is the installer's again.
 func TestAnUpgradeWarnsOfTheServedCertificate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

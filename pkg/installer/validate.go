@@ -15,11 +15,9 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// UserError is a failure in the user's terms: what is wrong, then the one thing to do.
 type UserError struct {
-	Cause string
-	Fix   string
-	// Setting is the setting at fault, which the installer offers to change. Empty for none.
+	Cause   string
+	Fix     string
 	Setting string
 }
 
@@ -32,7 +30,6 @@ func (e *UserError) Error() string {
 
 func userErr(cause, fix string) error { return &UserError{Cause: cause, Fix: fix} }
 
-// settingErr is a userErr that names the setting at fault.
 func settingErr(setting, cause, fix string) error {
 	return &UserError{Cause: cause, Fix: fix, Setting: setting}
 }
@@ -49,8 +46,6 @@ var (
 	digitsOnlyR = regexp.MustCompile(`^\d+$`)
 )
 
-// validAPIURL tells whether s is an https:// address of a host, an IP address or a DNS name, with
-// an optional port and nothing after it.
 func validAPIURL(s string) bool {
 	u, err := url.Parse(s)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
@@ -62,7 +57,6 @@ func validAPIURL(s string) bool {
 	return provisioner.ValidHostName(u.Hostname())
 }
 
-// IsIPv4 reports whether s is a dotted IPv4 address.
 func IsIPv4(s string) bool {
 	if !dottedIPv4.MatchString(s) {
 		return false
@@ -76,7 +70,6 @@ func IsIPv4(s string) bool {
 	return true
 }
 
-// inRange reports whether s is a whole number from least to most.
 func inRange(s string, least, most int) bool {
 	if !digitsOnlyR.MatchString(s) || len(s) > 6 {
 		return false
@@ -85,13 +78,11 @@ func inRange(s string, least, most int) bool {
 	return err == nil && n >= least && n <= most
 }
 
-// IsIPv4CIDR reports whether s is an IPv4 address with a prefix length of 1 to 32.
 func IsIPv4CIDR(s string) bool {
 	addr, prefix, ok := strings.Cut(s, "/")
 	return ok && IsIPv4(addr) && inRange(prefix, 1, maxPrefix4)
 }
 
-// IsIPv6 reports whether s is an IPv6 address in colon-hex form, without a zone or a dotted tail.
 func IsIPv6(s string) bool {
 	if !colonHexRE.MatchString(s) || !strings.Contains(s, ":") || strings.Contains(s, ":::") {
 		return false
@@ -100,14 +91,11 @@ func IsIPv6(s string) bool {
 	return err == nil && a.Is6()
 }
 
-// IsIPv6CIDR reports whether s is an IPv6 address with a prefix length of 1 to 128.
 func IsIPv6CIDR(s string) bool {
 	addr, prefix, ok := strings.Cut(s, "/")
 	return ok && IsIPv6(addr) && inRange(prefix, 1, maxPrefix6)
 }
 
-// IsProxyRange reports whether s is an IPv4 or IPv6 address, with a prefix length that fits it
-// when given.
 func IsProxyRange(s string) bool {
 	addr, prefix, hasPrefix := strings.Cut(s, "/")
 	var bits int
@@ -122,7 +110,6 @@ func IsProxyRange(s string) bool {
 	return !hasPrefix || inRange(prefix, 0, bits)
 }
 
-// ValidateIPv4 checks a single IPv4 address.
 func ValidateIPv4(s string) error {
 	if !IsIPv4(s) {
 		return errors.New("an IPv4 address, such as 192.0.2.1")
@@ -130,8 +117,6 @@ func ValidateIPv4(s string) error {
 	return nil
 }
 
-// Validate checks every value the options give, as the shell installer did, before anything is
-// detected or changed.
 func (c *Config) Validate() error {
 	for _, check := range append(c.generalChecks(), c.networkChecks()...) {
 		if check.bad {
@@ -153,8 +138,6 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// releaseChecksum reads the archive's SHA-256 from the checksum file beside it, under the name the
-// release publishes, as install.sh does.
 func releaseChecksum(archive string) (string, error) {
 	sums := strings.TrimSuffix(archive, "_linux_amd64.tar.gz") + "_SHA256SUMS"
 	data, err := os.ReadFile(sums) //nolint:gosec // beside the archive the user named.
@@ -178,7 +161,6 @@ type optionCheck struct {
 	cause, to string
 }
 
-// generalChecks are the checks of the options that do not concern the container's network.
 func (c *Config) generalChecks() []optionCheck {
 	return []optionCheck{
 		{c.Name != "" && !dnsNameRE.MatchString(c.Name), "--name is a DNS name such as kubehenge.example.org", ""},
@@ -200,14 +182,12 @@ func (c *Config) generalChecks() []optionCheck {
 	}
 }
 
-// acmeDetails reports whether any option that refines --acme is given.
 func (c *Config) acmeDetails() bool {
 	a := c.ACME
 	return a.Email != "" || a.Proof != "" || a.DirectoryCAFile != "" || a.KeyID != "" || a.HMACKeyFile != "" ||
 		a.Profile != "" || a.DNSProvider != "" || a.DNSCredentialsFile != "" || len(a.Resolvers) > 0
 }
 
-// pairErrors checks each static address against its gateway, and says what is wrong or nothing.
 func (c *Config) pairErrors() (string, string) {
 	var v4, v6 string
 	if IsIPv4CIDR(c.IP) {
@@ -227,7 +207,6 @@ func (c *Config) pairErrors() (string, string) {
 	return v4, v6
 }
 
-// networkChecks are the checks of the container's network options.
 func (c *Config) networkChecks() []optionCheck {
 	pair4, pair6 := c.pairErrors()
 	return []optionCheck{

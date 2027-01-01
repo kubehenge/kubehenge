@@ -2,7 +2,6 @@ import { useState } from "react";
 
 import { errorMessage } from "./ui";
 
-/** useSend makes one change at a time and keeps what went wrong. */
 export function useSend(): {
   busy: boolean;
   error: string | undefined;

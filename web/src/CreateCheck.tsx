@@ -6,18 +6,11 @@ import { keyWaitText, type Room, type Step } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
 import { Status, bytes, errorMessage } from "./ui";
 
-/** CheckRead is what the API server made of a new cluster, checked without creating it. */
 export interface CheckRead {
   check?: CreateCheck;
   error?: string;
 }
 
-/**
- * useCreateCheck has the API server check a new cluster while active, and again each time the
- * request changes. An answer to an earlier request that arrives late is dropped. A cluster is
- * created only once the API server accepts exactly these settings. refusalOf gives the refusal of
- * the request it is given, so that a step can show it until the form changes.
- */
 export function useCreateCheck(
   current: CreateRequest | undefined,
   active = false,
@@ -48,7 +41,6 @@ export function useCreateCheck(
     return () => {
       live = false;
     };
-    // The request's text stands for the request, which is new on every render.
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- keyed by the request's text
   }, [active, key]);
   const read = answer !== undefined && answer.asked === key ? answer.read : undefined;
@@ -61,20 +53,14 @@ const unprocessable = 422;
 const forbidden = 403;
 const refusedStatus = new Set([unprocessable, forbidden]);
 const namespacePrefix = "namespace: ";
-// How long a name rests before it is asked about.
 const namespaceRest = 300;
 
-/** namespaceRefusal is the server's words for a new namespace it refuses, or undefined for any other error. */
 export function namespaceRefusal(err: unknown): string | undefined {
   return err instanceof ApiError && refusedStatus.has(err.status) && err.message.startsWith(namespacePrefix)
     ? err.message.slice(namespacePrefix.length)
     : undefined;
 }
 
-/**
- * useNamespaceCheck has the server check the name of a new namespace once it rests, and gives why it
- * refuses the name, or "" while it does not or has not answered. Undefined asks nothing.
- */
 export function useNamespaceCheck(name: string | undefined): string {
   const [answer, setAnswer] = useState<{ name: string; refusal: string }>();
   useEffect(() => {
@@ -109,18 +95,15 @@ interface Check {
   what: string;
   state: CheckState;
   text: string;
-  /** Where to set what the check waits for. */
   fix?: JSX.Element;
 }
 
-/** targetKeyLink opens the page where the targets' keys are set, apart from the wizard. */
 export const targetKeyLink = (text: string): JSX.Element => (
   <a href={`${adminPath("backups")}#${targetKeyAnchor}`} target="_blank" rel="noreferrer">
     {text}
   </a>
 );
 
-// serverCheck is what the API server made of these very settings.
 function serverCheck(read: CheckRead | undefined): Check {
   if (read === undefined) {
     return { what: "Settings", state: "progress", text: "Checking" };
@@ -131,7 +114,6 @@ function serverCheck(read: CheckRead | undefined): Check {
   return { what: "Settings", state: "ok", text: "Valid" };
 }
 
-// keyCheck is the one line on what waits for the storage access key.
 function keyCheck(backups: boolean, snapshots: string | undefined, onKey: (() => void) | undefined): Check[] {
   if (!backups && snapshots === undefined) {
     return [];
@@ -150,7 +132,6 @@ function keyCheck(backups: boolean, snapshots: string | undefined, onKey: (() =>
   ];
 }
 
-/** NotCopied names what a cluster started from another does not get from it. */
 export interface NotCopied {
   from: string;
   names: string[];
@@ -159,8 +140,6 @@ export interface NotCopied {
 const notCopiedCheck = (n: NotCopied | undefined): Check[] =>
   n === undefined ? [] : [{ what: `Not copied from ${n.from}`, state: "warning", text: n.names.join(", ") }];
 
-// roomCheck weighs what the VMs take against what is free: advice, since memory and disk free and
-// fill as other VMs come and go.
 function roomCheck(what: string, need: number, free: number | undefined): Check[] {
   if (free === undefined) {
     return [];
@@ -170,7 +149,6 @@ function roomCheck(what: string, need: number, free: number | undefined): Check[
     : [{ what, state: "ok", text: `${bytes(need)} needed, ${bytes(free)} free` }];
 }
 
-/** CreateChecks is what to know before creating: what the API server makes of it, and whether it fits. */
 export function CreateChecks({
   read,
   room,
@@ -183,9 +161,7 @@ export function CreateChecks({
   read: CheckRead | undefined;
   room: Room;
   backupsWait?: boolean | undefined;
-  /** The etcd snapshots' words, where they wait for the key stored for every cluster. */
   snapshotsWait?: string | undefined;
-  /** Goes to where the cluster's own key is entered. */
   onKey?: (() => void) | undefined;
 }): JSX.Element {
   const checks: Check[] = [
@@ -248,7 +224,6 @@ function SummaryGroup({
   );
 }
 
-// Summary is what differs from the defaults, by step, and the rest folded away.
 function Summary({ groups, onStep }: { groups: SummaryRows[]; onStep: (step: Step) => void }): JSX.Element {
   const changed = groups.filter((g) => g.changed.length > 0);
   const rest = groups.filter((g) => g.rest.length > 0);
@@ -275,7 +250,6 @@ function Summary({ groups, onStep }: { groups: SummaryRows[]; onStep: (step: Ste
   );
 }
 
-/** ConfirmStep is the wizard's last step: the checks, what the cluster will be, and the cluster as YAML. */
 export function ConfirmStep({
   read,
   room,
@@ -289,12 +263,10 @@ export function ConfirmStep({
   notCopied?: NotCopied | undefined;
   read: CheckRead | undefined;
   room: Room;
-  /** By step: what differs from the defaults and the addresses, and the rest. */
   summary: SummaryRows[] | undefined;
   backupsWait?: boolean | undefined;
   snapshotsWait?: string | undefined;
   onKey?: (() => void) | undefined;
-  /** Goes back to a step. */
   onStep: (step: Step) => void;
 }): JSX.Element {
   const manifest = read?.check?.manifest;
@@ -340,7 +312,6 @@ function SummaryList({ label, rows }: { label: string; rows: [string, string][] 
   );
 }
 
-/** CopyYAML copies the cluster, as the API server would store it, for kubectl apply or a Git repository. */
 export function CopyYAML({ manifest }: { manifest: string | undefined }): JSX.Element {
   const [copied, setCopied] = useState(false);
   async function copy(text: string): Promise<void> {

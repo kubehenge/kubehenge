@@ -8,7 +8,6 @@ import { UpgradesDialog } from "./ClusterUpgrades";
 import { fakeServer } from "./fake-server";
 import type { Cluster } from "./types";
 
-// A zone no browser or test machine sits in, so that it can only come from the server.
 const siteZone = "Pacific/Chatham";
 
 const cluster: Cluster = {
@@ -44,10 +43,8 @@ const classes = [
   },
 ];
 
-// on is the cluster with these variables.
 const on = (variables: Cluster["variables"]): Cluster => ({ ...cluster, variables });
 
-// zoneIn opens a dialog and reads its time zone.
 async function zoneIn(dialog: JSX.Element): Promise<string> {
   const { unmount } = render(dialog);
   const field = await screen.findByLabelText("Time zone");
@@ -67,7 +64,6 @@ describe("a page that starts a schedule", () => {
       expect(screen.getByLabelText("Time zone")).toHaveValue(siteZone);
       unmount();
     };
-    // Backups start ticked where the class offers a target.
     await startedIn(<BackupsDialog cluster={cluster} onClose={close} />, () =>
       screen.findByLabelText("Back up with Velero"),
     );

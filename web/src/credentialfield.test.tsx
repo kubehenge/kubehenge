@@ -48,7 +48,6 @@ describe("credential field", () => {
       body: { values: { accessKeyID: "AKIA1", secretAccessKey: "s3cr3t" } },
     });
     expect(calls.at(-1)?.body).not.toHaveProperty("resourceVersion");
-    // The values do not linger in the page once the server has them.
     expect(screen.queryByLabelText("Secret access key")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
   });

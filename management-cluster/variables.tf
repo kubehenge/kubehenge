@@ -231,7 +231,6 @@ variable "search_domains" {
   default     = []
 
   validation {
-    # glibc's resolver reads six. The pattern is the one of the clusters' network.searchDomains.
     condition = length(var.search_domains) <= 6 && alltrue([
       for d in var.search_domains : length(d) <= 253 && can(regex("^([A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9]([-A-Za-z0-9]{0,61}[A-Za-z0-9])?$", d))
     ])
@@ -427,13 +426,11 @@ variable "workload_pool" {
   default     = "kubehenge"
 
   validation {
-    # Proxmox VE nests pools three levels deep; each cluster's pool takes one.
     condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$", var.workload_pool))
     error_message = "The workload pool is a Proxmox VE pool name, nested at most one level (parent/child)."
   }
 
   validation {
-    # The clusters' Proxmox VE user IDs, <pool>.<16 characters>@pve, are limited to 64.
     condition     = length(var.workload_pool) <= 43
     error_message = "The workload pool is at most 43 characters, so that the clusters' Proxmox VE user IDs fit in 64."
   }

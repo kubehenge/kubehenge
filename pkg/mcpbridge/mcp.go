@@ -24,14 +24,12 @@ import (
 )
 
 const (
-	assistantKeyEnv = "KUBEHENGE_ASSISTANT_KEY"
-	mcpPath         = "/mcp"
-	// mcpFault is a code of the range JSON-RPC leaves to implementations.
+	assistantKeyEnv  = "KUBEHENGE_ASSISTANT_KEY"
+	mcpPath          = "/mcp"
 	mcpFault         = -32000
 	mcpVersionHeader = "Mcp-Protocol-Version"
 	mcpInitialize    = "initialize" //nolint:misspell // MCP's method name
-	// lastHandshake is the newest revision that opens with a handshake.
-	lastHandshake = "2025-11-25"
+	lastHandshake    = "2025-11-25"
 )
 
 const (
@@ -47,7 +45,6 @@ const (
 	codeParam    = "code"
 )
 
-// What follows the cause of a call the appliance did not answer.
 const (
 	lostAnswer = ". The answer was lost, so this may have run: if it changes something, read the state before asking again"
 	notSent    = ". Nothing was changed: try again shortly"
@@ -94,7 +91,6 @@ func (o *mcpOptions) bridge(cmd *cobra.Command, args []string) (*mcpBridge, erro
 	return b, nil
 }
 
-// NewCommand is the mcp command, of the command line and of the bundle's program.
 func NewCommand() *cobra.Command {
 	var keyFile string
 	var o mcpOptions
@@ -131,7 +127,6 @@ comes from --key-file or ` + assistantKeyEnv + `, else the sign-in of kubehenge 
 	return cmd
 }
 
-// mcpAddress is where the appliance is and the CA to trust it by, and never a sign-in.
 func mcpAddress(ctx context.Context, args []string, caFile string) (*Login, error) {
 	l := &Login{}
 	if len(args) == 1 {
@@ -156,17 +151,14 @@ func mcpAddress(ctx context.Context, args []string, caFile string) (*Login, erro
 	return l, nil
 }
 
-// mcpBridge passes JSON-RPC messages between stdio and the appliance's Streamable HTTP endpoint.
 type mcpBridge struct {
 	endpoint, key string
 	http          *http.Client
 	limit         int
 
-	// mu guards all below, the writers included.
-	mu        sync.Mutex
-	out, errs io.Writer
-	inFlight  map[any]context.CancelFunc
-	// version is what the handshake agreed, in the revisions that have one.
+	mu                sync.Mutex
+	out, errs         io.Writer
+	inFlight          map[any]context.CancelFunc
 	version           string
 	pin, seen, notice string
 	offline, watching bool
@@ -203,7 +195,6 @@ func newMCPBridge(ctx context.Context, l *Login, fingerprint, client string) (*m
 	if err != nil {
 		return nil, err
 	}
-	// An event stream lasts as long as its request.
 	h.Timeout = 0
 	h.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	b := &mcpBridge{
@@ -220,8 +211,6 @@ func newMCPBridge(ctx context.Context, l *Login, fingerprint, client string) (*m
 	return b, err
 }
 
-// verifyPinned verifies the presented chain with the pinned certificate as its only root. A pinned
-// server certificate is taken at any address, as --ca takes it.
 func verifyPinned(chain []*x509.Certificate, want, host string) error {
 	if len(chain) == 0 {
 		return errors.New("the appliance presented no certificate")
@@ -248,7 +237,6 @@ func verifyPinned(chain []*x509.Certificate, want, host string) error {
 	return fmt.Errorf("the certificate %s %w", certfiles.Fingerprint(chain[0]), errPinMismatch)
 }
 
-// mcpMessage is what the bridge reads of a message from the assistant.
 type mcpMessage struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
@@ -268,7 +256,6 @@ type mcpMeta struct {
 	Version string `json:"io.modelcontextprotocol/protocolVersion"`
 }
 
-// idKey is a request's id as a value to compare, else nil.
 func idKey(raw json.RawMessage) any {
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
@@ -283,7 +270,6 @@ func idKey(raw json.RawMessage) any {
 
 func (m *mcpMessage) isRequest() bool { return m.Method != "" && idKey(m.ID) != nil }
 
-// run passes on every line of in until it ends, then drops what is still in flight.
 func (b *mcpBridge) run(ctx context.Context, in io.Reader) error {
 	ctx, cancel := context.WithCancel(ctx)
 	b.life = ctx
@@ -305,7 +291,6 @@ func (b *mcpBridge) run(ctx context.Context, in io.Reader) error {
 	}
 }
 
-// read sends the lines of in, apart from run so that a signal ends a run that waits for input.
 func (b *mcpBridge) read(ctx context.Context, in io.Reader) <-chan []byte {
 	lines := make(chan []byte)
 	go func() {
@@ -329,7 +314,6 @@ func (b *mcpBridge) read(ctx context.Context, in io.Reader) <-chan []byte {
 	return lines
 }
 
-// take starts the delivery of one line, beside those in flight.
 func (b *mcpBridge) take(ctx context.Context, calls *sync.WaitGroup, line []byte) {
 	line = bytes.TrimSpace(line)
 	if len(line) == 0 {
@@ -362,8 +346,6 @@ func (b *mcpBridge) take(ctx context.Context, calls *sync.WaitGroup, line []byte
 	})
 }
 
-// cancel closes the stream of the request of key, which cancels it in a revision without
-// handshake. It tells whether the appliance is to be told as well, as the revisions with one ask.
 func (b *mcpBridge) cancel(key any) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -401,7 +383,6 @@ func (b *mcpBridge) callConnect(ctx context.Context, m *mcpMessage) error {
 	return b.answer(ctx, m.ID, toolText(text, false))
 }
 
-// forward passes a message to the appliance with this assistant's sign-in.
 func (b *mcpBridge) forward(ctx context.Context, line []byte, m *mcpMessage) error {
 	var token string
 	var res *http.Response
@@ -454,8 +435,6 @@ func (b *mcpBridge) forward(ctx context.Context, line []byte, m *mcpMessage) err
 	return err
 }
 
-// away answers for an appliance that could not, as while it restarts. A client that gets an
-// error for its handshake or its list of tools takes the server for failed until it is restarted.
 func (b *mcpBridge) away(ctx context.Context, m *mcpMessage, cause error, after string) error {
 	if !m.isRequest() || ctx.Err() != nil {
 		return cause
@@ -522,7 +501,6 @@ func (b *mcpBridge) setHeaders(req *http.Request, m *mcpMessage, token string) {
 	}
 }
 
-// mcpHeaderValue encodes a value a header cannot carry as it is, as the specification says.
 func mcpHeaderValue(v string) string {
 	const prefix, suffix = "=?base64?", "?="
 	encode := v != strings.TrimSpace(v) || strings.HasPrefix(v, prefix) && strings.HasSuffix(v, suffix) ||
@@ -533,8 +511,6 @@ func mcpHeaderValue(v string) string {
 	return prefix + base64.StdEncoding.EncodeToString([]byte(v)) + suffix
 }
 
-// refused handles an answer that is no success. A JSON-RPC error in it goes through, since the
-// assistant chooses the protocol revision by it.
 func (b *mcpBridge) refused(ctx context.Context, res *http.Response, m *mcpMessage) error {
 	if res.StatusCode < http.StatusBadRequest {
 		return fmt.Errorf("the appliance answered %s: redirects are not followed", res.Status)
@@ -573,7 +549,6 @@ func (b *mcpBridge) single(ctx context.Context, body io.Reader, m *mcpMessage) e
 	return err
 }
 
-// stream relays the events of body up to the answer to m.
 func (b *mcpBridge) stream(ctx context.Context, body io.Reader, m *mcpMessage) error {
 	lines := bufio.NewScanner(body)
 	lines.Buffer(nil, b.limit)
@@ -601,7 +576,6 @@ func (b *mcpBridge) stream(ctx context.Context, body io.Reader, m *mcpMessage) e
 	return errors.New("the stream ended before the answer")
 }
 
-// mcpEvent is one server-sent event as far as it has been read.
 type mcpEvent struct {
 	kind string
 	data []byte
@@ -615,7 +589,6 @@ func (e *mcpEvent) add(line []byte, limit int) error {
 		if len(e.data)+len(value) > limit {
 			return errMessageTooLarge
 		}
-		// An empty data line primes a stream and carries no message.
 		if len(value) > 0 {
 			e.data = append(append(e.data, value...), '\n')
 		}
@@ -632,7 +605,6 @@ func (e *mcpEvent) message() []byte {
 	return e.data
 }
 
-// relay writes one message of the appliance, on one line, and tells whether it answers m.
 func (b *mcpBridge) relay(ctx context.Context, raw []byte, m *mcpMessage) (bool, error) {
 	var line bytes.Buffer
 	var got struct {
@@ -654,7 +626,6 @@ func (b *mcpBridge) relay(ctx context.Context, raw []byte, m *mcpMessage) (bool,
 	return answers, nil
 }
 
-// emit writes one message to stdout, unless its request was cancelled.
 func (b *mcpBridge) emit(ctx context.Context, message []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -685,7 +656,6 @@ func (b *mcpBridge) fail(ctx context.Context, m *mcpMessage, fault error) {
 	b.reply(ctx, m.ID, detail)
 }
 
-// reply answers the request of id with an error.
 func (b *mcpBridge) reply(ctx context.Context, id, detail json.RawMessage) {
 	message, err := json.Marshal(struct {
 		Version string          `json:"jsonrpc"`

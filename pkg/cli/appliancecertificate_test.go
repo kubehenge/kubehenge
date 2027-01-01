@@ -14,7 +14,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// certificateForm is the files and passphrase of an upload, as the fake interface read them.
 type certificateForm struct {
 	files      map[string]string
 	passphrase string
@@ -25,10 +24,7 @@ const fakeCertificate = `{"source":"%s","subject":"CN=kubehenge.example.org","dn
 	"fingerprint":"AB:CD","chain":["CN=kubehenge.example.org","CN=Example CA"],"incomplete":false,"selfSigned":false,
 	"publicURL":"https://kubehenge.example.org","publicNameResolves":false,"notServed":"%s","leftOut":["CN=Unused"]}`
 
-// certificateRoutes adds the routes of the interface's certificate: one that shows an installer's
-// certificate, and changes that answer with the source they would make.
 func (f *fakeInterface) certificateRoutes(mux *http.ServeMux) {
-	// signedIn holds mu while a handler runs.
 	view := func(source, notServed string) string {
 		v := fmt.Sprintf(fakeCertificate, source, notServed)
 		if f.ca {
@@ -101,8 +97,6 @@ const fakeACME = `{"directory":"https://acme.example.org/dir","proof":"dns-01","
 	"resolvers":[],"state":"failing","givenUp":false,"error":"the DNS provider could not add the record","errorAt":"2026-11-20T09:00:00Z",
 	"nextAttempt":"2026-11-20T09:02:00Z","lastSuccess":"2026-10-20T09:00:00Z","nextRenewal":"2026-12-20T09:00:00Z"}`
 
-// The acme command sends the setting with its secrets read from files, never from arguments, shows
-// the ACME state, orders on demand and lists the DNS providers.
 func TestApplianceCertificateACMESetsOrdersAndShowsTheState(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -137,7 +131,6 @@ func TestApplianceCertificateACMESetsOrdersAndShowsTheState(t *testing.T) {
 	}
 }
 
-// object is the JSON object a request sent under key.
 func object(t *testing.T, sent map[string]any, key string) map[string]any {
 	t.Helper()
 	o, ok := sent[key].(map[string]any)
@@ -147,8 +140,6 @@ func object(t *testing.T, sent map[string]any, key string) map[string]any {
 	return o
 }
 
-// With no setting given the acme command sends the defaults. A refusal, an HMAC key as an argument and
-// a bad credentials file fail, and order and providers reach the interface.
 func TestApplianceCertificateACMEDefaultsRefusalsOrderAndProviders(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -177,7 +168,6 @@ func TestApplianceCertificateACMEDefaultsRefusalsOrderAndProviders(t *testing.T)
 	}
 }
 
-// namedFile writes content as it is into a file called name.
 func namedFile(t *testing.T, name, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -187,8 +177,6 @@ func namedFile(t *testing.T, name, content string) string {
 	return path
 }
 
-// The certificate command shows what the interface serves and changes it with the four actions of
-// the page, a passphrase coming from a file and never from an argument.
 func TestApplianceCertificateShowsAndChangesWhatTheInterfaceServes(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -243,8 +231,6 @@ func TestApplianceCertificateShowsAndChangesWhatTheInterfaceServes(t *testing.T)
 	}
 }
 
-// address sends the name as it is given and shows the address the interface answers with, or its
-// refusal.
 func TestApplianceCertificateAddressChangesThePublicAddress(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -260,8 +246,6 @@ func TestApplianceCertificateAddressChangesThePublicAddress(t *testing.T) {
 	}
 }
 
-// appliance-ca has the interface sign with the appliance's own CA, and ca prints that CA to trust,
-// or says there is none yet.
 func TestApplianceCertificateSignsWithTheAppliancesCAAndPrintsIt(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -277,7 +261,6 @@ func TestApplianceCertificateSignsWithTheAppliancesCAAndPrintsIt(t *testing.T) {
 	}
 }
 
-// self-sign, appliance-ca and reset ask before they replace the certificate, and no answer is a no.
 func TestApplianceCertificateReplacementsAskFirst(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -288,7 +271,6 @@ func TestApplianceCertificateReplacementsAskFirst(t *testing.T) {
 	}
 }
 
-// With no terminal on standard input the question is not asked and the refusal names --yes.
 func TestApplianceCertificateReplacementRefusesAtOnceWithoutATerminal(t *testing.T) {
 	t.Parallel()
 	r, w, err := os.Pipe()

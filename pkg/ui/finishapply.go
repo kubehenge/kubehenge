@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// finishApply finishes, with the signed-in user's session, what applied does after a successful
-// apply when the interface restarted before it got through: the clusters leave Proxmox VE HA, and
-// automatic upgrades are switched on. A failure is logged and tried again at a later request.
-// It also renews automatic upgrades whose key a restore lost, a failed try once an hour.
 func (s *Server) finishApply(r *http.Request, u user) {
 	a := s.Appliance
 	if a == nil || !a.Ready() || a.Busy() || !s.applyUnfinished() && !s.upgradesKeyLost() {
@@ -42,8 +38,6 @@ func (s *Server) finishApply(r *http.Request, u user) {
 	})
 }
 
-// finishHA takes the clusters out of Proxmox VE HA where an apply still owes that. It tells
-// whether the later steps may follow.
 func (s *Server) finishHA(ctx context.Context, u user) bool {
 	a := s.Appliance
 	saved := a.SavedSettings()
@@ -61,7 +55,6 @@ func (s *Server) finishHA(ctx context.Context, u user) bool {
 	return true
 }
 
-// renewUpgrades makes a new token for automatic upgrades whose key is lost, and records a failed try.
 func (s *Server) renewUpgrades(ctx context.Context, u user) {
 	s.upgradesAfterApply(ctx, u.ticket, "")
 	if kept := s.Appliance.UnattendedOn(); kept != nil && kept.KeyLost {
@@ -73,8 +66,6 @@ func (s *Server) renewUpgrades(ctx context.Context, u user) {
 
 const renewRetry = time.Hour
 
-// upgradesKeyLost tells whether automatic upgrades wait for a new token that needs no passphrase
-// and has not failed to be made within renewRetry.
 func (s *Server) upgradesKeyLost() bool {
 	a := s.Appliance
 	kept := a.UnattendedOn()
@@ -85,16 +76,12 @@ func (s *Server) upgradesKeyLost() bool {
 	return !a.UnattendedChoice().Off && (failed == nil || s.now().Sub(*failed) >= renewRetry)
 }
 
-// applyUnfinished tells whether an apply left a step undone. It is a few file reads, cheap enough
-// for every request.
 func (s *Server) applyUnfinished() bool {
 	a := s.Appliance
 	saved := a.SavedSettings()
 	return a.UpgradesPending() || saved != nil && a.ReleasesHA(saved)
 }
 
-// finishUpgrades switches automatic upgrades on after an apply the interface restarted in. A kept
-// passphrase has to be asked for, which a request does not carry, so that is left to the setting.
 func (s *Server) finishUpgrades(ctx context.Context, u user) {
 	a := s.Appliance
 	if a.PassphraseRequired() {

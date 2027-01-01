@@ -54,7 +54,6 @@ const cluster: Cluster = {
   machines: [],
 };
 
-// keyForm opens the form that makes a key for a computer without a browser.
 const keyForm = async (user: UserEvent): Promise<HTMLElement> => {
   await user.click(await screen.findByRole("button", { name: "New API key…" }));
   return screen.findByRole("dialog", { name: "New API key" });

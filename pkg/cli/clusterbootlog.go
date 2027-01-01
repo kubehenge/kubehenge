@@ -12,19 +12,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// bootLogPoll is how often a refreshed boot log is looked for, and bootLogWait how long it is waited for.
 var (
 	bootLogPoll = 2 * time.Second
 	bootLogWait = 2 * time.Minute
 )
 
-// bootLog is a machine's boot log as the controller last read it, and whether it is asked to read it again.
 type bootLog struct {
 	Asked bool         `json:"asked"`
 	Log   *bootLogRead `json:"log"`
 }
 
-// bootLogRead is a read of the log: when, why it failed, and what each source held.
 type bootLogRead struct {
 	Read     string           `json:"read"`
 	Error    string           `json:"error"`
@@ -37,7 +34,6 @@ type bootLogSection struct {
 	Error string   `json:"error"`
 }
 
-// bootLogCommand shows a machine's boot log, which says why a node that never joined did not.
 func (o *clusterOptions) bootLogCommand() *cobra.Command {
 	var refresh bool
 	wait := bootLogWait
@@ -88,8 +84,6 @@ func (o *clusterOptions) readBootLog(ctx context.Context, path string) (*bootLog
 	return &log, nil
 }
 
-// awaitBootLog reads the log again until the controller has answered the ask. It fails when the wait
-// is over first, since the log it would print is then an old one.
 func (o *clusterOptions) awaitBootLog(ctx context.Context, path string, wait time.Duration) (*bootLog, error) {
 	deadline := time.Now().Add(wait)
 	for {

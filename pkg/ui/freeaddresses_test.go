@@ -13,7 +13,6 @@ import (
 	"testing"
 )
 
-// answeringOn has hosts answer on the addresses given, and records what is probed.
 type answeringOn struct {
 	mu     sync.Mutex
 	hosts  map[netip.Addr]bool
@@ -40,7 +39,6 @@ func TestFreeAddresses(t *testing.T) {
 	h.server.Probe = hosts.probe
 	b := h.browser()
 	b.signIn("dev@pve")
-	// The cluster takes 10.0.0.20 to 10.0.0.29 on vmbr0, whose network the node reports as 10.0.0.0/24.
 	expect(t, b.do("POST", "/api/clusters", createBody), http.StatusCreated)
 
 	rec := b.do("POST", "/api/proxmox/nodes/pve1/bridges/vmbr0/free", `{"nodes":3,"check":["10.0.0.40-10.0.0.42","10.0.0.300","192.168.0.9"]}`)
@@ -49,7 +47,6 @@ func TestFreeAddresses(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
 	}
-	// Past the other cluster's addresses, and past 10.0.0.31, where a host answers.
 	want := freeView{Network: "10.0.0.0/24", Endpoint: "10.0.0.32", Addresses: "10.0.0.33-10.0.0.35", Answering: []string{"10.0.0.41"}}
 	if !slices.Equal(view.Answering, want.Answering) || view.Network != want.Network || view.Endpoint != want.Endpoint || view.Addresses != want.Addresses {
 		t.Fatalf("free = %+v, want %+v", view, want)
@@ -135,7 +132,6 @@ func TestCheckedStaysOnTheNetwork(t *testing.T) {
 
 func TestAnswered(t *testing.T) {
 	t.Parallel()
-	// A port just closed refuses, with the error each platform reports for it.
 	l, err := new(net.ListenConfig).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -151,8 +147,6 @@ func TestAnswered(t *testing.T) {
 	}
 }
 
-// An address a known host holds, such as the management cluster's or the appliance's, is marked as
-// answering without a probe, and the rest of those typed are probed.
 func TestAnsweringMarksKnownHostsWithoutProbing(t *testing.T) {
 	t.Parallel()
 	hosts := &answeringOn{hosts: map[netip.Addr]bool{netip.MustParseAddr("10.0.0.12"): true}}
@@ -168,8 +162,6 @@ func TestAnsweringMarksKnownHostsWithoutProbing(t *testing.T) {
 	}
 }
 
-// A typed address a Proxmox VE node holds is marked as answering without a probe, as the
-// appliance's and the management cluster's are, and the rest are probed.
 func TestFreeAddressesMarkKnownHostsWithoutProbing(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

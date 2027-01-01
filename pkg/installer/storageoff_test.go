@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// Proxmox VE leaves a disabled storage, "local" here, out of "pvesm status --enabled 1", as it does
-// one without the content asked for.
 func storagesWithoutLocal(t *testing.T, content string, rows ...string) *harness {
 	t.Helper()
 	h := newHarness(t, opts{})

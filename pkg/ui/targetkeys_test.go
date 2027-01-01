@@ -16,7 +16,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// withTarget is an appliance with one backup target.
 func withTarget(t *testing.T, name string) *harness {
 	t.Helper()
 	h, _ := preflightHarness(t)

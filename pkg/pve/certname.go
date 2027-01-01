@@ -9,18 +9,11 @@ import (
 	"strings"
 )
 
-// CertificateNameError is a certificate the Proxmox VE API serves that is not valid for the name or
-// address its URL reaches it at.
 type CertificateNameError struct {
-	// Host is the name or address in the URL.
-	Host string
-	// Names are the names and addresses the certificate is valid for, loopback left out: addresses
-	// first, then names, each in the certificate's order.
+	Host  string
 	Names []string
 }
 
-// NewCertificateNameError is the error for a certificate that is not valid for host, a name or an
-// address as a URL gives it.
 func NewCertificateNameError(host string, cert *x509.Certificate) *CertificateNameError {
 	return &CertificateNameError{Host: strings.Trim(host, "[]"), Names: certificateNames(cert)}
 }
@@ -40,8 +33,6 @@ func (e *CertificateNameError) Error() string {
 		" first, then run `pvecm updatecerts --force` and `systemctl restart pveproxy` on it."
 }
 
-// certificateNamed turns a failed verification of the certificate's names into a
-// CertificateNameError, and passes any other error on.
 func certificateNamed(err error) error {
 	var mismatch x509.HostnameError
 	if err == nil || !errors.As(err, &mismatch) || mismatch.Certificate == nil {
@@ -50,8 +41,6 @@ func certificateNamed(err error) error {
 	return NewCertificateNameError(mismatch.Host, mismatch.Certificate)
 }
 
-// certificateNames are the names and addresses a certificate is valid for, as CertificateNameError
-// lists them.
 func certificateNames(cert *x509.Certificate) []string {
 	var names []string
 	for _, ip := range cert.IPAddresses {

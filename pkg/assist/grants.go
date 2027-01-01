@@ -15,10 +15,8 @@ import (
 	"time"
 )
 
-// Made is how a grant was made.
 type Made string
 
-// The ways a grant is made.
 const (
 	ByKey   Made = "key"
 	ByOAuth Made = "oauth"
@@ -27,51 +25,39 @@ const (
 const secretBytes = 32
 
 var (
-	// ErrNoGrant says that no live grant answers to what was given.
 	ErrNoGrant = errors.New("no such grant")
-	// ErrSwitch is a switch or state that does not exist.
-	ErrSwitch = errors.New("no such switch or state")
-	// ErrEnds says that the end date has passed.
-	ErrEnds = errors.New("the end date has passed")
+	ErrSwitch  = errors.New("no such switch or state")
+	ErrEnds    = errors.New("the end date has passed")
 )
 
-// Loss is when an allowed change that loses something runs.
 type Loss string
 
-// When an allowed change that loses something runs.
 const (
 	LossNow  Loss = "now"
 	LossWait Loss = "wait"
 	LossAsk  Loss = "ask"
 )
 
-// Grant is what one person lets one assistant do.
 type Grant struct {
-	ID     string `json:"id"`
-	Person string `json:"person"`
-	Name   string `json:"name"`
-	Made   Made   `json:"made"`
-	// Client is the OAuth client id the grant was made for.
-	Client string `json:"client,omitempty"`
-	// Tokens is what the OAuth server keeps of its tokens, which holds no secret.
+	ID       string           `json:"id"`
+	Person   string           `json:"person"`
+	Name     string           `json:"name"`
+	Made     Made             `json:"made"`
+	Client   string           `json:"client,omitempty"`
 	Tokens   json.RawMessage  `json:"tokens,omitempty"`
 	Switches map[string]State `json:"switches"`
 	Loss     Loss             `json:"loss,omitempty"`
 	Created  time.Time        `json:"created"`
-	// Ends is zero for a grant without an end date.
-	Ends    time.Time `json:"ends,omitzero"`
-	LastUse time.Time `json:"lastUse"`
-	// Stopped keeps the grant but lets nothing through until it is started.
-	Stopped bool `json:"stopped,omitempty"`
+	Ends     time.Time        `json:"ends,omitzero"`
+	LastUse  time.Time        `json:"lastUse"`
+	Stopped  bool             `json:"stopped,omitempty"`
 }
 
-// NewGrant is what a person chose when connecting an assistant.
 type NewGrant struct {
-	Person string
-	Name   string
-	Made   Made
-	Client string
-	// PVEToken is the Proxmox VE API token the assistant's calls run with.
+	Person   string
+	Name     string
+	Made     Made
+	Client   string
 	PVEToken string
 	Switches map[string]State
 	Loss     Loss
@@ -87,7 +73,7 @@ type record struct {
 
 func newSecret(prefix string) (string, []byte) {
 	b := make([]byte, secretBytes)
-	_, _ = rand.Read(b) // crypto/rand.Read never fails
+	_, _ = rand.Read(b)
 	secret := prefix + base64.RawURLEncoding.EncodeToString(b)
 	return secret, hashOf(secret)
 }
@@ -106,7 +92,6 @@ func (c *contents) find(id string) *record {
 	return nil
 }
 
-// Grants are all live grants, the stopped ones included.
 func (s *Store) Grants(ctx context.Context) ([]Grant, error) {
 	var all []Grant
 	err := s.read(ctx, func(c *contents) {
@@ -117,7 +102,6 @@ func (s *Store) Grants(ctx context.Context) ([]Grant, error) {
 	return all, err
 }
 
-// Grant is the grant with this id.
 func (s *Store) Grant(ctx context.Context, id string) (*Grant, error) {
 	var found *Grant
 	err := s.read(ctx, func(c *contents) {
@@ -132,7 +116,6 @@ func (s *Store) Grant(ctx context.Context, id string) (*Grant, error) {
 	return found, err
 }
 
-// PVEToken is the Proxmox VE API token of a grant.
 func (s *Store) PVEToken(ctx context.Context, id string) (string, error) {
 	var token string
 	err := s.read(ctx, func(c *contents) {
@@ -146,7 +129,6 @@ func (s *Store) PVEToken(ctx context.Context, id string) (string, error) {
 	return token, err
 }
 
-// Add makes a grant and, when it is made by key, its key. With ErrCounter the grant stands.
 func (s *Store) Add(ctx context.Context, n *NewGrant) (Grant, string, error) {
 	now := s.now()
 	if n.Person == "" || n.Name == "" || n.PVEToken == "" || n.Made != ByKey && n.Made != ByOAuth {
@@ -182,7 +164,6 @@ func (s *Store) Add(ctx context.Context, n *NewGrant) (Grant, string, error) {
 	return g, key, err
 }
 
-// Authenticate finds the live grant of a key and notes the use.
 func (s *Store) Authenticate(ctx context.Context, secret string) (Grant, error) {
 	hash, now := hashOf(secret), s.now()
 	var g Grant
@@ -205,7 +186,6 @@ func (s *Store) Authenticate(ctx context.Context, secret string) (Grant, error) 
 	return g, err
 }
 
-// SaveTokens keeps the tokens of a grant made through OAuth. With ErrCounter they are kept.
 func (s *Store) SaveTokens(ctx context.Context, id string, tokens json.RawMessage) error {
 	return s.change(ctx, func(c *contents) (effect, error) {
 		r := c.find(id)
@@ -222,7 +202,6 @@ func validSwitch(name string, state State) bool {
 	return ok && a.Switch && validState(a, state)
 }
 
-// The ranks order the states of one switch.
 const (
 	rankOff = iota
 	rankAsk
@@ -231,7 +210,6 @@ const (
 
 var ranks = map[State]int{Off: rankOff, Approval: rankAsk, On: rankRun, Allowed: rankRun}
 
-// direction is the sign of the steps a change of switches may take.
 type direction int
 
 const (
@@ -239,7 +217,6 @@ const (
 	raising  direction = 1
 )
 
-// apply sets the switches in one direction and says whether that wrote any.
 func (r *record) apply(switches map[string]State, way direction) (bool, error) {
 	wrote := false
 	for name, state := range switches {
@@ -255,7 +232,6 @@ func (r *record) apply(switches map[string]State, way direction) (bool, error) {
 	return wrote, nil
 }
 
-// Split parts the switches asked for into those that lower the grant and those that raise it.
 func (g *Grant) Split(switches map[string]State) (map[string]State, map[string]State, error) {
 	lower, raise := map[string]State{}, map[string]State{}
 	for name, state := range switches {
@@ -279,21 +255,17 @@ func (g *Grant) clone() Grant {
 	return c
 }
 
-// EndUnused ends every grant made through OAuth before then that never got tokens. With ErrCounter
-// it stands.
 func (s *Store) EndUnused(ctx context.Context, before time.Time) ([]string, error) {
 	return s.endWhere(ctx, func(r *record) bool {
 		return r.Made == ByOAuth && len(r.Tokens) == 0 && r.Created.Before(before)
 	})
 }
 
-// Raise sets switches a person chose anew.
 func (s *Store) Raise(ctx context.Context, id string, switches map[string]State) error {
 	_, err := s.setSwitches(ctx, id, switches, raising)
 	return err
 }
 
-// Lower lowers switches and returns the grant's id when one changed. With ErrCounter it stands.
 func (s *Store) Lower(ctx context.Context, id string, switches map[string]State) ([]string, error) {
 	return s.setSwitches(ctx, id, switches, lowering)
 }
@@ -328,7 +300,6 @@ func (s *Store) setSwitches(ctx context.Context, id string, switches map[string]
 	return changed, err
 }
 
-// SetLoss changes when an allowed loss runs. With ErrCounter it stands.
 func (s *Store) SetLoss(ctx context.Context, id string, loss Loss) error {
 	return s.change(ctx, func(c *contents) (effect, error) {
 		r := c.find(id)
@@ -354,27 +325,22 @@ func (s *Store) SetLoss(ctx context.Context, id string, loss Loss) error {
 	})
 }
 
-// End ends a grant and returns its id when it was there. With ErrCounter it stands.
 func (s *Store) End(ctx context.Context, id string) ([]string, error) {
 	return s.endWhere(ctx, func(r *record) bool { return r.ID == id })
 }
 
-// EndEveryone ends every grant and returns their ids. With ErrCounter it stands.
 func (s *Store) EndEveryone(ctx context.Context) ([]string, error) {
 	return s.endWhere(ctx, func(*record) bool { return true })
 }
 
-// Stop stops a grant until it is started and returns its id when it ran. With ErrCounter it stands.
 func (s *Store) Stop(ctx context.Context, id string) ([]string, error) {
 	return s.stopWhere(ctx, func(r *record) bool { return r.ID == id })
 }
 
-// StopAll stops every grant of a person and returns their ids. With ErrCounter it stands.
 func (s *Store) StopAll(ctx context.Context, person string) ([]string, error) {
 	return s.stopWhere(ctx, func(r *record) bool { return r.Person == person })
 }
 
-// StopEveryone stops every grant and returns their ids. With ErrCounter it stands.
 func (s *Store) StopEveryone(ctx context.Context) ([]string, error) {
 	return s.stopWhere(ctx, func(*record) bool { return true })
 }
@@ -397,12 +363,10 @@ func (s *Store) stopWhere(ctx context.Context, stops func(*record) bool) ([]stri
 	return stopped, err
 }
 
-// Start lets a stopped grant through again. With ErrCounter it stands.
 func (s *Store) Start(ctx context.Context, id string) error {
 	return s.edit(ctx, id, func(r *record) { r.Stopped = false })
 }
 
-// SetEnds sets a grant's end date, zero for none. With ErrCounter it stands.
 func (s *Store) SetEnds(ctx context.Context, id string, ends time.Time) error {
 	if !ends.IsZero() && !ends.After(s.now()) {
 		return ErrEnds
@@ -410,7 +374,6 @@ func (s *Store) SetEnds(ctx context.Context, id string, ends time.Time) error {
 	return s.edit(ctx, id, func(r *record) { r.Ends = ends })
 }
 
-// NewKey replaces the key of a grant made by key. With ErrCounter the new key stands.
 func (s *Store) NewKey(ctx context.Context, id string) (string, error) {
 	key, hash := newSecret("khk_")
 	err := s.change(ctx, func(c *contents) (effect, error) {
@@ -427,7 +390,6 @@ func (s *Store) NewKey(ctx context.Context, id string) (string, error) {
 	return key, err
 }
 
-// SetClient names the OAuth client that holds a grant.
 func (s *Store) SetClient(ctx context.Context, id, client string) error {
 	return s.edit(ctx, id, func(r *record) { r.Client = client })
 }

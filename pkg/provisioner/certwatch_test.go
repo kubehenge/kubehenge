@@ -41,7 +41,6 @@ type certFixture struct {
 	watch    *CertificateWatch
 }
 
-// certCluster is web of a distribution with replicas control planes and one worker deployment.
 func certCluster(d string, replicas int32) *clusterv1.Cluster {
 	c := cluster()
 	c.Spec.Topology.ClassRef.Name = ClassPrefix + d
@@ -51,7 +50,6 @@ func certCluster(d string, replicas int32) *clusterv1.Cluster {
 	return c
 }
 
-// certMachine is a ready machine of web made a year before certNow, with the label that gives its role.
 func certMachine(name, roleLabel, roleValue string) *clusterv1.Machine {
 	return &clusterv1.Machine{
 		Name: name, Namespace: "team-a",
@@ -73,8 +71,6 @@ func certWorker(name string) *clusterv1.Machine {
 	return certMachine(name, clusterv1.ClusterTopologyMachineDeploymentNameLabel, "md-0")
 }
 
-// report is what the certificate monitor of RKE2 and k3s records on a node whose certificates run
-// out in days, seen ago.
 func report(node string, days int, ago time.Duration) *corev1.Event {
 	at := certNow.AddDate(0, 0, days).Format(time.RFC3339)
 	return &corev1.Event{
@@ -150,8 +146,6 @@ func (f *certFixture) machine(name string) *clusterv1.Machine {
 	return m
 }
 
-// An RKE2 cluster's nodes report certificates running out within the 60 days: the workers' deployment
-// rolls, one control-plane machine at a time is replaced by its health check, and the cluster says so.
 func TestCertificatesRenewedByReplacing(t *testing.T) {
 	t.Parallel()
 	f := newCertFixture(t, certCluster("rke2", 3),
@@ -187,8 +181,6 @@ func TestCertificatesRenewedByReplacing(t *testing.T) {
 	}
 }
 
-// While a cluster's certificates are being renewed, the next look comes within RenewingInterval, so
-// the condition clears soon after the machines are replaced. Otherwise it comes after Interval.
 func TestCertificatesLookAgainSoonWhileRenewing(t *testing.T) {
 	t.Parallel()
 	renewing := newCertFixture(t, certCluster("rke2", 1), []client.Object{certControlPlane("web-cp-a"), certWorker("web-md-0-a")},
@@ -209,8 +201,6 @@ func TestCertificatesLookAgainSoonWhileRenewing(t *testing.T) {
 	}
 }
 
-// staleCache has the watch's client read the cluster as it was before the look, as a cache that
-// lags behind the watch's own writes does, while its reader reads past it.
 func (f *certFixture) staleCache() {
 	f.t.Helper()
 	kube, ok := f.kube.(client.WithWatch)
@@ -233,8 +223,6 @@ func (f *certFixture) staleCache() {
 	})
 }
 
-// Workers of two pools due in one look both roll, and the cluster says so, though the cache holds
-// the cluster from before the first roll.
 func TestCertificatesRollTwoPoolsPastAStaleCache(t *testing.T) {
 	t.Parallel()
 	c := certCluster("rke2", 1)
@@ -258,8 +246,6 @@ func TestCertificatesRollTwoPoolsPastAStaleCache(t *testing.T) {
 	}
 }
 
-// Two RKE2 control-plane machines cannot be replaced one by one: the cluster says to restart
-// rke2-server, as a warning.
 func TestCertificatesNeedARestart(t *testing.T) {
 	t.Parallel()
 	f := newCertFixture(t, certCluster("rke2", 1), []client.Object{certControlPlane("web-cp-a")}, report("web-cp-a", 40, time.Minute))
@@ -275,7 +261,6 @@ func TestCertificatesNeedARestart(t *testing.T) {
 	}
 }
 
-// A k3s control plane rolls through its own rolloutAfter, once.
 func TestCertificatesRollK3s(t *testing.T) {
 	t.Parallel()
 	f := newCertFixture(t, certCluster("k3s", 1), []client.Object{certControlPlane("web-cp-a")}, report("web-cp-a", 40, time.Minute))
@@ -297,8 +282,6 @@ func TestCertificatesRollK3s(t *testing.T) {
 	}
 }
 
-// kubeadm's control plane renews its own. If still due within 30 days, it failed, and the cluster
-// says what to do. Once renewed, the condition goes.
 func TestCertificatesNotRenewed(t *testing.T) {
 	t.Parallel()
 	m := certControlPlane("web-cp-a")
@@ -325,8 +308,6 @@ func TestCertificatesNotRenewed(t *testing.T) {
 	}
 }
 
-// A control plane of fewer than three machines is never advised to delete its machine, which holds
-// etcd's only copy. Workers and larger control planes keep the advice to replace the machine.
 func TestCertificatesLateAdvice(t *testing.T) {
 	t.Parallel()
 	const del = "delete machine"
@@ -364,7 +345,6 @@ func TestCertificatesLateAdvice(t *testing.T) {
 	}
 }
 
-// The kubeconfig Cluster API keeps, renewed by the control-plane provider, is a warning when it is not.
 func TestCertificatesOfTheKubeconfig(t *testing.T) {
 	t.Parallel()
 	kubeconfig := fmt.Sprintf(`apiVersion: v1
@@ -382,7 +362,6 @@ current-context: web
 	}
 }
 
-// Reports older than the monitor's repeats are of certificates renewed since.
 func TestCertificatesOldReports(t *testing.T) {
 	t.Parallel()
 	f := newCertFixture(t, certCluster("rke2", 1), []client.Object{certControlPlane("web-cp-a")}, report("web-cp-a", 40, 3*time.Hour))
@@ -403,7 +382,6 @@ func TestFirstDate(t *testing.T) {
 	}
 }
 
-// base64PEM is a certificate running out at notAfter, PEM in base64.
 func base64PEM(t *testing.T, notAfter time.Time) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

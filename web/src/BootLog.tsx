@@ -4,10 +4,6 @@ import { api } from "./api";
 import type { BootLog, ClusterRef, Machine } from "./types";
 import { dateTime, Dialog, ErrorBox, errorMessage, filled, pollIdle, pollRunning, usePoll, ReadError } from "./ui";
 
-/**
- * BootLogDialog has the controller read a machine's boot log, through its VM's guest agent or its
- * Talos API, and shows it once read: what a node that never joined says about why.
- */
 export function BootLogDialog({
   cluster,
   machine,
@@ -17,7 +13,6 @@ export function BootLogDialog({
   machine: Machine;
   onClose: () => void;
 }): JSX.Element {
-  // Opening the dialog asks for a fresh read. The polls after it wait for the controller's answer.
   const asking = useRef(true);
   const [askError, setAskError] = useState<string>();
   const read = usePoll(
@@ -27,7 +22,6 @@ export function BootLogDialog({
         try {
           return await api.askBootLog(cluster.namespace, cluster.name, machine.name);
         } catch (err) {
-          // A refused ask is said once, and the log read before is shown, not asked for again.
           setAskError(errorMessage(err));
         }
       }

@@ -1,13 +1,4 @@
-{{- /*
-The identity Kubehenge's web interface acts with in the management cluster, instead of an admin
-kubeconfig: it sees every cluster, but creates, changes and deletes them, reads their
-kubeconfigs and stores the credentials users type in for them, only in its own namespace and the
-extra ones it is given. What it reads of a cluster beyond the cluster itself (its machines, pools,
-control plane, health checks, add-on releases and events) is what the health page shows anyone who
-sees the cluster. A cluster's support bundle and its nodes' boot logs, for those who may download
-its admin kubeconfig, read every Cluster API object of the cluster and the lines of the
-controller's and providers' logs that name them.
-*/}}
+
 {{- $name := "kubehenge-interface" }}
 {{- $ns := .Values.interface.namespace }}
 {{- $extra := .Values.interface.extraNamespaces | default list }}
@@ -22,7 +13,6 @@ kind: Namespace
 metadata:
   name: {{ $ns }}
 {{- range $extra }}
-{{- /* A namespace made before, by anyone but this release, stays its maker's. */}}
 {{- $existing := lookup "v1" "Namespace" "" . }}
 {{- if or (not $existing) (eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" $existing) $.Release.Name) }}
 ---
@@ -47,7 +37,6 @@ metadata:
   namespace: {{ .Release.Namespace }}
 data:
   namespaces: {{ toJson $namespaces | quote }}
-  {{- /* Every namespace any cluster exempts from Pod Security Admission, for the check before CIS hardening is switched on. */}}
   {{- $exempt := list }}
   {{- range $by, $listed := .Values.podSecurityExempt }}{{ $exempt = concat $exempt $listed }}{{ end }}
   podSecurityExempt: {{ toJson (uniq $exempt) | quote }}
@@ -338,12 +327,6 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ $.Release.Namespace }}
-{{- /*
-The logs of capmox, the Add-on Provider for Helm and Cluster API's core, bootstrap, control-plane
-and IPAM providers, of which a cluster's support bundle carries the lines naming the cluster's
-objects. With apiAuditLog, the API server's in kube-system too, which
-carry the changes people make.
-*/}}
 {{- range concat (list "proxmox-infrastructure-system" "helm-addon-system" "capi-system" "in-cluster-ipam-system" "kubeadm-bootstrap-system" "rke2-bootstrap-system" "k3s-bootstrap-system" "talos-bootstrap-system" "kubeadm-control-plane-system" "rke2-control-plane-system" "k3s-control-plane-system" "talos-control-plane-system") (ternary (list "kube-system") (list) .Values.interface.apiAuditLog) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -373,18 +356,6 @@ subjects:
     name: {{ $name }}
     namespace: {{ $.Release.Namespace }}
 {{- end }}
-{{- /*
-RBAC cannot tell one Secret from another on create, so this policy holds the interface's writes
-and deletions of Secrets to the user credentials it stores (pkg/provisioner's credentialPurposes,
-whose purposes and scopes this follows): labelled with their purpose, of their own type, named for
-their cluster and purpose. Beside those it may only rotate a cluster's deploy key, delete a removed
-cluster's backup keys, and make or remove what a cluster's spec restores, marked as restored
-(pkg/provisioner's ClusterSpecSecretNames or labelled kubehenge.dev/cluster-name), in another
-namespace than its own. It may change a restored key Secret only where that one lacks a value or is
-marked unreadable, and make none that the controller and the providers make again. The policy sees
-one Secret and not its cluster, so the interface checks that a name belongs to the cluster restored.
-It runs inside the API server, so no webhook has to answer for it, and it fails closed.
-*/}}
 {{- $credential := "kubehenge.dev/user-credential" }}
 {{- $credentialCluster := "kubehenge.dev/credential-cluster" }}
 {{- $restoredFor := "kubehenge.dev/restored-for" }}
@@ -533,11 +504,7 @@ metadata:
 spec:
   policyName: {{ $name }}-credentials
   validationActions: [Deny]
-{{- /*
-RBAC cannot narrow a patch to one annotation, so this policy holds the interface's changes to
-Machines to four marks, set or taken back: Cluster API's remediation and deletion marks, a silence,
-and the request to forget a machine, whose last refusal it may only take away.
-*/}}
+{{- /* RBAC cannot narrow a patch to one annotation, so this policy does. */}}
 {{- $marks := "['cluster.x-k8s.io/remediate-machine', 'cluster.x-k8s.io/delete-machine', 'kubehenge.dev/silence', 'kubehenge.dev/forget-machine']" }}
 {{- $outside := "the interface changes nothing of a Machine but the cluster.x-k8s.io/remediate-machine, cluster.x-k8s.io/delete-machine, kubehenge.dev/silence and kubehenge.dev/forget-machine annotations" }}
 ---

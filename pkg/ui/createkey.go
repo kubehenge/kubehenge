@@ -15,19 +15,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// createTimeout bounds a create request's calls to Kubernetes and Proxmox VE, the key stored ahead
-// of the cluster included. A key left behind by a request cut short is the controller's to clear,
-// or the next create's of that name to replace.
 const createTimeout = 30 * time.Second
 
-// storeKeyAhead stores the access key a create request carries, before the cluster exists, so that
-// the cluster never runs without it. Storing it takes the right the credential endpoint asks for,
-// on the cluster's pool. The Secret and the Cluster c carry the request's mark
-// (provisioner.CreateRequestKey), so that the controller adopts the Secret only into this request's
-// Cluster, or deletes it once that Cluster never came. A Secret of that name that exists is left as
-// it is and the request refused, unless an earlier create left it behind (replaceLeftover). It
-// returns nil when the request has no key.
-// It answers the request and returns false when it cannot store the key.
 func (s *Server) storeKeyAhead(w http.ResponseWriter, r *http.Request, u user, req *createRequest, pool string, c *clusterv1.Cluster) (*corev1.Secret, bool) {
 	if len(req.BackupKey) == 0 {
 		return nil, true
@@ -45,7 +34,6 @@ func (s *Server) storeKeyAhead(w http.ResponseWriter, r *http.Request, u user, r
 		return nil, true
 	}
 	ctx := r.Context()
-	// A key stored under the name of a cluster that exists would stand beside that cluster's own.
 	exists := &clusterv1.Cluster{}
 	switch err := u.kube.Get(ctx, client.ObjectKey{Namespace: req.Namespace, Name: req.Name}, exists); {
 	case err == nil:
@@ -85,12 +73,6 @@ func (s *Server) storeKeyAhead(w http.ResponseWriter, r *http.Request, u user, r
 	return secret, true
 }
 
-// replaceLeftover stores secret in place of the Secret of its name, when that one is a key an
-// earlier create left behind: it carries a create's mark and no owner, its request has ended, and
-// no Cluster of the name exists. A request runs for createTimeout at most, so a younger key may
-// belong to a create still under way, whose Cluster would then go without its key. Any other Secret
-// of the name is left as it is and the request refused. It answers the request and returns false
-// when it refuses.
 func (s *Server) replaceLeftover(w http.ResponseWriter, r *http.Request, u user, req *createRequest, secret *corev1.Secret) bool {
 	ctx := r.Context()
 	exists := "a credential named " + secret.Name + " exists. Create the cluster without a key to use it, or remove it first"
@@ -111,7 +93,6 @@ func (s *Server) replaceLeftover(w http.ResponseWriter, r *http.Request, u user,
 		writeError(w, http.StatusConflict, "another create of cluster "+req.Namespace+"/"+req.Name+" is under way. Try again in a minute")
 		return false
 	}
-	// The leftover's own request may have made its Cluster after this request looked for one.
 	switch err := u.kube.Get(ctx, client.ObjectKey{Namespace: req.Namespace, Name: req.Name}, &clusterv1.Cluster{}); {
 	case err == nil:
 		writeError(w, http.StatusConflict, "cluster "+req.Namespace+"/"+req.Name+" already exists")
@@ -139,8 +120,6 @@ func (s *Server) replaceLeftover(w http.ResponseWriter, r *http.Request, u user,
 	return true
 }
 
-// dropKeyAhead deletes the key this request stored ahead of a cluster that was not made. The UID
-// precondition keeps it off a Secret of the same name made since.
 func (s *Server) dropKeyAhead(r *http.Request, u user, key *corev1.Secret) {
 	if key == nil {
 		return
@@ -151,9 +130,6 @@ func (s *Server) dropKeyAhead(r *http.Request, u user, key *corev1.Secret) {
 	}
 }
 
-// ownKeyAhead makes the cluster the owner of the key stored ahead of it, so that it goes with the
-// cluster. The key's resource version keeps it off a Secret changed since. If this fails, the
-// controller does it.
 func (s *Server) ownKeyAhead(r *http.Request, u user, key *corev1.Secret, c *clusterv1.Cluster) {
 	if key == nil {
 		return

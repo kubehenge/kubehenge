@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// onNode is vm as the resource view shows a VM on another node, which is down when status is
-// "unknown".
 func onNode(vm map[string]any, node, status string) map[string]any {
 	out := maps.Clone(vm)
 	out["node"] = node
@@ -29,7 +27,6 @@ func inventoryOf(t *testing.T, f *fakeCluster) Inventory {
 	return inv
 }
 
-// A template on a down node is reported, and the template on a node that is up is still listed.
 func TestInventoryReportsATemplateOnADownNodeAndListsTheOthers(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -51,7 +48,6 @@ func TestInventoryReportsATemplateOnADownNodeAndListsTheOthers(t *testing.T) {
 	}
 }
 
-// With every template's node down there is nothing to list, and nothing fails.
 func TestInventoryOfOnlyDownNodes(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -63,7 +59,6 @@ func TestInventoryOfOnlyDownNodes(t *testing.T) {
 	}
 }
 
-// A template whose site is cached is still reported down once the view says its node is.
 func TestInventoryReportsACachedTemplateOnADownNode(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -84,8 +79,6 @@ func TestInventoryReportsACachedTemplateOnADownNode(t *testing.T) {
 	}
 }
 
-// A cached template whose node went down while the view still shows it online is reported down,
-// without a configuration read, and is listed again once its node answers.
 func TestInventoryNoticesACachedTemplatesNodeTheViewStillShowsOnline(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -117,8 +110,6 @@ func TestInventoryNoticesACachedTemplatesNodeTheViewStillShowsOnline(t *testing.
 	}
 }
 
-// A template served from the site cache keeps the facts and the hardware its build recorded in its
-// description, which only the first listing reads.
 func TestInventoryKeepsTheBuildFactsOfACachedTemplate(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -143,8 +134,6 @@ func TestInventoryKeepsTheBuildFactsOfACachedTemplate(t *testing.T) {
 	}
 }
 
-// The view still showed the node online when the node went down: only the 595 on the VM's
-// configuration tells.
 func TestInventoryTakesA595OnAConfigurationForADownNode(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -158,8 +147,6 @@ func TestInventoryTakesA595OnAConfigurationForADownNode(t *testing.T) {
 	}
 }
 
-// Find stays strict: a candidate on a down node, skipped, would have Create build a second template with
-// the same tags.
 func TestFindRefusesWhileACandidateIsOnADownNode(t *testing.T) {
 	t.Parallel()
 	tmpl, tags := rke2(t)
@@ -176,8 +163,6 @@ func TestFindRefusesWhileACandidateIsOnADownNode(t *testing.T) {
 	}
 }
 
-// The build VM on a down node cannot be told from the line's newest build, so Builds stops where a
-// build made meanwhile would take its place. Another line is not held up.
 func TestBuildsStopAtABuildOnADownNode(t *testing.T) {
 	t.Parallel()
 	line, _ := rke2(t)
@@ -202,7 +187,6 @@ func TestBuildsStopAtABuildOnADownNode(t *testing.T) {
 	}
 }
 
-// A VM left by a build on a down node is neither removed nor in the way of a new build.
 func TestLeftoversAndBuildChecksSkipAVMOnADownNode(t *testing.T) {
 	t.Parallel()
 	line, _ := rke2(t)

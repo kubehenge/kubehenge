@@ -21,8 +21,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// rke2PolicyAnnotation marks, under its own name or as a prefix, the network policies RKE2's CIS
-// profile wrote and the namespaces it wrote them in, which it skips while they have the mark.
 const rke2PolicyAnnotation = "np.rke2.io"
 
 func fromRKE2Profile(annotation string) bool {
@@ -38,11 +36,8 @@ func markedByRKE2(o metav1.Object) bool {
 	return false
 }
 
-// RKE2 writes this one with canal under its CIS profile, unmarked: it admits only the nodes' flannel addresses.
 const flannelHostPolicy = "rke2-flannel-host-networking"
 
-// removeCISLeftovers takes out of an RKE2 cluster without CIS hardening what stays in it after the
-// hardening is switched off: RKE2 removes none of what its CIS profile wrote.
 func (r *Reconciler) removeCISLeftovers(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) error {
 	if addons.CIS || distributionOf(cluster) != templates.RKE2 ||
 		!meta.IsStatusConditionTrue(cluster.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
@@ -62,8 +57,6 @@ func (r *Reconciler) removeCISLeftovers(ctx context.Context, cluster *clusterv1.
 	return nil
 }
 
-// hardenedControlPlane reports whether a server may still run with RKE2's CIS profile, and so write its
-// policies again.
 func (r *Reconciler) hardenedControlPlane(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	mapper := r.Client.RESTMapper()
 	cp, err := controlPlaneOf(ctx, r.Client, mapper, cluster)
@@ -101,7 +94,6 @@ func hasCISProfile(o *unstructured.Unstructured) bool {
 
 func removeRKE2Profile(ctx context.Context, workload client.Client) error {
 	var marked []*corev1.Namespace
-	// kube-system comes first, for its DNS.
 	for _, name := range []string{metav1.NamespaceSystem, metav1.NamespacePublic, metav1.NamespaceDefault} {
 		if err := removeRKE2Policies(ctx, workload, name); err != nil {
 			return err
@@ -123,7 +115,6 @@ func removeRKE2Profile(ctx context.Context, workload client.Client) error {
 	if err := mountTokensAgain(ctx, workload); err != nil {
 		return err
 	}
-	// The marks go last, so that a pass that failed above runs again.
 	for _, ns := range marked {
 		before := ns.DeepCopy()
 		for a := range ns.Annotations {
@@ -143,7 +134,6 @@ func removeRKE2Policies(ctx context.Context, workload client.Client, namespace s
 	if err := workload.List(ctx, policies, client.InNamespace(namespace)); err != nil {
 		return fmt.Errorf("listing the network policies of %s: %w", namespace, err)
 	}
-	// What restricts goes before what allows, so that no restriction is ever left alone.
 	first := []string{flannelHostPolicy, coreDNSMetricsPolicy, "default-network-policy"}
 	rank := func(p networkingv1.NetworkPolicy) int {
 		if i := slices.Index(first, p.Name); i >= 0 {

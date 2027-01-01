@@ -16,46 +16,36 @@ import (
 	"github.com/charmbracelet/x/term"
 )
 
-// Env is what a run needs from the machine, built once and shared by both front ends.
 type Env struct {
-	Node    *Node
-	Exec    Exec
-	Fetch   *Fetcher
-	Dir     string
-	Work    string
-	LogPath string
-	// AnswersPath is the file the answers of a run that did not finish are kept in.
+	Node        *Node
+	Exec        Exec
+	Fetch       *Fetcher
+	Dir         string
+	Work        string
+	LogPath     string
 	AnswersPath string
 	Proxy       string
 	TofuV       string
 	TofuSH      string
 	Log         *os.File
 	Cleanup     func()
-	// Tune adjusts every runner built from this environment, for tests.
-	Tune func(*Runner)
+	Tune        func(*Runner)
 }
 
-// LogDir and LogPrefix name the log of a run: one file per run, so a later run keeps the log of an
-// earlier failure.
 const (
 	LogDir    = "/var/log"
 	LogPrefix = "kubehenge-install-"
 )
 
-// AnswersFile is where a run that did not finish keeps its answers.
 const AnswersFile = "/var/lib/kubehenge-install/answers.json"
 
-// keptLogs is how many run logs stay in the log directory, the new one included.
 const keptLogs = 10
 
-// openLog creates the log of a run that started at t, in dir, and removes all but the newest
-// keptLogs. A random part after the time keeps two runs started in the same second apart.
 func openLog(dir string, t time.Time) (*os.File, error) {
 	f, err := os.CreateTemp(dir, LogPrefix+t.UTC().Format("20060102-150405")+"-*.log")
 	if err != nil {
 		return nil, fmt.Errorf("create the log: %w", err)
 	}
-	// The names start with the time, so they sort oldest first.
 	if logs, err := filepath.Glob(filepath.Join(dir, LogPrefix+"*.log")); err == nil && len(logs) > keptLogs {
 		for _, old := range logs[:len(logs)-keptLogs] {
 			if old != f.Name() {
@@ -66,7 +56,6 @@ func openLog(dir string, t time.Time) (*os.File, error) {
 	return f, nil
 }
 
-// checkHost refuses a node that is not Proxmox VE 9 on amd64, the only build there is.
 func checkHost(pveVersion, arch string) error {
 	if !strings.HasPrefix(strings.TrimSpace(pveVersion), "9.") {
 		return userErr("Kubehenge needs Proxmox VE 9", "Run it on a Proxmox VE 9 node")
@@ -77,7 +66,6 @@ func checkHost(pveVersion, arch string) error {
 	return nil
 }
 
-// NewEnv opens the log, the work directory and the node, ready for a run on this machine.
 func NewEnv(ctx context.Context) (*Env, error) {
 	if os.Geteuid() != 0 {
 		return nil, userErr("this needs root", "Run it as root in a Proxmox VE node's shell")
@@ -123,7 +111,6 @@ func NewEnv(ctx context.Context) (*Env, error) {
 	e.Cleanup = func() {
 		_ = e.Log.Close()
 		_ = os.RemoveAll(e.Work)
-		// install.sh unpacked the release here and leaves its removal to the installer.
 		if dir := os.Getenv("KUBEHENGE_BOOTSTRAP_DIR"); dir != "" {
 			_ = os.RemoveAll(dir) //nolint:gosec // the directory is the one install.sh made and handed over.
 		}
@@ -139,7 +126,6 @@ func lookupHost(ctx context.Context, name string) ([]string, error) {
 	return addrs, nil
 }
 
-// NewRunner builds the runner of a prepared session.
 func (e *Env) NewRunner(s *Session, emit func(Event)) *Runner {
 	r := &Runner{
 		S: s, Exec: e.Exec, Fetch: e.Fetch, Work: e.Work, Dir: e.Dir, Emit: emit, Proxy: aptProxy(e.Proxy),
@@ -151,8 +137,6 @@ func (e *Env) NewRunner(s *Session, emit func(Event)) *Runner {
 	return r
 }
 
-// printNotice prints a notice after the "kubehenge: " mark, wrapped at word boundaries to the
-// terminal's width, 80 where the output is no terminal.
 func printNotice(out io.Writer, n string) {
 	const mark = "kubehenge: "
 	width := defaultWidth
@@ -171,8 +155,6 @@ func printNotice(out io.Writer, n string) {
 	}
 }
 
-// RunPlain installs with one line per step and no questions. What only a question could settle
-// is an error naming the flag that settles it.
 func RunPlain(ctx context.Context, s *Session, newRunner func(emit func(Event)) *Runner, out io.Writer) error {
 	if err := plainChecks(ctx, s); err != nil {
 		printRepeat(out, &s.Cfg, nil)
@@ -219,7 +201,6 @@ func RunPlain(ctx context.Context, s *Session, newRunner func(emit func(Event)) 
 	return nil
 }
 
-// plainChecks settles what the run needs before it changes anything, or refuses.
 func plainChecks(ctx context.Context, s *Session) error {
 	if err := s.detect(ctx); err != nil {
 		return err
@@ -243,13 +224,9 @@ func plainChecks(ctx context.Context, s *Session) error {
 	return plainCertErr(s.CheckCertificate())
 }
 
-// dryRunHeading starts the plan a dry run prints.
 const dryRunHeading = "Dry run, nothing changed. The install would be:\n"
 
-// plainFailed keeps or removes the container of a failed plain run, then names the log and the
-// command that runs the install again.
 func plainFailed(ctx context.Context, s *Session, runner *Runner, out io.Writer) {
-	// The cleanup must run even when the run was cancelled.
 	cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 	id := s.Cfg.CTID
@@ -271,9 +248,6 @@ func plainFailed(ctx context.Context, s *Session, runner *Runner, out io.Writer)
 	printRepeat(out, &s.Cfg, runner)
 }
 
-// printRepeat prints the install.sh command that runs the install again with the answers given,
-// when there are any. Where the run's container still holds the ID, the command leaves --ctid out,
-// so the next run takes a free one. The runner is nil before a run.
 func printRepeat(out io.Writer, c *Config, r *Runner) {
 	again := *c
 	if r != nil && r.HoldsID() {
@@ -291,7 +265,6 @@ func suffix(detail string) string {
 	return ": " + detail
 }
 
-// WriteEnd prints the result as plain lines.
 func WriteEnd(out io.Writer, res *Result) {
 	for _, w := range res.Warnings {
 		_, _ = fmt.Fprintln(out, "kubehenge: "+w)
@@ -310,7 +283,6 @@ func WriteEnd(out io.Writer, res *Result) {
 	_, _ = fmt.Fprintf(out, "Sign in with a Proxmox VE administrator to create the management cluster.\nLog: %s\n", res.LogPath)
 }
 
-// IsUserError reports whether err already says what to do.
 func IsUserError(err error) bool {
 	var u *UserError
 	var n *NoAddressError

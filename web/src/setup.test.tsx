@@ -79,7 +79,6 @@ const form: SetupForm = {
 
 const administrator = { "GET /api/session": { body: { user: "root@pam", csrf: "c1" } } };
 
-// What the Administration page asks for besides the setup status.
 const administration = {
   "GET /api/appliance/upgrades": {
     body: { version: "0.1.0", available: [], settings: { policy: "off", hour: 3, timeZone: "UTC" } },
@@ -90,9 +89,6 @@ const administration = {
 const forClusters = (group: string): BoundFunctions<typeof queries> =>
   within(screen.getByRole("group", { name: group }));
 
-// A one-node Proxmox VE as it answers: local takes every kind of content, local-lvm has more room
-// for disks, and the node reaches its gateway through vmbr0.
-// fieldOf is the field a labelled control sits in.
 const fieldOf = (control: HTMLElement): HTMLElement => control.closest<HTMLElement>(".field") ?? document.body;
 
 const oneNode = {
@@ -126,13 +122,11 @@ const oneNode = {
       { bridge: "vmbr1", node: "pve1", vlanAware: true, usable: true },
     ],
   },
-  // The IPv6 server stays out of an IPv4 cluster's DNS servers.
   "GET /api/proxmox/nodes/pve1/dns": {
     body: { servers: ["192.0.2.53", "2001:db8::53", "198.51.100.53"], search: "corp.example" },
   },
 };
 
-// A management cluster on both families with IPv6 first, and on IPv6 alone.
 const dualStack: Partial<SetupForm> = {
   families: "ipv6-ipv4",
   nodeAddresses6: "2001:db8::11/64",
@@ -142,7 +136,6 @@ const dualStack: Partial<SetupForm> = {
 };
 const ipv6Only: Partial<SetupForm> = { ...dualStack, families: "ipv6", dnsServers: "2001:db8::53" };
 
-// n node addresses from the given prefix, one after the other.
 const addressesOf = (n: number, prefix: string): string =>
   Array.from({ length: n }, (_, i) => `${prefix}${11 + i}/24`).join(" ");
 const six = (n: number): string => Array.from({ length: n }, (_, i) => `2001:db8::${11 + i}/64`).join(" ");
@@ -158,7 +151,6 @@ const networkKeys: NetworkKey[] = [
   "dnsServers",
 ];
 
-// network are the problems of the form with over, those of the nodes and their addresses alone.
 function network(over: Partial<SetupForm>): Partial<Record<NetworkKey, string>> {
   const p = setupFieldProblems({ ...form, ...over });
   const out: Partial<Record<NetworkKey, string>> = {};
@@ -173,7 +165,6 @@ function network(over: Partial<SetupForm>): Partial<Record<NetworkKey, string>> 
 
 const next = async (user: UserEvent): Promise<void> => user.click(screen.getByRole("button", { name: "Next" }));
 
-// withJob serves a signed-in administrator of an appliance whose last run is job.
 const withJob = (job: unknown): void => {
   fakeServer({
     ...administrator,
@@ -184,7 +175,6 @@ const withJob = (job: unknown): void => {
   });
 };
 
-// certificateIn serves an appliance whose certificate runs out in this many days.
 const certificateIn = (days: number): void => {
   fakeServer({
     ...administrator,
@@ -203,7 +193,6 @@ const certificateIn = (days: number): void => {
 
 const problems = (over: Partial<SetupForm>) => setupFieldProblems({ ...form, ...over });
 
-// editStored opens Edit settings on an appliance whose stored settings are the ones given.
 async function editStored(stored: object, busyClusters: string[] = []): Promise<void> {
   fakeServer({
     ...administrator,
@@ -226,7 +215,6 @@ const pveStorage = (storage: string, content: string[]): Record<string, unknown>
   usable: true,
 });
 
-// Edit settings asks before it applies, as Apply again does.
 const confirmApply = async (user: UserEvent): Promise<void> => {
   const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
   await user.click(within(ask).getByRole("button", { name: "Apply" }));
@@ -356,7 +344,6 @@ describe("setup", () => {
       "Block 1 is not a complete PEM block.",
     );
     expect(problems({ chartMirrorCA: pem }).chartMirrorCA).toBe("Add a chart mirror first.");
-    // The appliance's rule: the layout of a cluster's bundles, up to 256 KiB.
     const authority = (chartMirrorCA: string): string | undefined =>
       problems({ chartMirrors: ok, chartMirrorCA }).chartMirrorCA;
     expect(
@@ -423,12 +410,10 @@ describe("setup", () => {
     expect(problems({ siteCA: pem, timeZone: "Europe/Zurich" })).toStrictEqual({});
     expect(problems({ timeZone: "UTC" })).toStrictEqual({});
     expect(problems({ siteCA: "junk" }).siteCA).toBe("Holds no PEM certificate.");
-    // A key block made from the certificate's, so that no key text sits in the source.
     const keyBlock = pem.replaceAll("CERTIFICATE", "PRIVATE KEY");
     const keyHead = keyBlock.slice(0, keyBlock.indexOf("\n"));
     expect(problems({ siteCA: keyHead }).siteCA).toBe("Block 1 is not a complete PEM block.");
     expect(problems({ siteCA: keyBlock }).siteCA).toBe("Holds a private key. Give certificates only.");
-    // What the server accepts and refuses, curl's cacert.pem layout among it.
     const curl = `##\n## Bundle of CA Root Certificates\n##\n\nISRG Root X1\n============\n${pem}\n# ---------- Example Root CA ----------\n${pem}`;
     expect(problems({ siteCA: curl })).toStrictEqual({});
     expect(problems({ releaseMirror: "https://m.example", releaseMirrorCA: curl })).toStrictEqual({});
@@ -436,7 +421,6 @@ describe("setup", () => {
     expect(problems({ siteCA: pem.replace("-----BEGIN", "----BEGIN") }).siteCA).toBe(
       "Has a damaged BEGIN or END line on line 1.",
     );
-    // The server's time zone database judges a zone, so no name is refused here.
     for (const zone of ["Mars/Olympus", "Europe/zurich", "Factory", "Europe/Kyiv", "Etc/GMT+1"]) {
       expect(problems({ timeZone: zone })).toStrictEqual({});
     }
@@ -453,7 +437,6 @@ describe("setup", () => {
     expect(siteCARollText({ inherits: 1, now: 0, windows: 1, waiting: 0 })).toBe("Replaces nodes (1 at window).");
     const longest = siteCARollText({ inherits: 99, now: 99, windows: 99, waiting: 99 });
     expect(longest.split(/\s+/u).length).toBeLessThanOrEqual(10);
-    // WRITING.md allows five words after a colon, and the note has none.
     expect(longest).not.toContain(":");
   });
 
@@ -477,11 +460,9 @@ describe("setup", () => {
       user: "alice",
       password: "hunter2",
     });
-    // A password with no user goes nowhere.
     expect(settings({ ...form, proxyURL: "http://proxy.example:3128", proxyPassword: "hunter2" }).proxy).toStrictEqual({
       url: "http://proxy.example:3128",
     });
-    // A saved password never reaches the form, so a form that leaves it alone sends none, which keeps it.
     const saved = formOf({
       ...settings(base),
       proxy: { url: "http://proxy.example:3128", user: "alice", passwordSet: true },
@@ -828,7 +809,6 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    // Proxmox VE's local storage is only where a first run starts, so with none it takes the one there is.
     await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("tank"));
     expect(screen.getByLabelText("Talos image")).toHaveValue("tank");
     expect(screen.getByLabelText("Cloud-init images")).toHaveValue("tank");
@@ -1060,7 +1040,6 @@ describe("setup", () => {
     expect(screen.queryByLabelText("Build address")).toBeNull();
     const zone = screen.getByLabelText("Time zone");
     expect(zone).toHaveValue("Europe/Zurich");
-    // The zone is typed, offered the known ones, and refused when it is none of them.
     await user.clear(zone);
     await user.type(zone, "Mars/Base");
     expect(zone).toHaveAccessibleDescription("Choose a time zone from the list.");
@@ -1181,9 +1160,7 @@ describe("setup", () => {
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     await waitFor(() => expect(wizard.getByLabelText("Bridge")).toHaveValue("vmbr0"));
-    // The saved Talos image stays, and Apply says it is no longer offered.
     expect(wizard.getByLabelText("Talos image")).toHaveValue("local-lvm");
-    // The node that does not answer does not take "local" off the list.
     expect(within(wizard.getByLabelText("Talos image")).getByRole("option", { name: "local" })).toBeInTheDocument();
     await user.click(wizard.getByRole("button", { name: "Apply" }));
     expect(wizard.getByText("local-lvm is not offered here. Choose another.")).toBeInTheDocument();
@@ -1204,11 +1181,9 @@ describe("setup", () => {
       workloadBridges: ["vmbr0"],
       bootstrapDatastore: "local",
     });
-    // The sections list beside the form, and each is a heading of its own.
     await screen.findByRole("heading", { name: "Services" });
     expect(screen.getByRole("navigation", { name: "Sections" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
-    // What most sites leave empty sits under Optional, which opens while one of its fields has a value.
     expect(screen.getByLabelText("VM ID range")).not.toBeVisible();
     expect(screen.getByLabelText("Proxy address")).not.toBeVisible();
     expect(screen.getByLabelText("Registry mirrors")).not.toBeVisible();
@@ -1364,8 +1339,6 @@ describe("setup", () => {
     await expect(screen.findByText("Not set up yet")).resolves.toBeInTheDocument();
   });
 
-  // Enter in the passphrase submits as the button does: the wizard is a form, which is also what
-  // lets password managers keep the new passphrase.
   it.each<[string, (user: UserEvent) => Promise<void>]>([
     ["the button", (user) => user.click(screen.getByRole("button", { name: "Create management cluster" }))],
     [
@@ -1395,22 +1368,18 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
 
-    // The roomiest storage for disks is chosen to start with.
     const disks = await screen.findByLabelText("VM disks");
     await waitFor(() => expect(disks).toHaveValue("local-lvm"));
     expect(screen.getByRole("button", { name: "Placement" })).toHaveAttribute("aria-current", "step");
     await next(user);
-    // The step's heading takes the focus, so the page opens at the step's top.
     expect(screen.getByRole("heading", { name: "Network" })).toHaveFocus();
 
-    // The bridge the node reaches its gateway through, that gateway and the node's DNS servers.
     await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("192.0.2.53, 198.51.100.53"));
     expect(screen.getByLabelText("Search domains")).toHaveValue("corp.example");
     expect(screen.getByLabelText("Bridge")).toHaveValue("vmbr0");
     expect(screen.getByLabelText("Gateway")).toHaveValue("192.0.2.1");
     const addresses = screen.getByLabelText("Node addresses");
     expect(addresses).toHaveAccessibleDescription("In 192.0.2.0/24");
-    // Next on a step with something missing stays there, says what, and goes to it.
     await next(user);
     expect(screen.getByRole("button", { name: "Network" })).toHaveAttribute("aria-current", "step");
     expect(addresses).toHaveAccessibleDescription("Enter 1, 3 or 5 addresses. In 192.0.2.0/24");
@@ -1420,15 +1389,12 @@ describe("setup", () => {
     await user.type(screen.getByLabelText("API address"), "192.0.2.10");
     await next(user);
 
-    // Clusters are offered what the management cluster runs on.
     expect(forClusters("Storages").getByRole("checkbox", { name: "local-lvm" })).toBeChecked();
     expect(forClusters("Storages").getByRole("checkbox", { name: "local" })).not.toBeChecked();
     expect(forClusters("Bridges").getByRole("checkbox", { name: "vmbr0" })).toBeChecked();
     expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Label nodes' HA rules" })).toBeChecked();
-    // A storage added keeps the one offered to start with.
     await user.click(forClusters("Storages").getByRole("checkbox", { name: "local" }));
     expect(forClusters("Storages").getByRole("checkbox", { name: "local-lvm" })).toBeChecked();
-    // The appliance-wide setting goes by the name each cluster's own switch has.
     expect(forClusters("HA rule labels").getByRole("checkbox", { name: "Label nodes' HA rules" })).toBeChecked();
     await next(user);
 
@@ -1638,7 +1604,6 @@ describe("setup", () => {
     await user.type(screen.getByLabelText("API address"), "192.0.2.10");
     await next(user);
 
-    // The management cluster's own bridge is the one clusters are offered to start with.
     expect(forClusters("Bridges").getByRole("checkbox", { name: "web (Web tier), zone evpn1" })).toBeChecked();
     expect(forClusters("Bridges").getByRole("checkbox", { name: "vmbr0" })).not.toBeChecked();
     await next(user);
@@ -1763,7 +1728,6 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
     expect(screen.getByText("192.0.2.10")).toBeInTheDocument();
     expect(screen.getAllByText("local-lvm").length).toBeGreaterThan(0);
-    // What was set is listed under its step's name, and what keeps its default sits in one block.
     expect(screen.getByRole("heading", { name: "Network" })).toBeInTheDocument();
     expect(screen.getByText("Defaults", { selector: "summary" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create management cluster" })).toBeInTheDocument();
@@ -1842,7 +1806,6 @@ describe("setup", () => {
     await waitFor(() => expect(within(disks).getByRole("option", { name: "fast" })).toBeInTheDocument());
     await user.selectOptions(disks, "fast");
     await next(user);
-    // A node that reaches no gateway through any bridge has no bridge chosen for it.
     const bridge = screen.getByLabelText("Bridge");
     await waitFor(() => expect(within(bridge).getByRole("option", { name: "vmbr1" })).toBeInTheDocument());
     expect(bridge).toHaveValue("");
@@ -1852,7 +1815,6 @@ describe("setup", () => {
     await user.click(screen.getByRole("checkbox", { name: "pve2" }));
     expect(screen.queryByRole("option", { name: "fast" })).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: "local-lvm" })).toBeInTheDocument();
-    // What was chosen for pve1 alone is no longer chosen.
     expect(screen.getByLabelText("VM disks")).toHaveValue("");
     await user.selectOptions(screen.getByLabelText("VM disks"), "local-lvm");
     await next(user);
@@ -1865,7 +1827,6 @@ describe("setup", () => {
     await user.type(screen.getByLabelText("DNS servers"), "192.0.2.1");
     await next(user);
 
-    // Clusters may still use what only one node has.
     expect(forClusters("Bridges").getByRole("checkbox", { name: "vmbr1" })).toHaveAccessibleDescription("(on pve1)");
     expect(forClusters("Bridges").getByRole("checkbox", { name: "vmbr0" })).toHaveAccessibleDescription(
       "(on pve1, pve2)",
@@ -1900,7 +1861,6 @@ describe("setup", () => {
     );
     expect(problemsOf({ mirrors: "ghcr.io=mirror:5000" }).mirrors).toMatch(/^ghcr.io=mirror:5000 is not in the form/u);
     expect(problemsOf({ mirrors: "ghcr.io=https://mirror.example:5000/v2" }).mirrors).toBeUndefined();
-    // A running management cluster keeps its nodes' addresses, and grows only after them.
     const was = settings(form);
     expect(setupFieldProblems({ ...form, nodeAddresses: "192.0.2.12/24" }, false, was).nodeAddresses).toMatch(
       /^Keep 192.0.2.11\/24 first/u,
@@ -1986,7 +1946,6 @@ describe("setup", () => {
   it("checks each family's addresses as the appliance does", () => {
     expect(network(dualStack)).toStrictEqual({});
     expect(network(ipv6Only)).toStrictEqual({});
-    // The fields of a family the cluster lacks are left alone.
     expect(network({ ...ipv6Only, gateway: "nonsense", nodeAddresses: "" })).toStrictEqual({});
     expect(network({ ...ipv6Only, nodeAddresses6: "192.0.2.11/24" }).nodeAddresses6).toBe(
       "192.0.2.11/24 is not in the form 2001:db8::11/64.",
@@ -1997,7 +1956,6 @@ describe("setup", () => {
     expect(network({ ...ipv6Only, nodeAddresses6: "2001:db9::11/64" }).nodeAddresses6).toMatch(
       /outside the gateway's network/u,
     );
-    // A link-local IPv6 gateway reaches every IPv6 network.
     expect(network({ ...ipv6Only, gateway6: "fe80::1" })).toStrictEqual({});
     expect(network({ ...ipv6Only, gateway6: "192.0.2.1" }).gateway6).toBe("Enter an IPv6 address.");
     expect(network({ ...ipv6Only, apiAddress: "192.0.2.10" }).apiAddress).toBe("Enter an IPv6 address.");
@@ -2005,12 +1963,10 @@ describe("setup", () => {
     expect(network({ ...ipv6Only, dnsServers: "192.0.2.53" }).dnsServers).toBe("Enter IPv6 addresses only.");
     expect(network({ ...dualStack, dnsServers: "192.0.2.53" }).dnsServers).toBe("Add an IPv6 DNS server too.");
     expect(network({ ...dualStack, apiAddress: "192.0.2.10" }).apiAddress).toBe("Enter an IPv6 address.");
-    // Node i takes the i-th address of each family.
     expect(
       network({ ...dualStack, nodeAddresses: "192.0.2.11/24 192.0.2.12/24 192.0.2.13/24", nodes: ["pve1"] })
         .nodeAddresses6,
     ).toBe("Enter as many IPv6 as IPv4 addresses.");
-    // The primary family's addresses count the nodes.
     expect(network({ ...ipv6Only, nodeAddresses: "", nodes: ["pve1", "pve2"] }).nodes).toBe(
       "Choose no more nodes than addresses.",
     );
@@ -2056,7 +2012,6 @@ describe("setup", () => {
     expect(screen.getByLabelText("IPv6 gateway")).toHaveValue("2001:db8::1");
     expect(screen.getByLabelText("IPv4 gateway")).toHaveValue("192.0.2.1");
     expect(screen.queryByLabelText("Gateway")).toBeNull();
-    // One family takes the plain labels, IPv6 included.
     await user.selectOptions(families, "IPv6");
     expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription("In 2001:db8::/64");
     expect(screen.getByLabelText("Gateway")).toHaveValue("2001:db8::1");
@@ -2445,7 +2400,6 @@ describe("setup", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    // Editing shows every step at once, each a section, with no steps to go through.
     const sections = wizard.getAllByRole("region").filter((r) => r.classList.contains("setup-section"));
     expect(sections.map((r) => r.getAttribute("aria-label"))).toStrictEqual([
       "Placement",
@@ -2863,7 +2817,6 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    // The failed run shows its way on first. Its settings are whole, so every step is open.
     await user.click(await screen.findByRole("button", { name: "Edit settings" }));
     const step = await screen.findByRole("button", { name: "Passphrase" });
     await waitFor(() => expect(step).toBeEnabled());
@@ -2959,7 +2912,6 @@ describe("backup targets", () => {
   });
 });
 
-// The free addresses on the network of the gateway sent: 198.51.100.1's, else the bridge's.
 const freeByGateway: Route = (body) => {
   const net = JSON.stringify(body).includes('"gateway":"198.51.100.1"') ? "198.51.100" : "192.0.2";
   return { body: { network: `${net}.0/24`, endpoint: `${net}.10`, addresses: `${net}.11`, answering: [] } };

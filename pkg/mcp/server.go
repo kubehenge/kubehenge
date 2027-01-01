@@ -16,69 +16,50 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// Tokens tells whose grant a bearer token is.
 type Tokens interface {
-	// Authenticate takes a key or an OAuth access token.
 	Authenticate(ctx context.Context, token string) (*assist.Grant, error)
-	// Refuse writes the 401 with its challenge, or the 503 while the appliance cannot answer.
 	Refuse(w http.ResponseWriter, r *http.Request, err error)
 }
 
-// Reader asks the interface on a grant's behalf.
 type Reader interface {
-	// Read answers as the interface does to the grant's person.
 	Read(ctx context.Context, g *assist.Grant, method, path string, body []byte) (status int, answer []byte, err error)
 }
 
-// Request is a change as the queue holds it.
 type Request struct {
 	ID      string
 	Action  string
 	State   string
 	Outcome string
-	// Note is what the person who decided wrote.
-	Note string
-	Link string
-	// Detail is text a workload can write, such as a run's error.
-	Detail string
+	Note    string
+	Link    string
+	Detail  string
 }
 
-// ErrNoCluster is a read that needs the management cluster while it does not answer.
 var ErrNoCluster = errors.New("the management cluster does not answer")
 
-// ErrNoRequest is an id that is not one of the grant's requests.
 var ErrNoRequest = errors.New("no such request")
 
-// Requests is the queue of changes. A grant sees only its own.
 type Requests interface {
 	Ask(ctx context.Context, g *assist.Grant, action string, args *assist.Args, reason string) (Request, error)
-	// Get waits up to wait for the request to change.
 	Get(ctx context.Context, g *assist.Grant, id string, wait time.Duration) (Request, error)
 	Withdraw(ctx context.Context, g *assist.Grant, id string) (Request, error)
-	// Open lists the grant's requests that have not ended.
 	Open(ctx context.Context, g *assist.Grant) ([]Request, error)
 }
 
-// Config is what the endpoint is made from.
 type Config struct {
 	Tokens   Tokens
 	Reader   Reader
 	Requests Requests
 	Version  string
-	// Hosts are the names the appliance answers to. None refuses every request.
-	Hosts func() []string
-	// Address is the interface's public base address, for page links and refusals.
-	Address func() string
-	// Now is the interface's clock. Nil is the system's.
-	Now func() time.Time
+	Hosts    func() []string
+	Address  func() string
+	Now      func() time.Time
 }
 
 const (
-	// switchPage is where a person switches tools on.
 	switchPage = "/assistants"
 	bearer     = "Bearer "
-	// listTTL is how long a client may keep the tool list.
-	listTTL = time.Minute
+	listTTL    = time.Minute
 )
 
 type grantKey struct{}
@@ -87,13 +68,11 @@ var errNoToken = errors.New("no bearer token")
 
 type server struct{ *Config }
 
-// NewHandler serves the Model Context Protocol over stateless Streamable HTTP.
 func NewHandler(c *Config) http.Handler {
 	s := &server{c}
 	srv := sdk.NewServer(&sdk.Implementation{Name: "kubehenge", Title: "Kubehenge", Version: c.Version}, &sdk.ServerOptions{
 		Instructions: Instructions,
 		Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}},
-		// What a grant is shown is its own.
 		SetCacheable: func(_ context.Context, _ sdk.Request, cache *sdk.Cacheable) {
 			cache.CacheScope, cache.TTLMs = "private", int(listTTL.Milliseconds())
 		},
@@ -102,15 +81,13 @@ func NewHandler(c *Config) http.Handler {
 		srv.AddTool(s.tool(&assist.Actions[i]))
 	}
 	streamable := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{
-		Stateless:    true,
-		JSONResponse: true,
-		// Its check is for a server on loopback. Host and Origin are checked here.
+		Stateless:                  true,
+		JSONResponse:               true,
 		DisableLocalhostProtection: true,
 	})
 	return s.guard(streamable)
 }
 
-// guard lets a request through with its grant, and reads nothing but the Authorization header.
 func (s *server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.ours(r) {
@@ -135,7 +112,6 @@ func (s *server) guard(next http.Handler) http.Handler {
 	})
 }
 
-// ours checks Host, and Origin where a browser sends one, against DNS rebinding.
 func (s *server) ours(r *http.Request) bool {
 	hosts := s.Hosts()
 	known := func(name string) bool {
@@ -156,7 +132,6 @@ func (s *server) ours(r *http.Request) bool {
 	return len(origins) == 1 && err == nil && origin.Scheme == "https" && known(origin.Hostname())
 }
 
-// asType is v as a T, or T's zero.
 func asType[T any](v any) T {
 	t, ok := v.(T)
 	if !ok {
@@ -182,7 +157,6 @@ func switchedOff(g *assist.Grant, a *assist.Action) bool {
 	return a.Switch && (g == nil || g.State(a.Name) == assist.Off)
 }
 
-// call runs a tool for a grant with the arguments read.
 type call func(ctx context.Context, g *assist.Grant, args arguments) *sdk.CallToolResult
 
 func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
@@ -205,7 +179,6 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 	}
 	return tool, func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		g := grantFrom(ctx)
-		// Before the arguments are read, so that a tool that is off says only that.
 		d := assist.Decide(&assist.Call{Grant: g, Action: a.Name, Now: s.now()})
 		if d.Code == assist.CodeSwitchOff {
 			return askToAllow(a.Title+" is switched off for this assistant", assist.AllowOption(a.Name, d.Code)), nil
@@ -221,7 +194,6 @@ func (s *server) tool(a *assist.Action) (*sdk.Tool, sdk.ToolHandler) {
 	}
 }
 
-// kind is a tool's schemas and what runs it.
 func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 	switch a.Name {
 	case "get_request":
@@ -235,11 +207,9 @@ func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 		return hinted(a.Name, readInput(views)), readOutput(a, views), s.read(a, views)
 	}
 	c := changes()[a.Name]
-	// No output schema, which keeps the tool list within its size.
 	return hinted(a.Name, c.input()), nil, s.ask(a, &c)
 }
 
-// hints say what a name alone does not.
 var hints = map[string]map[string]string{
 	"get_history": {
 		argSince:   "Events since this time, RFC 3339. Without it, the last days, else 24 hours",
@@ -271,7 +241,6 @@ func hinted(tool string, in map[string]any) map[string]any {
 	return in
 }
 
-// The error codes, stable from the first release on, beside those of assist.Decide.
 const (
 	codeBadInput    = "bad_input"
 	codeForbidden   = "forbidden"
@@ -289,7 +258,6 @@ func refused(d assist.Decision) *sdk.CallToolResult {
 	return failed(string(d.Code), d.Reason, "Ask the person")
 }
 
-// question says that nothing changed and what the person has to decide.
 func question(q *assist.Question) *sdk.CallToolResult {
 	raw, err := json.Marshal(map[string]any{"ask": q, "changed": false})
 	if err != nil {
@@ -298,7 +266,6 @@ func question(q *assist.Question) *sdk.CallToolResult {
 	return answered(raw)
 }
 
-// askToAllow offers to change the rights that stop a call.
 func askToAllow(why string, allow assist.Option) *sdk.CallToolResult {
 	return question(&assist.Question{
 		Argument: toolChangeAccess, Question: why + ". Allow this?",

@@ -17,8 +17,6 @@ hook=/etc/apt/apt.conf.d/80kubehenge-pve-entry
 self=/usr/local/sbin/kubehenge-pve-entry
 marker='<!-- kubehenge-pve-entry -->'
 anchor='pvemanagerlib.js'
-# The appliance's address goes into a script, so it is held to the characters an https:// URL
-# of a host name or address needs: no quote, backslash or angle bracket gets in.
 url_pattern='^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$'
 
 fail() {
@@ -39,7 +37,6 @@ write_js() {
     mv "${tmp}" "${js}"
 }
 
-# add_line puts the script line after pvemanagerlib.js's; the caller checks that it is not there yet.
 add_line() {
     grep -qF "${anchor}" "${template}" || fail "${template} no longer loads ${anchor}; this Proxmox VE release is not supported"
     tmp=$(mktemp "${template}.XXXXXX")
@@ -55,7 +52,6 @@ case "${1:-}" in
     --url)
         url=${2:-}
         printf '%s' "${url}" | grep -Eq "${url_pattern}" || fail "--url takes the appliance's https:// address, such as https://192.0.2.40"
-        # Run from the release or from the installed copy, which keeps the script beside itself.
         if [ "${script}" != "${self}" ]; then
             install -m 0755 "${script}" "${self}"
             install -m 0644 "${here}/kubehenge-entry.js" "${self}.js"

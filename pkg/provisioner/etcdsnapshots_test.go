@@ -37,11 +37,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// memStore is a bucket in memory.
 type memStore struct {
-	mu      sync.Mutex
-	objects map[string]*memObject
-	// failPut makes Put fail once it has read that many bytes.
+	mu        sync.Mutex
+	objects   map[string]*memObject
 	failPut   error
 	failAfter int
 }
@@ -139,7 +137,6 @@ func (m *memStore) keys() []string {
 	})
 }
 
-// etcdData is a database as etcd streams it: the file, then its SHA-256.
 func etcdData(n int) []byte {
 	data := make([]byte, n+sha256.Size)
 	rng := rand.NewChaCha8([32]byte{1})
@@ -149,7 +146,6 @@ func etcdData(n int) []byte {
 	return data
 }
 
-// fakeEtcd hands out a snapshot of data.
 type fakeEtcd struct {
 	data  []byte
 	err   error
@@ -168,7 +164,6 @@ const snapshotFolder = "site/a/team-a.web/etcd"
 
 var etcdNow = time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 
-// etcdCluster is web with etcd snapshots as raw sets them, its control plane up for an hour.
 func etcdCluster(raw string) *clusterv1.Cluster {
 	c := withAddons(storageCluster(), map[string]string{etcdSnapshotsVariable: raw})
 	c.UID = types.UID("web-uid")
@@ -251,8 +246,6 @@ func withRequest(c *clusterv1.Cluster) *clusterv1.Cluster {
 	return c
 }
 
-// Snapshots from before the record beside each one kept their facts on the object, or have none, and
-// a record that does not read is none: all are listed, and none stops the listing.
 func TestListingSnapshotsWithoutARecord(t *testing.T) {
 	t.Parallel()
 	store := newMemStore()
@@ -284,8 +277,6 @@ func TestListingSnapshotsWithoutARecord(t *testing.T) {
 	}
 }
 
-// A snapshot asked for is encrypted to the cluster's own key, stored with what a restore checks,
-// recorded on the cluster, and the oldest beyond keep are deleted, and nothing else in the folder.
 func TestEtcdSnapshotterTakesEncryptsAndPrunes(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"target":"store","keep":2}`)))
@@ -354,16 +345,12 @@ func TestEtcdSnapshotterTakesEncryptsAndPrunes(t *testing.T) {
 		t.Errorf("next look in %s, want at the schedule's next time", res.RequeueAfter)
 	}
 
-	// Within the schedule and unasked, nothing is taken.
 	reconcileEtcd(t, f.snapshotter(etcd, etcdNow.Add(time.Hour)))
 	if etcd.calls.Load() != 1 {
 		t.Errorf("%d snapshots taken", etcd.calls.Load())
 	}
 }
 
-// Once a minor upgrade has rolled out on every control plane machine, one snapshot of the new
-// minor is taken at once, and only one. During the roll the last snapshot stays the only one, and a
-// snapshot is labelled with the oldest version that runs.
 func TestEtcdSnapshotterSnapshotsOnceAfterAMinorUpgrade(t *testing.T) {
 	t.Parallel()
 	const oldV, newV = "v1.36.5+rke2r1", "v1.37.1+rke2r1"
@@ -397,8 +384,6 @@ func TestEtcdSnapshotterSnapshotsOnceAfterAMinorUpgrade(t *testing.T) {
 	}
 }
 
-// A stream cut off before etcd's checksum is no snapshot: nothing stays in the target, the cluster
-// says why, and the next try waits.
 func TestEtcdSnapshotterRefusesAStreamCutOff(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"target":"store"}`)))
@@ -420,7 +405,6 @@ func TestEtcdSnapshotterRefusesAStreamCutOff(t *testing.T) {
 	if _, ok := LastEtcdSnapshot(c); ok {
 		t.Error("recorded a snapshot that failed")
 	}
-	// The schedule falls due a few minutes later, but the retry waits its time.
 	s.Now = func() time.Time { return etcdNow.Add(11 * time.Minute) }
 	res = reconcileEtcd(t, s)
 	if etcd.calls.Load() != 1 || res.RequeueAfter != 4*time.Minute {
@@ -428,8 +412,6 @@ func TestEtcdSnapshotterRefusesAStreamCutOff(t *testing.T) {
 	}
 }
 
-// The first scheduled snapshot to find the API not answering waits without a warning. One asked for,
-// one etcd refuses and one the target refuses warn.
 func TestEtcdSnapshotterWaitsWhileTheAPIGivesNoAnswer(t *testing.T) {
 	t.Parallel()
 	refused := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
@@ -523,8 +505,6 @@ func TestEtcdSnapshotterGivesUpOnAReadyMember(t *testing.T) {
 	}
 }
 
-// Whoever asked for a snapshot reads the request gone as the answer, so by then the condition says
-// how it went, also for the first snapshot a cluster takes.
 func TestEtcdSnapshotterAnswersOnceTheConditionIsSet(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -570,8 +550,6 @@ func TestEtcdSnapshotterAnswersOnceTheConditionIsSet(t *testing.T) {
 	}
 }
 
-// A reconcile queued while a snapshot streamed can start before the cache has the request taken
-// away: the request answered is not taken again.
 func TestEtcdSnapshotterReadsPastTheCache(t *testing.T) {
 	t.Parallel()
 	asked := withRequest(etcdCluster(`{"enabled":true,"target":"store"}`))
@@ -604,7 +582,6 @@ func TestEtcdSnapshotterReadsPastTheCache(t *testing.T) {
 	}
 }
 
-// A store that fails mid-upload leaves the stream to end without anyone reading it.
 func TestEtcdSnapshotterSurvivesAStoreThatFails(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"target":"store"}`)))
@@ -653,7 +630,6 @@ func TestEtcdSnapshotterRecordsSwitchOn(t *testing.T) {
 	}
 }
 
-// Switched off, a request nobody will answer and the condition go. The last snapshot stays known.
 func TestEtcdSnapshotterOff(t *testing.T) {
 	t.Parallel()
 	c := withRequest(etcdCluster(`{"enabled":false,"target":"store"}`))
@@ -711,7 +687,6 @@ func TestCheckEtcdSnapshots(t *testing.T) {
 	}
 }
 
-// Snapshots and backups are written with the cluster's one access key, so both go to one target.
 func TestCheckEtcdSnapshotsShareBackupsTarget(t *testing.T) {
 	t.Parallel()
 	both := func(snapshots, backups string) *clusterv1.Cluster {
@@ -749,7 +724,6 @@ func TestCheckEtcdSnapshotsShareBackupsTarget(t *testing.T) {
 	}
 }
 
-// The webhook refuses what checkEtcdSnapshots does and names the variable.
 func TestValidatorHoldsEtcdSnapshots(t *testing.T) {
 	t.Parallel()
 	h, _ := hooksFor(t)
@@ -794,7 +768,6 @@ func TestSnapshotNames(t *testing.T) {
 	})
 }
 
-// trailerCheck finds etcd's checksum however the stream is cut into writes.
 func TestTrailerCheck(t *testing.T) {
 	t.Parallel()
 	data := etcdData(1000)
@@ -816,7 +789,6 @@ func TestTrailerCheck(t *testing.T) {
 	}
 }
 
-// countingReader is a snapshot of size bytes, generated as it is read and counts what it gave.
 type countingReader struct {
 	rng   *rand.ChaCha8
 	left  int
@@ -850,7 +822,6 @@ func (r *countingReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// countedReader counts what is read from it.
 type countedReader struct {
 	r    io.Reader
 	read atomic.Int64
@@ -867,8 +838,6 @@ func (c *countedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// A snapshot of any size streams through sealing in the same few buffers: etcd is read no further
-// ahead of the store than they hold.
 func TestSealStreamsInBoundedMemory(t *testing.T) {
 	t.Parallel()
 	const size = 64 << 20
@@ -902,10 +871,6 @@ func TestOpenEtcdSnapshotReadsOnlySnapshots(t *testing.T) {
 	}
 }
 
-// A clock that ran ahead once leaves a snapshot dated in the future. It must neither hold the next
-// snapshot back nor take a real one's place when pruning.
-// An object without a checksum, left by an upload that never finished, is not counted among those
-// kept and goes once no upload can still run. The newest whole snapshot stays.
 func TestPruneSweepsObjectsWithoutAChecksum(t *testing.T) {
 	t.Parallel()
 	store := newMemStore()

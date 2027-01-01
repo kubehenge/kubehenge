@@ -6,7 +6,6 @@ import { records, text, texts } from "./values";
 
 export const maxProviders = 8;
 
-// The chart's defaults, which an unset field takes.
 const defaults = {
   usernamePrefix: "oidc:",
   groupsPrefix: "oidc:",
@@ -32,7 +31,6 @@ const fieldOrder: ProviderField[] = [
   "certificateAuthority",
 ];
 
-/** providerProblems finds, field by field, what Kubehenge would refuse in each provider. */
 function providerProblems(providers: OIDCProvider[]): ProviderProblems[] {
   const seen = new Set<string>();
   return providers.map((x) => {
@@ -70,7 +68,6 @@ function providerProblems(providers: OIDCProvider[]): ProviderProblems[] {
   });
 }
 
-/** oidcProblems lists what Kubehenge would refuse in a list of providers. */
 export function oidcProblems(providers: OIDCProvider[]): string[] {
   const p: string[] = providers.length > maxProviders ? [`At most ${maxProviders} identity providers.`] : [];
   providerProblems(providers).forEach((found, i) => {
@@ -83,7 +80,6 @@ export function oidcProblems(providers: OIDCProvider[]): string[] {
   return p;
 }
 
-/** cleanProviders drops empty optional fields, so they take the chart's defaults. */
 export function cleanProviders(providers: OIDCProvider[]): OIDCProvider[] {
   return providers.map((x) => {
     const out: OIDCProvider = { issuerURL: x.issuerURL.trim(), clientID: x.clientID.trim() };
@@ -117,7 +113,6 @@ const optionalFields = [
   "certificateAuthority",
 ] as const;
 
-/** oidcProviders reads a cluster's or a class's list of identity providers. */
 export function oidcProviders(v: unknown): OIDCProvider[] {
   return records(v).map((r) => {
     const out: OIDCProvider = { issuerURL: text(r["issuerURL"]) ?? "", clientID: text(r["clientID"]) ?? "" };
@@ -139,7 +134,6 @@ interface Entry {
   key: number;
   provider: OIDCProvider;
   added: boolean;
-  // scopes as typed, which parsing on every keystroke would rob of its commas and spaces.
   scopesText: string;
 }
 
@@ -157,13 +151,6 @@ export const parseScopes = (scopes: string): string[] =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-/**
- * OIDCProviders edits a list of identity providers. It starts from initial. Each entry keeps its
- * key while those before it are removed, so its inputs keep their contents and focus. Fixed, the
- * providers can only be removed: a changed or added one would be one of the user's own, which
- * needs Sys.Modify on the pool. A field of a provider added here shows its problem once it was
- * edited, or every field once the user tried to go on (showAll), as Proxmox VE's forms do.
- */
 export function OIDCProviders({
   initial,
   fixed = false,
@@ -177,7 +164,6 @@ export function OIDCProviders({
 }): JSX.Element {
   const [entries, setEntries] = useState<Entry[]>(() => initial.map((p) => entry(p)));
   const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
-  // The provider just added, whose first field takes the focus.
   const [added, setAdded] = useState<number>();
   const fixedHint = useId();
   const change = (next: Entry[]) => {

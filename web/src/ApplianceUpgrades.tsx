@@ -29,12 +29,10 @@ import { oneOf } from "./values";
 
 const policies: readonly UpgradePolicy[] = ["off", "keep-machines", "patch"];
 
-// Releases come out seldom, so they are looked for once a minute while no upgrade is under way.
 const pollReleases = 60_000;
 
 const hoursPerDay = 24;
 
-// series names the releases the automatic policies follow from an installed version: 0.1.x.
 function series(version: string): string {
   const [major, minor] = version.replace(/^v/u, "").split(".");
   if (major === undefined || minor === undefined || !/^\d+$/u.test(major) || !/^\d+$/u.test(minor)) {
@@ -43,9 +41,6 @@ function series(version: string): string {
   return ` (${major}.${minor}.x)`;
 }
 
-// upgradeStages names the updater's steps with where the upgrade stands: those before its step are
-// done, and those after wait. The step is the last one the updater wrote, which stays while the
-// interface is away for its restart.
 function upgradeStages(steps: string[], step: string | undefined, away: boolean): Stage[] {
   const at = Math.max(0, steps.indexOf(step ?? ""));
   return steps.map((name, i) => {
@@ -59,8 +54,6 @@ function upgradeStages(steps: string[], step: string | undefined, away: boolean)
   });
 }
 
-// useReloadOnNewVersion loads the page again once the interface answers as another version than the
-// one this page first saw, so the top bar and everything else on it are the new release's.
 function useReloadOnNewVersion(version: string | undefined): void {
   const seen = useRef<string>(undefined);
   useEffect(() => {
@@ -74,13 +67,8 @@ function useReloadOnNewVersion(version: string | undefined): void {
   }, [version]);
 }
 
-// ApplianceUpgrades is the appliance's own release: the installed version, whether a newer one is
-// out with the action to install it beside them, and the settings that install it by itself. Only
-// releases signed by Kubehenge's release key are offered, and never an older one.
 export function ApplianceUpgrades(): JSX.Element {
-  // The release asked for, and when, until the updater reports on it.
   const [asked, setAsked] = useState<Asked>();
-  // An upgrade under way is followed closely.
   const read = usePoll(api.upgrades, (d) =>
     d?.status?.state === "updating" || d?.checking === true || (asked !== undefined && d?.version !== asked.version)
       ? pollRunning
@@ -89,7 +77,6 @@ export function ApplianceUpgrades(): JSX.Element {
   const { data, error } = read;
   useReloadOnNewVersion(data?.version);
   if (data?.appliance === false) {
-    // Outside the appliance nothing upgrades Kubehenge, for good.
     return (
       <div className="box">
         <h3>Kubehenge</h3>
@@ -264,7 +251,6 @@ function ReleaseBox({
   );
 }
 
-// ReleaseWarnings says why a release waits for a click, and what is wrong with the index.
 function ReleaseWarnings({ held, index }: { held: string | undefined; index: string | undefined }): JSX.Element {
   return (
     <>
@@ -306,8 +292,6 @@ function UpgradeConfirm({
   );
 }
 
-// ReleaseState says what the release check found: a fault when it failed, with when it last looked
-// and a way to look again.
 function ReleaseState({
   upgrades: u,
   upgrading,
@@ -367,7 +351,6 @@ function ReleaseState({
   );
 }
 
-// UpgradeRun follows an upgrade step by step, as long as it takes.
 function UpgradeRun({
   upgrades: u,
   to,
@@ -390,8 +373,6 @@ function UpgradeRun({
   );
 }
 
-// LastUpgrade is how the last upgrade ended: in the result when it worked, and as a failure with
-// the step it failed in and the release that serves again when it did not.
 function LastUpgrade({ upgrades: u }: { upgrades: Upgrades }): JSX.Element | null {
   const s = u.status;
   if (s?.state === "succeeded") {
@@ -461,7 +442,6 @@ function PolicyField({
   );
 }
 
-// SetupUpgrades offers the automatic upgrades during set-up, saved as soon as chosen.
 export function SetupUpgrades(): JSX.Element {
   const read = usePoll(api.upgrades, pollReleases);
   const [busy, setBusy] = useState(false);
@@ -513,9 +493,7 @@ function AutomaticUpgrades({
   onSave: (settings: Upgrades["settings"]) => void;
   onManagementChanged: () => Promise<void>;
 }): JSX.Element {
-  // The hour is the management cluster's too once it follows Kubehenge's upgrades on its own.
   const timed = settings.policy !== "off" || management?.on === true;
-  // Switched on from nothing timed, the hour starts out in the browser's time zone.
   const timeZone = (): string => (timed ? settings.timeZone : browserZone());
   return (
     <div className="settings-rows">

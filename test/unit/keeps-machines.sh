@@ -1,7 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/keeps-machines.sh, in a repository of its own.
-#
-#   test/unit/keeps-machines.sh
 set -eu
 
 script=$(cd "$(dirname "$0")/../.." && pwd)/scripts/keeps-machines.sh
@@ -15,7 +12,6 @@ commit() {
 }
 
 failures=0
-# prints <want> <what>: commits the change at hand, checks the answer since ${tag} and undoes it.
 prints() {
     commit
     got=$(sh "${script}" "${tag}")
@@ -74,7 +70,6 @@ if sh "${script}" v0 2> /dev/null; then
     failures=$((failures + 1))
 fi
 
-# The repository's own files, so that a pattern which no longer matches them fails here.
 if [ "$(cd "$(dirname "${script}")" && sh "${script}" HEAD)" != true ]; then
     echo "FAIL: the repository's own files were not read"
     failures=$((failures + 1))

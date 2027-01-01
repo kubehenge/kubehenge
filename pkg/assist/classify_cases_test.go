@@ -33,7 +33,6 @@ func set(name, value string) edit {
 	}
 }
 
-// vars is one variable before and after, "" for a variable that is not there.
 func vars(name, before, after string) (edit, edit) {
 	of := func(value string) edit {
 		if value == "" {
@@ -95,8 +94,6 @@ func controlPlane(n int32) edit {
 	return func(c *clusterv1.Cluster) { c.Spec.Topology.ControlPlane.Replicas = new(n) }
 }
 
-// meets tells whether changes answer want, a list of "action/part of the field/marks". The marks are
-// l for lost, w for weaker and c for a credential, -c for none. A leading ! forbids the answer.
 func meets(changes []Change, want string) bool {
 	switch want {
 	case "none":

@@ -18,18 +18,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// headlampActionsKey is where the chart says, in the interface's ConfigMap, that an administrator
-// has given the shared Headlamp its actions: the Helm app catalog and the Prometheus charts that
-// ship with Headlamp, and the Helm routes the catalog takes.
 const headlampActionsKey = "headlampActions"
 
-// staticPluginsPrefix is where Headlamp serves the plugins it ships, and how its plugin list
-// names them.
 const staticPluginsPrefix = "static-plugins/"
 
-// headlampHelmRoutes are the Helm routes of a cluster, by method and path under its helm/, that
-// act in the cluster with the user's own credentials there, and list the repositories and their
-// charts.
 var headlampHelmRoutes = map[string]bool{
 	"GET releases/list": true, "GET releases": true, "GET release/history": true, "GET action/status": true,
 	"PUT releases/rollback": true, "DELETE releases/uninstall": true,
@@ -37,35 +29,22 @@ var headlampHelmRoutes = map[string]bool{
 	"GET repositories": true, "GET charts": true,
 }
 
-// headlampRepositoryRoutes change Headlamp's Helm repositories. There is one list for the whole
-// server, which every user's installs and upgrades on every cluster take charts from, so only
-// those who may set the appliance up change it.
 var headlampRepositoryRoutes = map[string]bool{
 	"POST repositories": true, "PUT repositories/update": true, "DELETE repositories/remove": true,
 }
 
-// headlampChartRoutes name a chart for the Headlamp server to fetch.
 var headlampChartRoutes = map[string]bool{"POST release/install": true, "PUT releases/upgrade": true}
 
-// helmChartName is a chart of a repository, repository/chart. Helm also takes a path on the
-// server, an address or an OCI reference there, which would have the appliance read its own
-// files or fetch from anywhere it reaches.
 var helmChartName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
-// maxHeadlampHelmBody bounds a Helm request's body: a release's values, which Helm keeps in one
-// Secret of at most 1 MiB.
 const maxHeadlampHelmBody = 1 << 20
 
-// actionsOffered tells whether an administrator has given the shared Headlamp its actions.
 func (h *Headlamp) actionsOffered() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.actions
 }
 
-// readHeadlampActions learns from the interface's ConfigMap whether the shared Headlamp offers its
-// actions. Without a management cluster, or a ConfigMap to say so, it does not, and an error
-// turns them off until the next read.
 func (s *Server) readHeadlampActions(ctx context.Context, kube client.Client) error {
 	on, err := headlampActionsOf(ctx, kube, s.ClassNamespace)
 	s.Headlamp.mu.Lock()
@@ -89,8 +68,6 @@ func headlampActionsOf(ctx context.Context, kube client.Client, namespace string
 	return cm.Data[headlampActionsKey] == "true", nil
 }
 
-// headlampHelm tells whether the shared Headlamp server may answer a request on a cluster's Helm
-// routes, route being its path under the cluster's helm/, and answers it when not.
 func (s *Server) headlampHelm(w http.ResponseWriter, r *http.Request, u user, cluster, route string) bool {
 	route = r.Method + " " + route
 	repositories := headlampRepositoryRoutes[route]
@@ -114,8 +91,6 @@ func (s *Server) headlampHelm(w http.ResponseWriter, r *http.Request, u user, cl
 	}
 }
 
-// headlampBody reads a request's body for check to judge, puts it back for Headlamp, and answers
-// the request when check refuses it.
 func headlampBody(w http.ResponseWriter, r *http.Request, check func([]byte) error) bool {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxHeadlampHelmBody+1))
 	_ = r.Body.Close()
@@ -137,8 +112,6 @@ func headlampBody(w http.ResponseWriter, r *http.Request, check func([]byte) err
 	return true
 }
 
-// checkHelmChart lets an install or upgrade through with a chart of a repository alone, and
-// without dependencies fetched from where the chart says.
 func checkHelmChart(raw []byte) error {
 	var req struct {
 		Chart            string `json:"chart"`
@@ -156,8 +129,6 @@ func checkHelmChart(raw []byte) error {
 	return nil
 }
 
-// checkHelmRepository lets a repository through on HTTPS, its certificate checked and any
-// credentials sent to its own host alone.
 func checkHelmRepository(raw []byte) error {
 	var req struct {
 		URL                string `json:"url"`
@@ -179,8 +150,6 @@ func checkHelmRepository(raw []byte) error {
 	return nil
 }
 
-// filterHeadlampPlugins leaves the plugins Headlamp ships out of its plugin list while the shared
-// Headlamp does not offer its actions, so that the frontend loads none of them.
 func (s *Server) filterHeadlampPlugins(resp *http.Response) error {
 	if resp.StatusCode != http.StatusOK || s.Headlamp.actionsOffered() {
 		return nil

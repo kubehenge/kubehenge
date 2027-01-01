@@ -17,15 +17,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// NodeImageRolloutAnnotation on a Cluster asks the upgrader to move its nodes to a template build
-// now: the build's tag, such as build-202611290141. It is the scheduled refresh's own move, made
-// without waiting for the window or the soak time, once the cluster is settled. The upgrader
-// removes it when the nodes have moved, or when they run that build or a newer one already.
 const NodeImageRolloutAnnotation = "kubehenge.dev/node-image-rollout"
 
 var buildTagPattern = regexp.MustCompile(`^build-\d{12}$`)
 
-// Build is the time of the line's build with the tag, when it is offered to clusters.
 func (b NodeImageBuilds) Build(line []string, tag string) (time.Time, bool) {
 	for _, at := range b[templates.LineKey(line)] {
 		if templates.BuildTag(at) == tag {
@@ -35,8 +30,6 @@ func (b NodeImageBuilds) Build(line []string, tag string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// rolloutMove is the move a cluster's rollout request makes: the first of its lines that runs an
-// older build than the requested one, which it moves to. Zero times when no line does.
 func rolloutMove(builds NodeImageBuilds, c *clusterv1.Cluster, tag string, now time.Time, soak time.Duration) (waiting, error) {
 	t, err := NodeImageTime(c)
 	if err != nil {
@@ -58,19 +51,12 @@ func rolloutMove(builds NodeImageBuilds, c *clusterv1.Cluster, tag string, now t
 	return waiting{}, nil
 }
 
-// RolloutPlan is what rolling a template build out now does to the clusters on its line.
 type RolloutPlan struct {
-	// Using are the clusters whose machines are cloned from the line.
 	Using []client.ObjectKey
-	// Move are those of them that run an older build, which the rollout moves.
-	Move []client.ObjectKey
-	// Busy are those of them that are not settled: paused, restoring or still rolling out.
-	Busy []client.ObjectKey
+	Move  []client.ObjectKey
+	Busy  []client.ObjectKey
 }
 
-// PlanRollout reads which clusters of Kubehenge's classes clone from the line of the template tags
-// and what a rollout of the build with the tag does to them. A cluster with node image refreshes
-// off stays where it is, as it does on schedule.
 func PlanRollout(ctx context.Context, r client.Reader, classNamespace string, tags []string, tag string, soak time.Duration, now time.Time) (RolloutPlan, error) {
 	var clusters clusterv1.ClusterList
 	if err := r.List(ctx, &clusters); err != nil {
@@ -111,7 +97,6 @@ func PlanRollout(ctx context.Context, r client.Reader, classNamespace string, ta
 	return plan, nil
 }
 
-// usesLine tells whether the cluster refreshes node images and clones from the line.
 func usesLine(c *clusterv1.Cluster, key string) (bool, error) {
 	policy, _, err := optionalVariable[UpgradePolicy](c, "upgrades")
 	if err != nil || !policy.RefreshesNodeImages() {
@@ -124,8 +109,6 @@ func usesLine(c *clusterv1.Cluster, key string) (bool, error) {
 	return slices.ContainsFunc(lines, func(line []string) bool { return templates.LineKey(line) == key }), nil
 }
 
-// RequestRollout asks the upgrader to move the clusters to the build with the tag, as kubectl
-// annotate does.
 func RequestRollout(ctx context.Context, kube client.Client, clusters []client.ObjectKey, tag string) error {
 	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: map[string]any{NodeImageRolloutAnnotation: tag}}})
 	if err != nil {
@@ -141,8 +124,6 @@ func RequestRollout(ctx context.Context, kube client.Client, clusters []client.O
 	return nil
 }
 
-// validateRolloutRequest checks a rollout request when it is made or changed. A cluster that holds
-// one already is not held to it for unrelated edits.
 func validateRolloutRequest(ctx context.Context, old, c *clusterv1.Cluster, classOf classReader) error {
 	tag, asked := c.Annotations[NodeImageRolloutAnnotation]
 	if !asked || (old != nil && old.Annotations[NodeImageRolloutAnnotation] == tag) {
@@ -162,8 +143,6 @@ func validateRolloutRequest(ctx context.Context, old, c *clusterv1.Cluster, clas
 	return invalid(c, validateNodeImageRollout(c, builds))
 }
 
-// validateNodeImageRollout holds a rollout request to a build the cluster's lines have, on a cluster
-// whose nodes are cloned from template builds.
 func validateNodeImageRollout(c *clusterv1.Cluster, builds NodeImageBuilds) field.ErrorList {
 	tag, ok := c.Annotations[NodeImageRolloutAnnotation]
 	if !ok {

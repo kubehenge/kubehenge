@@ -53,7 +53,6 @@ describe("the create wizard's VM ID range", () => {
   });
 
   it("holds the step back for a range the server refuses, the site's included", () => {
-    // Three control planes and one worker are four nodes, with a spare for the control plane and the pool.
     const form = { ...newForm(), storage: "tank", controlPlaneReplicas: 3, workerReplicas: 1 };
     const problem = (range: string, c: ClusterClass = cls): string | undefined =>
       fieldProblems("Machines", { ...form, vmIDRange: range }, c).vmIDRange;

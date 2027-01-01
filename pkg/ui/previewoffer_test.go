@@ -14,7 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// entered approves the request with what a person types on its card, and checks that none of it is kept.
 func (a *asking) entered(t *testing.T, id string, secrets map[string]string) {
 	t.Helper()
 	body := marshalled(t, map[string]any{"secrets": secrets})

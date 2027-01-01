@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeServer, reads } from "./fake-server";
 import { FleetProvider, useFleet } from "./fleet";
 
-// A stream of the server's events that the test sends on.
 class FakeEventSource extends EventTarget {
   static readonly CLOSED = 2;
   static opened: FakeEventSource[] = [];
@@ -21,7 +20,6 @@ class FakeEventSource extends EventTarget {
   }
 }
 
-// streams has the page open fake streams, and returns those it opens.
 function streams(): FakeEventSource[] {
   FakeEventSource.opened = [];
   vi.stubGlobal("EventSource", FakeEventSource);

@@ -33,7 +33,6 @@ func storeAccount(t *testing.T, m *Manager, directory string) {
 	}
 }
 
-// The account holds the contact and the binding, so a changed one needs a new account.
 func TestANewEmailOrBindingDropsTheStoredAccount(t *testing.T) {
 	t.Parallel()
 	m := newManager(t, t.TempDir())
@@ -89,7 +88,6 @@ type slowProvider struct{ recordingProvider }
 
 func (*slowProvider) Timeout() (time.Duration, time.Duration) { return time.Hour, time.Minute }
 
-// Lego cleans up with its order's context, which is done when the order was cancelled.
 func TestCleanUpRunsOnAContextTheOrderDoesNotCancel(t *testing.T) {
 	t.Parallel()
 	inner := &slowProvider{}

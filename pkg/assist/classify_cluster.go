@@ -13,15 +13,11 @@ import (
 )
 
 const (
-	// workerClass is the class of every worker pool.
-	workerClass = "worker"
-	// The variables a pool may set for itself.
+	workerClass   = "worker"
 	workerMachine = "workerMachine"
 	workerNodes   = "workerNodes"
 )
 
-// marks class the annotations that ask Kubehenge for something. Every other annotation and label is
-// trusted.
 var marks = map[string]Change{
 	clusterv1.PausedAnnotation:                {Action: ActionPause},
 	provisioner.SilenceAnnotation:             {Action: ActionSilence},
@@ -47,7 +43,6 @@ func (c *classifier) marks(kind string, was, is map[string]string) {
 			continue
 		}
 		change, ok := marks[key]
-		// Only Kubehenge sets a failed upgrade, and taking back an allowed deletion deletes nothing.
 		forged := key == provisioner.TalosUpgradeFailedAnnotation && has
 		takenBack := key == provisioner.AllowDeletionAnnotation && !has
 		switch {
@@ -62,7 +57,6 @@ func (c *classifier) marks(kind string, was, is map[string]string) {
 	}
 }
 
-// topology classes the version, the pause and the control planes.
 func (c *classifier) topology() {
 	was, is := &c.before.Spec, &c.after.Spec
 	if a, b := was.Topology.Version, is.Topology.Version; a != b {
@@ -82,7 +76,6 @@ func (c *classifier) topology() {
 	c.timeouts("controlPlane", class, provisioner.NodeTimeoutsOf(&was.Topology.ControlPlane.Deletion), provisioner.NodeTimeoutsOf(&is.Topology.ControlPlane.Deletion))
 }
 
-// count classes a change of a number of nodes.
 func (c *classifier) count(field string, was, is int32) {
 	change := Change{Action: ActionAdd, Field: field, Old: strconv.Itoa(int(was)), New: strconv.Itoa(int(is))}
 	switch {
@@ -94,8 +87,6 @@ func (c *classifier) count(field string, was, is int32) {
 	c.changes = append(c.changes, change)
 }
 
-// timeouts classes the waits for a removed machine's node. A shorter drain or volume detach is a
-// weaker guard. A timeout of 0 waits for ever.
 func (c *classifier) timeouts(field string, class, was, is provisioner.NodeTimeouts) {
 	for _, t := range []struct {
 		name           string
@@ -157,7 +148,6 @@ func bound(md *clusterv1.MachineDeploymentTopology, annotation string) (int32, b
 	return int32(n), err == nil
 }
 
-// poolSize classes an existing pool's workers and the autoscaler's bounds on them.
 func (c *classifier) poolSize(field string, a, b *clusterv1.MachineDeploymentTopology) {
 	most, wasScaled := bound(a, provisioner.AutoscalerMaxAnnotation)
 	_, scaled := bound(b, provisioner.AutoscalerMaxAnnotation)
@@ -166,7 +156,6 @@ func (c *classifier) poolSize(field string, a, b *clusterv1.MachineDeploymentTop
 	case !wasScaled && !scaled:
 		c.count(field+".replicas", ptr.Deref(a.Replicas, 1), replicas)
 	case !scaled:
-		// An autoscaled pool may run as many as its maximum.
 		c.count(field+".replicas", most, replicas)
 	}
 	if halfBounded(b) {
@@ -179,7 +168,6 @@ func (c *classifier) poolSize(field string, a, b *clusterv1.MachineDeploymentTop
 	}
 }
 
-// halfBounded tells whether a pool has one autoscaler bound without the other, which no rule reads.
 func halfBounded(md *clusterv1.MachineDeploymentTopology) bool {
 	_, least := md.Metadata.Annotations[provisioner.AutoscalerMinAnnotation]
 	_, most := md.Metadata.Annotations[provisioner.AutoscalerMaxAnnotation]
@@ -209,7 +197,6 @@ func (c *classifier) bound(field, annotation string, a, b *clusterv1.MachineDepl
 	}
 }
 
-// pool classes what a pool sets for itself besides its size.
 func (c *classifier) pool(field string, a, b *clusterv1.MachineDeploymentTopology) {
 	c.overrides(field, a, b)
 	var class provisioner.NodeTimeouts
@@ -237,7 +224,6 @@ func overridesOf(md *clusterv1.MachineDeploymentTopology) map[string]any {
 	return out
 }
 
-// overrides classes a pool's own variables against what the pool had, its own or the cluster's.
 func (c *classifier) overrides(field string, a, b *clusterv1.MachineDeploymentTopology) {
 	was, is := overridesOf(a), overridesOf(b)
 	for _, name := range union(was, is) {
@@ -260,7 +246,6 @@ func (c *classifier) overrides(field string, a, b *clusterv1.MachineDeploymentTo
 	}
 }
 
-// object is a value of the API as plain JSON, without what holds nothing.
 func object(v any) map[string]any {
 	return as[map[string]any](prune(decode([]byte(jsonOf(v)))))
 }
@@ -285,7 +270,6 @@ func prune(v any) any {
 
 var timeoutFields = []string{"nodeDrainTimeoutSeconds", "nodeVolumeDetachTimeoutSeconds", "nodeDeletionTimeoutSeconds"}
 
-// without drops the keys at the dotted path, and path itself once it is empty.
 func without(m map[string]any, path string, keys ...string) {
 	if path == "" {
 		for _, k := range keys {
@@ -304,7 +288,6 @@ func without(m map[string]any, path string, keys ...string) {
 	}
 }
 
-// specRest is what of a cluster's spec nothing else classes.
 func specRest(c *clusterv1.Cluster) map[string]any {
 	m := object(c.Spec)
 	without(m, "topology.controlPlane.deletion", timeoutFields...)
@@ -315,7 +298,6 @@ func specRest(c *clusterv1.Cluster) map[string]any {
 	return m
 }
 
-// poolRest is what of a pool nothing else classes.
 func poolRest(md *clusterv1.MachineDeploymentTopology) map[string]any {
 	m := object(md)
 	if !halfBounded(md) {
@@ -327,7 +309,6 @@ func poolRest(md *clusterv1.MachineDeploymentTopology) map[string]any {
 	return m
 }
 
-// rest adds every difference in what no rule names, its values left out.
 func (c *classifier) rest(field string, was, is map[string]any) {
 	for _, k := range union(was, is) {
 		a, b := was[k], is[k]

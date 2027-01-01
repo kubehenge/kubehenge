@@ -9,7 +9,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// secretAdmitted tells whether the chart's policy on the interface's Secrets admits a request.
 func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool {
 	t.Helper()
 	var p admissionPolicy

@@ -41,9 +41,6 @@ func restartedAt(t *testing.T, c *InterfaceCertificate, at time.Time) *Interface
 	return next
 }
 
-// The appliance's CA signs a certificate for the names and addresses of the one served, and a
-// browser that trusts it accepts that certificate. The CA stays for the next one, and comes back
-// after a restart.
 func TestTheAppliancesCASignsTheServedNames(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -87,7 +84,6 @@ func TestTheAppliancesCASignsTheServedNames(t *testing.T) {
 	}
 }
 
-// Names the CA may not sign for make a new CA, held to the new names.
 func TestNewNamesMakeANewApplianceCA(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -100,8 +96,6 @@ func TestNewNamesMakeANewApplianceCA(t *testing.T) {
 	}
 }
 
-// A CA vouches only for its names and addresses. One made for names alone signs for no address, and
-// one made for addresses alone signs for no name.
 func TestTheAppliancesCAVouchesForNothingElse(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
@@ -136,8 +130,6 @@ func TestTheAppliancesCAVouchesForNothingElse(t *testing.T) {
 	}
 }
 
-// A certificate of the appliance's CA is signed again when the interface starts with under a third
-// of its lifetime left, by the same CA.
 func TestTheAppliancesCertificateIsSignedAgainWhenAThirdIsLeft(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -158,8 +150,6 @@ func TestTheAppliancesCertificateIsSignedAgainWhenAThirdIsLeft(t *testing.T) {
 	}
 }
 
-// A reset forgets the CA with the certificate. A certificate that names nothing, with no public
-// address, gives the CA nothing to sign for.
 func TestAResetForgetsTheAppliancesCA(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)

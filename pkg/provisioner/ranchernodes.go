@@ -7,14 +7,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// RancherMinimumCores is what Rancher's documentation asks of every node of the cluster it runs on.
-// On fewer, Rancher's first start, etcd and the API server crowd one another out: the API server
-// stops answering, kube-vip loses its lease and drops the cluster's address.
 const RancherMinimumCores = 4
 
-// checkRancherNodes refuses a cluster that runs Rancher on nodes with fewer vCPUs than Rancher
-// needs: its control planes, and the workers of every machine deployment that has any, since
-// Rancher's pods run there too.
 func checkRancherNodes(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	r, err := rancherOf(cluster)
 	if err != nil || !r.Install {

@@ -80,8 +80,6 @@ func TestReconcileMakesNoEncryptionKeyWhereTheDistributionHasItsOwn(t *testing.T
 	}
 }
 
-// A key that went once the control plane is up is never made again, since a new one could not read
-// what etcd holds. The cluster is held until the Secret is back.
 func TestReconcileHoldsAClusterWhoseEncryptionKeyWentAfterInitialisation(t *testing.T) {
 	t.Parallel()
 	c := cluster(

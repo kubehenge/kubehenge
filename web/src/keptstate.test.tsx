@@ -57,7 +57,6 @@ function serve(routes: Record<string, Route> = {}): Record<string, Route> {
 
 const kept = (): string[] => Object.keys(sessionStorage).filter((k) => k.startsWith("kubehenge-kept-"));
 
-// refresh does to the page what a browser's reload does: the page goes, the tab's storage stays.
 function refresh(unmount: () => void): void {
   unmount();
   const saved = new Map<string, string>();
@@ -71,8 +70,6 @@ function refresh(unmount: () => void): void {
   restoreKept();
 }
 
-// shownOnce renders a cluster's page with the fleet beside it and waits until its health is in, as
-// the tab saw it before a refresh.
 async function shownOnce(): Promise<() => void> {
   window.history.replaceState(null, "", "/clusters/default/web");
   const { unmount } = render(<App />);
@@ -127,7 +124,6 @@ describe("a refresh", () => {
     health.answer({ body: [degraded] });
     await expect(within(rail).findByRole("region", { name: "Needs you" })).resolves.toBeInTheDocument();
     expect(screen.getAllByText("Degraded").length).toBeGreaterThan(0);
-    // The list is still not read again, so what shows is not current yet.
     expect(rail).toHaveAttribute("aria-busy", "true");
   });
 

@@ -17,17 +17,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// Annotations on a ClusterClass naming its distribution's pod and service ranges, used for a Cluster
-// that sets none.
 const (
 	DefaultPodsAnnotation     = "kubehenge.dev/default-pods"
 	DefaultServicesAnnotation = "kubehenge.dev/default-services"
 )
 
-// Candidate IPv4 ranges, tried after the distribution's own: Kubernetes' and the k3s family's usual
-// ones, then private ranges less often in use for networks. A Cilium cluster, which may join a
-// Cluster Mesh, keeps clear of every other cluster's ranges too, so it can go on to every /16 of
-// 10.0.0.0/8.
 var (
 	podCandidates     = []string{"10.244.0.0/16", "10.42.0.0/16", "172.21.0.0/16", "10.201.0.0/16"}
 	serviceCandidates = []string{"10.96.0.0/16", "10.43.0.0/16", "172.20.0.0/16", "10.200.0.0/16"}
@@ -41,20 +35,13 @@ var (
 	}()
 )
 
-// IPv6 ranges, the same for every distribution: unique local addresses (RFC 4193) under a global ID
-// of Kubehenge's own, which a site's own unique local or global addresses do not collide with. Pods
-// take a /56, which gives each of 256 nodes the /64 the controller manager hands out. Services take
-// a /112, the largest k3s accepts. The candidates go on through the /56s
-// and /112s beneath, for a Cilium cluster that keeps clear of every other cluster's ranges.
 const (
 	DefaultPodsIPv6     = "fd5e:4b1c:9a20::/56"
 	DefaultServicesIPv6 = "fd5e:4b1c:9a21::/112"
-	// The limits of an IPv6 range's prefix length. A pod range is at most 16 bits above the nodes'
-	// /64s, as the controller manager allows.
-	minPodBitsIPv6     = 48
-	maxPodBitsIPv6     = 63
-	minServiceBitsIPv6 = 112
-	maxServiceBitsIPv6 = 120
+	minPodBitsIPv6      = 48
+	maxPodBitsIPv6      = 63
+	minServiceBitsIPv6  = 112
+	maxServiceBitsIPv6  = 120
 )
 
 var (
@@ -76,12 +63,6 @@ var (
 	}()
 )
 
-// checkRanges refuses a cluster whose pod or service ranges are no networks, are not one of each of
-// its address families in their order, overlap each other, or overlap its nodes' networks or the
-// addresses of its endpoint, load balancers and DNS servers: packets for them would be routed into
-// the cluster instead, and the cluster fails in ways that are
-// hard to trace back to the ranges. An IPv6 range has to be of a size the controller manager and
-// the API server take.
 func checkRanges(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	subnets, err := nodeSubnets(cluster)
 	if err != nil {
@@ -120,7 +101,6 @@ func checkRanges(cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 	return nil
 }
 
-// parseRanges reads a cluster's pod or service ranges, each a network without host bits.
 func parseRanges(what string, blocks []string) ([]netip.Prefix, error) {
 	prefixes := make([]netip.Prefix, 0, len(blocks))
 	for _, b := range blocks {
@@ -133,8 +113,6 @@ func parseRanges(what string, blocks []string) ([]netip.Prefix, error) {
 	return prefixes, nil
 }
 
-// rangeProblems are where a range is of a size the cluster cannot use, or overlaps the nodes'
-// networks, the addresses the cluster reaches outside them, or a pod range taken before it.
 func rangeProblems(what string, p netip.Prefix, subnets []nodeSubnet, taken []netip.Prefix, reach []reached) []string {
 	problems := rangeSizeProblems(what, p)
 	for _, s := range subnets {
@@ -153,8 +131,6 @@ func rangeProblems(what string, p netip.Prefix, subnets []nodeSubnet, taken []ne
 	return problems
 }
 
-// reached is an address the cluster's nodes or pods talk to, which may lie outside the nodes'
-// network: a routed endpoint or load balancer, or a DNS server on the company network.
 type reached struct {
 	what string
 	span addressSpan
@@ -164,7 +140,6 @@ func (a reached) overlaps(p netip.Prefix) bool {
 	return a.span.first.Compare(p.Addr()) <= 0 && p.Addr().Compare(a.span.last) <= 0 || p.Contains(a.span.first)
 }
 
-// reachedBy are the addresses of the cluster's endpoint, load balancers and DNS servers that read.
 func reachedBy(cluster *clusterv1.Cluster) []reached {
 	var out []reached
 	if e, err := variable[string](cluster, "controlPlaneEndpoint"); err == nil {
@@ -188,8 +163,6 @@ func reachedBy(cluster *clusterv1.Cluster) []reached {
 	return out
 }
 
-// familyOrderProblem says where ranges are not one of each of the nodes' families in their order,
-// which is the order the distributions take the primary family from.
 func familyOrderProblem(what string, ranges []netip.Prefix, subnets []nodeSubnet) string {
 	want := make([]string, 0, len(subnets))
 	for _, s := range subnets {
@@ -206,7 +179,6 @@ func familyOrderProblem(what string, ranges []netip.Prefix, subnets []nodeSubnet
 		what, strings.Join(got, " and "), strings.Join(want, " and "), what)
 }
 
-// rangeSizeProblems are where an IPv6 range is of a size the cluster cannot use.
 func rangeSizeProblems(what string, p netip.Prefix) []string {
 	if p.Addr().Is4() {
 		return nil
@@ -221,22 +193,12 @@ func rangeSizeProblems(what string, p netip.Prefix) []string {
 	return nil
 }
 
-// ClusterDefaulter gives a new Kubehenge cluster the pod and service ranges it names none of: its
-// distribution's own where they are clear of the nodes' network, or else the first clear
-// candidates, and for a cluster that runs Cilium, which may join a Cluster Mesh later, ranges clear
-// of every other cluster's too, since a peer's pod addresses must not be taken for its own pods' or
-// services'. The distributions read the ranges from the Cluster, kubeadm's podSubnet among them,
-// which the Tigera operator does not install Calico without. An update that leaves the ranges out
-// keeps the stored ones (keepRanges). It also writes the variables' PEM
-// bundles as certificates alone (plainBundles) and holds the siteCAs variable to the controller
-// (holdSiteCAs).
 type ClusterDefaulter struct {
 	Hooks *Hooks
 }
 
 var _ admission.Defaulter[*clusterv1.Cluster] = &ClusterDefaulter{}
 
-// Default implements admission.Defaulter.
 func (d *ClusterDefaulter) Default(ctx context.Context, c *clusterv1.Cluster) error {
 	if !Owns(c, d.Hooks.ClassNamespace) || !c.DeletionTimestamp.IsZero() {
 		return nil
@@ -247,7 +209,6 @@ func (d *ClusterDefaulter) Default(ctx context.Context, c *clusterv1.Cluster) er
 	if err := d.holdSiteCAs(ctx, c); err != nil {
 		return err
 	}
-	// The ranges are given on creation alone: changing a running cluster's replaces its nodes.
 	if req, err := admission.RequestFromContext(ctx); err == nil && req.Operation == admissionv1.Update {
 		return keepRanges(req.OldObject.Raw, c)
 	}
@@ -265,7 +226,6 @@ func (d *ClusterDefaulter) Default(ctx context.Context, c *clusterv1.Cluster) er
 	}
 	subnets, err := nodeSubnets(c)
 	if err != nil {
-		// Without a network there is nothing to keep clear of. The class's schema refuses it.
 		return nil //nolint:nilerr // refused by the checks of the variables
 	}
 	var others *otherRanges
@@ -283,10 +243,6 @@ func (d *ClusterDefaulter) Default(ctx context.Context, c *clusterv1.Cluster) er
 	return nil
 }
 
-// keepRanges gives an update that leaves out the pod or service ranges the stored cluster's, as a
-// kubectl replace or a GitOps sync of the manifest the cluster was created from leaves them out.
-// Without them the k3s class takes the ranges off its servers, and new nodes of the other
-// distributions start with their own defaults.
 func keepRanges(stored []byte, c *clusterv1.Cluster) error {
 	var old clusterv1.Cluster
 	if err := json.Unmarshal(stored, &old); err != nil {
@@ -302,8 +258,6 @@ func keepRanges(stored []byte, c *clusterv1.Cluster) error {
 	return nil
 }
 
-// plainBundlesOf runs plainBundles on the cluster of an admission request, against the stored one
-// on an update.
 func plainBundlesOf(ctx context.Context, c *clusterv1.Cluster) error {
 	var old *clusterv1.Cluster
 	if req, err := admission.RequestFromContext(ctx); err == nil && req.Operation == admissionv1.Update {
@@ -318,18 +272,14 @@ func plainBundlesOf(ctx context.Context, c *clusterv1.Cluster) error {
 	return nil
 }
 
-// runsCiliumOf tells whether a cluster runs Cilium, by its cni variable or else its class's default.
 func runsCiliumOf(c *clusterv1.Cluster, class *clusterv1.ClusterClass) bool {
 	return cniOf(c, class) == cniCilium
 }
 
-// otherRanges are the pod and service ranges of the other clusters, which a cluster that may join a
-// Cluster Mesh keeps clear of.
 type otherRanges struct {
 	pods, services []netip.Prefix
 }
 
-// otherRanges are those of every Kubehenge cluster but c.
 func (d *ClusterDefaulter) otherRanges(ctx context.Context, c *clusterv1.Cluster) (*otherRanges, error) {
 	var list clusterv1.ClusterList
 	if err := d.Hooks.Reader.List(ctx, &list); err != nil {
@@ -366,13 +316,7 @@ func parsePrefixes(ranges []string) []netip.Prefix {
 	return out
 }
 
-// pickRanges returns a new cluster's pod and service ranges, one of each of its families in their
-// order: those asked for, or else the distribution's own IPv4 ones and Kubehenge's IPv6 ones when
-// they are clear of the nodes' networks, or else the first clear candidates. With others, the ranges
-// it is not asked for also keep its pods apart from the other clusters' pods and services, and its
-// services from their pods. Every range keeps clear of reach.
 func pickRanges(class *clusterv1.ClusterClass, subnets []nodeSubnet, pods, services []string, others *otherRanges, reach []reached) ([]string, []string, error) {
-	// checkRanges holds those asked for to the nodes' networks and each other.
 	r := &rangePicker{reach: reach, taken: slices.Concat(parsePrefixes(pods), parsePrefixes(services))}
 	for _, s := range subnets {
 		r.nodes = append(r.nodes, s.prefix)
@@ -411,14 +355,12 @@ func pickRanges(class *clusterv1.ClusterClass, subnets []nodeSubnet, pods, servi
 	return outPods, outServices, nil
 }
 
-// rangePicker hands out ranges that overlap neither the nodes' networks nor one handed out before.
 type rangePicker struct {
 	nodes []netip.Prefix
 	taken []netip.Prefix
 	reach []reached
 }
 
-// pick returns the first one of def and candidates clear of those taken and of avoid.
 func (r *rangePicker) pick(what, family, def string, candidates []string, avoid []netip.Prefix) (string, error) {
 	for _, c := range append([]string{def}, candidates...) {
 		p, err := netip.ParsePrefix(c)

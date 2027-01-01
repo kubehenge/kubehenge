@@ -14,9 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// A rollout request moves a settled cluster to the build at once, outside its window and before
-// the build has soaked, through the move the schedule makes. A busy cluster waits and one that runs
-// the build already forgets the request.
 func TestUpgraderRollsABuildOutOnRequest(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
@@ -39,7 +36,6 @@ func TestUpgraderRollsABuildOutOnRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A Monday, half a day after the build was made, and the window opens on Sunday.
 	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
 	u := &Upgrader{Client: kube, ClassNamespace: "kubehenge-system", Releases: fixedReleases{}, Soak: DefaultNodeImageSoak, Now: func() time.Time { return now }}
 	u.RunOnce(context.Background())
@@ -51,7 +47,6 @@ func TestUpgraderRollsABuildOutOnRequest(t *testing.T) {
 		if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "clusters", Name: name}, c); err != nil {
 			t.Fatal(err)
 		}
-		// The build is offered from the 16th, which is the time the nodes' image is moved to.
 		if moved := c.Annotations[NodeImageAnnotation] == day(16).Format(time.RFC3339); name == "settled" && moved != want.moved {
 			t.Errorf("%s: node image time %s", name, c.Annotations[NodeImageAnnotation])
 		}

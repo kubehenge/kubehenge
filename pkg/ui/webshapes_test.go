@@ -12,7 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// jsonNames are the fields a value of a type is written with.
 func jsonNames(t reflect.Type) []string {
 	var names []string
 	for f := range t.Fields() {
@@ -27,8 +26,6 @@ func jsonNames(t reflect.Type) []string {
 	return names
 }
 
-// The pages' types and their fixtures are typed by these interfaces, so a name the server does not
-// send would pass every web test.
 func TestThePagesReadOnlyWhatTheServerSends(t *testing.T) {
 	t.Parallel()
 	declared := regexp.MustCompile(`(?ms)^export interface (\w+) \{\n(.*?)\n\}`)

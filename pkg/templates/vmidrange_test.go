@@ -5,11 +5,8 @@ import (
 	"testing"
 )
 
-// firstID is where the tests' range starts.
 const firstID = 10000
 
-// createIn runs createFresh on a builder whose range runs from firstID to last, against a cluster
-// that lists the VMs of views and holds the configurations of configs.
 func createIn(t *testing.T, last int, f *fakeCluster) (int, error) {
 	t.Helper()
 	tmpl, _ := rke2(t)
@@ -31,7 +28,6 @@ func TestCreateFreshTakesTheLowestFreeVMIDOfItsRange(t *testing.T) {
 	t.Parallel()
 	_, tags := rke2(t)
 	listed := []map[string]any{template(10000, "a", tags, testPool), template(10001, "b", tags, testPool), template(5, "outside", tags, testPool)}
-	// next-id would offer 100, below the range.
 	f := &fakeCluster{t: t, views: [][]map[string]any{listed}, configs: configsOf(listed...), nextIDs: []int{100}}
 	if vmid, err := createIn(t, 10005, f); err != nil || vmid != 10002 {
 		t.Fatalf("createFresh gave %d, %v; want VM 10002", vmid, err)
@@ -41,8 +37,6 @@ func TestCreateFreshTakesTheLowestFreeVMIDOfItsRange(t *testing.T) {
 	}
 }
 
-// A VM the token cannot list is found by asking Proxmox VE whether its ID is free, however many
-// there are at the start of the range.
 func TestCreateFreshSkipsEveryHiddenVMOfItsRange(t *testing.T) {
 	t.Parallel()
 	_, tags := rke2(t)
@@ -59,8 +53,6 @@ func TestCreateFreshSkipsEveryHiddenVMOfItsRange(t *testing.T) {
 	}
 }
 
-// Proxmox VE does not reserve a VM ID it calls free, so a client that takes it between the check and
-// the create makes the create fail, and the build asks for another ID.
 func TestCreateFreshAsksAgainWhenAnotherClientTakesTheIDItWasOffered(t *testing.T) {
 	t.Parallel()
 	_, tags := rke2(t)

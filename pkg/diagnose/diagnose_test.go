@@ -47,18 +47,12 @@ func machine(name, cluster string) *clusterv1.Machine {
 	return &clusterv1.Machine{Namespace: "team-a", Name: name, Labels: map[string]string{clusterv1.ClusterNameLabel: cluster}}
 }
 
-// controllerLog is the controller's log as it reads: a line about web's machine, one about the
-// cluster web in another namespace, one about web-2, whose name starts the same, and one carrying
-// a password.
 const controllerLog = `{"msg":"reconciling","Cluster":{"name":"web","namespace":"team-a"}}
 {"msg":"reconciling","Cluster":{"name":"web","namespace":"team-b"}}
 {"msg":"waiting","machine":"team-a/web-2-cp-a"}
 {"msg":"VM cloned","machine":"team-a/web-cp-a","password":"hunter2"}
 `
 
-// newSource is a management cluster holding cluster web in team-a, its machine and its VM, its
-// TalosConfig with the talosconfig CABPT writes into its status, a Secret of it, and cluster web-2
-// beside it, and the controller's pod, whose log is controllerLog.
 func newSource(t *testing.T) *Source {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -128,7 +122,6 @@ func newSource(t *testing.T) *Source {
 	}
 }
 
-// untar reads a bundle's files by their names inside its directory.
 func untar(t *testing.T, raw []byte) map[string]string {
 	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(raw))
@@ -200,8 +193,6 @@ func TestWriteHoldsTheClusterAndNoSecret(t *testing.T) {
 	}
 }
 
-// The controller's log keeps only the lines naming web's own objects: not the cluster of the same
-// name in another namespace, nor web-2's machine, whose name starts like web's.
 func TestWriteKeepsOnlyTheClustersLogLines(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
@@ -359,7 +350,6 @@ func keys(m map[string]string) []string {
 
 func TestAKeySplitOverLinesAndReadsStaysOut(t *testing.T) {
 	t.Parallel()
-	// Put together here so that no scanner takes a test value for a real one.
 	begin, end := "-----BEGIN "+"PRIVATE KEY-----", "-----END "+"PRIVATE KEY-----"
 	lines := []string{"before:", begin, "MIIEplanted", "abc=", end, "after"}
 	b := &bundle{all: true}

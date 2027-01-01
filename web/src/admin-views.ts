@@ -1,4 +1,3 @@
-/** The pages of Administration, each the things that act on one object: the appliance, the management cluster, or what every cluster shares. */
 export const adminViews = [
   {
     path: "",
@@ -25,10 +24,8 @@ export const adminViews = [
 
 export type AdminView = (typeof adminViews)[number]["path"];
 
-/** The anchor of the backup targets, where their keys are set, on the Backups page. */
 export const targetKeyAnchor = "backup-targets";
 
 export const adminPath = (view: AdminView): string => (view === "" ? "/administration" : `/administration/${view}`);
 
-/** The management cluster's settings form has an address of its own, so Back, reload and a link all hold. */
 export const managementEditPath = `${adminPath("management")}/edit`;

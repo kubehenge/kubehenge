@@ -15,14 +15,10 @@ import (
 	"time"
 )
 
-// maxAnswerBytes caps what is read of an answer of Proxmox VE's. A storage's content, a VM's
-// configuration and the list of VMs stay far below it.
 const maxAnswerBytes = 16 << 20
 
-// credentialHeaders carry the plugin's credentials, which the proxy's own calls reuse.
 var credentialHeaders = []string{"Authorization", "Cookie", "CSRFPreventionToken"}
 
-// pve calls the Proxmox VE API with the credentials of the plugin's call it acts for.
 type pve struct {
 	base      *url.URL
 	transport http.RoundTripper
@@ -39,7 +35,6 @@ func (p *Proxy) pveFor(r *http.Request) *pve {
 	return &pve{base: p.Upstream, transport: p.Transport, header: h}
 }
 
-// apiError is a call Proxmox VE refused.
 type apiError struct {
 	status  int
 	message string
@@ -49,12 +44,8 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("Proxmox VE answered %d: %s", e.status, e.message)
 }
 
-// call sends a call and decodes its data into out, which may be nil. Parameters go in the query
-// for GET and DELETE and in the form otherwise.
 func (c *pve) call(ctx context.Context, method, path string, params url.Values, out any) error {
 	u := *c.base
-	// path holds escaped segments, such as a UPID's "!", so it goes in as the raw path: set as
-	// the decoded one it would be escaped a second time.
 	u.RawPath = strings.TrimSuffix(u.EscapedPath(), "/") + apiPrefix + path
 	var err error
 	if u.Path, err = url.PathUnescape(u.RawPath); err != nil {
@@ -108,7 +99,6 @@ func (c *pve) call(ctx context.Context, method, path string, params url.Values, 
 	return nil
 }
 
-// vm is a VM as the list of resources shows it.
 type vm struct {
 	VMID int    `json:"vmid"`
 	Name string `json:"name"`
@@ -124,7 +114,6 @@ func (c *pve) vms(ctx context.Context) ([]vm, error) {
 	return list, nil
 }
 
-// vmConfig is a VM's configuration, its keys with their values as text.
 type vmConfig map[string]string
 
 func (c *pve) config(ctx context.Context, node string, vmid int) (vmConfig, error) {
@@ -143,10 +132,8 @@ func vmPath(node string, vmid int) string {
 	return "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid)
 }
 
-// diskKeys are the configuration keys that name a volume.
 var diskKeys = []string{"scsi", "virtio", "sata", "ide", "unused", "efidisk", "tpmstate"}
 
-// volumes are the volume IDs the configuration names, by key.
 func (cfg vmConfig) volumes() map[string]string {
 	out := map[string]string{}
 	for k, v := range cfg {
@@ -170,7 +157,6 @@ func isDiskKey(k string) bool {
 	return false
 }
 
-// unused counts the configuration's unused disks.
 func (cfg vmConfig) unused() int {
 	n := 0
 	for k := range cfg {
@@ -181,7 +167,6 @@ func (cfg vmConfig) unused() int {
 	return n
 }
 
-// keyOf is the key naming volid, or "".
 func (cfg vmConfig) keyOf(volid string) string {
 	for k, v := range cfg.volumes() {
 		if v == volid {
@@ -191,7 +176,6 @@ func (cfg vmConfig) keyOf(volid string) string {
 	return ""
 }
 
-// taskStatus waits for a task to end and returns its exit status, OK when it succeeded.
 func (c *pve) taskStatus(ctx context.Context, node, upid string, poll time.Duration) (string, error) {
 	t := time.NewTicker(poll)
 	defer t.Stop()
@@ -218,8 +202,6 @@ func (c *pve) taskStatus(ctx context.Context, node, upid string, poll time.Durat
 	}
 }
 
-// isTransient reports whether a failed call may succeed when tried again: Proxmox VE or a proxy in
-// front of it did not answer, or answered that it could not.
 func isTransient(err error) bool {
 	if api, ok := errors.AsType[*apiError](err); ok {
 		return api.status >= http.StatusInternalServerError

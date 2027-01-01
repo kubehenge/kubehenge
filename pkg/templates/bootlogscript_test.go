@@ -10,15 +10,12 @@ import (
 	"time"
 )
 
-// activeUnits is a fake systemctl that treats the given units as active and has no unit file.
 func activeUnits(units ...string) string {
 	return "#!/bin/sh\n[ \"$1\" = cat ] && exit 1\n[ \"$1\" = is-active ] || exit 1\nfor a in " + strings.Join(units, " ") + "; do [ \"$a\" = \"$3\" ] && exit 0; done\nexit 3\n"
 }
 
 const failingSystemctl = "#!/bin/sh\nexit 1\n"
 
-// bootLogRun runs node/boot-log.sh with the given fake systemctl and a journalctl that counts its
-// calls. It returns how many times the script ran journalctl.
 func bootLogRun(t *testing.T, dir, systemctl string) int {
 	t.Helper()
 	bin := filepath.Join(dir, "bin")

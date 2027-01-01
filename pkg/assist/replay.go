@@ -13,66 +13,45 @@ import (
 	"strings"
 )
 
-// Args is what a change tool call names.
 type Args struct {
-	Namespace string `json:"namespace,omitempty"`
-	Cluster   string `json:"cluster,omitempty"`
-	Machine   string `json:"machine,omitempty"`
-	Backup    string `json:"backup,omitempty"`
-	Snapshot  string `json:"snapshot,omitempty"`
-	Version   string `json:"version,omitempty"`
-	VMID      int    `json:"vmid,omitempty"`
-	// Purpose names a credential.
-	Purpose string `json:"purpose,omitempty"`
-	// Target names the backup target whose key a credential is.
-	Target string `json:"target,omitempty"`
-	// Undo resumes, uncordons, lifts a silence, keeps a machine, removes a release pin or switches
-	// the management cluster's backups or automatic upgrades off.
-	Undo bool `json:"undo,omitempty"`
-	// Step picks another thing a tool does, such as "addon-changes".
-	Step string `json:"step,omitempty"`
-	// Body holds the settings of the change.
-	Body json.RawMessage `json:"body,omitempty"`
-	// Grant is the asking assistant's, which the server sets for change_access.
-	Grant string `json:"grant,omitempty"`
-	// Answers are the person's answers, by the name after "answers.".
-	Answers map[string]string `json:"answers,omitempty"`
+	Namespace string            `json:"namespace,omitempty"`
+	Cluster   string            `json:"cluster,omitempty"`
+	Machine   string            `json:"machine,omitempty"`
+	Backup    string            `json:"backup,omitempty"`
+	Snapshot  string            `json:"snapshot,omitempty"`
+	Version   string            `json:"version,omitempty"`
+	VMID      int               `json:"vmid,omitempty"`
+	Purpose   string            `json:"purpose,omitempty"`
+	Target    string            `json:"target,omitempty"`
+	Undo      bool              `json:"undo,omitempty"`
+	Step      string            `json:"step,omitempty"`
+	Body      json.RawMessage   `json:"body,omitempty"`
+	Grant     string            `json:"grant,omitempty"`
+	Answers   map[string]string `json:"answers,omitempty"`
 }
 
-// Replay is a tool call as the request the interface's pages would send.
 type Replay struct {
-	Method string
-	// Route is the method and pattern the request matches.
-	Route  string
-	Path   string
-	Values map[string]string
-	Body   json.RawMessage
-	// Confirm is the name the page has its user type, which the body repeats.
+	Method  string
+	Route   string
+	Path    string
+	Values  map[string]string
+	Body    json.RawMessage
 	Confirm string
-	// Stamp names the management settings the preview read.
-	Stamp string
+	Stamp   string
 }
 
-// ErrNoReplay says that the tool cannot be asked for in this way.
 var ErrNoReplay = errors.New("this cannot be asked for by an assistant")
 
 type replayed struct {
 	method, pattern string
-	// confirm is the path value or body field the user types to confirm.
-	confirm string
-	// fill are the body fields taken from the arguments.
-	fill []string
-	// body passes the call's settings on.
-	body bool
-	// wrap is the body field the settings go in, empty when they are the body.
-	wrap string
-	// query is the argument the query takes.
-	query string
-	// snapshot fills the path's name with the snapshot.
-	snapshot bool
-	// word is what the user types to confirm, and sent the body's confirm field.
-	word string
-	sent any
+	confirm         string
+	fill            []string
+	body            bool
+	wrap            string
+	query           string
+	snapshot        bool
+	word            string
+	sent            any
 }
 
 const (
@@ -179,7 +158,6 @@ var (
 	}
 )
 
-// Canonical is the arguments in one spelling, the same for the same call.
 func (a *Args) Canonical() (json.RawMessage, error) {
 	c := *a
 	if len(c.Body) > 0 {
@@ -200,7 +178,6 @@ func (a *Args) Canonical() (json.RawMessage, error) {
 	return raw, nil
 }
 
-// decodeOne reads the settings, keeping numbers as they were written.
 func decodeOne(raw json.RawMessage, into any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
@@ -239,7 +216,6 @@ func (a *Args) fromSpec() bool {
 	return json.Unmarshal(a.Body, &body) == nil && body["spec"] != nil
 }
 
-// ReplayRoutes are the routes an assistant can ask for.
 func ReplayRoutes() []string {
 	routes := slices.Clone(accessRoutes)
 	for key := range replays {
@@ -249,7 +225,6 @@ func ReplayRoutes() []string {
 	return slices.Compact(routes)
 }
 
-// ReplayOf is the request a call of the action stands for.
 func ReplayOf(action string, a *Args) (Replay, error) {
 	if action == ActionChangeAccess {
 		return accessReplay(a)
@@ -291,7 +266,6 @@ func ReplayOf(action string, a *Args) (Replay, error) {
 		}
 		out.Path += "?" + url.Values{r.query: {given[r.query]}}.Encode()
 	}
-	// Switching CIS hardening off rebuilds every machine, so a person types the cluster's name.
 	if r.method == http.MethodPatch && r.pattern == clusterPattern && switchesCISOff(a.Body) {
 		r.confirm = "name"
 	}
@@ -314,7 +288,6 @@ func switchesCISOff(settings json.RawMessage) bool {
 	return ok && (string(v) == "false" || string(v) == "null")
 }
 
-// bodyOf is the request's body, nil when it has none.
 func (r *replayed) bodyOf(a *Args, values map[string]string) (json.RawMessage, error) {
 	body := map[string]any{}
 	if len(a.Body) > 0 {

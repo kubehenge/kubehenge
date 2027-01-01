@@ -16,7 +16,6 @@ const siteCAPEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\
 
 const siteClassNamespace = "kubehenge-system"
 
-// siteNow is a Wednesday noon.
 var siteNow = time.Date(2026, time.November, 18, 12, 0, 0, 0, time.UTC)
 
 func siteCluster(name string, variables ...clusterv1.ClusterVariable) clusterv1.Cluster {
@@ -26,7 +25,6 @@ func siteCluster(name string, variables ...clusterv1.ClusterVariable) clusterv1.
 	return *c
 }
 
-// unbuilt is a cluster whose control plane never came up.
 func unbuilt(name string, variables ...clusterv1.ClusterVariable) clusterv1.Cluster {
 	c := siteCluster(name, variables...)
 	c.Status.Conditions = nil
@@ -37,7 +35,6 @@ func jsonVar(name, raw string) clusterv1.ClusterVariable {
 	return clusterv1.ClusterVariable{Name: name, Value: apiextensionsv1.JSON{Raw: []byte(raw)}}
 }
 
-// mondayWindow is closed on a Wednesday.
 const mondayWindow = `{"mode":"patch","window":{"weekdays":["Mon"],"start":"02:00","timeZone":"UTC"}}`
 
 func keys(names ...string) []client.ObjectKey {
@@ -122,14 +119,12 @@ func TestNodeSiteSettingsAreCheckedWhenTheyChangeAfterCreation(t *testing.T) {
 			t.Errorf("%s: %v, want valid = %t", name, errs, tc.valid)
 		}
 	}
-	// A setting that stays as it was is not checked again, since a certificate expires on its own.
 	stale := cluster(jsonVar(trustedCAsVariable, `["junk"]`))
 	if errs := validateNodeSite(stale, stale.DeepCopy(), now); len(errs) != 0 {
 		t.Errorf("an unchanged setting was checked again: %v", errs)
 	}
 }
 
-// Not parallel: it sets the process's default time zone.
 func TestSiteTimeZoneIsTheDefaultOfSchedules(t *testing.T) { //nolint:paralleltest // sets the process's default time zone
 	t.Cleanup(func() { _ = SetDefaultTimeZone(DefaultTimeZone) })
 	zoneOf := func(own string) (string, string) {
@@ -157,10 +152,8 @@ func TestSiteTimeZoneIsTheDefaultOfSchedules(t *testing.T) { //nolint:parallelte
 	}
 }
 
-// Not parallel: it sets the process's default time zone.
 func TestUpgradeWindowNamingNoZoneOpensInTheSiteTimeZone(t *testing.T) { //nolint:paralleltest // sets the process's default time zone
 	t.Cleanup(func() { _ = SetDefaultTimeZone(DefaultTimeZone) })
-	// 02:00 in Tokyo is 17:00 UTC the day before.
 	tokyoTwo := time.Date(2026, time.November, 17, 17, 30, 0, 0, time.UTC)
 	for zone, open := range map[string]bool{"Asia/Tokyo": true, "": false} {
 		if zone != "" {
@@ -176,7 +169,6 @@ func TestUpgradeWindowNamingNoZoneOpensInTheSiteTimeZone(t *testing.T) { //nolin
 		if zone == "" {
 			continue
 		}
-		// An unknown site zone is refused, so the window stays in the last good one or UTC.
 		if err = SetDefaultTimeZone("Mars/Olympus"); err == nil {
 			t.Error("an unknown site zone was accepted")
 		}
@@ -187,7 +179,6 @@ func TestUpgradeWindowNamingNoZoneOpensInTheSiteTimeZone(t *testing.T) { //nolin
 func TestSiteCAIsWrittenOnlyWhereThePlanLetsIt(t *testing.T) {
 	t.Parallel()
 	a, own, windowed := siteCluster("a"), siteCluster("own", jsonVar(trustedCAsVariable, `["x"]`), jsonVar(SiteCAsVariable, `["old"]`)), siteCluster("windowed", jsonVar(upgradesVariable, mondayWindow))
-	// A cluster not built yet has no node to replace, so neither its closed window nor the limit holds it.
 	fresh := unbuilt("fresh", jsonVar(upgradesVariable, mondayWindow))
 	kube := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(&a, &own, &windowed, &fresh).Build()
 	r := &Reconciler{Client: kube, Reader: kube, ClassNamespace: siteClassNamespace, SiteCA: siteCAPEM, Now: func() time.Time { return siteNow }}

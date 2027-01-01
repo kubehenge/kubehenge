@@ -16,16 +16,12 @@ const (
 
 const registryMirrorsVariable = "registryMirrors"
 
-// rule classes one field of a variable.
 type rule struct {
-	judge func(was, is any) Change
-	// hidden says that the value is or may hold a secret, a file or a command.
-	hidden bool
-	// credential tells whether a new value is an address that a stored credential goes to.
+	judge      func(was, is any) Change
+	hidden     bool
 	credential func(parent, variables map[string]any) bool
 }
 
-// listKeys name the entries of the lists that are compared entry by entry.
 var listKeys = map[string][]string{
 	registryMirrorsVariable:                   {"registry"},
 	"logs.outputs":                            {"name"},
@@ -42,14 +38,12 @@ var listKeys = map[string][]string{
 	"oidc":                                    {"issuerURL"},
 }
 
-// orderedLists are tried or run in their order, or their first entry counts.
 var orderedLists = []string{"nodeCustomisation.commands", registryMirrorsVariable + ".endpoints", "securityGroups", "oidc"}
 
 func verdict(action string) func(any, any) Change {
 	return func(any, any) Change { return Change{Action: action} }
 }
 
-// lossyWhen is a setting that loses something when lost says so.
 func lossyWhen(lost func(was, is any) bool) rule {
 	return rule{judge: func(was, is any) Change {
 		if lost(was, is) {
@@ -59,7 +53,6 @@ func lossyWhen(lost func(was, is any) bool) rule {
 	}}
 }
 
-// weakerWhen is a guard, trusted when it gets weaker.
 func weakerWhen(weaker func(was, is any) bool) rule {
 	return rule{judge: func(was, is any) Change {
 		if weaker(was, is) {
@@ -79,7 +72,6 @@ func lower(was, is any) bool {
 	return !ok1 || !ok2 || b < a
 }
 
-// rankedDown tells whether is comes before was in levels, the loosest first.
 func rankedDown(levels ...string) func(was, is any) bool {
 	return func(was, is any) bool {
 		a, b := as[string](was), as[string](is)
@@ -91,7 +83,6 @@ func becomes(value string) func(was, is any) bool {
 	return func(_, is any) bool { return is == value }
 }
 
-// added tells whether a list gained an entry.
 func added(was, is any) bool {
 	a, b := as[[]any](was), as[[]any](is)
 	old := map[string]bool{}
@@ -101,8 +92,6 @@ func added(was, is any) bool {
 	return slices.ContainsFunc(b, func(x any) bool { return !old[jsonOf(x)] })
 }
 
-// runsOf counts a schedule's runs in a leap year and finds the longest wait between two, the year
-// taken as a circle. A schedule that cannot be read never runs.
 func runsOf(v any) (int, time.Duration) {
 	s, err := cron.ParseStandard(as[string](v))
 	if err != nil {
@@ -127,8 +116,6 @@ func runsOf(v any) (int, time.Duration) {
 	return count, longest
 }
 
-// fewerRuns tells whether a schedule runs less often than the one before, or waits longer between
-// two runs.
 func fewerRuns(was, is any) bool {
 	before, wait := runsOf(was)
 	after, longer := runsOf(is)
@@ -142,7 +129,6 @@ func valueAt(v map[string]any, path ...string) any {
 	return v[path[len(path)-1]]
 }
 
-// as is v as a T, or the zero value of T.
 func as[T any](v any) T {
 	if t, ok := v.(T); ok {
 		return t
@@ -168,7 +154,6 @@ var (
 	upgrade = rule{judge: verdict(ActionUpgrade)}
 )
 
-// rules class every field of every class variable, by the field's path.
 var rules = fieldRules()
 
 func fieldRules() map[string]rule {
@@ -224,7 +209,6 @@ func fieldRules() map[string]rule {
 		nodeCustomisationRevision.worker oidc.certificateAuthority registryMirrors.caBundle releaseMirror.caBundle siteCAs
 		trustedCAs`)
 
-	// Registering with nobody trusts nobody.
 	class(rule{judge: func(_, is any) Change {
 		if as[bool](is) {
 			return trusted.judge(nil, is)

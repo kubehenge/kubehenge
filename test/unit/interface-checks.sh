@@ -1,20 +1,14 @@
 #!/bin/sh
-# Unit test of the interface checks (test/e2e/interface-checks.sh): a healthy interface passes, and
-# each fault a user has seen on a page fails the check, naming what it expected and what it saw.
-#
-#   test/unit/interface-checks.sh
 set -eu
 
 here=$(dirname "$0")
 work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
-# The lane's own fail, which exits the subshell a check runs in.
 fail() {
     printf 'FAIL: %s\n' "$*" >&2
     exit 1
 }
 step() { :; }
-# The lane's until_true tries once here: the answers are fixed, so a retry would only wait.
 until_true() {
     what=$2 seen=
     shift 2
@@ -23,7 +17,6 @@ until_true() {
 # shellcheck source=../e2e/interface-checks.sh
 . "${here}/../e2e/interface-checks.sh"
 
-# checks_fetch answers from ${work}/api/<path with / as _>.
 checks_fetch() {
     fetched=$(printf '%s' "$1" | tr / _)
     cat "${work}/api/${fetched}"
@@ -31,8 +24,6 @@ checks_fetch() {
 mkdir "${work}/api"
 
 passes=0 failures=0
-# passes <what> <check>: the check passes.
-# fails <what> <check> <text>: the check fails, and its message holds the text.
 passes() {
     if out=$( (eval "$2") 2>&1); then
         passes=$((passes + 1))

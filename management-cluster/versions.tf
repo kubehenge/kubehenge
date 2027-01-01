@@ -1,5 +1,4 @@
 terraform {
-  # Ephemeral resources and write-only arguments.
   required_version = ">= 1.11"
 
   required_providers {
@@ -21,7 +20,6 @@ terraform {
 locals {
   versions = merge(local.tested_versions, var.version_overrides)
 
-  # The tested set. Raising one of these upgrades that component on the next apply.
   tested_versions = {
     # renovate: datasource=github-releases depName=siderolabs/talos
     talos = "v1.14.9"
@@ -39,18 +37,12 @@ locals {
     ipam_in_cluster = "v1.1.1"
     # renovate: datasource=github-releases depName=kubernetes-sigs/cluster-api-addon-provider-helm
     helm_addon = "v0.6.6"
-    # Talos's providers come from Kubehenge's forks of them: upstream's releases are on Cluster
-    # API's v1beta1 contract, which Cluster API's core removes, and its control-plane provider has
-    # no TalosControlPlaneTemplate, which a ClusterClass's control plane needs.
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-bootstrap-provider-talos
     talos_bootstrap = "v0.7.0"
     # renovate: datasource=github-releases depName=kubehenge/cluster-api-control-plane-provider-talos
     talos_control_plane = "v0.6.1"
   }
 
-  # The charts the management cluster runs beneath its providers, with their images, by digest.
-  # They are part of the tested set but cannot be held back: nothing outside the management cluster
-  # depends on their versions.
   cert_manager = {
     # renovate: datasource=docker depName=quay.io/jetstack/charts/cert-manager
     chart = "v1.22.0@sha256:dbc23aaa355e78f3c7e0d4d0fdeb677935bcd5d999b02675d05ee57a7c134016"
@@ -68,10 +60,8 @@ locals {
     }
   }
   capi_operator = {
-    # The chart's release and the SHA-256 of its archive there, which the build fetches beside the
-    # module (charts/, `make capi-operator-chart`) and the module checks again before installing:
-    # upstream publishes the chart only there and in a Helm repository, whose index Helm checks no
-    # archive against.
+    # Upstream publishes the chart only as a release asset and in a Helm repository,
+    # and Helm checks no archive against that index, so its SHA-256 is pinned.
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api-operator
     chart        = "v0.30.1"
     chart_sha256 = "4caf236c5f917a0b68c79fbff6d1be5f735c7d119d970be2d3feb69e1ed8d51f"
@@ -79,7 +69,6 @@ locals {
     image = "v0.30.1@sha256:88e20168e29736275fb1fbd7982d584a06f036ffc7c0f3a6d205549cef5e861f"
   }
 
-  # Where the providers of each component in the tested set are released.
   provider_repositories = {
     cluster_api         = "kubernetes-sigs/cluster-api"
     rke2                = "rancher/cluster-api-provider-rke2"
@@ -91,8 +80,6 @@ locals {
     talos_control_plane = "kubehenge/cluster-api-control-plane-provider-talos"
   }
 
-  # The SHA-256 of each file the operator installs a provider of the tested set from, by its address
-  # under https://github.com/. A version held back brings its own in provider_manifests.
   tested_manifests = {
     # renovate: datasource=github-release-attachments depName=kubernetes-sigs/cluster-api
     "kubernetes-sigs/cluster-api/releases/download/v1.15.1/metadata.yaml" = "82a36f78f0e16b547b23de41e2bceb0e8349de5188ec9eb5f7780b5d8cb5177d"
@@ -136,9 +123,6 @@ locals {
     "kubehenge/cluster-api-control-plane-provider-talos/releases/download/v0.6.1/control-plane-components.yaml" = "94f68dbec9d158b27bdff48f3bd5f5bc2a98f5db5e970117b3322dafe9055797"
   }
 
-  # Each provider's controller image by digest at its tested version, in place of the tag its
-  # manifests name. capmox and the Add-on Provider for Helm run Kubehenge's builds below while
-  # those apply. A version held back brings its own in provider_images.
   tested_provider_images = {
     # renovate: datasource=docker depName=registry.k8s.io/cluster-api/cluster-api-controller
     "CoreProvider/cluster-api" = "registry.k8s.io/cluster-api/cluster-api-controller:v1.15.1@sha256:ce29836df2f118b7f5662fe3774aaec63dd247a0bf949a8c14e3ee4f0a8d2a23"
@@ -166,69 +150,41 @@ locals {
     "ControlPlaneProvider/talos" = "ghcr.io/kubehenge/cluster-api-control-plane-provider-talos:v0.6.1@sha256:37d679caf83e46668eb076cbdf5fef5303f83a070cc4e698225fe937a7d15d00"
   }
 
-  # capmox v0.9.2 lacks ten fixes, which scripts/capmox-patches adds to the
-  # release. A failed clone forgets its VM ID. Kept while the ID stays free, the machine keeps
-  # looking for a VM that was never made, and never clones again. A clone's VM ID is stored before the clone starts. The
-  # spec and the status are written apart, so a spec write that failed after the clone left its task
-  # recorded without its VM ID, and the next reconcile cloned again. A stored ID that no VM holds,
-  # after a restart or a refused clone, is dropped for a new one. A deleted machine's VM is destroyed
-  # only once the VM under its ID is confirmed as the machine's, by SMBIOS UUID once that is
-  # recorded as the provider ID and by name before: Proxmox VE hands a freed ID to the next clone,
-  # and the delete's next pass would otherwise destroy that clone. A renamed VM is still destroyed.
-  # The destroy purges the VM from HA, backup and replication configuration, which Proxmox VE
-  # otherwise refuses, and a VM with Proxmox VE's protection flag is left alone, with the machine
-  # saying how to clear it. A ProxmoxCluster marked for deletion before its Cluster, as a namespace
-  # delete does, is requeued every 10 seconds until the Cluster is deleted. Upstream returns without
-  # a requeue, and the Cluster watch never passes a Cluster that gains its deletion timestamp, so
-  # the deletion waited for the 10-hour resync. A VM ID that Proxmox VE 9.2.31 and later report as
-  # "guest ID <id> is already in use" counts as taken. go-proxmox matches only the older "VM <id>
-  # already exists", so every machine delete failed and the VM ID search found no free ID.
-  # A machine's cloud-init ISO goes to spec.cloudInitStorage, which the release's CRDs get through the module's patches.
-  # The build runs on the release's own manifests.
-  # scripts/provider-image.sh builds it reproducibly, and a release publishes it only when it comes out with this digest. It applies
-  # only while capmox is at `release`.
+  # scripts/capmox-patches fixes capmox: Proxmox VE 9.2.31 and later report a taken VM ID as
+  # "guest ID is already in use", which go-proxmox does not match.
   capmox_build = {
-    upstream = "ionos-cloud/cluster-api-provider-proxmox"
-    package  = "./cmd"
-    release  = "v0.9.2"
-    commit   = "0691ffd179cef609cad6f26fc3beed82927f30a3"
-    # capmox's own image is built with Go 1.26 on distroless static.
+    upstream   = "ionos-cloud/cluster-api-provider-proxmox"
+    package    = "./cmd"
+    release    = "v0.9.2"
+    commit     = "0691ffd179cef609cad6f26fc3beed82927f30a3"
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
     image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:749066dae65ab9209cd2c205031eae5f5731a007c740f46e6d3cb8132cdd8355"
-    # The patched package's tests, which the build runs first.
-    tests = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
+    tests      = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
   }
 
-  # scripts/helm-addon-patches pins each chart by the digest a HelmChartProxy's version carries
-  # after an @: an OCI chart is pulled by it, and an HTTP repository's archive is checked against
-  # it. Built as capmox's is. It applies only while the provider is at `release`.
+  # The digest after @ pins the chart, for OCI and HTTP repositories alike (scripts/helm-addon-patches).
   helm_addon_build = {
-    upstream = "kubernetes-sigs/cluster-api-addon-provider-helm"
-    package  = "."
-    release  = "v0.6.6"
-    commit   = "5fc90df594c01b441c1e67f776251a15bd2e1374"
-    # The provider's own image is built with Go 1.26 on distroless static.
+    upstream   = "kubernetes-sigs/cluster-api-addon-provider-helm"
+    package    = "."
+    release    = "v0.6.6"
+    commit     = "5fc90df594c01b441c1e67f776251a15bd2e1374"
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
     image      = "ghcr.io/kubehenge/cluster-api-addon-provider-helm@sha256:0edf6f7b0c41cfed38a5df33791bcba218a2443ca1a99bea61efccf2f748245e"
   }
 
-  # Proxmox VE refuses to remove a drive from a protected VM, and every management node VM is
-  # protected, so the CSI plugin's controller could detach no volume from one.
-  # scripts/proxmox-csi-patches lifts the protection for each detach and sets it again. The
-  # management cluster's controller is built as capmox's is; it applies only while the workload
-  # clusters' add-on pins the controller at `release`.
+  # Proxmox VE refuses to remove a drive from a protected VM, so scripts/proxmox-csi-patches lifts
+  # the protection for each detach.
   proxmox_csi_build = {
-    upstream = "sergelogvinov/proxmox-csi-plugin"
-    package  = "./cmd/controller"
-    release  = "v0.23.0"
-    commit   = "36a0a42bbea2779135a8074113e6d065111a8721"
-    # The plugin's own image is built with Go 1.27.
+    upstream   = "sergelogvinov/proxmox-csi-plugin"
+    package    = "./cmd/controller"
+    release    = "v0.23.0"
+    commit     = "36a0a42bbea2779135a8074113e6d065111a8721"
     go         = "go1.27.5"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
     image      = "ghcr.io/kubehenge/proxmox-csi-controller@sha256:91e88e8e16fd9576e5c12adfb4a3468a636816a3fbdf1b067ae67ce86d1eb330"
-    # The patched package's tests, which the build runs first. They build on Linux only.
+    # These tests build on Linux only.
     tests = "./pkg/csi/"
   }
 }

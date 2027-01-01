@@ -1,4 +1,3 @@
-// The sweep clicks one button at a time, and each click decides what is checked next.
 /* oxlint-disable no-await-in-loop, vitest/no-conditional-in-test */
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
@@ -12,9 +11,8 @@ import { ManagementBackups } from "./ManagementBackups";
 import { minimalSettings } from "./settings-fixture";
 import { ScheduleEdit } from "./TemplateSchedule";
 
-// The pages the router loads on first use are transformed by Vite the first time they are imported.
-// On a loaded machine that took longer than a test's wait for its page to leave the Suspense
-// skeleton, so every one is imported while the file is collected, before any test waits on a page.
+// On a loaded machine Vite's first transform of a lazy page outlasts a test's wait, so all are
+// imported before the tests.
 await Promise.all([
   import("./RunPage"),
   import("./Administration"),
@@ -135,7 +133,6 @@ const signedIn: Record<string, Route> = {
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/assistants/requests": { body: { requests: [] } },
   "GET /api/fleet/health": { body: [] },
-  // The header reads the versions to say whether Upgrade has a target.
   ...Object.fromEntries(
     ["kubeadm", "k3s", "rke2", "talos"].map((d): [string, Route] => [
       `GET /api/versions/${d}`,
@@ -170,10 +167,7 @@ interface Case {
   name: string;
   path: string;
   routes?: Record<string, Route>;
-  /** Text or role the page shows once it has loaded. */
   ready: () => Promise<unknown>;
-  /** Walks the page beyond its first state, checking each state it reaches. */
-  /** Sweeps the top bar and the rail too. */
   chrome?: true;
   walk?: (check: (what: string) => Promise<void>, user: UserEvent) => Promise<void>;
 }
@@ -309,7 +303,6 @@ const create: Record<string, Route> = {
 };
 
 const heading = (name: string | RegExp) => async () => screen.findByRole("heading", { name });
-// loaded is any page that has left its skeleton behind.
 const loaded = async (): Promise<void> => {
   await screen.findByRole("main");
   await waitFor(() => expect(document.querySelector(".skeleton, .loading")).toBeNull());
@@ -339,7 +332,6 @@ const snapshot = {
   storedSize: 1_000_000,
 };
 
-// db is a cluster with something to show in every part: add-ons, faults, backups and snapshots.
 const db = cluster("db", {
   stalled: "Waiting for a machine",
   conditions: [
@@ -801,7 +793,6 @@ const richAdmin: Record<string, Route> = {
   "GET /api/activity?days=7": { body: richActivity },
 };
 
-// tal is a Talos cluster on Cilium whose upgrade failed and whose etcd was restored.
 const tal = cluster("tal", {
   class: "kubehenge-talos",
   distribution: "talos",
@@ -827,7 +818,6 @@ const tal = cluster("tal", {
   },
 });
 
-// gone is a cluster whose deletion waits on something.
 const gone = cluster("gone", {
   deleting: true,
   phase: "Deleting",
@@ -840,7 +830,6 @@ const gone = cluster("gone", {
   },
 });
 
-// A Talos class that offers a second node OS, so the node OS row has something to change to.
 const talosClass = {
   ...kubeadmClass,
   name: "kubehenge-talos",
@@ -1177,7 +1166,6 @@ const cases: Case[] = [
     routes: { ...admin, "GET /api/templates": { body: { templates: [{ ...template, inUse: undefined }] } } },
     ready: loaded,
   },
-  // Removing Kubehenge is offered only once no cluster is left, so its dialog opens here.
   {
     name: "management cluster without clusters",
     path: "/administration/management",
@@ -1592,15 +1580,12 @@ const cases: Case[] = [
   },
 ];
 
-// settle waits for what a click set going: the skeletons gone and a moment for the next render.
 async function settle(container: Element): Promise<void> {
-  // A timer takes a callback, so a promise is the only way to wait on one.
   // oxlint-disable-next-line promise/avoid-new, no-promise-executor-return, typescript/strict-void-return
   await new Promise((resolve) => setTimeout(resolve, 30));
   await waitFor(() => expect(container.querySelector(".skeleton")).toBeNull());
 }
 
-// The titles of the dialogs the cases opened, which the last tests hold to the interface's list.
 const opened = new Set<string>();
 function noteDialogs(container: Element): void {
   for (const d of container.querySelectorAll("dialog[open]")) {
@@ -1667,18 +1652,14 @@ const dialogsExpected = [
   /^Discard new cluster$/u,
 ];
 
-// The top bar and rail are the same on every page: the first case sweeps them, the rest sweep the page.
 const sweepable = (container: Element, c: Case): HTMLButtonElement[] =>
   [...container.querySelectorAll(c.chrome === true ? "button" : "main button")].filter(
     (b): b is HTMLButtonElement => b instanceof HTMLButtonElement && !b.disabled && b.closest("dialog") === null,
   );
 
-// changedParts gives the outermost elements a click's mutations touched. The page as a whole was
-// checked once before the sweep, so each click only needs what it changed checked.
 function changedParts(records: readonly MutationRecord[], container: Element): Element[] {
   const touched = new Set<Element>();
   for (const r of records) {
-    // Inserted nodes are what changed: their parent is often the whole page.
     const added = [...r.addedNodes].filter((n): n is Element => n instanceof Element);
     const elements = added.length > 0 ? added : [r.target instanceof Element ? r.target : r.target.parentElement];
     for (const element of elements) {
@@ -1690,15 +1671,12 @@ function changedParts(records: readonly MutationRecord[], container: Element): E
   return [...touched].filter((e) => ![...touched].some((o) => o !== e && o.contains(e)));
 }
 
-// sweep clicks every button of the page in turn. What opens, a dialog or another state, is checked
-// and put away again. A click that leaves the page, or changes its buttons, starts the page afresh.
 async function sweep(
   c: Case,
   { routes, user, signal }: { routes: Record<string, Route>; user: UserEvent; signal: AbortSignal },
 ): Promise<void> {
   let at = 0;
   for (;;) {
-    // A case that timed out keeps running, so stop it here before it renders over the next case.
     signal.throwIfAborted();
     window.history.replaceState(null, "", c.path);
     fakeServer(routes);
@@ -1750,18 +1728,12 @@ async function sweep(
   }
 }
 
-// A case clicks every button of its page and runs every axe rule on what each click changed: about
-// 60 runs on the slowest page here, 13 s on this machine. A hosted CI runner takes three to four
-// times as long, so the slowest case gets a limit well over that.
 describe("accessibility", { timeout: 120_000 }, () => {
   it.each(cases)("$name", async (c) => {
-    // Aborted when the case ends or times out, so a case still running stops.
     const abort = new AbortController();
     onTestFinished(() => {
       abort.abort();
     });
-    // Download log saves a file through a link, which happy-dom follows as a navigation away from the
-    // page, and the cases after it share this window.
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
     const routes = { ...signedIn, ...c.routes };
     window.history.replaceState(null, "", c.path);
@@ -1820,7 +1792,6 @@ describe("accessibility", { timeout: 120_000 }, () => {
     await expect(expectNoViolations(view.container, "Edit build schedule")).resolves.toBeUndefined();
   });
 
-  // Runs last: every kind of dialog the interface has was opened by the cases above.
   it.each(dialogsExpected)("opened a dialog titled %s", (title) => {
     expect([...opened].filter((t) => title.test(t)).length).toBeGreaterThan(0);
   });

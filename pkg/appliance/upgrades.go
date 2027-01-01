@@ -21,30 +21,21 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/seal"
 )
 
-// Applied is what the last successful apply ran: the appliance's release and the versions its
-// module pins.
 type Applied struct {
-	Release  string            `json:"release"`
-	Versions map[string]string `json:"versions,omitempty"`
-	Time     time.Time         `json:"time"`
-	// CredentialsExpire is when the first of the admin kubeconfig's and talosconfig's client
-	// certificates the apply left in the state runs out. Talos's provider renews them on an apply in
-	// their last month, and nothing else does: the state opens only with the passphrase.
-	CredentialsExpire time.Time `json:"credentialsExpire,omitzero"`
-	// SiteTrust names the authority the apply gave the nodes. Empty in a record from before.
-	SiteTrust string `json:"siteTrust,omitempty"`
-	// EtcdRestore tells whether the apply set up etcd restores. Unset in a record from before.
-	EtcdRestore *bool `json:"etcdRestore,omitempty"`
+	Release           string            `json:"release"`
+	Versions          map[string]string `json:"versions,omitempty"`
+	Time              time.Time         `json:"time"`
+	CredentialsExpire time.Time         `json:"credentialsExpire,omitzero"`
+	SiteTrust         string            `json:"siteTrust,omitempty"`
+	EtcdRestore       *bool             `json:"etcdRestore,omitempty"`
 }
 
-// keepEtcdRestoreOff holds restores off unattended where the last apply left them so.
 func (a *Appliance) keepEtcdRestoreOff(s *Settings) {
 	if last := a.LastApplied(); last != nil && last.EtcdRestore != nil && !*last.EtcdRestore {
 		s.LeaveEtcdRestoreOff()
 	}
 }
 
-// EtcdRestoreOff tells whether the last apply left restores off in settings that do not choose them.
 func (a *Appliance) EtcdRestoreOff() bool {
 	saved := a.SavedSettings()
 	if saved == nil {
@@ -55,8 +46,6 @@ func (a *Appliance) EtcdRestoreOff() bool {
 	return run.EtcdRestoreLeftOff()
 }
 
-// RunsEtcdRestore tells whether the management cluster restores etcd through the guest agent. A
-// record from before says nothing, and settings saved then name restores only when they are on.
 func (a *Appliance) RunsEtcdRestore() bool {
 	if last := a.LastApplied(); last != nil && last.EtcdRestore != nil {
 		return *last.EtcdRestore
@@ -69,14 +58,11 @@ func (a *Appliance) appliedPath() string { return filepath.Join(a.workdir(), "ap
 
 func (a *Appliance) followedPath() string { return filepath.Join(a.workdir(), "followed") }
 
-// Followed is the release whose upgrade of the management cluster was started on its own, or tried,
-// "" before any. It is recorded before the start, so that no failure or restart tries it twice.
 func (a *Appliance) Followed() string {
 	raw, _ := os.ReadFile(a.followedPath())
 	return strings.TrimSpace(string(raw))
 }
 
-// RecordFollowed records the release an upgrade of the management cluster is being started for.
 func (a *Appliance) RecordFollowed(release string) error {
 	if err := os.MkdirAll(a.workdir(), privateDir); err != nil {
 		return fmt.Errorf("recording the automatic start: %w", err)
@@ -84,15 +70,12 @@ func (a *Appliance) RecordFollowed(release string) error {
 	return WriteFileAtomic(a.followedPath(), []byte(release))
 }
 
-// ForgetFollowed undoes RecordFollowed for a start that was refused before anything began.
 func (a *Appliance) ForgetFollowed() error { return removeFile(a.followedPath()) }
 
 func (a *Appliance) sessionFollowedPath() string {
 	return filepath.Join(a.workdir(), "followed-by-session")
 }
 
-// SessionStarts is how often a session started the upgrade to release, whose automatic run needed
-// an administrator.
 func (a *Appliance) SessionStarts(release string) int {
 	of, n, _ := a.sessionFollowed()
 	if of != release {
@@ -101,7 +84,6 @@ func (a *Appliance) SessionStarts(release string) int {
 	return n
 }
 
-// SessionAnswered is when the job began that the last of those starts answered.
 func (a *Appliance) SessionAnswered() time.Time {
 	_, _, answered := a.sessionFollowed()
 	return answered
@@ -116,13 +98,10 @@ func (a *Appliance) sessionFollowed() (string, int, time.Time) {
 	return of, n, answered
 }
 
-// RecordSessionStarts records that sessions started the upgrade to release n times, the last time in
-// answer to the job begun at answered.
 func (a *Appliance) RecordSessionStarts(release string, n int, answered time.Time) error {
 	return WriteFileAtomic(a.sessionFollowedPath(), []byte(release+" "+strconv.Itoa(n)+" "+answered.Format(time.RFC3339Nano)))
 }
 
-// LastApplied returns what the last successful apply ran, or nil before any.
 func (a *Appliance) LastApplied() *Applied {
 	raw, err := os.ReadFile(a.appliedPath())
 	if err != nil {
@@ -146,9 +125,6 @@ func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) erro
 	return WriteFileAtomic(a.appliedPath(), raw)
 }
 
-// ModuleVersions are the versions the module released with the appliance pins, by the keys of
-// its tested set (versions.tf), with the charts beneath the providers (cert_manager,
-// capi_operator) and Kubehenge's own chart (kubehenge).
 func (a *Appliance) ModuleVersions() map[string]string {
 	out := map[string]string{}
 	if raw, err := os.ReadFile(filepath.Join(a.Module, "versions.tf")); err == nil {
@@ -181,53 +157,33 @@ func (a *Appliance) ModuleVersions() map[string]string {
 	return out
 }
 
-// The module's versions.tf is held to tofu fmt, so its locals sit at two spaces and their entries
-// at four. The images nested deeper are not versions of their own.
 var (
 	localBlock   = regexp.MustCompile(`^ {2}(\w+) = \{\s*$`)
 	blockEntry   = regexp.MustCompile(`^ {4}(\w+)\s*=\s*"([^"]+)"`)
 	chartVersion = regexp.MustCompile(`(?m)^version:\s*"?([^"\s]+)"?\s*$`)
 )
 
-// Unattended is what the appliance keeps, only when an administrator chose so, to apply the
-// management cluster with nobody signed in: an API token of a Proxmox VE user of its own, as
-// user@realm!name=secret, and, where the state requires a passphrase, that passphrase, which no
-// derived key can stand in for (OpenTofu derives a new key for every state it writes). Both are kept
-// sealed. Where the appliance keeps the state's key, the runs use that and the passphrase is empty.
 type Unattended struct {
 	Passphrase string
 	Token      string
 	By         string
 	Since      time.Time
-	// Narrow tells that the token's user holds the upgrader's own roles. One made before holds the
-	// Administrator role on /.
-	Narrow bool
-	// Roles is the UpgraderRolesDigest of the roles that user was last given.
-	Roles string
+	Narrow     bool
+	Roles      string
 }
 
-// UpgraderRolesDigest tells this release's upgrader roles from another's.
 func UpgraderRolesDigest() string {
 	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%v", provisioner.UpgraderRoles)))
 }
 
-// ErrNotUnattended is an automatic apply asked for while the appliance keeps nothing to run it.
 var ErrNotUnattended = errors.New("automatic upgrades of the management cluster are off: the appliance keeps nothing to apply it with")
 
-// ErrUnattendedKey is what automatic upgrades keep without the key that opens it, as after the
-// appliance was restored from a backup, which leaves the key out.
 var ErrUnattendedKey = errors.New("automatic upgrades of the management cluster lost their key, as after a restore from a backup. Renew them on the Administration page")
 
-// unattendedPath sits in the appliance's own directory, which only its user may read. It holds the
-// passphrase and the token sealed with the key at unattendedKeyPath.
 func (a *Appliance) unattendedPath() string { return filepath.Join(a.Dir, "unattended.json") }
 
-// unattendedKeyPath is on a volume of its own that Proxmox VE's backups of the container leave
-// out, so that a backup, which holds the state, never holds what opens it as well.
 func (a *Appliance) unattendedKeyPath() string { return filepath.Join(a.KeyDir, "unattended.key") }
 
-// unattendedFile is what the appliance keeps on disk: who switched automatic upgrades on, when, and
-// the Proxmox VE user the runs act as, in the open. The passphrase and token are sealed.
 type unattendedFile struct {
 	By     string    `json:"by"`
 	Since  time.Time `json:"since"`
@@ -237,21 +193,15 @@ type unattendedFile struct {
 	Sealed []byte    `json:"sealed"`
 }
 
-// unattendedSecrets is what is sealed.
 type unattendedSecrets struct {
 	Passphrase string `json:"passphrase"`
 	Token      string `json:"token"`
 }
 
-// unattendedSealing binds a sealed value to its use, so that no other sealed value opens as it.
 var unattendedSealing = []byte("kubehenge unattended upgrades")
 
-// sealKeySize is AES-256's key size.
 const sealKeySize = seal.KeySize
 
-// KeepUnattended keeps what an unattended apply needs, sealed with a new key. The caller has
-// checked the passphrase against the state (CheckPassphrase) and made the token. The passphrase is
-// kept only where the state requires one: otherwise the state's kept key is the one copy.
 func (a *Appliance) KeepUnattended(u Unattended) error { //nolint:gocritic // a copy, as the passphrase is dropped from it
 	if !a.PassphraseRequired() {
 		u.Passphrase = ""
@@ -261,7 +211,6 @@ func (a *Appliance) KeepUnattended(u Unattended) error { //nolint:gocritic // a 
 	return a.sealUnattended(&u)
 }
 
-// sealUnattended seals and keeps u as it is.
 func (a *Appliance) sealUnattended(u *Unattended) error {
 	id, secret, ok := strings.Cut(u.Token, "=")
 	if !ok || !strings.Contains(id, "!") || secret == "" {
@@ -293,7 +242,6 @@ func (a *Appliance) sealUnattended(u *Unattended) error {
 	return WriteFileAtomic(a.unattendedPath(), raw)
 }
 
-// ForgetUnattended deletes what KeepUnattended kept, and its key. Nothing kept is no error.
 func (a *Appliance) ForgetUnattended() error {
 	paths := []string{a.unattendedPath()}
 	if a.KeyDir != "" {
@@ -307,7 +255,6 @@ func (a *Appliance) ForgetUnattended() error {
 	return nil
 }
 
-// unseal opens what was sealed for one use. Whatever fails means the key no longer opens it.
 func unseal(key, sealed, use []byte) ([]byte, error) {
 	plain, err := seal.Open(key, sealed, use)
 	if err != nil {
@@ -316,21 +263,15 @@ func unseal(key, sealed, use []byte) ([]byte, error) {
 	return plain, nil
 }
 
-// UnattendedInfo is what may be shown of what KeepUnattended kept: who chose it and when, and the
-// Proxmox VE user the runs act as. It never shows the secrets.
 type UnattendedInfo struct {
-	By    string
-	Since time.Time
-	User  string
-	// KeyLost tells that the key no longer opens what was kept. A restored backup has the sealed
-	// file but not the key volume, which backups leave out.
+	By      string
+	Since   time.Time
+	User    string
 	KeyLost bool
 	Narrow  bool
 	Roles   string
 }
 
-// UnattendedOn returns what may be shown of what the appliance keeps for unattended applies, or
-// nil while it keeps nothing.
 func (a *Appliance) UnattendedOn() *UnattendedInfo {
 	f, err := a.unattendedFile()
 	if err != nil {
@@ -355,7 +296,6 @@ func (a *Appliance) unattendedFile() (*unattendedFile, error) {
 	return &f, nil
 }
 
-// unattended opens what KeepUnattended kept.
 func (a *Appliance) unattended() (*Unattended, error) {
 	f, err := a.unattendedFile()
 	if err != nil {
@@ -382,15 +322,8 @@ func (a *Appliance) unattended() (*Unattended, error) {
 	return &Unattended{Passphrase: s.Passphrase, Token: s.Token, By: f.By, Since: f.Since, Narrow: f.Narrow, Roles: f.Roles}, nil
 }
 
-// unattendedRunLimit stops a hung automatic run. The token never expires, so the limit follows the
-// run's own longest timeouts, about 130 minutes in all (the Talos update 40, the read 15, five Helm
-// releases of 15 each), twice over.
 const unattendedRunLimit = 4 * time.Hour
 
-// ApplyUnattended starts applying the saved settings again with what KeepUnattended kept, as an
-// automatic run, and returns at once. It fails with ErrNotUnattended while nothing is kept. What
-// keeps the run from going ahead once it has started fails it, so that its record says why. ready
-// is called as for Apply.
 func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig []byte) error) error {
 	if a.removalUnfinished() {
 		return ErrRemovalUnfinished
@@ -411,7 +344,6 @@ func (a *Appliance) ApplyUnattended(ready func(ctx context.Context, kubeconfig [
 			return errors.New("there is no management cluster to upgrade")
 		}
 		a.keepEtcdRestoreOff(s)
-		// Inside the run, so that a kept passphrase that no longer opens the state leaves a failed run.
 		key, keyErr := a.statePassphrase(ctx, u.Passphrase)
 		if keyErr != nil {
 			return keyErr
@@ -446,7 +378,6 @@ func (a *Appliance) appliedRelease() string {
 	return "an earlier release"
 }
 
-// UnattendedToken returns the API token automatic upgrades keep, as user@realm!name=secret.
 func (a *Appliance) UnattendedToken() (string, error) {
 	u, err := a.unattended()
 	if err != nil {
@@ -455,7 +386,6 @@ func (a *Appliance) UnattendedToken() (string, error) {
 	return u.Token, nil
 }
 
-// UnattendedPassphrase returns the passphrase automatic upgrades keep, empty where none is required.
 func (a *Appliance) UnattendedPassphrase() (string, error) {
 	u, err := a.unattended()
 	if err != nil {
@@ -464,7 +394,6 @@ func (a *Appliance) UnattendedPassphrase() (string, error) {
 	return u.Passphrase, nil
 }
 
-// MarkUnattendedNarrow records that the kept token's user holds the upgrader's own roles now.
 func (a *Appliance) MarkUnattendedNarrow() error {
 	u, err := a.unattended()
 	if err != nil {
@@ -474,8 +403,6 @@ func (a *Appliance) MarkUnattendedNarrow() error {
 	return a.KeepUnattended(*u)
 }
 
-// ReplaceUnattendedToken keeps what automatic upgrades keep again with token, the passphrase and who
-// chose them as they were.
 func (a *Appliance) ReplaceUnattendedToken(token string) error {
 	u, err := a.unattended()
 	if err != nil {
@@ -485,8 +412,6 @@ func (a *Appliance) ReplaceUnattendedToken(token string) error {
 	return a.KeepUnattended(*u)
 }
 
-// ForgetUnattendedPassphrase keeps what automatic upgrades keep again without the passphrase, the
-// first step of switching them off. Nothing kept, or nothing that still opens, stays as it is.
 func (a *Appliance) ForgetUnattendedPassphrase() error {
 	u, err := a.unattended()
 	if err != nil || u.Passphrase == "" {
@@ -496,11 +421,8 @@ func (a *Appliance) ForgetUnattendedPassphrase() error {
 	return a.sealUnattended(u)
 }
 
-// UnattendedChoice is what an administrator chose for automatic upgrades of the management
-// cluster, and why the last try to switch them on failed. They are on unless switched off.
 type UnattendedChoice struct {
-	Off bool `json:"off,omitempty"`
-	// Failed says why the last apply could not switch them on, which the next apply tries again.
+	Off    bool   `json:"off,omitempty"`
 	Failed string `json:"failed,omitempty"`
 }
 
@@ -508,7 +430,6 @@ func (a *Appliance) unattendedChoicePath() string {
 	return filepath.Join(a.Dir, "unattended-choice.json")
 }
 
-// UnattendedChoice returns what was chosen, on when nothing was.
 func (a *Appliance) UnattendedChoice() UnattendedChoice {
 	var c UnattendedChoice
 	raw, err := os.ReadFile(a.unattendedChoicePath())
@@ -518,7 +439,6 @@ func (a *Appliance) UnattendedChoice() UnattendedChoice {
 	return c
 }
 
-// ChooseUnattended records the choice.
 func (a *Appliance) ChooseUnattended(c UnattendedChoice) error {
 	if c == (UnattendedChoice{}) {
 		return removeFile(a.unattendedChoicePath())
@@ -530,13 +450,8 @@ func (a *Appliance) ChooseUnattended(c UnattendedChoice) error {
 	return WriteFileAtomic(a.unattendedChoicePath(), raw)
 }
 
-// accessFrozen marks a run whose token may change no Proxmox VE user, group, role, ACL, token or
-// pool, as the upgrader's token cannot.
 type accessFrozen struct{}
 
-// frozenFor marks ctx accessFrozen for a token made with the upgrader's roles. One made before,
-// with Administrator on /, may still change them. Changed roles are given with an administrator's
-// session, so a user with another release's roles is refused before the run needs them.
 func frozenFor(ctx context.Context, u *Unattended) (context.Context, error) {
 	switch {
 	case !u.Narrow:
@@ -547,16 +462,13 @@ func frozenFor(ctx context.Context, u *Unattended) (context.Context, error) {
 	return context.WithValue(ctx, accessFrozen{}, true), nil
 }
 
-// ErrNeedsAdministrator is an automatic run whose release changes what only an administrator may.
 var ErrNeedsAdministrator = errors.New("this upgrade changes Proxmox VE users, roles or ACLs, so it needs an administrator: Upgrade… on the Administration page runs it with your session")
 
-// accessTypes are the module's resources only an administrator may change.
 var accessTypes = []string{
 	"proxmox_virtual_environment_user", "proxmox_virtual_environment_group", "proxmox_virtual_environment_role",
 	"proxmox_acl", "proxmox_user_token", "proxmox_virtual_environment_pool",
 }
 
-// resourceChange is one resource's planned change in tofu show -json.
 type resourceChange struct {
 	Address string         `json:"address"`
 	Type    string         `json:"type"`
@@ -567,7 +479,6 @@ type plannedActions struct {
 	Actions []string `json:"actions"`
 }
 
-// newAccess gives a -target for each of accessTypes the plan creates.
 func newAccess(shown []byte) ([]string, error) {
 	var plan struct {
 		ResourceChanges []resourceChange `json:"resource_changes"`
@@ -584,7 +495,6 @@ func newAccess(shown []byte) ([]string, error) {
 	return targets, nil
 }
 
-// changesAccess tells whether a plan, as tofu show -json gives it, changes one of accessTypes.
 func changesAccess(shown []byte) (bool, error) {
 	var plan struct {
 		ResourceChanges []resourceChange `json:"resource_changes"`

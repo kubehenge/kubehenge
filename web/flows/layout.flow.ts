@@ -1,8 +1,4 @@
 /* eslint-disable -- one self-contained function that runs inside the page, written for the browser and read like a script, not like the app's code. */
-// The layout check: every view the demo offers, at the widths people use, must have no control over
-// another control or over text, no content cut off at the side and no sideways scrolling. A view is
-// opened, then each button in it is pressed to open its menu, dialog or section, and what shows is
-// checked too. Screenshots were not enough: a button over a paragraph looks fine in a small demo.
 import { type Page } from "@playwright/test";
 
 import { expect, test as flow } from "./fixture.ts";
@@ -10,11 +6,8 @@ import { type Finding, inspectPage } from "./layout-scan.ts";
 
 const widths = [1024, 1280, 1440, 1920, 2560];
 const height = 900;
-// The longest view at one width takes under a minute: a hang fails in two.
 const testTimeout = 120_000;
 
-// Pressing every button makes the demo refuse the changes and some reads fail, which the other flows
-// check. This one reads layout only.
 const test = flow.extend({
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixtures a function takes from its first parameter.
   problems: async ({}, use) => {
@@ -24,7 +17,6 @@ const test = flow.extend({
 
 test.use({ colorScheme: "light", demoOf: "layout" });
 
-// A release as long as a real one, which the demo's own short names never are.
 const installed = "0.5.10";
 const newest = "0.12.10";
 const older = "0.12.9";
@@ -89,17 +81,12 @@ interface Context {
   open: () => Promise<void>;
 }
 
-// settle waits for the page to have its data and for the layout to stop moving.
 async function settle(page: Page): Promise<void> {
   await expect(page.locator(".skeleton, .loading")).toHaveCount(0);
   await page.evaluate(async () => document.fonts.ready);
   await page.waitForTimeout(100);
 }
 
-// layout adds a view to check. Each view is one test for each width, so that each is short, CI shares
-// them out across runners and a fault ends its own test and no other. They are defined width by width
-// at the end of the file, so that the runners' shares, which Playwright cuts from the list in order,
-// each hold some of every width and every view.
 const views: { title: string; body: (page: Page, width: number) => Promise<void> }[] = [];
 function layout(title: string, body: (page: Page, width: number) => Promise<void>): void {
   views.push({ title, body });
@@ -109,8 +96,6 @@ const key = (f: Finding): string => [f.kind, f.a, f.b ?? ""].join(" | ");
 const show = (f: Finding): string =>
   `${f.kind}: ${f.a}${f.b === undefined ? "" : `\n      and ${f.b}`}${f.detail === undefined ? "" : ` (${f.detail})`}`;
 
-// inspect opens the view at the width, checks it and then every menu, dialog and drawer its buttons
-// open, and returns what it found.
 async function inspect(page: Page, contexts: Context[], width: number): Promise<string[]> {
   const report: string[] = [];
   await page.setViewportSize({ width, height });
@@ -242,7 +227,6 @@ layout("layout of the appliance's upgrades", async (page, width) => {
   expect(await inspect(page, contexts, width), "what overlaps or is cut off").toEqual([]);
 });
 
-// The steps of a stepped page, one after the other, by their buttons in the Steps navigation.
 async function stepContexts(page: Page, label: string, path: string, prepare: () => Promise<void>): Promise<Context[]> {
   await page.goto(path);
   await settle(page);

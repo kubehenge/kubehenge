@@ -14,8 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// hardwareSite is the newest build of the cluster's first template line, made with hw. swap
-// replaces tags pairwise, old then new, to put the template on another line.
 func hardwareSite(t *testing.T, c *clusterv1.Cluster, hw templates.Hardware, swap ...string) TemplateSite {
 	t.Helper()
 	lines := templateLines(c)
@@ -96,7 +94,6 @@ func TestPlacerKeepsAClusterOffNodesThatCannotRunItsTemplates(t *testing.T) {
 	if v := got.Annotations[OnlineNodesAnnotation]; v != "pve2" {
 		t.Errorf("web records %q, want only the node that reaches Haswell's level", v)
 	}
-	// Without a look at the templates the node OS's own need stands.
 	(&Placer{Client: c, ClassNamespace: "kubehenge-system", Nodes: nodes}).placeAll(t.Context())
 	if err := c.Get(t.Context(), client.ObjectKeyFromObject(web), got); err != nil {
 		t.Fatal(err)
@@ -112,14 +109,12 @@ func TestPlacementReadsTheTemplatesOnce(t *testing.T) {
 	h, _ := hooksFor(t)
 	sites := &countingSites{sites: &Sites{Templates: []TemplateSite{hardwareSite(t, web, templates.Hardware{CPUType: templates.DefaultCPUType, NUMA: true})}}}
 	h.Nodes, h.Sites = &fakeNodes{online: []string{"pve1"}}, sites
-	// Whatever the hook decides, its node OS, NUMA and placement checks share one look.
 	_ = h.refusal(t.Context(), web, addonClass())
 	if sites.asked != 1 {
 		t.Errorf("the hook read the templates %d times, want once", sites.asked)
 	}
 }
 
-// countingSites counts the looks at the templates.
 type countingSites struct {
 	sites *Sites
 	asked int
@@ -192,7 +187,6 @@ func TestNUMATemplatesNeedTwoCoresPerMachine(t *testing.T) {
 			if tc.refused == "" && err != nil || tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused)) {
 				t.Errorf("checkNUMA = %v, want a refusal naming %q", err, tc.refused)
 			}
-			// The admission webhook refuses what the hook before cluster creation does.
 			errs := (&ClusterValidator{Hooks: h}).validateNUMA(t.Context(), h.reads(), nil, tc.c, class)
 			if (len(errs) > 0) != (tc.refused != "") {
 				t.Errorf("the webhook gave %v, want a refusal %q", errs, tc.refused)
@@ -207,8 +201,6 @@ func TestNUMATemplatesNeedTwoCoresPerMachine(t *testing.T) {
 	}
 }
 
-// A scale-up or scale-down must not fail because Proxmox VE answered late: the creation hook, which
-// retries, judges the machines then.
 func TestNUMAAdmitsWhenProxmoxVECannotBeRead(t *testing.T) {
 	t.Parallel()
 	small := withAddons(sized("", new(int32(1))), map[string]string{"workerMachine": `{"cores":1,"memoryMiB":4096}`})

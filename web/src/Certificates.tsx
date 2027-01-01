@@ -51,7 +51,6 @@ export const providers = [
 ] as const;
 export type Provider = (typeof providers)[number];
 
-/** One setting a DNS provider takes besides its credential. */
 interface Setting {
   key: string;
   label: string;
@@ -63,7 +62,6 @@ interface Setting {
 
 const maxPort = 65_535;
 
-// hostPort checks a host:port, a bracketed IPv6 address among the hosts.
 function hostPort(v: string): string | undefined {
   const m = /^(?:\[[0-9a-f:.]+\]|[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?):(?<port>\d{1,5})$/iu.exec(v);
   const port = Number(m?.groups?.["port"] ?? 0);
@@ -77,11 +75,8 @@ const optional = "Optional, looked up from the domain";
 
 interface ProviderInfo {
   label: string;
-  // The variable's object for the provider's settings, if it takes any.
   group?: string;
   settings: Setting[];
-  // What the credential stored through the interface holds, the least it needs, and rarely a caution
-  // too long for the hint. No token for a provider that takes only a Secret of the cluster's.
   token?: { label: string; hint: string; info?: string };
   secretKeys: string[];
 }
@@ -188,10 +183,8 @@ const providerInfo: Record<Provider, ProviderInfo> = {
   },
 };
 
-/** Where the DNS provider's credential comes from. */
 export type Source = "cluster" | "shared" | "secret";
 
-/** A cluster's certificates variable as the fields edit it. */
 export interface CertificatesForm {
   enabled: boolean;
   issuer: Issuer;
@@ -200,9 +193,7 @@ export interface CertificatesForm {
   staging: boolean;
   server: string;
   caBundle: string;
-  // The ACME account's external account binding key ID. The HMAC key is a stored credential.
   eabKeyID: string;
-  // The issuer you run, with the issuer external.
   issuerName: string;
   issuerKind: string;
   issuerGroup: string;
@@ -210,7 +201,6 @@ export interface CertificatesForm {
   source: Source;
   existingSecret: string;
   nameservers: string;
-  // Each provider's settings, kept while another is chosen.
   settings: Partial<Record<Provider, Record<string, string>>>;
 }
 
@@ -257,33 +247,25 @@ export function certificatesOf(v: unknown): CertificatesForm {
   };
 }
 
-/** newCertificates is the choice before anything is chosen: off, the recommended issuer and provider. */
 export const newCertificates = (): CertificatesForm => certificatesOf(undefined);
 
-// takesSecretOnly tells whether a provider's credential can only be a Secret of the cluster's.
 const takesSecretOnly = (p: Provider): boolean => providerInfo[p].token === undefined;
 
-/** sourceOf is where a choice takes the credential from, a provider that takes only a Secret held to it. */
 export const sourceOf = (f: CertificatesForm): Source => (takesSecretOnly(f.provider) ? "secret" : f.source);
 
-/** needsClusterToken tells whether a choice takes the DNS-01 credential stored for this cluster. */
 export const needsClusterToken = (f: CertificatesForm): boolean =>
   f.enabled && f.issuer === "acme-dns01" && sourceOf(f) === "cluster";
 
 const acmeIssuer = (f: CertificatesForm): boolean => f.issuer === "acme-dns01" || f.issuer === "acme-http01";
 
-/** needsBindingKey tells whether a choice takes the HMAC key of an external account binding stored for this cluster. */
 export const needsBindingKey = (f: CertificatesForm): boolean =>
   f.enabled && acmeIssuer(f) && filled(f.eabKeyID.trim());
 
-/** sharesCredential tells whether a choice takes the DNS-01 credential stored for every cluster. */
 export const sharesCredential = (f: CertificatesForm): boolean =>
   f.enabled && f.issuer === "acme-dns01" && sourceOf(f) === "shared";
 
-/** tokenLabel names what a provider's credential holds, such as its API token. */
 export const tokenLabel = (p: Provider): string => providerInfo[p].token?.label ?? "Credential";
 
-/** tokenHint says what a provider's credential has to be, as little as it can reach. */
 export function tokenHint(p: Provider): ReactNode {
   const { token } = providerInfo[p];
   if (token?.info === undefined) {
@@ -296,7 +278,6 @@ export function tokenHint(p: Provider): ReactNode {
   );
 }
 
-// secretHint says what a Secret of the cluster's holds for a provider.
 function secretHint(p: Provider): string {
   const { token, secretKeys } = providerInfo[p];
   if (token === undefined) {
@@ -305,7 +286,6 @@ function secretHint(p: Provider): string {
   return `In cert-manager, with the ${token.label} under key token`;
 }
 
-// settingsOf is the chosen provider's settings as the variable holds them: the filled ones only.
 function settingsOf(f: CertificatesForm): Record<string, string> {
   const typed = f.settings[f.provider] ?? {};
   return Object.fromEntries(
@@ -316,7 +296,6 @@ function settingsOf(f: CertificatesForm): Record<string, string> {
   );
 }
 
-// acmeVariable is the ACME account's settings: the filled ones only.
 function acmeVariable(f: CertificatesForm): Record<string, unknown> {
   const acme: Record<string, unknown> = {};
   if (filled(f.email.trim())) {
@@ -336,7 +315,6 @@ function acmeVariable(f: CertificatesForm): Record<string, unknown> {
   return acme;
 }
 
-// externalVariable names the issuer you run: the filled settings only.
 function externalVariable(f: CertificatesForm): Record<string, unknown> {
   const v: Record<string, unknown> = { issuerName: f.issuerName.trim() };
   if (filled(f.issuerKind.trim())) {
@@ -348,7 +326,6 @@ function externalVariable(f: CertificatesForm): Record<string, unknown> {
   return v;
 }
 
-/** certificatesVariable is the variable a choice sets. Undefined while it is off. */
 export function certificatesVariable(f: CertificatesForm): Record<string, unknown> | undefined {
   if (!f.enabled) {
     return undefined;
@@ -389,7 +366,6 @@ export function certificatesVariable(f: CertificatesForm): Record<string, unknow
   return v;
 }
 
-/** certificatesText says in a line where a cluster's certificates come from, and for what. */
 export function certificatesText(f: CertificatesForm): string {
   if (!f.enabled) {
     return "Off";
@@ -414,7 +390,6 @@ export function certificatesText(f: CertificatesForm): string {
   return `${acme} by DNS-01 through ${providerInfo[f.provider].label}, ${names}`;
 }
 
-/** The fields of the certificates choice a problem belongs to. A provider's settings by "setting.<key>". */
 export type CertificatesProblems = Partial<Record<string, string>>;
 
 const dnsName = /^(?=.{1,253}$)(?:[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?\.)+[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?$/u;
@@ -436,7 +411,6 @@ function acmeProblems(f: CertificatesForm): CertificatesProblems {
   return p;
 }
 
-// lowerFirst lowers a label's first letter for a sentence, unless it starts an acronym.
 const lowerFirst = (s: string): string => (/^[A-Z][a-z]/u.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 function dns01Problems(f: CertificatesForm): CertificatesProblems {
@@ -485,7 +459,6 @@ function externalProblems(f: CertificatesForm): CertificatesProblems {
   return p;
 }
 
-/** certificatesProblems says, by field, what is wrong with a choice. Nothing while it is off. */
 export function certificatesProblems(f: CertificatesForm): CertificatesProblems {
   if (!f.enabled) {
     return {};
@@ -502,8 +475,6 @@ export function certificatesProblems(f: CertificatesForm): CertificatesProblems 
   return Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
 }
 
-// ExternalIssuerFields names the issuer you run. Its kind and group are for issuers other than a
-// cert-manager ClusterIssuer, such as an ADCS one.
 function ExternalIssuerFields({
   value: f,
   error,
@@ -552,8 +523,6 @@ function ExternalIssuerFields({
   );
 }
 
-// AcmeFields are the ACME account's: its contact, and the server when it is not Let's Encrypt, with
-// the CA that vouches for it and the external account binding it may require.
 function AcmeFields({
   value: f,
   onChange,
@@ -626,12 +595,6 @@ function AcmeFields({
   );
 }
 
-/**
- * CertificatesFields chooses where a cluster's certificates come from. renderCredential is how the
- * credential stored for this cluster is entered, given its label and hint: in the wizard a field of
- * its own, on a running cluster the stored credential. A field shows its problem once it was
- * edited, or every field once the user tried to go on (showAll).
- */
 export function CertificatesFields({
   value: f,
   onChange,
@@ -645,10 +608,8 @@ export function CertificatesFields({
   onChange: (f: CertificatesForm) => void;
   showAll: boolean;
   mayShare: boolean;
-  // Why the credential for every cluster cannot be chosen, when it cannot.
   shareRefusal: string;
   renderCredential: (label: string, hint: ReactNode) => ReactNode;
-  // How the external account binding's HMAC key is entered, as the DNS credential is.
   renderBinding: (label: string, hint: ReactNode) => ReactNode;
 }): JSX.Element {
   const switched = useSwitched();
@@ -866,13 +827,11 @@ export function CertificatesFields({
   );
 }
 
-/** saveCA fetches a cluster's CA certificate and saves it. */
 export async function saveCA(c: Cluster): Promise<void> {
   saveFile(await api.ingressCA(c.namespace, c.name), `${c.name}-ca.crt`);
 }
 
 export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
-  // Switched off, the variable keeps what else it holds, for switching on again.
   const held = record(c.variables["certificates"]);
   const current = certificatesOf(held);
   const switched = useSwitched();
@@ -880,7 +839,6 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
   const [attempted, setAttempted] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const [caError, setCAError] = useState<string>();
-  // Fetched rather than linked, so that a refusal shows here instead of as a broken download.
   const downloadCA = async (): Promise<void> => {
     setCAError(undefined);
     try {
@@ -958,7 +916,6 @@ export function CertificatesDialog({ cluster: c, onClose }: { cluster: Cluster; 
   );
 }
 
-/** SharedDNS01 stores the DNS-01 credential for every cluster, on the Administration page. */
 export function SharedDNS01(): JSX.Element {
   return (
     <div className="box">

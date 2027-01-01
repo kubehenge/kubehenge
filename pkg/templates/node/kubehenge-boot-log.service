@@ -5,7 +5,6 @@ After=systemd-journald.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/kubehenge/boot-log
-# /var/log/kubehenge, root's alone, labelled for the guest agent to read (kubehenge-qga.cil).
 LogsDirectory=kubehenge
 LogsDirectoryMode=0700
 UMask=0077

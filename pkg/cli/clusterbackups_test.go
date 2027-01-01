@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// backupsAPI answers cluster web's backups route.
 func backupsAPI(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/clusters/clusters/web":
@@ -22,8 +21,6 @@ func backupsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// The CLI lists a cluster's backups as a table, or as the interface's whole answer, so that
-// restore can name one.
 func TestClusterBackupsList(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(backupsAPI))

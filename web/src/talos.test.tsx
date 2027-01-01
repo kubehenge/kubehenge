@@ -72,7 +72,6 @@ const web: Cluster = {
 
 const shown = (iso: string): string => dateTime(iso);
 
-// kubernetes lists the wizard's Kubernetes versions as offered.
 const kubernetes = (): (string | null)[] =>
   within(screen.getByLabelText("Kubernetes version"))
     .getAllByRole("option")
@@ -111,7 +110,6 @@ describe("talos clusters", () => {
       versions: ["v1.36.5", "v1.33.9"],
       stable: "v1.36.5",
     });
-    // A release the table does not name is left to the server to judge.
     expect(forRelease(offered, releases, "v1.13.0")).toBe(offered);
     expect(forRelease(offered, undefined, "v1.14.4")).toBe(offered);
     expect(forRelease({ versions: ["v1.38.0"] }, releases, "v1.14.4")).toStrictEqual({
@@ -119,7 +117,6 @@ describe("talos clusters", () => {
       error: "Talos v1.14.4 runs none of the Kubernetes versions offered",
     });
 
-    // A version the release does not run moves to the newest it does, and one it runs stays.
     const form = { ...newForm(), version: "v1.37.1" };
     expect(withTalosRelease({ ...form, talosVersion: "v1.15.1" }, releases, offered)).toMatchObject({
       talosVersion: "v1.15.1",
@@ -156,17 +153,13 @@ describe("talos clusters", () => {
 
     await user.type(await screen.findByLabelText("Name"), "lab");
     await waitFor(() => expect(screen.getByRole("option", { name: "Talos (recommended)" })).toBeInTheDocument());
-    // Talos, with its template, is chosen until another is.
     await waitFor(() => expect(screen.getByLabelText("Distribution")).toHaveValue("kubehenge-talos"));
     await user.selectOptions(screen.getByLabelText("Distribution"), "kubehenge-talos");
     await waitFor(() => expect(screen.getByLabelText("Talos release")).toHaveValue("v1.15.1"));
-    // A pinned release without a template is listed, but needs its template first.
     expect(screen.getByRole("option", { name: "v1.16.0 (no template yet)" })).toBeDisabled();
     await waitFor(() => expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5"));
-    // Only what the release runs: v1.15.1 runs no 1.38.
     expect(kubernetes()).toStrictEqual(["Choose…", "v1.37.1 (newer than stable)", "v1.36.5 (stable)"]);
     await user.selectOptions(screen.getByLabelText("Kubernetes version"), "v1.37.1");
-    // Another release that does not run the version chosen moves it to the newest it runs.
     await user.selectOptions(screen.getByLabelText("Talos release"), "v1.14.4");
     expect(screen.getByLabelText("Kubernetes version")).toHaveValue("v1.36.5");
     expect(kubernetes()).toStrictEqual(["Choose…", "v1.36.5 (stable)"]);
@@ -326,7 +319,6 @@ describe("talos clusters", () => {
     render(<App />);
     const upgrade = await screen.findByRole("button", { name: "Upgrade Talos" });
     await waitFor(() => expect(upgrade).toHaveAttribute("aria-disabled", "true"));
-    // The reason shows on the row itself, so the button carries no second copy of it.
     expect(upgrade).not.toHaveAttribute("data-reason");
     expect(upgrade.closest("tr")).toHaveTextContent("No newer release");
   });

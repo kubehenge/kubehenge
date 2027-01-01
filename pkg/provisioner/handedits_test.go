@@ -10,7 +10,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// holdReason is the reason of the cluster's RemediationHeld after a look, "" when it is not set.
 func (f *vmFixture) holdReason(after time.Duration) string {
 	f.t.Helper()
 	if cond := f.look(after, RemediationHeldCondition); cond != nil {
@@ -159,7 +158,6 @@ func TestAVMTheTokenDoesNotListSaysNothingNew(t *testing.T) {
 	wantHeld(t, f.heldMachines())
 }
 
-// drift sets the hardware Proxmox VE lists for VM 102 and the hardware its ProxmoxMachine asks for.
 func (f *vmFixture) drift(maxcpu, maxmem, maxdisk int64) {
 	f.t.Helper()
 	pm := proxmoxMachineList()
@@ -230,7 +228,6 @@ func TestAVMTheTokenDoesNotListShowsNoDrift(t *testing.T) {
 	}
 }
 
-// copyOf adds a VM template with the tags to the resource list.
 func (f *vmFixture) copyOf(vmid int, pool, tags string) {
 	f.t.Helper()
 	list := f.pve["/cluster/resources?type=vm"]

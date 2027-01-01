@@ -19,14 +19,12 @@ import {
 } from "./requests-api";
 import { Copy, ErrorBox, filled, pollRunning, Said, Status } from "./ui";
 
-// Who decided reads by what they did. In every other state they had approved it.
 const deciders: Partial<Record<RequestState, string>> = {
   refused: "Refused by",
   withdrawn: "Withdrawn by",
   cancelled: "Cancelled by",
 };
 
-/** useFollow waits on a running request until it ends. */
 function useFollow(id: string, acting: boolean, show: ((q: AssistantRequest) => void) | undefined): void {
   useEffect(() => {
     let timer: number | undefined;
@@ -39,9 +37,7 @@ function useFollow(id: string, acting: boolean, show: ((q: AssistantRequest) => 
           show?.(now);
           again = now.state === "acting";
         }
-      } catch {
-        // The list is read again meanwhile, and says what is wrong.
-      }
+      } catch {}
       if (!gone && again) {
         timer = window.setTimeout(() => {
           void follow();
@@ -58,7 +54,6 @@ function useFollow(id: string, acting: boolean, show: ((q: AssistantRequest) => 
   }, [id, acting, show]);
 }
 
-// The buttons go once a request is decided, so the focus they held moves to the request's heading.
 function useHeadingFocus(open: boolean, linked: boolean): RefObject<HTMLHeadingElement | null> {
   const heading = useRef<HTMLHeadingElement>(null);
   const wasOpen = useRef(open);
@@ -100,7 +95,6 @@ const answerValues: Record<string, string> = {
   yes: "Yes",
 };
 
-// The answers the card shows elsewhere while a person decides: the tick and the accepted finding.
 function otherAnswers(q: AssistantRequest): [string, string][] {
   const open = toDecide(q) && !filled(q.cannotApprove);
   const warned = new Set(q.preview.warnings?.map((w) => w.code));
@@ -112,7 +106,6 @@ function otherAnswers(q: AssistantRequest): [string, string][] {
   );
 }
 
-// The reason and the answers are both the assistant's, never the person's.
 function Words({ q }: { q: AssistantRequest }): JSX.Element {
   const answers = otherAnswers(q);
   return (
@@ -140,7 +133,6 @@ function Words({ q }: { q: AssistantRequest }): JSX.Element {
   );
 }
 
-// What a request waits for is a warning only while nobody has decided.
 function Held({ q }: { q: AssistantRequest }): JSX.Element | null {
   if (!filled(q.held)) {
     return null;
@@ -148,7 +140,6 @@ function Held({ q }: { q: AssistantRequest }): JSX.Element | null {
   return <p className={approved(q) ? undefined : "warning"}>{q.held[0]?.toUpperCase() + q.held.slice(1)}</p>;
 }
 
-// "Refused" then "Refused by" would say it twice, so the status says both at once.
 function Standing({ q }: { q: AssistantRequest }): JSX.Element {
   const { state, text } = standingOf(q);
   const decider = q.loses === true && q.state === "refused" ? deciders.cancelled : deciders[q.state];
@@ -171,7 +162,6 @@ function Standing({ q }: { q: AssistantRequest }): JSX.Element {
   );
 }
 
-/** RequestCard is one request: what would happen, who asks and why, and where it stands. */
 export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolean }): JSX.Element {
   const fleet = useFleet();
   const headingId = useId();
@@ -180,7 +170,6 @@ export function RequestCard({ q, linked }: { q: AssistantRequest; linked: boolea
   const clusters = fleet?.clusters ?? [];
   const heading = useHeadingFocus(open, linked);
   const { busy, error, send } = useSend();
-  // Only the approval's own answer holds it, so a later read of the list cannot take it away.
   const [once, setOnce] = useState<string>();
   useFollow(q.id, q.state === "acting", fleet?.showRequest);
 

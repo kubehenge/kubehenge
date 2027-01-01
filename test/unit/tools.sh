@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/tools.sh's copy out of a container image, with stand-ins for docker and
-# sleep: a refused pull is tried again, and a failure leaves no container behind.
-#
-#   test/unit/tools.sh
 set -eu
 
 tools=$(cd "$(dirname "$0")/../../scripts" && pwd)/tools.sh
@@ -27,7 +23,6 @@ printf '#!/bin/sh\n' > "${root}/bin/sleep"
 chmod +x "${root}/bin/docker" "${root}/bin/sleep"
 
 failures=0
-# run <what> <exit code> <docker calls> [variable=value...]
 run() {
     what=$1 wanted="$2 $3"
     shift 3

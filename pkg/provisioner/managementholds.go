@@ -11,15 +11,12 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-// The holders of the addresses the management side keeps, as an address's refusal names them.
 const (
 	holderManagementNode = "a management node's address"
 	holderManagementAPI  = "the management cluster's API address"
 	holderAppliance      = "the appliance's address"
 )
 
-// nodeHolder names a management node, or says only that the address is a management node's where
-// the node's name is not known.
 func nodeHolder(name string) string {
 	if name == "" {
 		return holderManagementNode
@@ -27,28 +24,18 @@ func nodeHolder(name string) string {
 	return "management node " + name
 }
 
-// HeldAddress is an address of the management side, who holds it, in the words of a refusal
-// ("management node <name>", "the management cluster's API address" or "the appliance's address"),
-// and the bridge and VLAN it is on, as "<bridge>/<vlan>".
 type HeldAddress struct {
 	Address netip.Addr
 	Holder  string
 	Segment string
 }
 
-// ManagementHolds are the addresses the management cluster and the appliance hold, each on its
-// bridge and VLAN. A cluster's addresses on that network must leave them alone. *FirewallSources is
-// the real one.
 type ManagementHolds interface {
 	Held(ctx context.Context) ([]HeldAddress, error)
 }
 
 var _ ManagementHolds = &FirewallSources{}
 
-// Held implements ManagementHolds: the management cluster's nodes and its API on the management
-// cluster's bridge and VLAN, and each of the appliance's addresses on the network it recorded for
-// that address. An address with none is taken to be on the management cluster's. What is on a
-// network that is not known is not held.
 func (f *FirewallSources) Held(ctx context.Context) ([]HeldAddress, error) {
 	management := ""
 	if f.Bridge != "" {
@@ -80,17 +67,12 @@ func (f *FirewallSources) Held(ctx context.Context) ([]HeldAddress, error) {
 	return held, nil
 }
 
-// checkManagementAddresses refuses node addresses, a control-plane endpoint or load-balancer
-// addresses of a cluster that include an address the management side holds on the cluster's bridge
-// and VLAN: two hosts answering for one address take each other's traffic, and a node that gets an
-// address another host holds never joins.
 func checkManagementAddresses(cluster *clusterv1.Cluster, held []HeldAddress) error {
 	if len(held) == 0 {
 		return nil
 	}
 	own, err := addressesOf(cluster)
 	if err != nil {
-		// What does not read is refused by checkAddresses.
 		return nil //nolint:nilerr // the other check names it
 	}
 	var problems []string
@@ -119,9 +101,6 @@ func checkManagementAddresses(cluster *clusterv1.Cluster, held []HeldAddress) er
 	return fmt.Errorf("%s", strings.Join(problems, ", "))
 }
 
-// checkManagement holds the cluster's addresses to the ones the management side holds, where the
-// hooks know them. A failed read lets the cluster through, since it would otherwise stop every
-// creation while the management cluster's ConfigMap cannot be read.
 func (h *Hooks) checkManagement(ctx context.Context, cluster *clusterv1.Cluster) error {
 	holds, ok := h.Management.(ManagementHolds)
 	if !ok {

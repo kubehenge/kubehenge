@@ -28,7 +28,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// testScheme reads Secrets and Cluster API's clusters and classes.
 func testScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -49,7 +48,6 @@ func jsonString(t *testing.T, s string) string {
 	return string(raw)
 }
 
-// sourceKeysOf are the backup keys beside the cluster name, with a repository password.
 func sourceKeysOf(name, repository string) *corev1.Secret {
 	return &corev1.Secret{
 		Namespace: "team-a", Name: BackupKeysSecretName(name),
@@ -60,7 +58,6 @@ func sourceKeysOf(name, repository string) *corev1.Secret {
 	}
 }
 
-// namedCluster is a cluster of team-a backing up as raw says.
 func namedCluster(name, raw string) *clusterv1.Cluster {
 	c := backupsCluster(raw)
 	c.Name = name
@@ -156,8 +153,6 @@ func TestVeleroValuesReadOtherClusters(t *testing.T) {
 	}
 }
 
-// A cluster whose keys are made while it reads another's backups takes that one's Kopia password,
-// so that its Velero reads the volumes' data too. One it may not read is left out, with an event.
 func TestBackupSourcesShareTheRepositoryFromTheStart(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store","readFrom":["gone","shop","db"]}`)
@@ -207,8 +202,6 @@ func TestBackupsWaitPutsAndTakesTheSourcesKeys(t *testing.T) {
 		o.SetName(name)
 		return o
 	}
-	// The fake adds Velero's kinds, which it holds and lists, to its scheme: a shared one races
-	// other tests.
 	workload := fake.NewClientBuilder().WithScheme(newRemoteScheme()).WithObjects(
 		&corev1.Secret{Namespace: VeleroNamespace, Name: "velero-sse-c-old"},
 		&corev1.Secret{Namespace: VeleroNamespace, Name: "owners-keys"},
@@ -240,7 +233,6 @@ func TestBackupsWaitPutsAndTakesTheSourcesKeys(t *testing.T) {
 	}
 }
 
-// Keys without a record of modes have written with SSE-C, and new ones record none.
 func TestBackupKeysWithoutARecordKeepTheSSECLocation(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store"}`)
@@ -274,8 +266,6 @@ func TestBackupKeysWithoutARecordKeepTheSSECLocation(t *testing.T) {
 	}
 }
 
-// A target that changes between SSE-C and none keeps the location it wrote to before, so those
-// backups stay readable. Over http there is no SSE-C to read them with.
 func TestVeleroValuesByTheTargetsMode(t *testing.T) {
 	t.Parallel()
 	c := backupsCluster(`{"enabled":true,"target":"store"}`)
@@ -384,7 +374,6 @@ func TestVeleroDownload(t *testing.T) {
 	if _, err := ts.VeleroDownload(ctx, c, "web", store.URL+"/backups/results"); err == nil {
 		t.Error("read without the cluster's keys")
 	}
-	// A backup written without SSE-C is asked for without the key, which this store refuses.
 	if _, err := ts.VeleroDownload(ctx, c, "shop", store.URL+"/backups/team-a.shop/velero-plain/results"); err == nil || !strings.Contains(err.Error(), "400") {
 		t.Errorf("the key sent for a backup without SSE-C: %v", err)
 	}
@@ -423,8 +412,6 @@ func TestTargetServes(t *testing.T) {
 	}
 }
 
-// Removing Velero takes its resource definitions with it, and a client that saw them before then is
-// told "could not find the requested resource" rather than that the kind is unknown.
 func TestRemoveOldSourcesWithoutVeleroTypes(t *testing.T) {
 	t.Parallel()
 	listing := func(failure error) client.Client {

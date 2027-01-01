@@ -19,19 +19,12 @@ import (
 )
 
 const (
-	// storePartSize is the part a streamed upload is sent in. The client holds one part in memory at
-	// a time, so a snapshot of any size uploads in this much. A part this size allows objects of
-	// 80 GiB in the 10,000 parts S3 takes.
-	storePartSize = 8 << 20
-	// storeDialTimeout and storeResponseTimeout bound reaching the store and its first answer. A
-	// transfer itself takes as long as it takes.
+	storePartSize        = 8 << 20
 	storeDialTimeout     = 10 * time.Second
 	storeResponseTimeout = time.Minute
-	// awsEndpoint is where a target without an endpoint of its own is: Amazon S3.
-	awsEndpoint = "s3.amazonaws.com"
+	awsEndpoint          = "s3.amazonaws.com"
 )
 
-// StoredObject is an object in a target, with the metadata it was stored with, by lower-case name.
 type StoredObject struct {
 	Key      string
 	Size     int64
@@ -39,36 +32,23 @@ type StoredObject struct {
 	Metadata map[string]string
 }
 
-// ObjectStore is a cluster's way into its backup target's bucket.
 type ObjectStore interface {
-	// Put streams r into key with metadata and reports the bytes stored.
 	Put(ctx context.Context, key string, r io.Reader, metadata map[string]string) (int64, error)
-	// List lists the objects under prefix, with their size and time. Their metadata is Stat's.
 	List(ctx context.Context, prefix string) ([]StoredObject, error)
-	// Stat reads one object's size and metadata.
 	Stat(ctx context.Context, key string) (StoredObject, error)
-	// Get streams an object.
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
-	// Remove deletes an object. One that is gone already is no error.
 	Remove(ctx context.Context, key string) error
-	// PresignGet is a URL anyone may fetch the object with until it expires.
 	PresignGet(ctx context.Context, key string, expires time.Duration) (string, error)
 }
 
-// ErrNoObject is what an ObjectStore answers for an object that is not there.
 var ErrNoObject = errors.New("no such object")
 
-// OpenStore reaches a target with the access key of a backup credential.
 type OpenStore func(t *BackupTarget, credential map[string][]byte) (ObjectStore, error)
 
-// OpenTarget reaches a target's bucket over HTTPS with an access key, verifying the store's
-// certificate against the system's CAs and the target's own.
 func OpenTarget(t *BackupTarget, credential map[string][]byte) (ObjectStore, error) { //nolint:ireturn // an OpenStore, which tests stand in for with stores of their own
 	return OpenTargetVia(nil, t, credential)
 }
 
-// OpenTargetVia is OpenTarget over transport, which then carries the proxy and every authority the
-// connection trusts, the target's own included. Nil reaches the target as OpenTarget does.
 func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[string][]byte) (ObjectStore, error) { //nolint:ireturn // as OpenTarget
 	endpoint, lookup, secure := awsEndpoint, minio.BucketLookupAuto, true
 	if t.Endpoint != "" {
@@ -80,7 +60,6 @@ func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[
 			return nil, t.badEndpoint()
 		}
 		secure = u.Scheme == schemeHTTPS
-		// S3-compatible stores take the bucket in the path, as Velero is told to send it.
 		endpoint, lookup = u.Host, minio.BucketLookupPath
 	}
 	if transport == nil {
@@ -105,8 +84,6 @@ func OpenTargetVia(transport http.RoundTripper, t *BackupTarget, credential map[
 	return &s3Store{client: c, bucket: t.Bucket}, nil
 }
 
-// targetTransport reaches a target, over HTTPS verifying its certificate against the system's CAs
-// and the target's own.
 func targetTransport(t *BackupTarget) (*http.Transport, error) {
 	roots, err := x509.SystemCertPool()
 	if err != nil {
@@ -125,8 +102,6 @@ func targetTransport(t *BackupTarget) (*http.Transport, error) {
 	}, nil
 }
 
-// serves tells whether a link Velero signed leads to the target itself, the one place the SSE-C
-// key sent with it may go.
 func (t *BackupTarget) serves(link string) bool {
 	u, err := url.Parse(link)
 	if err != nil || u.User != nil {
@@ -147,11 +122,9 @@ type s3Store struct {
 func (s *s3Store) Put(ctx context.Context, key string, r io.Reader, metadata map[string]string) (int64, error) {
 	info, err := s.client.PutObject(ctx, s.bucket, key, r, -1, minio.PutObjectOptions{
 		UserMetadata: metadata, ContentType: "application/octet-stream", PartSize: storePartSize,
-		// S3 takes no upload into a bucket with a default object lock retention without one.
 		SendContentMd5: true,
 	})
 	if err != nil {
-		// A multipart upload cut short keeps its parts, which the store charges for, until removed.
 		if rerr := s.client.RemoveIncompleteUpload(context.WithoutCancel(ctx), s.bucket, key); rerr != nil {
 			err = errors.Join(err, rerr)
 		}

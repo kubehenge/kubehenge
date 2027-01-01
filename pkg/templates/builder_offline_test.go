@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// The builder the controller's weekly refresh runs is the one the command line and the interface
-// run, and it makes a node OS template the same way: the VM has no network device, and the medium
-// the runner made is attached to it and taken off again.
 func TestAnImageModeBuildHasNoNetworkDeviceAndTheMedium(t *testing.T) {
 	t.Parallel()
 	h := newBakeHost(t)
@@ -42,8 +39,6 @@ func TestAnImageModeBuildHasNoNetworkDeviceAndTheMedium(t *testing.T) {
 	}
 }
 
-// A Talos bake is the same: the VM has no network device at any step, and the medium holds the
-// imager, the installer base and the guest agent it writes the disk from.
 func TestATalosBakeHasNoNetworkDeviceAtAnyStep(t *testing.T) {
 	t.Parallel()
 	f, r, err := Available(DefaultNodeOS.Base())

@@ -15,8 +15,6 @@ import (
 	"time"
 )
 
-// A leaf the intermediate signs is valid to OpenSSL with the root alone as its trust, and Go's
-// verifier refuses it: the split a lane with this authority shows.
 func TestOpenSSLAcceptsGoRefuses(t *testing.T) {
 	t.Parallel()
 	a, err := newAuthority(time.Now())
@@ -50,7 +48,6 @@ func TestOpenSSLAcceptsGoRefuses(t *testing.T) {
 	if !errors.As(err, new(x509.UnknownAuthorityError)) {
 		t.Errorf("Go's verifier: %v, want an unknown authority", err)
 	}
-	// The copy for a trust store carries the chain for Go, as a root the host's own store holds.
 	store := x509.NewCertPool()
 	store.AddCert(a.storeRoot)
 	if _, err = leaf.Verify(x509.VerifyOptions{Roots: store, Intermediates: intermediates, DNSName: "registry.example"}); err != nil {
@@ -73,8 +70,6 @@ func TestOpenSSLAcceptsGoRefuses(t *testing.T) {
 	}
 }
 
-// mitmproxy reads its key first and signs with the first certificate. The root after it is what
-// makes it send the intermediate.
 func TestWrite(t *testing.T) {
 	t.Parallel()
 	a, err := newAuthority(time.Now())

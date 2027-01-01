@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// TestPrecompressedFormsAreTheFiles holds the build's compressed forms to the files they stand for:
-// a browser that takes one runs it in place of the file, under the same content-hashed name it
-// caches for a year. The Brotli form is made from the same bytes in the same step as the gzip one.
 func TestPrecompressedFormsAreTheFiles(t *testing.T) {
 	t.Parallel()
 	assets := Frontend()

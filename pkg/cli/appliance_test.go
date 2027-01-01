@@ -31,52 +31,34 @@ const (
 	fakePassword = "the password"
 )
 
-// fakeInterface stands in for the appliance's interface: it signs in admin@pve and user@pve, of
-// whom only the first may look after the appliance, and refuses as the interface does.
 type fakeInterface struct {
-	t   *testing.T
-	srv *httptest.Server
-	// loginFile is this fake's own, so tests using one run side by side.
+	t         *testing.T
+	srv       *httptest.Server
 	loginFile string
 
-	mu     sync.Mutex
-	user   string
-	token  string
-	bodies map[string]map[string]any
-	// cancelled is set once a run was cancelled, after which none runs.
-	cancelled bool
-	// tokenRefused has replacing the upgrade token fail.
-	tokenRefused atomic.Bool
-	// sessions are the signed-in sessions by cookie, each sign-in's its own. ended are the ones
-	// signed out, in order.
-	sessions map[string]bool
-	ended    []string
-	signIns  int
-	signOuts int
-	setups   int
-	// setupDown makes the setup read fail.
-	setupDown bool
-	// client is the client a password sign-in said it came from.
-	client string
-	// form is what the last upload of the certificate held, the files by name and the passphrase.
-	form certificateForm
-	// ca tells whether the appliance has its own CA.
-	ca bool
-	// acme is each request to the ACME routes, as method and path.
-	acme []string
-	// failPolls is how many reads of the backup status fail with a 502 once a snapshot was asked for.
-	failPolls int
-	// failSetups is how many reads of the run fail with a 502.
-	failSetups int
-	// upgradeStatuses are what the reads of the upgrade after the first answer as status, the last
-	// one again and again. failUpgrades is how many of those reads fail with a 502 first.
-	upgradeStatuses []string
-	upgradeReads    int
-	failUpgrades    int
-	// upgradeEndsLogin has the reads of the upgrade after the first answer that the login has ended.
+	mu               sync.Mutex
+	user             string
+	token            string
+	bodies           map[string]map[string]any
+	cancelled        bool
+	tokenRefused     atomic.Bool
+	sessions         map[string]bool
+	ended            []string
+	signIns          int
+	signOuts         int
+	setups           int
+	setupDown        bool
+	client           string
+	form             certificateForm
+	ca               bool
+	acme             []string
+	failPolls        int
+	failSetups       int
+	upgradeStatuses  []string
+	upgradeReads     int
+	failUpgrades     int
 	upgradeEndsLogin bool
-	// upgradeHolds is how many of those reads the interface refuses for the upgrade under way.
-	upgradeHolds int
+	upgradeHolds     int
 }
 
 func (f *fakeInterface) upgrades(w http.ResponseWriter, _ *http.Request) {
@@ -207,7 +189,6 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	mux.HandleFunc("POST /api/setup/cancel", f.admin(func(w http.ResponseWriter, _ *http.Request) {
-		// f.admin holds f.mu around the handler.
 		again := f.cancelled
 		f.cancelled = true
 		if again {
@@ -295,7 +276,6 @@ func newFakeInterface(t *testing.T) *fakeInterface {
 	return f
 }
 
-// setup answers the setup read: a run that is going, then one that has ended.
 func (f *fakeInterface) setup(saved string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		if f.failSetups > 0 {
@@ -337,22 +317,18 @@ func (f *fakeInterface) signIn(w http.ResponseWriter, r *http.Request) {
 	answer(w, http.StatusOK, `{"user":"`+req["username"]+`","csrf":"`+fakeCSRF+`"}`)
 }
 
-// state is the sessions signed in, sorted, and those signed out, in order.
 func (f *fakeInterface) state() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return fmt.Sprintf("signed in %v, ended %v", slices.Sorted(maps.Keys(f.sessions)), f.ended)
 }
 
-// signedInAs tells whether session id is signed in.
 func (f *fakeInterface) signedInAs(id string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.sessions[id]
 }
 
-// signedIn holds a request to the session and, unless it only reads, its CSRF token, and records
-// its body.
 func (f *fakeInterface) signedIn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		byToken := f.token != "" && r.Header.Get("Authorization") == "PVEAPIToken="+f.token
@@ -366,7 +342,6 @@ func (f *fakeInterface) signedIn(next http.HandlerFunc) http.HandlerFunc {
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		// A form of files is the handler's to read.
 		var body map[string]any
 		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") || json.NewDecoder(r.Body).Decode(&body) != nil {
 			body = map[string]any{}
@@ -376,7 +351,6 @@ func (f *fakeInterface) signedIn(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// admin is signedIn for what only administrators may do.
 func (f *fakeInterface) admin(next http.HandlerFunc) http.HandlerFunc {
 	return f.signedIn(func(w http.ResponseWriter, r *http.Request) {
 		if f.user != "admin@pve" {
@@ -393,21 +367,17 @@ func answer(w http.ResponseWriter, status int, body string) {
 	_, _ = w.Write([]byte(body))
 }
 
-// run runs a command with the fake's login file.
 func (f *fakeInterface) run(args ...string) (string, error) {
 	f.t.Helper()
 	return runIn(f.t, f.loginFile, args...)
 }
 
-// login runs kubehenge login against the fake as user, into the login file that the commands after
-// it read.
 func (f *fakeInterface) login(user, password string) error {
 	f.t.Helper()
 	_, err := f.run("login", f.srv.URL, "--ca", f.certFile(), "--user", user, "--password-file", writeTemp(f.t, password))
 	return err
 }
 
-// certFile is a file holding the certificate the fake presents.
 func (f *fakeInterface) certFile() string {
 	f.t.Helper()
 	cert := filepath.Join(f.t.TempDir(), "tls.crt")
@@ -417,7 +387,6 @@ func (f *fakeInterface) certFile() string {
 	return cert
 }
 
-// args are an appliance command's arguments, after a login as user.
 func (f *fakeInterface) args(user string, rest ...string) []string {
 	f.t.Helper()
 	if err := f.login(user, fakePassword); err != nil {
@@ -458,7 +427,6 @@ func TestApplianceUpgradesSayARollBackAndWhy(t *testing.T) {
 	}
 }
 
-// An automatic run that ended for another release is not the answer to the upgrade asked for.
 func TestApplianceUpgradeWaitsForItsOwnRelease(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -472,7 +440,6 @@ func TestApplianceUpgradeWaitsForItsOwnRelease(t *testing.T) {
 	}
 }
 
-// The command is refused with the interface's own words, by the interface's own checks.
 func TestApplianceRefusalsAreTheInterfaces(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -497,7 +464,6 @@ func TestApplianceRefusalsAreTheInterfaces(t *testing.T) {
 	}
 }
 
-// ready-for-reboot ends with an error, which is exit status 1. The error names the first blocker.
 func TestApplianceReadyForReboot(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -528,7 +494,6 @@ func TestApplianceEtcdBackupsTakeAsksAgainAfterAFailedPoll(t *testing.T) {
 	}
 }
 
-// A restore follows its run through a poll that fails, as one does while the appliance restarts a service.
 func TestApplianceEtcdBackupsRestoreRidesOutAFailedPoll(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -539,7 +504,6 @@ func TestApplianceEtcdBackupsRestoreRidesOutAFailedPoll(t *testing.T) {
 	}
 }
 
-// The wait ends at --timeout and says the run goes on, so a script does not start a second one.
 func TestApplianceEtcdBackupsRestoreStopsAtTheTimeout(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -549,7 +513,6 @@ func TestApplianceEtcdBackupsRestoreStopsAtTheTimeout(t *testing.T) {
 	}
 }
 
-// The run's log is progress, so it goes to standard error and leaves standard output the verdict.
 func TestApplianceEtcdBackupsRestorePrintsItsLogOnStandardError(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -619,7 +582,6 @@ func TestApplianceEtcdBackups(t *testing.T) {
 	}
 }
 
-// A wait that ends before the run does says the run goes on in the appliance.
 func TestApplianceRestoreWaitEndsEarly(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -630,7 +592,6 @@ func TestApplianceRestoreWaitEndsEarly(t *testing.T) {
 	}
 }
 
-// recover goes through the route the interface's button takes, with no snapshot to name.
 func TestApplianceEtcdBackupsRecover(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -694,7 +655,6 @@ func TestApplianceEtcdBackupsShowTheVolume(t *testing.T) {
 	}
 }
 
-// take-over needs --overwrite and the passphrase, and says what the next apply does.
 func TestApplianceTakeOver(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -710,7 +670,6 @@ func TestApplianceTakeOver(t *testing.T) {
 	}
 }
 
-// cancel stops the run under way, and says so when none runs.
 func TestApplianceCancel(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -723,8 +682,6 @@ func TestApplianceCancel(t *testing.T) {
 	}
 }
 
-// Export makes and prints a passphrase when given none, the snapshot key is saved to a file, and
-// reconnect sends the state passphrase.
 func TestApplianceRecovery(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -752,7 +709,6 @@ func TestApplianceRecovery(t *testing.T) {
 	}
 }
 
-// state-passphrase requires a new passphrase or keeps the key again with the one required.
 func TestApplianceStatePassphrase(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -773,8 +729,6 @@ func TestApplianceStatePassphrase(t *testing.T) {
 	}
 }
 
-// management-upgrades switches automatic upgrades of the management cluster as the interface does,
-// with the passphrase only where one is given.
 func TestApplianceManagementUpgrades(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -804,7 +758,6 @@ func TestApplianceManagementUpgrades(t *testing.T) {
 	}
 }
 
-// The notification commands show each target's last sending, and a test that a target refused fails.
 func TestApplianceNotifications(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
@@ -831,7 +784,6 @@ func TestApplianceActivity(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
 	out, err := f.run(f.args("admin@pve", "activity")...)
-	// A table shows the local time as the interface does, and -o json keeps the ISO time.
 	if err != nil || strings.Contains(out, "2027-03-01T") || !strings.Contains(out, " Mar, ") ||
 		!strings.Contains(out, "changed cluster") || !strings.Contains(out, "headlamp sign-in (failed)") ||
 		!strings.Contains(out, "egress proxy no proxy (cut)\nwas:\n  a\n  b\nis:\n  c\nand 30 more settings\n") || strings.Contains(out, "\b") {
@@ -862,7 +814,6 @@ func writeTemp(t *testing.T, content string) string {
 	return p
 }
 
-// The status says what the interface says where one Proxmox VE node's loss can take every backup.
 func TestBackupStatusWarnsWhenTheVolumeSharesAHost(t *testing.T) {
 	t.Parallel()
 	cmd := &cobra.Command{}

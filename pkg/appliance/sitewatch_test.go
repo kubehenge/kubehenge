@@ -39,7 +39,6 @@ func TestARefusalIsRepeatedOnlyWithANewLineAndSaidOnce(t *testing.T) {
 	}
 }
 
-// The run names the node while the apply still waits, and reads no log once it has ended.
 func TestAWaitingApplyNamesTheNodeThatKeepsRefusingACertificate(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)

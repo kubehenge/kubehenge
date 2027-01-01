@@ -9,7 +9,6 @@ import { Link, navigate } from "./router";
 import type { Job } from "./types";
 import { Skeleton, Status, pollIdle, pollRunning, usePoll, Views, ReadError } from "./ui";
 
-// What a run of the management cluster does, other than applying it.
 const runningWhat: Partial<Record<NonNullable<Job["kind"]>, string>> = {
   remove: "Removing the management cluster",
   "etcd-restore": "Restoring the management cluster's etcd",
@@ -42,10 +41,6 @@ function AdminHead({ view, appliance }: { view: AdminView; appliance: boolean })
   );
 }
 
-// Administration is the appliance's own pages for those who may set it up: the management cluster's
-// settings and removal, Kubehenge's upgrades and repair access, the management cluster's etcd
-// backups, VM templates, the interface's certificate and the DNS-01 credential for every cluster. One poll of the setup status
-// serves them all, so they agree on whether a run is going on.
 export function Administration({
   view,
   editing = false,
@@ -59,7 +54,6 @@ export function Administration({
     s?.job?.state === "running" || anyBlocked(s?.blocked) ? pollRunning : pollIdle,
   );
   const { data: status, error, reload } = read;
-  // Once a removal is over there is nothing left to administer here: the setup takes over.
   const gone =
     status !== undefined && !status.ready && status.job?.kind === "remove" && status.job.state === "succeeded";
   useEffect(() => {
@@ -68,7 +62,6 @@ export function Administration({
     }
   }, [gone, onSetupChanged]);
 
-  // Off an appliance the Appliance page has nothing to show, so Administration opens on the management cluster.
   const upgrades = usePoll(api.upgrades, () => pollIdle);
   const appliance = upgrades.data?.appliance !== false;
   useEffect(() => {

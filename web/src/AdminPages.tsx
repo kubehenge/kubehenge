@@ -20,7 +20,6 @@ import { RequirePassphrase } from "./StatePassphrase";
 import { Templates } from "./Templates";
 import type { SetupStatus } from "./types";
 
-/** AdminPage is one page of Administration. */
 export function AdminPage({
   view,
   editing,
@@ -113,8 +112,6 @@ export function AdminPage({
 
 const setEditing = (on: boolean): void => navigate(on ? managementEditPath : adminPath("management"));
 
-// ManagementPage is the management cluster: its health, its settings, its admin credentials and its removal.
-// Editing the settings is a view of its own, so the form is not under the health.
 function ManagementPage({
   status,
   editing,

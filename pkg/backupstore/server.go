@@ -1,6 +1,4 @@
-// Package backupstore keeps objects as files on a volume and serves them over HTTP to holders of a
-// token. It runs in the management cluster on the backup volume. The appliance reaches it through
-// a port-forward to its pod (Forward), and the controller through its Service.
+// Package backupstore keeps objects as files on a volume and serves them over HTTP.
 package backupstore
 
 import (
@@ -17,37 +15,29 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// TokenHeader carries the store's token.
 const TokenHeader = "X-Kubehenge-Store-Token" //nolint:gosec // a header's name
 
-// MetadataHeader carries an object's metadata as a JSON object.
 const MetadataHeader = "X-Kubehenge-Metadata"
 
-// maxMetadata bounds the metadata header a Put may carry.
 const maxMetadata = 8 << 10
 
-// Server serves the objects under Dir to clients that send Token.
 type Server struct {
-	Dir   string
-	Token string
-	// DiskUse reads the bytes taken and free under Dir. Nil reads the file system's.
+	Dir     string
+	Token   string
 	DiskUse func(string) (uint64, uint64, error)
 }
 
-// Room is the space on the volume: what is free to write, and its size.
 type Room struct {
 	Free int64 `json:"free"`
 	Size int64 `json:"size"`
 }
 
-// Entry is one object in a listing.
 type Entry struct {
 	Key      string    `json:"key"`
 	Size     int64     `json:"size"`
 	Modified time.Time `json:"modified"`
 }
 
-// Handler serves the store.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -70,7 +60,6 @@ func (s *Server) authorised(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// requestKey reads the object's key from the path, and refuses the request when it names none.
 func requestKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	key := r.PathValue("key")
 	if err := checkKey(key); err != nil {

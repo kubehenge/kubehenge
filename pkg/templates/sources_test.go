@@ -21,7 +21,6 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 )
 
-// The fixtures are each publisher's real signed checksum files, and pkgs.k8s.io's key.
 func readFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := fs.ReadFile(os.DirFS("testdata"), name)
@@ -41,9 +40,6 @@ const (
 	k8sKeyPath      = "/core:/stable:/v1.37/rpm/repodata/repomd.xml.key"
 )
 
-// AlmaLinux's fixture is the checksum file of the pinned build's minor release, which
-// scripts/renovate-refresh.sh fetches again when Renovate moves the build. Its tests therefore
-// resolve the pinned build, at that minor release's folders.
 var (
 	almaBuild       = almaLinux{}.Releases()[0]
 	almaMinor, _, _ = strings.Cut(almaBuild.Build, "-")
@@ -52,8 +48,6 @@ var (
 	almaFixture     = "AlmaLinux-10-GenericCloud-" + almaBuild.Build + ".x86_64_v2.qcow2"
 )
 
-// The builds Rocky Linux's and openSUSE's fixtures sign, which Renovate's moves of the releases
-// leave as they are.
 var (
 	rockyBuild = Release{
 		Name: "10", Build: "10.2-20260525.0", SHA256: "9fc9e9ff16888bb68ac39b0392e25c9c92684d50c85f1cce6ab549363bbc4b48", Mode: ImageMode,
@@ -63,8 +57,6 @@ var (
 	}
 )
 
-// fakePublishers serves the fixtures in place of every publisher, at the paths they publish them.
-// Each file can be swapped for another through the map returned.
 func fakePublishers(t *testing.T) (*Sources, map[string][]byte) {
 	t.Helper()
 	files := map[string][]byte{
@@ -76,7 +68,6 @@ func fakePublishers(t *testing.T) (*Sources, map[string][]byte) {
 		leapFixtureDir + "/" + leapFixture + ".sha256.asc": readFixture(t, "leap-16.1/"+leapFixture+".sha256.asc"),
 		k8sKeyPath: readFixture(t, "pkgs.k8s.io-Release.key"),
 	}
-	// A build asks only whether an image is there. Proxmox VE downloads it.
 	for _, image := range []string{almaFixtureDir + "/" + almaFixture, rockyFixtureDir + "/" + rockyFixture, leapFixtureDir + "/" + leapFixture} {
 		files[image] = nil
 	}
@@ -108,7 +99,6 @@ func fakePublishers(t *testing.T) (*Sources, map[string][]byte) {
 	return &Sources{HTTP: srv.Client(), TalosFactoryURL: srv.URL, Mirrors: mirrors, clock: &pairClock{at: pairStart}}, files
 }
 
-// The pins are the releases on offer, read with no request: the factory here fails every one.
 func TestTalosReleasesAreThePins(t *testing.T) {
 	t.Parallel()
 	failing := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -130,7 +120,6 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// Each family's image is resolved only through its publisher's signature over the checksum file.
 func TestResolveEachFamilyVerifiesItsSignedChecksums(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -158,7 +147,6 @@ func TestResolveEachFamilyVerifiesItsSignedChecksums(t *testing.T) {
 			},
 		},
 		{
-			// Its release candidate's files: Kubehenge offers none, but the checks are the same.
 			"openSUSE Leap 16.1", func(s *Sources) (Resolved, error) { return leap{}.Image(context.Background(), s, &leapBuild) },
 			leapFixtureDir + "/" + leapFixture + ".sha256",
 			Resolved{
@@ -179,13 +167,11 @@ func TestResolveEachFamilyVerifiesItsSignedChecksums(t *testing.T) {
 			if got != tc.want {
 				t.Errorf("Resolve() = %+v, want %+v", got, tc.want)
 			}
-			// One changed digit of the checksum breaks the signature.
 			sum := tc.want.Checksum
 			files[tc.sums] = bytes.Replace(files[tc.sums], []byte(sum), []byte("0"+sum[1:]), 1)
 			if _, err := tc.resolve(s); err == nil || !strings.Contains(err.Error(), "not signed by") {
 				t.Errorf("a tampered checksum file resolved: %v", err)
 			}
-			// Another publisher's genuine signature is no signature of this one's.
 			other := "almalinux-10/CHECKSUM.asc"
 			if tc.name == "AlmaLinux 10" {
 				other = "rocky-10" + rockySums + ".asc"
@@ -198,8 +184,6 @@ func TestResolveEachFamilyVerifiesItsSignedChecksums(t *testing.T) {
 	}
 }
 
-// Resolve goes to the release a node OS names, on its family's publisher: to the folder of the
-// build's minor release on the mirror, then to the vault's. An image neither holds fails.
 func TestResolveTheNodeOSesRelease(t *testing.T) {
 	t.Parallel()
 	var asked []string
@@ -222,8 +206,6 @@ func TestResolveTheNodeOSesRelease(t *testing.T) {
 	}
 }
 
-// A publisher moves a minor release's images to its vault once a newer minor release is out. Fails a
-// build that reads only the mirror, or that takes the vault's files unchecked.
 func TestARotatedImageComesFromTheVault(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -244,8 +226,6 @@ func TestARotatedImageComesFromTheVault(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s, files := fakePublishers(t)
-			// The mirror drops the image first, while its cache still hands out the checksum files.
-			// Then those go too.
 			for _, name := range []string{"/" + tc.file, tc.sums, tc.sums + ".asc"} {
 				files[tc.vault+name] = files[tc.mirror+name]
 			}
@@ -272,9 +252,6 @@ func TestARotatedImageComesFromTheVault(t *testing.T) {
 	}
 }
 
-// A mirror lists only its newest build once there is one newer than the pin, while the vault keeps
-// the pinned one. A checksum file that does not list the build sends the build on to the next
-// folder, as a missing file does.
 func TestAnUnlistedBuildIsLookedForInTheVault(t *testing.T) {
 	t.Parallel()
 	s, files := fakePublishers(t)
@@ -289,8 +266,6 @@ func TestAnUnlistedBuildIsLookedForInTheVault(t *testing.T) {
 	}
 }
 
-// Fails a release whose build lost its pin, or whose pin is no SHA-256. Rocky Linux's fixture signs
-// a fixed build, so this is the test that reads its release's own pin.
 func TestEveryNamedBuildIsPinned(t *testing.T) {
 	t.Parallel()
 	sha256Hex := regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -303,8 +278,6 @@ func TestEveryNamedBuildIsPinned(t *testing.T) {
 	}
 }
 
-// Only a folder that is gone sends a build on to the vault. Fails a build that takes any failure of
-// the mirror for a moved image.
 func TestAMirrorThatFailsIsNotPassedOver(t *testing.T) {
 	t.Parallel()
 	var asked []string
@@ -322,8 +295,6 @@ func TestAMirrorThatFailsIsNotPassedOver(t *testing.T) {
 	}
 }
 
-// The pin holds the image's bytes for a release of Kubehenge: a signed checksum file that lists the
-// build with another SHA-256 is refused, as is a release with no pin.
 func TestAnImageWhoseSignedChecksumIsNotThePinIsRefused(t *testing.T) {
 	t.Parallel()
 	for name, pin := range map[string]string{
@@ -380,9 +351,6 @@ func TestVerifyRefusesWhatIsNoSignatureOfTheKey(t *testing.T) {
 	}
 }
 
-// almaPairPublisher stands in for a CDN that hands out a replaced checksum file beside the old
-// signature. staleSigs is how many of the signature's fetches get the old one, which never signs the
-// checksum file.
 func almaPairPublisher(t *testing.T, staleSigs int32) (*Sources, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
 	var sumsFetches, sigFetches atomic.Int32
@@ -417,9 +385,6 @@ func resolveAlmaForPairWith(ctx context.Context, s *Sources) (Resolved, error) {
 
 var pairStart = time.Date(2026, 11, 9, 11, 50, 56, 0, time.UTC)
 
-// pairClock is a clock a test moves by the waits it is asked for, so that an hour passes in no time.
-// A build that never stops waiting is cut off after 200 waits, so that a test of it fails instead of
-// hanging.
 type pairClock struct {
 	at    time.Time
 	waits []time.Duration
@@ -439,14 +404,11 @@ func (c *pairClock) sleep(ctx context.Context, d time.Duration) error {
 	return nil
 }
 
-// use makes s wait on the clock.
 func (c *pairClock) use(s *Sources) {
 	c.at = pairStart
 	s.clock = c
 }
 
-// cancelClock cancels its context at the second reading of the time, which is the one after the
-// first mismatch.
 type cancelClock struct {
 	pairClock
 
@@ -462,7 +424,6 @@ func (c *cancelClock) now() time.Time {
 	return pairStart
 }
 
-// Fails a build that gives up at the first mismatch, or fetches only the signature again.
 func TestAMismatchedPairIsFetchedAgainTogether(t *testing.T) {
 	t.Parallel()
 	s, sums, sigs := almaPairPublisher(t, 2)
@@ -478,7 +439,6 @@ func TestAMismatchedPairIsFetchedAgainTogether(t *testing.T) {
 	}
 }
 
-// Fails a build of the old seven fetches, which gave up after about 10.5 minutes.
 func TestAPairThatAgreesAfterTheOldBudgetPasses(t *testing.T) {
 	t.Parallel()
 	s, sums, _ := almaPairPublisher(t, 9)
@@ -496,7 +456,6 @@ func TestAPairThatAgreesAfterTheOldBudgetPasses(t *testing.T) {
 	}
 }
 
-// Fails a build that lets the wait keep doubling.
 func TestThePairWaitIsCappedAtFiveMinutes(t *testing.T) {
 	t.Parallel()
 	s, _, _ := almaPairPublisher(t, 8)
@@ -514,7 +473,6 @@ func TestThePairWaitIsCappedAtFiveMinutes(t *testing.T) {
 	}
 }
 
-// Fails a build that never gives up, or that gives up before the budget is spent.
 func TestAPairThatNeverAgreesFailsOnceTheBudgetIsSpent(t *testing.T) {
 	t.Parallel()
 	s, sums, sigs := almaPairPublisher(t, 1<<30)
@@ -541,7 +499,6 @@ func TestAPairThatNeverAgreesFailsOnceTheBudgetIsSpent(t *testing.T) {
 	}
 }
 
-// Fails a build whose wait ignores the context.
 func TestACancelledContextEndsThePairWaitAtOnce(t *testing.T) {
 	t.Parallel()
 	s, _, _ := almaPairPublisher(t, 1<<30)
@@ -561,7 +518,6 @@ func TestACancelledContextEndsThePairWaitAtOnce(t *testing.T) {
 	}
 }
 
-// A wrong embedded key is no cache's doing, so fetching again would only delay the error.
 func TestAWrongEmbeddedKeyIsNotFetchedAgain(t *testing.T) {
 	t.Parallel()
 	s, sums, _ := almaPairPublisher(t, 0)
@@ -600,20 +556,17 @@ func TestVersion3Signatures(t *testing.T) {
 	if err := v3.verify(readKeyring(t, almaLinux10Key), sums, time.Now()); err == nil || !strings.Contains(err.Error(), "signed by key") {
 		t.Errorf("another key verified: %v", err)
 	}
-	// Made before the key existed: a signature no key of that name could have made.
 	early := *v3
 	early.created = keyring.PrimaryKey.CreationTime.Add(-time.Hour)
 	if err := early.verify(keyring, sums, time.Now()); err == nil {
 		t.Error("a signature from before the key verified")
 	}
-	// One flipped bit in the signature value.
 	flipped := *v3
 	flipped.rsa = bytes.Clone(v3.rsa)
 	flipped.rsa[len(flipped.rsa)-1] ^= 1
 	if err := flipped.verify(keyring, sums, time.Now()); err == nil {
 		t.Error("a corrupted signature verified")
 	}
-	// The armour stripped, as some mirrors serve it.
 	binary := dearmour(t, sig)
 	if _, isV3, err := parseV3(binary); err != nil || !isV3 {
 		t.Errorf("the binary signature: %v, %v", isV3, err)
@@ -658,7 +611,6 @@ func dearmour(t *testing.T, armoured []byte) []byte {
 	return b
 }
 
-// withHash is a binary version 3 signature with its hash algorithm byte set to algo.
 func withHash(t *testing.T, binary []byte, algo byte) []byte {
 	t.Helper()
 	body, err := signaturePacket(binary)
@@ -699,7 +651,6 @@ func TestRepositoryKeyChecksTheFingerprint(t *testing.T) {
 	if e, err := oneKey([]byte(key)); err != nil || fingerprint(e) != KubernetesPackagesKeyFingerprint {
 		t.Errorf("key %.40q: %v", key, err)
 	}
-	// AlmaLinux's key is a valid key, but not the one pkgs.k8s.io signs with.
 	files[k8sKeyPath] = almaLinux10Key
 	if _, err := s.RepositoryKey(context.Background(), k); err == nil {
 		t.Error("a key with another fingerprint was accepted")
@@ -710,7 +661,6 @@ func TestRepositoryKeyChecksTheFingerprint(t *testing.T) {
 	}
 }
 
-// failingPublisher answers the first failures requests with status, then with the request's body.
 func failingPublisher(t *testing.T, failures int32, status int) (*Sources, *atomic.Int32) {
 	t.Helper()
 	var requests atomic.Int32

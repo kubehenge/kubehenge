@@ -1,6 +1,3 @@
-/* First-run setup and the management cluster's settings: numbered steps, headed groups, closed
-   Advanced groups and a bar of buttons flush at the bottom. */
-
 .wizard.setup {
   counter-reset: step;
 
@@ -11,7 +8,6 @@
   padding: 0;
 }
 
-/* The wide two-column layout is the grid below, not CSS columns. */
 .wizard.setup,
 .wizard.setup > .group {
   column-count: 1;
@@ -127,12 +123,9 @@
   gap: 16px;
 }
 
-/* The bar of buttons sits flush at the bottom of the card. */
 .wizard.setup > .actions {
   position: sticky;
   z-index: 1;
-
-  /* The page's own bottom padding is 40px, which the bar covers. */
   inset-block-end: -40px;
 
   align-items: center;
@@ -148,7 +141,6 @@
   margin-block-start: 6px;
 }
 
-/* The settings' sections sit beside a list that follows the scroll, each in one column. */
 .setup-body {
   display: grid;
   grid-template-columns: 11rem minmax(0, 1fr);
@@ -264,8 +256,6 @@
   line-height: 1.4;
 }
 
-/* A review row that keeps its default reads quieter than the ones chosen. */
-
 .toolbar h2 + button {
   margin-inline-start: auto;
 }
@@ -292,26 +282,21 @@
   gap: 8px;
 }
 
-/* Nodes sit side by side, so a single node or a few take one line. */
 .wizard.setup .node-row {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
 }
 
-/* The running card keeps one width. The wizard's card follows --form-width. */
 .shell-setup .panel.setup-run {
   max-inline-size: 880px;
   margin-inline: auto;
 }
 
-/* The management cluster's settings dialog spaces its groups as the setup steps do. */
 .setup-section > .wizard-group + .wizard-group {
   margin-block-start: 18px;
 }
 
-/* The nodes are checkboxes in a grid of fixed columns, so their boxes and names line up.
-   The selector outweighs the flex row rule of the first run's wizard above. */
 :is(.wizard.setup, .setup-manage) fieldset.group.node-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, 15rem);
@@ -333,7 +318,6 @@
   white-space: nowrap;
 }
 
-/* On a wide screen a step's short fields sit in two columns. Everything else takes the width. */
 @media (width >= 1600px) {
   .wizard.setup {
     display: grid;
@@ -346,7 +330,6 @@
   }
 }
 
-/* Beside the rail of steps everything else keeps to the columns right of it. */
 @media (width >= 1280px) {
   .wizard.setup {
     display: grid;
@@ -385,7 +368,6 @@
   }
 }
 
-/* The actions' reason sits beside the button it explains. */
 .wizard.setup > .actions .hint {
   margin: 0 auto 0 0;
 }
@@ -405,7 +387,6 @@
   text-decoration: underline;
 }
 
-/* Restore is a rare action, so it reads as a link beside the title. */
 .shell-setup .toolbar h2 + button {
   border-color: transparent;
   color: var(--dim);
@@ -418,7 +399,6 @@
   padding-inline-start: 38px;
 }
 
-/* A box to tick is a switch, as in the create form. The node list stays a list of boxes. */
 :is(.wizard.setup, .setup-manage) :is(.switch-row, fieldset.group:not(.node-row)) > .check > input[type="checkbox"] {
   cursor: pointer;
 

@@ -34,19 +34,15 @@ type rule struct {
 	out    string
 	stderr string
 	code   int
-	// stall holds the command until its context ends, as a hung pmxcfs or a long extraction does.
-	stall bool
+	stall  bool
 }
 
-// fakeExec scripts the node's commands. The rule registered last that prefixes a command wins.
 type fakeExec struct {
-	mu    sync.Mutex
-	rules []rule
-	calls []string
-	// pushed holds what each pct push sent, by its path in the container.
+	mu     sync.Mutex
+	rules  []rule
+	calls  []string
 	pushed map[string][]byte
-	// hook, when set, sees each command before it is matched.
-	hook func(cmd string)
+	hook   func(cmd string)
 }
 
 func (f *fakeExec) Run(ctx context.Context, name string, args ...string) (string, error) {
@@ -83,14 +79,12 @@ func (f *fakeExec) Run(ctx context.Context, name string, args ...string) (string
 	return match.out, nil
 }
 
-// failWith makes the command fail with Proxmox VE's message and pct's exit status for an error.
 func (f *fakeExec) failWith(prefix, stderr string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rules = append(f.rules, rule{prefix: prefix, code: 255, stderr: stderr})
 }
 
-// stall holds the command until its context ends, then fails it with the message, if any.
 func (f *fakeExec) stall(prefix string, stderr ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -132,7 +126,6 @@ func (f *fakeExec) last(prefix string) string {
 	return ""
 }
 
-// changed counts the commands that change the node.
 func (f *fakeExec) changed() int {
 	n := 0
 	for _, p := range []string{"pct create", "pct start", "pct set", "pct push", "pct destroy", "pct stop"} {
@@ -146,34 +139,28 @@ type opts struct {
 	rootStorages     int
 	templateStorages int
 	templateHeld     bool
-	// names and ips are what the API's certificate carries.
-	names, ips []string
-	// untrusted has the API serve a certificate no CA of this node vouches for.
-	untrusted bool
-	// hosts maps names to addresses.
-	hosts map[string][]string
-	// lookupErr is what a lookup of a name not in hosts fails with, a name that has no record where nil.
-	lookupErr error
+	names, ips       []string
+	untrusted        bool
+	hosts            map[string][]string
+	lookupErr        error
 }
 
 type harness struct {
-	t       *testing.T
-	exec    *fakeExec
-	node    *Node
-	root    string
-	work    string
-	dir     string
-	pin     TemplatePin
-	tofu    string
-	tofuSum string
-	srv     *httptest.Server
-	chain   []*x509.Certificate
-	hits    int
-	// taken holds the addresses that answer an ARP probe, and silent the devices that answer none.
+	t             *testing.T
+	exec          *fakeExec
+	node          *Node
+	root          string
+	work          string
+	dir           string
+	pin           TemplatePin
+	tofu          string
+	tofuSum       string
+	srv           *httptest.Server
+	chain         []*x509.Certificate
+	hits          int
 	taken, silent map[string]bool
 }
 
-// take makes the address answer ARP probes.
 func (h *harness) take(address string) { h.taken[address] = true }
 
 func newKey(t *testing.T) *ecdsa.PrivateKey {
@@ -185,7 +172,6 @@ func newKey(t *testing.T) *ecdsa.PrivateKey {
 	return k
 }
 
-// newSerial is a random certificate serial, so two certificates made in the same clock tick differ.
 func newSerial(t *testing.T) *big.Int {
 	t.Helper()
 	n, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 63))
@@ -205,7 +191,6 @@ func newCA(t *testing.T, cn string) ca {
 	key := newKey(t)
 	tmpl := &x509.Certificate{
 		SerialNumber: newSerial(t), Subject: pkix.Name{CommonName: cn},
-		// Valid at every instant a test checks it at, the fixed test clock and the wall clock alike.
 		NotBefore: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
 	}
@@ -279,7 +264,6 @@ func newHarness(t *testing.T, o opts) *harness { //nolint:gocritic // tests pass
 		o.hosts = map[string][]string{"pve1.example.com": {"192.0.2.10"}}
 	}
 
-	// The cluster's CA and the certificate the API serves.
 	cluster := newCA(t, "Proxmox Virtual Environment")
 	writeTestFile(t, filepath.Join(root, clusterCA), encodeCerts(cluster.cert))
 	keyDER, _ := x509.MarshalPKCS8PrivateKey(cluster.key)
@@ -302,7 +286,6 @@ func newHarness(t *testing.T, o opts) *harness { //nolint:gocritic // tests pass
 	writeTestFile(t, filepath.Join(root, interfaces), []byte(ifaces))
 	writeTestFile(t, filepath.Join(root, resolvConf), []byte("nameserver 192.0.2.53\n"))
 
-	// The template, served over HTTP from loopback.
 	body := []byte("template")
 	sum := sha512.Sum512(body)
 	h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -316,7 +299,6 @@ func newHarness(t *testing.T, o opts) *harness { //nolint:gocritic // tests pass
 		writeTestFile(t, tmplPath, body)
 	}
 
-	// OpenTofu and the release.
 	var tarball bytes.Buffer
 	zw := gzip.NewWriter(&tarball)
 	tw := tar.NewWriter(zw)
@@ -334,7 +316,6 @@ func newHarness(t *testing.T, o opts) *harness { //nolint:gocritic // tests pass
 	}
 	writeTestFile(t, filepath.Join(dir, "bin", "kubehenge"), []byte("binary"))
 
-	// The node's commands.
 	x := h.exec
 	x.on("hostname -f", "pve1.example.com\n")
 	x.on("pvesh get /nodes/pve1/network", `[{"type":"bridge","iface":"vmbr0"},{"type":"eth","iface":"eno1"}]`)
@@ -381,8 +362,6 @@ func newHarness(t *testing.T, o opts) *harness { //nolint:gocritic // tests pass
 	return h
 }
 
-// holdAfterDestroy makes the container still hold its id once a destroy was tried, as one that
-// could not be removed does.
 func (h *harness) holdAfterDestroy() {
 	h.exec.hook = func(cmd string) {
 		if strings.HasPrefix(cmd, "pct destroy") {
@@ -408,5 +387,4 @@ func (h *harness) runner(s *Session, emit func(Event)) *Runner {
 	}
 }
 
-// testLogPath is a run's log, named as openLog names it.
 const testLogPath = LogDir + "/" + LogPrefix + "20261112-120000-1234567890.log"

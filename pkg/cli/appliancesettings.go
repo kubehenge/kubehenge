@@ -26,8 +26,6 @@ var (
 	errNothingToSet    = errors.New("give a setting to change: see kubehenge appliance settings set --help")
 )
 
-// settingsCommand shows and changes the management settings the interface's Setup and
-// Administration pages hold for every cluster: the site CA, the site time zone and the VM ID range.
 func (o *applianceOptions) settingsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "settings",
@@ -51,7 +49,6 @@ func (o *applianceOptions) settingsCommand() *cobra.Command {
 	return cmd
 }
 
-// printSettings lists the settings in the interface's groups, under its labels.
 func printSettings(cmd *cobra.Command, s *appliance.Settings, view setupView) error {
 	list := func(v []string, none string) string {
 		if len(v) == 0 {
@@ -136,7 +133,6 @@ func printSettings(cmd *cobra.Command, s *appliance.Settings, view setupView) er
 	return nil
 }
 
-// restoresSummary says whether etcd restores run, and why not where the settings do not choose.
 func restoresSummary(s *appliance.Settings, view setupView) string {
 	switch {
 	case view.EtcdRestoreLeftOff:
@@ -163,25 +159,20 @@ func siteCASummary(pem string) string {
 	return fmt.Sprintf("%d bytes of PEM", len(pem))
 }
 
-// savedSettings reads the settings of the last apply as the interface shows them.
 func savedSettings(ctx context.Context, s *applianceSession) (*appliance.Settings, []byte, error) {
 	settings, view, err := readSetup(ctx, s)
 	return settings, view.Settings, err
 }
 
-// setupView is what the interface's setup page reads.
 type setupView struct {
-	Appliance    bool            `json:"appliance"`
-	Allowed      bool            `json:"allowed"`
-	Settings     json.RawMessage `json:"settings"`
-	BusyClusters []string        `json:"busyClusters"`
-	// EtcdRestoreOff tells that restores do not run although the settings do not switch them off,
-	// and EtcdRestoreLeftOff that the user's apply would not switch them on.
-	EtcdRestoreOff     bool `json:"etcdRestoreOff"`
-	EtcdRestoreLeftOff bool `json:"etcdRestoreLeftOff"`
+	Appliance          bool            `json:"appliance"`
+	Allowed            bool            `json:"allowed"`
+	Settings           json.RawMessage `json:"settings"`
+	BusyClusters       []string        `json:"busyClusters"`
+	EtcdRestoreOff     bool            `json:"etcdRestoreOff"`
+	EtcdRestoreLeftOff bool            `json:"etcdRestoreLeftOff"`
 }
 
-// readSetup reads the saved settings and the rest of the setup page, such as the clusters busy now.
 func readSetup(ctx context.Context, s *applianceSession) (*appliance.Settings, setupView, error) {
 	var view setupView
 	if _, err := s.call(ctx, http.MethodGet, "/api/setup", nil, &view); err != nil {
@@ -202,21 +193,14 @@ func readSetup(ctx context.Context, s *applianceSession) (*appliance.Settings, s
 	return &settings, view, nil
 }
 
-// settingsChange is what settings set changes in the saved settings. A setting it does not set keeps
-// its value.
 type settingsChange struct {
 	edits      []func(*appliance.Settings)
 	passphrase string
-	// addRoots adds the roots a refusal names as presented by the hosts and lacking from the site CA,
-	// and applies again.
-	addRoots bool
-	// noWait returns once the apply is started, else it is followed for timeout.
-	noWait  bool
-	timeout time.Duration
+	addRoots   bool
+	noWait     bool
+	timeout    time.Duration
 }
 
-// missingRootsError is a save the interface refused over roots the Proxmox VE nodes presented and the site CA
-// lacks.
 type missingRootsError struct {
 	message string
 	roots   []appliance.MissingRoot
@@ -224,7 +208,6 @@ type missingRootsError struct {
 
 func (e *missingRootsError) Error() string { return e.message }
 
-// rootNames are the roots' names, quoted, for a line to name them by.
 func rootNames(roots []appliance.MissingRoot) string {
 	names := make([]string, 0, len(roots))
 	for _, r := range roots {
@@ -233,8 +216,6 @@ func rootNames(roots []appliance.MissingRoot) string {
 	return strings.Join(names, ", ")
 }
 
-// apply sends the saved settings with the change to the route Setup saves through, which checks them.
-// It returns the roots it added to the site CA.
 func (c *settingsChange) apply(ctx context.Context, cmd *cobra.Command, s *applianceSession) ([]appliance.MissingRoot, error) {
 	settings, view, err := readSetup(ctx, s)
 	if err != nil {
@@ -267,7 +248,6 @@ func (c *settingsChange) apply(ctx context.Context, cmd *cobra.Command, s *appli
 	return refused.roots, nil
 }
 
-// applyAndSay applies the change and says which roots it added to the site CA.
 func (c *settingsChange) applyAndSay(ctx context.Context, cmd *cobra.Command, s *applianceSession) error {
 	added, err := c.apply(ctx, cmd, s)
 	if err != nil {
@@ -287,7 +267,6 @@ func (c *settingsChange) applyAndSay(ctx context.Context, cmd *cobra.Command, s 
 	return say(cmd, "Applied the settings")
 }
 
-// listFlags are the settings that are lists, by flag, each with its label and where it lives.
 var listFlags = []struct {
 	flag, usage string
 	field       func(*appliance.Settings) *[]string
@@ -302,8 +281,6 @@ var listFlags = []struct {
 	{"extra-namespaces", "more namespaces clusters are managed in", func(s *appliance.Settings) *[]string { return &s.ExtraClusterNamespaces }},
 }
 
-// onOffFlags are the settings that are on or off, by flag. The three that are on unless set are
-// pointers.
 var onOffFlags = []struct {
 	flag, usage string
 	field       func(*appliance.Settings) any
@@ -318,7 +295,6 @@ var onOffFlags = []struct {
 	{"api-audit-log", "log people's changes in the API server for the activity page (on unless set)", func(s *appliance.Settings) any { return &s.APIAuditLog }},
 }
 
-// settingsFlags are the values of settings set's flags.
 type settingsFlags struct {
 	caFile, zone, vmIDs string
 	mtu                 int
@@ -326,7 +302,6 @@ type settingsFlags struct {
 	onOff               []bool
 }
 
-// edits are the changes the flags that were given make to the saved settings.
 func (v *settingsFlags) edits(f *pflag.FlagSet) ([]func(*appliance.Settings), error) {
 	edits, err := v.scalarEdits(f)
 	if err != nil {
@@ -363,7 +338,6 @@ func (v *settingsFlags) scalarEdits(f *pflag.FlagSet) ([]func(*appliance.Setting
 			}
 			pem = string(raw)
 		}
-		// The interface derives the bundle from the pasted authority on every save.
 		edits = append(edits, func(s *appliance.Settings) { s.SiteCA, s.SiteBundle = pem, "" })
 	}
 	if f.Changed("time-zone") {

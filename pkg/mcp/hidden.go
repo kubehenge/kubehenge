@@ -23,10 +23,8 @@ import (
 
 var certificateBlocks = regexp.MustCompile(`(?:-{5}BEGIN CERTIFICATE-{5}[\s\S]*?-{5}END CERTIFICATE-{5}\s*)+`)
 
-// namedCertificates is how many certificates of a bundle are named.
 const namedCertificates = 5
 
-// certificates shows each run of PEM certificates as whose they are and when they end.
 func certificates(s string) string {
 	return certificateBlocks.ReplaceAllStringFunc(s, func(run string) string {
 		var named []string
@@ -53,10 +51,8 @@ func certificates(s string) string {
 	})
 }
 
-// What stands in a shown value for what is not in it.
 var markers = []string{notShown, redact.Mark, redact.KeyLeftOut, "certificate, not shown", "certificates, not shown", cutNote}
 
-// hidden names the first setting that holds a marker, or nothing.
 func hidden(value any, at string) string {
 	switch v := value.(type) {
 	case map[string]any:
@@ -72,7 +68,6 @@ func hidden(value any, at string) string {
 			}
 		}
 	case string:
-		// An address carries its mark escaped where a client has rewritten it.
 		plainText, err := url.PathUnescape(v)
 		if err != nil {
 			plainText = v
@@ -84,7 +79,6 @@ func hidden(value any, at string) string {
 	return ""
 }
 
-// restore puts the current value back wherever what was sent is its shown form.
 func restore(key string, sent, current any) any {
 	if current != nil && reflect.DeepEqual(sent, shown(key, current)) {
 		return current
@@ -114,7 +108,6 @@ func restoreObject(sent, current map[string]any) map[string]any {
 	return out
 }
 
-// restoreList takes each entry for the current one it shows, and an edited one by its name.
 func restoreList(key string, sent, current []any) []any {
 	out := make([]any, len(sent))
 	used := make([]bool, len(current))
@@ -168,7 +161,6 @@ func stillHidden(body map[string]any) *sdk.CallToolResult {
 	return nil
 }
 
-// hiddenInSpec names the first part of a spec that holds a marker, or nothing.
 func hiddenInSpec(spec string) string {
 	_, documents := specDocuments(spec)
 	for _, document := range documents {
@@ -179,11 +171,9 @@ func hiddenInSpec(spec string) string {
 			}
 		}
 	}
-	// A spec that was cut or broken on the way may not parse.
 	return hidden(strings.Join(documents, "\n"), argSpec)
 }
 
-// unhide gives a cluster's changed settings their current values back where they were sent as shown.
 func (s *server) unhide(ctx context.Context, g *assist.Grant, namespace, cluster string, body map[string]any) *sdk.CallToolResult {
 	if stillHidden(body) == nil {
 		return nil

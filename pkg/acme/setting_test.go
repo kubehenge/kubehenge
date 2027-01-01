@@ -20,7 +20,6 @@ import (
 	"github.com/go-acme/lego/v5/challenge"
 )
 
-// fakeProvider is a DNS provider that sets nothing.
 type fakeProvider struct{}
 
 func (fakeProvider) Present(context.Context, string, string, string) error { return nil }
@@ -54,7 +53,6 @@ func refusalCode(t *testing.T, err error) string {
 	return refusal.Code
 }
 
-// The setting names a directory, a proof and an account, and the view shows it back.
 func TestSettingIsKeptAndShownBack(t *testing.T) {
 	t.Parallel()
 	m := newManager(t, t.TempDir())
@@ -68,7 +66,6 @@ func TestSettingIsKeptAndShownBack(t *testing.T) {
 	if got := m.View(); got == nil || got.Directory != v.Directory {
 		t.Errorf("a later view is %+v", got)
 	}
-	// The interface reads both lists as arrays, never null.
 	if s := stringify(t, v); !strings.Contains(s, `"resolvers":[]`) || !strings.Contains(s, `"dnsCredentialsSet":[]`) {
 		t.Errorf("the view's lists are %s", s)
 	}
@@ -106,8 +103,6 @@ func secretRequest() *Request {
 	}
 }
 
-// The files that hold secrets are readable by their owner only, and no answer, view or log line
-// repeats a secret.
 func TestSecretsAreKeptPrivateAndNeverShown(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -149,8 +144,6 @@ func TestSecretsAreKeptPrivateAndNeverShown(t *testing.T) {
 	}
 }
 
-// A provider that sends its credential in a URL repeats it escaped in its errors, as a base64
-// token's + / and = are. That form is taken out too.
 func TestAnEscapedSecretIsTakenOutOfErrors(t *testing.T) {
 	t.Parallel()
 	const token = "fake+token/for=tests"
@@ -172,9 +165,6 @@ func stringify(t *testing.T, v *View) string {
 	return string(raw)
 }
 
-// A provider the registry does not know is refused with its name. A known provider missing a
-// credential is refused with the variables it needs, or with its own words where it names none
-// the way lego's providers do.
 func TestUnknownDNSProviderIsRefused(t *testing.T) {
 	t.Parallel()
 	m := newManager(t, t.TempDir())
@@ -202,7 +192,6 @@ func TestUnknownDNSProviderIsRefused(t *testing.T) {
 	if m.View() != nil {
 		t.Error("a refused setting was kept")
 	}
-	// The registry is lego's: it knows rfc2136 and refuses exec, which would run a program.
 	names := Providers()
 	if !slices.Contains(names, "rfc2136") || !slices.Contains(names, "cloudflare") || slices.Contains(names, "exec") {
 		t.Errorf("the registry lists %d providers", len(names))
@@ -217,8 +206,6 @@ func TestUnknownDNSProviderIsRefused(t *testing.T) {
 	}
 }
 
-// A save that leaves a secret empty keeps the one saved for the same provider or key ID, and a
-// change of provider drops the old credentials.
 func TestSavingAgainKeepsSecretsLeftEmpty(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -243,8 +230,6 @@ func TestSavingAgainKeepsSecretsLeftEmpty(t *testing.T) {
 	if set, _, err = m.load(); err != nil || set.DNSCredentials["FAKE_TOKEN"] != tokenSecret {
 		t.Errorf("a pasted token with a newline is saved as %q (%v)", set.DNSCredentials["FAKE_TOKEN"], err)
 	}
-	// The view names no directory CA, so saving the same directory again keeps it, and another
-	// directory drops it.
 	ca := string(first(selfSigned(t, time.Now(), time.Hour)))
 	withCA := &Request{Directory: "https://ca.example.org/dir", Proof: ProofHTTP, DirectoryCA: ca}
 	for _, step := range []struct {

@@ -78,9 +78,6 @@ func connect(cmd *cobra.Command, conn *pve.Config) (*templates.Builder, error) {
 	return &templates.Builder{Client: api, Sources: sources, Proxy: proxy}, nil
 }
 
-// trustingTransport is the default transport, which goes through the proxy the environment names,
-// trusting the authorities the guests trust beside the system's: a proxy that inspects TLS re-signs
-// the publishers' keys and checksums too.
 func trustingTransport(caBundle string) (http.RoundTripper, error) {
 	base, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
@@ -101,9 +98,6 @@ func trustingTransport(caBundle string) (http.RoundTripper, error) {
 	return t, nil
 }
 
-// trustSite gives the build what the appliance's builds trust for the same authorities: those in
-// CAFileEnv with the renamed copies of their roots that Go needs behind TLS inspection, found as the
-// appliance finds them. chains reads the hosts' chains, through the environment's proxy when nil.
 func trustSite(ctx context.Context, b *templates.Builder, chains appliance.SiteChains) error {
 	if b.Proxy == nil || b.Proxy.CABundle == "" {
 		return nil
@@ -119,15 +113,12 @@ func trustSite(ctx context.Context, b *templates.Builder, chains appliance.SiteC
 	return nil
 }
 
-// poolFlag is the pool a template command works in. Clusters clone only from the templates in their
-// management cluster's template pool.
 func poolFlag(cmd *cobra.Command, pool *string, usage string) {
 	cmd.Flags().StringVar(pool, poolFlagName, "kubehenge-templates", usage)
 }
 
 const poolFlagName = "pool"
 
-// connectToPool is connect with the builder looking in pool, once the pool is a name.
 func connectToPool(cmd *cobra.Command, conn *pve.Config, pool string) (*templates.Builder, error) {
 	if err := checkNames(map[string]string{poolFlagName: pool}); err != nil {
 		return nil, err
@@ -140,8 +131,6 @@ func connectToPool(cmd *cobra.Command, conn *pve.Config, pool string) (*template
 	return b, nil
 }
 
-// checkNames holds the values of the flags to the interface's check of a Proxmox VE name. An empty
-// value passes, since an empty pool looks in every pool and the others have defaults.
 func checkNames(flags map[string]string) error {
 	for _, flag := range slices.Sorted(maps.Keys(flags)) {
 		for value := range strings.SplitSeq(flags[flag], ",") {
@@ -198,7 +187,6 @@ Signed in, the interface lists them. --pool takes the direct way, which needs a 
 	return cmd
 }
 
-// nodeOSValue is a node OS on the command line, as one word such as almalinux-10.
 type nodeOSValue struct{ o *templates.NodeOS }
 
 func (v nodeOSValue) String() string { return v.o.String() }
@@ -214,7 +202,6 @@ func (v nodeOSValue) Set(s string) error {
 
 func (nodeOSValue) Type() string { return "node-os" }
 
-// nodeOSFlag adds --node-os, which starts at the default node OS.
 func nodeOSFlag(f *pflag.FlagSet, o *templates.NodeOS) {
 	*o = templates.DefaultNodeOS
 	f.Var(nodeOSValue{o}, "node-os", "operating system of the nodes (rke2, k3s, kubeadm): "+strings.Join(templates.AvailableNodeOSes(), ", "))
@@ -286,7 +273,6 @@ and KUBECONFIG.`,
 	return cmd
 }
 
-// reportNoneDeleted ends a delete: its error, else a word that nothing matched.
 func reportNoneDeleted(cmd *cobra.Command, t *templates.Template, build string, deleted int, err error) error {
 	if err != nil {
 		return fmt.Errorf("deleting template %s: %w", t.LineName, err)
@@ -304,15 +290,11 @@ func reportNoneDeleted(cmd *cobra.Command, t *templates.Template, build string, 
 
 var distributionArg = "give the distribution: " + joinList(templates.DistributionNames(), "or")
 
-// deleteChecks are what deleteTemplate checks a build against before it deletes it: who clones
-// from each build of the pool (provisioner.BuildUsers), and whether builds in use may go.
 type deleteChecks struct {
 	users func(list []*proxmox.ClusterResource) (map[string][]string, error)
 	roll  bool
 }
 
-// buildUsers reads who clones from the builds from the management cluster, with the soak its
-// refresh is set to.
 func buildUsers(ctx context.Context, direct directWay, classNamespace string, list []*proxmox.ClusterResource, facts map[uint64]templates.BuildFacts) (map[string][]string, error) {
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
@@ -333,8 +315,6 @@ func buildUsers(ctx context.Context, direct directWay, classNamespace string, li
 	return users, nil
 }
 
-// refreshSoak is how long a build waits before clusters move to it: the template refresh's setting,
-// else the controller's default.
 func refreshSoak(ctx context.Context, kube client.Client, classNamespace string) (time.Duration, error) {
 	cm := &corev1.ConfigMap{}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: provisioner.TemplateRefreshName}, cm)
@@ -351,8 +331,6 @@ func refreshSoak(ctx context.Context, kube client.Client, classNamespace string)
 	return 0, fmt.Errorf("reading the template refresh's soak: %w", err)
 }
 
-// refusedBuilds are the builds of a line that may not be deleted, and why: those clusters run,
-// unless checks.roll allows it, and with it those that would leave the clusters no build at all.
 func refusedBuilds(builds, doomed []templates.Built, checks deleteChecks) ([]string, error) {
 	list := make([]*proxmox.ClusterResource, 0, len(builds))
 	for _, b := range builds {
@@ -376,8 +354,6 @@ func refusedBuilds(builds, doomed []templates.Built, checks deleteChecks) ([]str
 	return refused, nil
 }
 
-// deleteTemplate deletes the templates of a line, or one build of it, and says how many it deleted.
-// It deletes nothing when a build it would delete is refused.
 func deleteTemplate(cmd *cobra.Command, b *templates.Builder, t *templates.Template, build string, checks deleteChecks) (int, error) {
 	if !t.Refreshed() {
 		if build != "" {
@@ -432,10 +408,8 @@ func reportDeleted(cmd *cobra.Command, id any, name string) error {
 	return nil
 }
 
-// builderFlags are the flags that say where and how templates are built.
 type builderFlags struct {
-	builder templates.Builder
-	// vmIDRange is start-end, the VM IDs the builds take.
+	builder   templates.Builder
 	vmIDRange string
 }
 
@@ -455,7 +429,6 @@ func (b *builderFlags) add(cmd *cobra.Command) {
 	_ = cmd.MarkFlagRequired("node")
 }
 
-// splitNodes are the nodes a --node value names.
 func splitNodes(value string) []string {
 	var nodes []string
 	for n := range strings.SplitSeq(value, ",") {
@@ -466,7 +439,6 @@ func splitNodes(value string) []string {
 	return nodes
 }
 
-// hardwareOption is a boolean VM option of the template, with the flag that sets it.
 type hardwareOption struct {
 	flag, usage string
 	def         bool
@@ -483,8 +455,6 @@ func (b *builderFlags) options() []hardwareOption {
 	}
 }
 
-// hardware reads the hardware flags the command line set, and refuses a CPU type Proxmox VE does
-// not know.
 func (b *builderFlags) hardware(cmd *cobra.Command) error {
 	if err := templates.ValidateCPUType(b.builder.Hardware.CPUType); err != nil {
 		return fmt.Errorf("--cpu-type: %w", err)
@@ -502,7 +472,6 @@ func (b *builderFlags) hardware(cmd *cobra.Command) error {
 	return nil
 }
 
-// idRange gives the builder the VM IDs of --vm-id-range, none when the flag is empty.
 func (b *builderFlags) idRange() error {
 	if b.vmIDRange == "" {
 		return nil
@@ -515,9 +484,7 @@ func (b *builderFlags) idRange() error {
 	return nil
 }
 
-// connect signs the builder in, with its log on the command's standard error.
 func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates.Builder, error) {
-	// Cobra's required check passes --node "", which would reach the API as /nodes//.
 	if len(splitNodes(b.builder.Node)) == 0 {
 		return nil, errors.New("--node needs the Proxmox VE node to build on, such as --node pve1")
 	}
@@ -538,7 +505,6 @@ func (b *builderFlags) connect(cmd *cobra.Command, conn *pve.Config) (*templates
 	if err = trustSite(cmd.Context(), &b.builder, nil); err != nil {
 		return nil, err
 	}
-	// Progress is best effort. A closed stderr must not fail the build.
 	b.builder.Log = func(format string, a ...any) { _, _ = fmt.Fprintf(cmd.ErrOrStderr(), format+"\n", a...) }
 	nodes := splitNodes(b.builder.Node)
 	if len(nodes) > 1 {
@@ -614,8 +580,6 @@ build to its end. Ending the command leaves the build running there. --pool, --v
 				t = build
 				makeTemplate = func(ctx context.Context) (int, error) { return builder.Create(ctx, &t) }
 			}
-			// As the interface and the refresh do: a mirror or a node can fail for a while. A VM kept
-			// for inspection would stop the next attempt, so --keep-on-failure gets one.
 			vmid, err := retryFor(builder).Do(cmd.Context(), t.LineName, makeTemplate)
 			if err != nil {
 				return fmt.Errorf("creating template %s: %w", t.LineName, err)
@@ -641,7 +605,6 @@ build to its end. Ending the command leaves the build running there. --pool, --v
 	return cmd
 }
 
-// retryFor is the retry of a build, one attempt when the VM is kept for inspection.
 func retryFor(b *templates.Builder) *templates.Retry {
 	retry := &templates.Retry{Log: b.Log}
 	if b.KeepOnFailure {
@@ -650,10 +613,6 @@ func retryFor(b *templates.Builder) *templates.Retry {
 	return retry
 }
 
-// createViaLogin has the interface build the template the flags describe, and tells whether it did:
-// not without a login, nor with a flag or several nodes it has no counterpart for. The interface
-// checks the release's signature and the placement itself. Without --new-build, a template that
-// exists is reported and nothing is built.
 func (b *builderFlags) createViaLogin(cmd *cobra.Command, req *templates.Request, newBuild bool) (bool, error) { //nolint:revive // newBuild is the flag's value
 	nodes := splitNodes(b.builder.Node)
 	if len(nodes) > 1 {
@@ -698,13 +657,10 @@ func (b *builderFlags) createViaLogin(cmd *cobra.Command, req *templates.Request
 	return true, createViaInterface(cmd, c, &t, &body)
 }
 
-// releaseSignatureTimeout bounds one request to the registry Kubernetes' images are in.
 const releaseSignatureTimeout = 15 * time.Second
 
-// kubernetesRegistryKey carries a test's registry in place of templates.KubernetesRegistry.
 type kubernetesRegistryKey struct{}
 
-// releaseSignatures checks a Kubernetes release's signature before a kubeadm template is built.
 func releaseSignatures(ctx context.Context) *templates.ReleaseSignatures {
 	registry, ok := ctx.Value(kubernetesRegistryKey{}).(string)
 	if !ok {
@@ -713,8 +669,6 @@ func releaseSignatures(ctx context.Context) *templates.ReleaseSignatures {
 	return &templates.ReleaseSignatures{Registry: registry, HTTP: &http.Client{Timeout: releaseSignatureTimeout}}
 }
 
-// planSigned plans the template, and refuses a kubeadm one of a Kubernetes release whose images
-// carry no signature of Kubernetes' release, which its build would refuse.
 func planSigned(cmd *cobra.Command, req *templates.Request) (templates.Template, error) {
 	t, err := templates.Plan(req)
 	if err != nil {

@@ -16,39 +16,29 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/redact"
 )
 
-// Change is one kind of change to a cluster, as Kubehenge reads it from the objects.
 type Change struct {
-	// Action names the one action whose switch the change belongs to.
-	Action string
-	Field  string
-	Old    string
-	New    string
-	Lost   bool
-	Weaker bool
-	// Credential says that a stored credential has to be entered again for a new address.
+	Action     string
+	Field      string
+	Old        string
+	New        string
+	Lost       bool
+	Weaker     bool
 	Credential bool
 }
 
 const (
-	changedValue = "changed"
-	noValue      = "none"
-	onValue      = "on"
-	offValue     = "off"
-	longestValue = 100
-	// createdByAnnotation names the user who created a cluster through the interface.
+	changedValue        = "changed"
+	noValue             = "none"
+	onValue             = "on"
+	offValue            = "off"
+	longestValue        = 100
 	createdByAnnotation = "kubehenge.dev/created-by"
 )
 
-// login is the user and password of an address, with or without a scheme.
 var login = regexp.MustCompile(`^([A-Za-z][\w+.-]*://)\S*@|^[^/\s@]+:\S*@|(://)\S*@`)
 
-// queried is an address with a query or a fragment, either of which can hold a token.
 var queried = regexp.MustCompile(`://\S*[?#]`)
 
-// Classify lists what a change from before to after does, or what creating after does where there
-// is no before. class gives the variables' and timeouts' defaults. What no rule names, and anything
-// without a class, counts as trusted.
-// The site's registry mirrors, like the class, are what a new cluster may take without trusting anything.
 func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors ...provisioner.RegistryMirror) []Change {
 	if class == nil {
 		return append(Classify(before, after, &clusterv1.ClusterClass{}, mirrors...),
@@ -74,8 +64,6 @@ func Classify(before, after *clusterv1.Cluster, class *clusterv1.ClusterClass, m
 	return c.changes
 }
 
-// created lists a creation: what it trusts and which backup settings it lowers, against what every new
-// cluster has to give. Nothing is lost on a cluster that is not there yet.
 func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) []Change {
 	out := []Change{{Action: ActionCreate, Field: "cluster", Old: noValue, New: after.Name}}
 	for _, change := range Classify(baseline(after, class, mirrors), after, class) {
@@ -90,7 +78,6 @@ func created(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors []
 	return out
 }
 
-// baseline is a cluster that asks for nothing beyond what given answers.
 func baseline(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) *clusterv1.Cluster {
 	b := &clusterv1.Cluster{}
 	b.Spec.Topology.ClassRef = after.Spec.Topology.ClassRef
@@ -109,8 +96,6 @@ func baseline(after *clusterv1.Cluster, class *clusterv1.ClusterClass, mirrors [
 	return b
 }
 
-// given is what of a variable a new cluster takes from its class or site: the known fields of its
-// network, a backup target the class names and the site's own mirrors.
 func given(v clusterv1.ClusterVariable, class *clusterv1.ClusterClass, mirrors []provisioner.RegistryMirror) (any, bool) {
 	value := decode(v.Value.Raw)
 	switch v.Name {
@@ -122,7 +107,6 @@ func given(v clusterv1.ClusterVariable, class *clusterv1.ClusterClass, mirrors [
 		}
 	case "backups", "etcdSnapshots":
 		m, ok := value.(map[string]any)
-		// A class whose targets do not read names none.
 		targets, err := provisioner.BackupTargets(class)
 		if ok && err == nil && slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && m["target"] == t.Name }) {
 			return map[string]any{"target": m["target"]}, true
@@ -133,7 +117,6 @@ func given(v clusterv1.ClusterVariable, class *clusterv1.ClusterClass, mirrors [
 	return nil, false
 }
 
-// known is value without the fields its schema does not name.
 func known(s *clusterv1.JSONSchemaProps, value any) any {
 	m, ok := value.(map[string]any)
 	if !ok || len(s.Properties) == 0 {
@@ -152,12 +135,10 @@ type classifier struct {
 	before, after *clusterv1.Cluster
 	class         *clusterv1.ClusterClass
 	schemas       map[string]*clusterv1.JSONSchemaProps
-	// was and is are the variables before and after, with their defaults written out.
-	was, is map[string]any
-	changes []Change
+	was, is       map[string]any
+	changes       []Change
 }
 
-// variables are a cluster's variables as plain values, every default of the class written out.
 func (c *classifier) variables(cluster *clusterv1.Cluster) map[string]any {
 	raw := map[string]any{}
 	for _, v := range cluster.Spec.Topology.Variables {
@@ -188,11 +169,8 @@ func decode(raw []byte) any {
 	return v
 }
 
-// impliedDefaults are defaults a schema leaves to what reads the variable.
 var impliedDefaults = map[string]any{"monitoring.alertReceivers.requireTLS": true}
 
-// fill writes out the defaults of value and drops what only says the same as leaving it out, so that
-// two ways of writing one setting compare equal.
 func fill(path string, s *clusterv1.JSONSchemaProps, value any) any {
 	def := impliedDefaults[path]
 	if s != nil && s.Default != nil {
@@ -252,7 +230,6 @@ func fillList(path string, items *clusterv1.JSONSchemaProps, value, def any) any
 	return out
 }
 
-// property is the path and schema of an object's key.
 func property(path string, s *clusterv1.JSONSchemaProps, key string) (string, *clusterv1.JSONSchemaProps) {
 	if p, ok := s.Properties[key]; ok {
 		return path + "." + key, &p
@@ -263,8 +240,6 @@ func property(path string, s *clusterv1.JSONSchemaProps, key string) (string, *c
 	return path + "." + key, nil
 }
 
-// diff adds what differs between two filled values of the rule path, shown as field. parent is the
-// object after the change that holds the value.
 func (c *classifier) diff(path, field string, s *clusterv1.JSONSchemaProps, was, is any, parent map[string]any) {
 	if reflect.DeepEqual(was, is) {
 		return
@@ -288,8 +263,6 @@ func (c *classifier) diffObject(path, field string, s *clusterv1.JSONSchemaProps
 	return true
 }
 
-// diffKeyed compares a list's entries by their names, so that moving one is no change unless the
-// list's order counts.
 func (c *classifier) diffKeyed(path, field string, s *clusterv1.JSONSchemaProps, was, is any) bool {
 	names := listKeys[path]
 	if names == nil || s.Items == nil {
@@ -348,14 +321,12 @@ func common(order []string, other map[string]any) []string {
 	return slices.DeleteFunc(slices.Clone(order), func(k string) bool { _, ok := other[k]; return !ok })
 }
 
-// sortValues puts a list whose order says nothing in one order.
 func sortValues(list []any) {
 	slices.SortFunc(list, func(a, b any) int {
 		return strings.Compare(jsonOf(a), jsonOf(b))
 	})
 }
 
-// leaf adds one field's change by its rule.
 func (c *classifier) leaf(path, field string, s *clusterv1.JSONSchemaProps, was, is any, parent map[string]any) {
 	r, ok := rules[path]
 	if path == "namespaceLabels.*" && !strings.HasPrefix(field, "namespaceLabels.pod-security.kubernetes.io/") {
@@ -383,7 +354,6 @@ func (c *classifier) leaf(path, field string, s *clusterv1.JSONSchemaProps, was,
 	c.changes = append(c.changes, change)
 }
 
-// fits tells whether a value has the type its schema asks for. A rule reads no other.
 func fits(s *clusterv1.JSONSchemaProps, value any) bool {
 	if s == nil || value == nil {
 		return true
@@ -404,14 +374,11 @@ func fits(s *clusterv1.JSONSchemaProps, value any) bool {
 	return ok
 }
 
-// introduces tells whether a new value holds an address the old one did not.
 func introduces(was, is any) bool {
 	_, list := is.([]any)
 	return !list || added(was, is)
 }
 
-// show is a value fit to show a person, or false for one that may hold a secret or is too long to
-// read.
 func show(v any, unset string) (string, bool) {
 	switch x := v.(type) {
 	case nil:
@@ -442,7 +409,6 @@ func show(v any, unset string) (string, bool) {
 	return "", false
 }
 
-// showText is a text with the login of an address taken out, so that its host still shows.
 func showText(text string) (string, bool) {
 	out := login.ReplaceAllString(text, "${1}${2}"+changedValue+"@")
 	bare := login.ReplaceAllString(text, "${1}${2}")

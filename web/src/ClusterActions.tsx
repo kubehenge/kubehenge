@@ -12,8 +12,6 @@ import { MenuGroup, RowMenu } from "./ui";
 
 type HeaderAction = "upgrade" | "scale" | "pause" | "delete";
 
-// HeaderGate is a header button. One that alone is off has its reason under it, unless the reason
-// only names a run the page shows.
 function HeaderGate({
   cluster: c,
   can,
@@ -91,10 +89,6 @@ function Downloads({
   );
 }
 
-/**
- * ClusterActions is the row of actions in a cluster's header: one primary action, at most two
- * neutral ones, and one menu that holds the rest, the downloads grouped.
- */
 export function ClusterActions({
   note,
   cluster: c,
@@ -112,12 +106,10 @@ export function ClusterActions({
   cluster: Cluster;
   can: boolean;
   why: string | undefined;
-  /** Whether the user may create clusters, this one's settings copied. */
   cloneable: boolean;
   headlamp: string | undefined;
   bundling: boolean;
   resume: ReactNode;
-  /** Why an action is off, told in the row of the buttons. */
   note: ReactNode;
   onAction: (action: HeaderAction) => void;
   onConfig: (kind: "kubeconfig" | "talosconfig") => void;
@@ -126,11 +118,8 @@ export function ClusterActions({
 }): JSX.Element {
   const [restoringSecrets, setRestoringSecrets] = useState(false);
   const paused = c.paused === true;
-  // An open plan's Review plan is then the one primary action.
   const planned = useStaging()?.staged !== undefined;
-  // Why an action cannot start: the server's reason for it, else why the cluster's actions are off.
   const offReason = (action: string): string | undefined => reasonOf(c.blocked, action) ?? (can ? undefined : why);
-  // The note under the buttons leaves out a reason that only names a run the page shows.
   const told = useListedRun(c.blocked?.["upgrade"]?.link);
   return (
     <div className="page-actions">

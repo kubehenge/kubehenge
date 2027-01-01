@@ -26,14 +26,12 @@ const (
 	mcpListCall = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
 )
 
-// mcpRun is one run of kubehenge mcp, fed and read through pipes.
 type mcpRun struct {
 	t     *testing.T
 	in    *io.PipeWriter
 	lines chan string
 	done  chan error
-	// errs is read only once the run has ended.
-	errs bytes.Buffer
+	errs  bytes.Buffer
 }
 
 func startMCP(t *testing.T, loginFile string, args ...string) *mcpRun {
@@ -98,7 +96,6 @@ func (r *mcpRun) next() string {
 	return ""
 }
 
-// end closes stdin and waits for the command, which must leave nothing more on stdout.
 func (r *mcpRun) end() error {
 	r.t.Helper()
 	_ = r.in.Close()
@@ -127,7 +124,6 @@ func mcpServer(t *testing.T, handler func(w http.ResponseWriter, r *http.Request
 	return srv
 }
 
-// mcpArgs reach srv with its certificate as the CA and the key in a file.
 func mcpArgs(t *testing.T, srv *httptest.Server) []string {
 	t.Helper()
 	ca := pemOf(&tls.Certificate{Certificate: [][]byte{srv.Certificate().Raw}})
@@ -148,7 +144,6 @@ func mcpEvents(w http.ResponseWriter, stream string) {
 
 func mcpResult(id string) string { return `{"jsonrpc":"2.0","id":` + id + `,"result":{}}` }
 
-// mcpFaultAnswer is a line of stdout that answers with an error.
 type mcpFaultAnswer struct {
 	ID    any          `json:"id"`
 	Error mcpFaultBody `json:"error"`
@@ -469,7 +464,6 @@ func TestMCPTrustsOnlyWhatItIsGiven(t *testing.T) {
 				mcpJSON(w, http.StatusOK, mcpResult("1"))
 			}))
 			chain := tls.Certificate{Certificate: [][]byte{tc.serves.Certificate[0], ca.Certificate[0]}, PrivateKey: tc.serves.PrivateKey}
-			// As in serving, a client that names no server would get httptest's own certificate.
 			srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
 				return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{chain}}, nil
 			}}
@@ -535,7 +529,6 @@ func TestMCPTakesTheKeyFromTheEnvironment(t *testing.T) {
 		seen <- r.Header.Get("Authorization")
 		mcpJSON(w, http.StatusOK, mcpResult("1"))
 	})
-	// The first three arguments leave out --key-file.
 	run := startMCP(t, "", mcpArgs(t, srv)[:3]...)
 	run.send(mcpListCall)
 	run.next()

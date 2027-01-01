@@ -13,7 +13,6 @@ import (
 	"testing"
 )
 
-// tunnelProxy is a proxy that tunnels CONNECT requests and counts them.
 func tunnelProxy(t *testing.T, connects *atomic.Int32) *url.URL {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +59,6 @@ func TestDirectoryRequestsGoThroughTheBaseTransportAndTrustTheDirectoryCA(t *tes
 	proxy := tunnelProxy(t, &connects)
 	m := New("")
 	m.Transport = func() (*http.Transport, error) {
-		// The roots stand for the proxy's and the site's authorities, which SavedTransport trusts.
 		return &http.Transport{Proxy: http.ProxyURL(proxy), TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool(), MinVersion: tls.VersionTLS12}}, nil
 	}
 	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: directory.Certificate().Raw}))

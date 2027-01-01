@@ -17,10 +17,8 @@ const (
 
 var controlPlanes = []string{heldFirst, heldSecond, heldThird}
 
-// defaultCeiling is the ceiling of a cluster that sets none.
 const defaultCeiling = DefaultHostOutageGraceMinutes * time.Minute
 
-// grace sets the cluster's hostOutageGraceMinutes.
 func (f *vmFixture) grace(minutes string) {
 	f.t.Helper()
 	c := &clusterv1.Cluster{}
@@ -104,7 +102,6 @@ func TestAMalformedGraceFailsTheWatch(t *testing.T) {
 	}
 }
 
-// heldMachines are the control planes Kubehenge keeps Cluster API from replacing.
 func (f *vmFixture) heldMachines() []string {
 	f.t.Helper()
 	var held []string
@@ -138,7 +135,6 @@ func TestHoldKeepsMachinesOfAnOfflineNodeFromReplacement(t *testing.T) {
 		t.Fatalf("all nodes online: %+v", cond)
 	}
 	wantHeld(t, f.heldMachines())
-	// pve4 is offline too, and none of web's VMs runs there.
 	f.nodes([]string{"pve2", "pve4"})
 	cond := f.look(time.Minute, RemediationHeldCondition)
 	if cond == nil || cond.Reason != HeldNodeOffline {
@@ -214,12 +210,10 @@ func TestHoldLiftsAtTheCeilingAndDoesNotReturnForTheSameOutage(t *testing.T) {
 		t.Fatalf("at the ceiling: %+v", cond)
 	}
 	wantHeld(t, f.heldMachines())
-	// The node is still gone: the machine stays free to be replaced.
 	if cond := f.look(time.Minute, RemediationHeldCondition); cond != nil {
 		t.Fatalf("held again for the same outage: %+v", cond)
 	}
 	wantHeld(t, f.heldMachines())
-	// A later outage is a new one.
 	f.nodes(nil)
 	f.nodeReady(heldSecond)
 	f.look(time.Minute, RemediationHeldCondition)
@@ -243,7 +237,6 @@ func TestHoldWaitsWhileThereIsNoQuorum(t *testing.T) {
 		t.Fatal("released at the ceiling while the cluster has no quorum")
 	}
 	wantHeld(t, f.heldMachines(), heldSecond)
-	// A failed read of the flag changes nothing, so the ceiling lifts the hold as before.
 	delete(f.pve, "/cluster/status")
 	if cond := f.look(time.Minute, RemediationHeldCondition); cond != nil {
 		t.Fatalf("held past the ceiling when the quorum read failed: %+v", cond)

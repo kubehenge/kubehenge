@@ -41,20 +41,16 @@ const verdictStates = {
   "Not answering": "error",
 } as const;
 
-/** healthVerdict shows the server's verdict, the one the CLI prints too. */
 export function healthVerdict(h: ManagementHealth): {
   state: "ok" | "warning" | "error";
   text: string;
 } {
-  // A fault as bad as an outage colours the word as one.
   const worst = h.verdict !== "Healthy" && problemsOf(h, undefined).some((p) => p.severity === "error");
   return { state: worst ? "error" : verdictStates[h.verdict], text: h.verdict };
 }
 
 const applyAgain = "Or apply the management cluster again.";
 
-// tokenFix is the cure for each way a token fails. Only a refused token is made again. A privilege is
-// granted in Proxmox VE, and the CA comes from any of its nodes.
 const tokenFix: Record<string, Pick<Problem, "remedy" | "command" | "acts">> = {
   Refused: {
     remedy: "Create the token again in Proxmox VE, then give it to Kubehenge.",
@@ -77,8 +73,6 @@ const tokenSubject: Record<string, string> = {
   Unreachable: "access",
 };
 
-// privilegeRemedy leaves out what the server's message already says, and the offer to apply again
-// while that cannot start.
 function privilegeRemedy(message: string, applyOff: boolean): string | undefined {
   const named = /Grant (?:role |(?:it|them) to (?!the token's user))/u.test(message)
     ? undefined
@@ -89,7 +83,6 @@ function privilegeRemedy(message: string, applyOff: boolean): string | undefined
 
 type ProxmoxToken = NonNullable<NonNullable<ManagementHealth["proxmox"]>["tokens"]>[number];
 
-// tokenProblem is what is wrong with one token, with the cure for that way of failing.
 function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
   return {
     key: `token/${t.name}`,
@@ -103,7 +96,6 @@ function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
   };
 }
 
-// proxmoxProblems are what is wrong with the controller's access to Proxmox VE.
 function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | undefined, applyOff: boolean): Problem[] {
   const found: Problem[] = [];
   const p = h.proxmox;
@@ -140,7 +132,6 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
   return found;
 }
 
-// clusterProblems are what is wrong with the management cluster's own nodes, etcd and controllers.
 function clusterProblems(h: ManagementHealth): Problem[] {
   const found: Problem[] = [];
   for (const n of (h.nodes ?? []).filter((x) => !x.ready)) {
@@ -190,7 +181,6 @@ function clusterProblems(h: ManagementHealth): Problem[] {
   return found;
 }
 
-// problemsOf lists what is wrong, the worst first.
 function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefined, applyOff = false): Problem[] {
   const found = [...clusterProblems(h), ...proxmoxProblems(h, clusters, applyOff)];
   if (filled(h.backups?.error)) {
@@ -224,10 +214,6 @@ function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefine
   return found.toSorted((a, b) => Number(b.severity === "error") - Number(a.severity === "error"));
 }
 
-/**
- * ManagementMark is the management cluster's state in the top bar, a step from its page, so a
- * fault shows on every page and not only on the second tab of Administration.
- */
 interface Verdict {
   state: "ok" | "warning" | "error" | "progress";
   text: string;
@@ -238,7 +224,6 @@ function useManagementVerdict(run: { phase?: string | undefined } | undefined): 
   if (!h) {
     return undefined;
   }
-  // A read that fails says the cluster does not answer, whatever the last answer was.
   if (run !== undefined) {
     const [progress] = /\d+ of \d+$/u.exec(run.phase ?? "") ?? [];
     return {
@@ -249,7 +234,6 @@ function useManagementVerdict(run: { phase?: string | undefined } | undefined): 
   return error === undefined ? healthVerdict(h) : { state: "error", text: "Not answering" };
 }
 
-/** ManagementTabState is the management cluster's state beside its tab's name in Administration. */
 export function ManagementTabState(): JSX.Element | null {
   const verdict = useManagementVerdict(undefined);
   return verdict === undefined ? null : <Status state={verdict.state} text={verdict.text} />;
@@ -276,7 +260,6 @@ export function ManagementLink(): JSX.Element {
   return <Link to={adminPath("management")}>Management cluster</Link>;
 }
 
-/** FleetFaults lists what is wrong with the management cluster above the fleet, where it blocks every cluster. */
 export function FleetFaults(): JSX.Element | null {
   const { data: h } = usePoll(api.managementHealth, pollIdle, managementKept);
   if (!h) {
@@ -314,7 +297,6 @@ export function FleetFaults(): JSX.Element | null {
   );
 }
 
-// rebootWord is a node's state: Unknown for one that does not answer, as nothing is known of it.
 const rebootWord = (n: RebootAnswer): string => {
   if (n.unknown === true) {
     return "Unknown";
@@ -322,7 +304,6 @@ const rebootWord = (n: RebootAnswer): string => {
   return n.ready ? "Ready" : "Wait";
 };
 
-// A node's reason is its own blocker, unless it already shows once under the list.
 const rebootReason = (n: RebootAnswer, shared: string | undefined, fault: string | undefined): string => {
   if (n.unknown === true) {
     return silentState(fault);
@@ -330,8 +311,6 @@ const rebootReason = (n: RebootAnswer, shared: string | undefined, fault: string
   return filled(n.blocker) && n.blocker !== shared ? n.blocker : "";
 };
 
-// RebootReady answers, for each Proxmox VE node, whether it may be rebooted now. The controller's
-// own record can be late, which the answer then says once for every node.
 function RebootReady({
   ready,
   proxmox,
@@ -359,12 +338,10 @@ function RebootReady({
   );
 }
 
-/** SameHostWarning says that one Proxmox VE node's loss can take every backup, and what survives it. */
 export function SameHostWarning(): JSX.Element {
   return <p className="warning">Losing one Proxmox VE node can lose every backup. Add a bucket target.</p>;
 }
 
-// BackupLine says where the management backups are and when the last ran, or why the last failed.
 export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element {
   const last = backups.last === undefined ? "none yet" : dateTime(backups.last);
   return (
@@ -380,8 +357,6 @@ export function BackupLine({ backups }: { backups: BackupSummary }): JSX.Element
   );
 }
 
-// ManagementHealthCard is the management cluster's own health, read on its own so that it answers
-// while the cluster does not, when the Administration page is what repairs it.
 export function ManagementHealthCard({ applyOff = false }: { applyOff?: boolean }): JSX.Element {
   const read = usePoll(api.managementHealth, pollIdle, managementKept);
   const { data: h, error, stale, reload } = read;
@@ -431,7 +406,6 @@ export function ManagementHealthCard({ applyOff = false }: { applyOff?: boolean 
   );
 }
 
-// ProxmoxReach is the API line: reachable only while every node answers too.
 function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["proxmox"]> }): JSX.Element {
   if (!proxmox.ok) {
     return <Status state="error" text="Not reachable" />;
@@ -448,7 +422,6 @@ function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["prox
 
 const count = (bad: number, text: string): JSX.Element => <Status state={bad === 0 ? "ok" : "warning"} text={text} />;
 
-// Proxmox VE tells a VM disk's size, never how full it is.
 function UsageRows({ usage }: { usage: ManagementHealth["usage"] }): JSX.Element {
   return (
     <>
@@ -560,7 +533,6 @@ function AnsweringHealth({
   );
 }
 
-/** FleetNotices are the management cluster's warnings above the fleet list: what is not answering, then what is not backed up. */
 export function FleetNotices(): JSX.Element {
   return (
     <>

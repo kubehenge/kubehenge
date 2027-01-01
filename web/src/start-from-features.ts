@@ -16,7 +16,6 @@ import type { Cluster } from "./types";
 import { flag, record, text, texts } from "./values";
 import { vmIDRangeOf } from "./VmidRange";
 
-/** Features are the add-ons, security and etcd settings a new cluster takes from another. */
 export type Features = Pick<
   Form,
   | "cni"
@@ -36,10 +35,8 @@ export type Features = Pick<
   | "namespaceLabels"
 >;
 
-/** featuresOf reads the features of a cluster's variables v, with base for what v leaves unset. */
 export function featuresOf(v: Cluster["variables"], base: Features, inEffect: string): Features {
   const headlamp = record(v["headlamp"]);
-  // A cluster that never had etcd snapshots set leaves a new one at the default.
   const etcd = v["etcdSnapshots"] === undefined ? undefined : etcdSnapshotsOf(v["etcdSnapshots"]);
   return {
     cni: text(v["cni"]) ?? "",
@@ -60,7 +57,6 @@ export function featuresOf(v: Cluster["variables"], base: Features, inEffect: st
   };
 }
 
-/** Settings are what a new cluster takes from another beside its features. */
 export type Settings = Pick<
   Form,
   | "egress"
@@ -79,17 +75,12 @@ export type Settings = Pick<
   | "upgradeWindow"
 >;
 
-// Only what the policy states and a new cluster's own window would not say.
 function windowOf(w: Form["upgradeWindow"], zone: string, inEffect: string): Form["upgradeWindow"] {
   const fresh: Record<string, unknown> = { start: defaultStart, durationMinutes: defaultMinutes, timeZone: zone };
   const stated = Object.entries({ ...w, timeZone: w?.timeZone ?? inEffect });
   return Object.fromEntries(stated.filter(([k, v]) => v !== undefined && v !== fresh[k]));
 }
 
-/**
- * settingsOf reads the settings of a cluster's variables v, with base for what v leaves unset. A
- * schedule of v that names no zone runs in inEffect.
- */
 export function settingsOf(
   v: Cluster["variables"],
   base: Settings & Pick<Form, "siteZone">,
@@ -117,7 +108,6 @@ export function settingsOf(
   };
 }
 
-/** notCopied names what c has that a cluster started from it does not get. */
 export function notCopied(c: Cluster): string[] {
   const v = c.variables;
   const hostname = (name: string): boolean => text(record(v[name])["hostname"]) !== undefined;

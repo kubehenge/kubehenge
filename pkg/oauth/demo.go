@@ -2,7 +2,6 @@ package oauth
 
 const heldYears = 100
 
-// Hold keeps a consent request that does not run out, for the demo.
 func (s *Server) Hold(id, name, redirect string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

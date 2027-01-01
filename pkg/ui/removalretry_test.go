@@ -19,8 +19,6 @@ import (
 
 const removeBody = `{"passphrase":"correct horse battery staple","confirm":"remove"}`
 
-// unansweringHarness is a harness whose management cluster refuses every list, as one does after
-// a removal destroyed its VMs and stopped before the rest.
 func unansweringHarness(t *testing.T, members ...pve.Member) *harness {
 	t.Helper()
 	h := newHarness(t)
@@ -40,8 +38,6 @@ func unansweringHarness(t *testing.T, members ...pve.Member) *harness {
 	return h
 }
 
-// With no management VM left the removal goes on. The test appliance holds no state, so a removal
-// that got past the check answers that there is nothing to remove, which a refusal never says.
 func TestRemovalGoesOnWhenTheUnansweringManagementClusterHasNoVMs(t *testing.T) {
 	t.Parallel()
 	h := unansweringHarness(t)
@@ -54,8 +50,6 @@ func TestRemovalGoesOnWhenTheUnansweringManagementClusterHasNoVMs(t *testing.T) 
 	}
 }
 
-// A status asked for during a removal waits on a management cluster that is going, and the removal
-// can end meanwhile.
 func TestAnEndedRemovalNeverShowsTheManagementClusterReady(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -304,13 +304,9 @@ variables {
   dns_servers            = ["192.0.2.1"]
   workload_datastores    = ["local-lvm", "ceph"]
   workload_bridges       = ["vmbr0", "vmbr1"]
-  # A checkout's chart names no controller image; a release's names its own.
-  controller_image = "ghcr.io/kubehenge/kubehenge@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+  controller_image       = "ghcr.io/kubehenge/kubehenge@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 }
 
-# A mocked provider keeps no computed value (vm_id) between runs, so these tests cannot show that a
-# changed range leaves a VM alone. That holds because the range is provider configuration and
-# vm_id is computed and unset in the module.
 run "vm_id_range_is_accepted" {
   command = plan
 
@@ -372,7 +368,6 @@ run "nodes" {
     error_message = "management VMs must weigh twice a default VM in the host's CPU scheduling"
   }
 
-  # The provider reboots a VM for any change of its CPU or memory, every node at once.
   assert {
     condition     = alltrue([for vm in proxmox_virtual_environment_vm.node : vm.reboot_after_update == false])
     error_message = "a change of the management VMs' hardware must never reboot them"
@@ -458,7 +453,6 @@ run "vm_id_range_refuses_fractions" {
 }
 
 run "cluster_api_token_is_least_privilege" {
-  # Reads what "nodes" applied, as do the runs up to the first with variables of its own.
   command = plan
 
   assert {
@@ -573,8 +567,6 @@ run "controller_and_clusters_are_least_privilege" {
         kubehenge-k3s     = ["k3s-bootstrap-system", "k3s-control-plane-system"]
         kubehenge-talos   = ["talos-bootstrap-system", "talos-control-plane-system"]
       }
-      # Talos workload clusters require the signatures the management cluster's nodes do, but for
-      # those of the providers only the management cluster runs.
       talos = { imageSignatures = [
         { image = "factory.talos.dev/*", keyless = { issuer = "https://accounts.google.com", subject = "image-factory-signing@talos-production.iam.gserviceaccount.com" } },
         { image = "ghcr.io/siderolabs/*", keyless = { issuer = "https://accounts.google.com", subjectRegex = "^(releasemgr-svc@talos-production\\.iam\\.gserviceaccount\\.com|[^@]+@siderolabs\\.com)$" } },
@@ -613,11 +605,10 @@ run "controller_and_clusters_are_least_privilege" {
         creatorBuilds  = false
         kubeadmPatches = true
       }
-      clusterOIDC        = []
-      backupTargets      = []
-      image              = "ghcr.io/kubehenge/kubehenge@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-      managementEndpoint = "https://192.0.2.10:6443"
-      # Every workload cluster's firewall accepts these.
+      clusterOIDC         = []
+      backupTargets       = []
+      image               = "ghcr.io/kubehenge/kubehenge@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      managementEndpoint  = "https://192.0.2.10:6443"
       managementAddresses = ["192.0.2.11", "192.0.2.12", "192.0.2.13"]
       managementNetwork = {
         bridge = var.bridge
@@ -717,7 +708,6 @@ run "site_ca_reaches_the_management_nodes" {
 
   assert {
     condition = [
-      # Whole separator lines only: "---\n" also ends the certificate's last line.
       for d in split("\n---\n", data.talos_machine_configuration.node[0].config_patches[1]) : yamldecode(d).certificates
       if try(yamldecode(d).kind, "") == "TrustedRootsConfig"
     ] == ["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"]
@@ -1410,8 +1400,6 @@ run "providers" {
   }
 }
 
-# The integration tier installs the providers chart with these values, against the operator's CRDs.
-# Their versions and digests are placeholders there, so a dependency update changes only the module.
 run "providers_values_match_the_integration_tier" {
   command = apply
 
@@ -2265,8 +2253,6 @@ run "every_helm_release_installs_over_a_failed_one" {
   }
 }
 
-# The virtual IP sits on the link this alias selects. The guest agent's MAC list starts with the
-# loopback, and an alias on it left the API address unreachable.
 run "the_link_alias_selects_the_one_virtio_nic" {
   command = apply
 
@@ -2286,7 +2272,6 @@ run "the_link_alias_selects_the_one_virtio_nic" {
   }
 }
 
-# IPv6 and dual-stack. The IPv4 runs above hold the unchanged default.
 run "dual_stack_ipv4_first" {
   command = apply
 
@@ -2714,7 +2699,6 @@ run "proxy_authority_alone_is_trusted_as_before" {
     error_message = "a proxy authority without a site CA is mounted and trusted as before"
   }
 
-  # A pod that keeps running keeps the authority it read as it started.
   assert {
     condition = (
       yamldecode(helm_release.cluster_api_operator.values[0]).podAnnotations["kubehenge.dev/trusted-ca"] == sha256("-----BEGIN CERTIFICATE-----\nPROXYCA\n-----END CERTIFICATE-----") &&

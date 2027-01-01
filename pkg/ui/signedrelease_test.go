@@ -11,8 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// unsignedRegistry is a registry on 127.0.0.1 that holds Kubernetes v1.35.0 without its release
-// signature, and no other release.
 func unsignedRegistry(t *testing.T) *templates.ReleaseSignatures {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

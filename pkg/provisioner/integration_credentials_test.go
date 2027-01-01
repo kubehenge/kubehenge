@@ -27,8 +27,6 @@ func credential(cluster, purpose string, data map[string][]byte) *corev1.Secret 
 	}
 }
 
-// TestIntegrationInterfaceClusterSecrets holds the interface's account to what it writes of a
-// cluster's own Secrets: its deploy key, the backup keys of a removed cluster, and a spec's Secrets.
 func TestIntegrationInterfaceClusterSecrets(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()
@@ -120,8 +118,6 @@ func TestIntegrationInterfaceClusterSecrets(t *testing.T) { //nolint:paralleltes
 	}
 }
 
-// TestIntegrationInterfaceCredentials holds the interface's account to the credentials it stores:
-// it writes and deletes those, and no other Secret.
 func TestIntegrationInterfaceCredentials(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()
@@ -226,12 +222,10 @@ func TestIntegrationInterfaceCredentials(t *testing.T) { //nolint:paralleltest /
 
 	elsewhere := credential("one", "backup", nil)
 	elsewhere.Namespace = "team-a"
-	// team-a is not among the interface's namespaces here.
 	if err := ui.Create(ctx, elsewhere); !apierrors.IsForbidden(err) {
 		t.Errorf("a credential outside the interface's namespace: %v, want forbidden", err)
 	}
 
-	// Anyone else, a GitOps tool or kubectl, is the policy's no concern.
 	if err := admin.Delete(ctx, kubeconfig); err != nil {
 		t.Errorf("the administrator deleting a kubeconfig: %v", err)
 	}

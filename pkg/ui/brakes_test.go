@@ -28,7 +28,6 @@ func newBraked(t *testing.T) *asking {
 	return a
 }
 
-// deleteArgs answers what a deletion asks first.
 func (a *asking) deleteArgs(backup string) *assist.Args {
 	args := a.args()
 	args.Answers = map[string]string{assist.AnswerBackup: backup}
@@ -70,7 +69,6 @@ func (a *asking) completeBackup(t *testing.T) {
 	}
 }
 
-// later lets d pass and runs one round of the brakes.
 func (a *asking) later(t *testing.T, d time.Duration) {
 	t.Helper()
 	a.clock = a.clock.Add(d)

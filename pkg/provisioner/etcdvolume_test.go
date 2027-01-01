@@ -15,20 +15,16 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// fakeVolume stands in for the backup volume: a store with a size and free bytes, asleep until
-// woken.
 type fakeVolume struct {
-	store      *memStore
-	free, size int64
-	asleep     bool
-	opened     int
-	released   int
-	roomErr    error
-	// follow makes free the room left once what the store holds is counted off.
+	store       *memStore
+	free, size  int64
+	asleep      bool
+	opened      int
+	released    int
+	roomErr     error
 	follow      bool
 	openedAwake int
-	// holders are those that opened the volume, in order.
-	holders []string
+	holders     []string
 }
 
 type volumeMem struct {
@@ -67,7 +63,6 @@ func newFakeVolume() *fakeVolume {
 	return &fakeVolume{store: newMemStore(), free: 18 << 30, size: 20 << 30}
 }
 
-// volumeFolder is web's folder of snapshots on the volume.
 const volumeFolder = "clusters/team-a.web/etcd"
 
 func snapshotsIn(store *memStore, folder string) []string {
@@ -86,9 +81,6 @@ func classed(c *clusterv1.Cluster, distribution string) *clusterv1.Cluster {
 	return c
 }
 
-// Without a bucket target every distribution's snapshots land on the backup volume, in a folder of
-// the cluster's own, and the oldest beyond keep go. A cluster that leaves the variable unset gets
-// them too, by default. The volume is let go after each snapshot.
 func TestEtcdSnapshotsGoToTheVolumeWithoutABucket(t *testing.T) {
 	t.Parallel()
 	for _, d := range []string{"kubeadm", "rke2", "k3s", "talos"} {
@@ -126,7 +118,6 @@ func TestEtcdSnapshotsGoToTheVolumeWithoutABucket(t *testing.T) {
 	}
 }
 
-// With a bucket target the snapshots go to the bucket alone.
 func TestEtcdSnapshotsGoToTheBucketWhenOneIsSet(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true,"target":"store"}`)))
@@ -141,8 +132,6 @@ func TestEtcdSnapshotsGoToTheBucketWhenOneIsSet(t *testing.T) {
 	}
 }
 
-// A volume that would keep less than a tenth free once the next snapshot is in refuses it, before
-// etcd is read, and says so in the condition and an event.
 func TestEtcdSnapshotsRefuseANearlyFullVolume(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true}`)))
@@ -170,7 +159,6 @@ func TestEtcdSnapshotsRefuseANearlyFullVolume(t *testing.T) {
 		t.Errorf("the full volume was let go %d times", vol.released)
 	}
 
-	// With one more byte free it takes the snapshot.
 	vol.free++
 	f2 := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true}`)))
 	f2.targets.Volume = vol
@@ -180,8 +168,6 @@ func TestEtcdSnapshotsRefuseANearlyFullVolume(t *testing.T) {
 	}
 }
 
-// A full volume holding more snapshots than a lowered keep prunes to keep and takes the snapshot. One
-// already at keep stays refused and loses nothing.
 func TestEtcdSnapshotsOnAFullVolumePruneToKeepFirst(t *testing.T) {
 	t.Parallel()
 	const mib = 1 << 20
@@ -219,9 +205,6 @@ func TestEtcdSnapshotsOnAFullVolumePruneToKeepFirst(t *testing.T) {
 	}
 }
 
-// A full volume holding keep+1 snapshots after keep was lowered loses the oldest to make room for
-// the new one, and ends with keep. One still too full after that is refused and loses only what
-// keep minus one allows.
 func TestEtcdSnapshotsOnAFullVolumeMakeRoomForTheNewOne(t *testing.T) {
 	t.Parallel()
 	const mib = 1 << 20
@@ -260,7 +243,6 @@ func TestEtcdSnapshotsOnAFullVolumeMakeRoomForTheNewOne(t *testing.T) {
 	}
 }
 
-// The next snapshot is taken as large as the largest kept.
 func TestVolumeRoomCountsTheLargestSnapshot(t *testing.T) {
 	t.Parallel()
 	vol := newFakeVolume()
@@ -278,8 +260,6 @@ func TestVolumeRoomCountsTheLargestSnapshot(t *testing.T) {
 	}
 }
 
-// On a node's own storage the volume sleeps. The snapshot waits for it to wake, says so, and is
-// taken at the next look once it is awake.
 func TestEtcdSnapshotsWaitForASleepingVolume(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true}`)))
@@ -304,8 +284,6 @@ func TestEtcdSnapshotsWaitForASleepingVolume(t *testing.T) {
 	}
 }
 
-// A cluster whose etcd still does not answer at the second try fails that snapshot with a condition
-// and an event, lets the volume go, and is tried again later.
 func TestEtcdSnapshotsOfAnUnreachableClusterTryAgain(t *testing.T) {
 	t.Parallel()
 	c := etcdCluster(`{"enabled":true}`)
@@ -340,8 +318,6 @@ func TestEtcdSnapshotsOfAnUnreachableClusterTryAgain(t *testing.T) {
 	}
 }
 
-// The first scheduled snapshot to find the volume's store not answering, as after the management
-// cluster's node restarts, waits without a warning. The second one warns.
 func TestEtcdSnapshotsWaitForAVolumeThatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	c := etcdCluster(`{"enabled":true}`)
@@ -368,7 +344,6 @@ func TestEtcdSnapshotsWaitForAVolumeThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// The volume needs no target and no key. The distributions' own upload still needs a bucket.
 func TestCheckEtcdSnapshotsOnTheVolume(t *testing.T) {
 	t.Parallel()
 	if err := checkEtcdSnapshots(nil, etcdCluster(`{"enabled":true}`), &clusterv1.ClusterClass{}); err != nil {
@@ -382,7 +357,6 @@ func TestCheckEtcdSnapshotsOnTheVolume(t *testing.T) {
 	}
 }
 
-// A restore names the volume with no target.
 func TestARestoreRequestMayNameTheVolume(t *testing.T) {
 	t.Parallel()
 	c := etcdCluster(`{"enabled":true}`)

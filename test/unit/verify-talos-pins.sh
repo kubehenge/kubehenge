@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of scripts/verify-talos-pins.sh, with a stub cosign that records its calls: which pins
-# the script reads, which references it verifies and with what, and how it fails. Needs no network.
-#
-#   test/unit/verify-talos-pins.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,7 +10,6 @@ tmp=$(mktemp -d)
 trap 'rm -rf "${tmp}"' EXIT
 
 passes=0 failures=0
-# same <what> <wanted> <got>
 same() {
     if [ "$2" = "$3" ]; then
         passes=$((passes + 1))
@@ -23,7 +18,6 @@ same() {
         failures=$((failures + 1))
     fi
 }
-# mentions <what> <needle> <text>
 mentions() {
     case $3 in
         *"$2"*) passes=$((passes + 1)) ;;
@@ -33,7 +27,6 @@ mentions() {
             ;;
     esac
 }
-# lacks <what> <needle> <text>
 lacks() {
     case $3 in
         *"$2"*)
@@ -44,10 +37,6 @@ lacks() {
     esac
 }
 
-# The stubs append a line to ${CALLS} for each call. cosign refuses a verify whose arguments hold
-# ${STUB_REFUSE}, fails the first ${STUB_INIT_FAIL} fetches of the trust root with
-# ${STUB_INIT_ERROR} (a dropped connection by default), and writes the root where cosign does, under
-# a directory named for the mirror. sleep returns at once.
 mkdir "${tmp}/bin"
 cat > "${tmp}/bin/sleep" << 'EOF'
 #!/bin/sh
@@ -81,7 +70,6 @@ esac
 EOF
 chmod +x "${tmp}/bin/cosign"
 
-# SHA-256s in hex, each one character repeated.
 d1=1111111111111111111111111111111111111111111111111111111111111111
 d2=2222222222222222222222222222222222222222222222222222222222222222
 d3=3333333333333333333333333333333333333333333333333333333333333333
@@ -93,7 +81,6 @@ d8=8888888888888888888888888888888888888888888888888888888888888888
 da=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 db=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
-# The real header, whose comment lines hold five fields and four, then two such lines of our own.
 header=$(sed -n '/^#/!q;p' "${real_pins}")
 write_pins() {
     file=$1
@@ -110,7 +97,6 @@ write_pins() {
 pins=${tmp}/pins.txt
 write_pins "${pins}"
 
-# run <pins> <talos.tf>: the script's output in out and its status in status.
 run() {
     : > "${tmp}/calls"
     status=0
@@ -118,7 +104,6 @@ run() {
     calls=$(cat "${tmp}/calls")
 }
 
-# The script runs from a directory that holds nothing of the repository, so that it finds its own root.
 cd "${tmp}"
 
 run "${pins}"
@@ -189,7 +174,6 @@ same "two signers exit 1" 1 "${status}"
 mentions "two signers name their count" "names 2 signers" "${out}"
 same "two signers, no cosign call" "" "${calls}"
 
-# A PATH with the script's other tools and no cosign.
 mkdir "${tmp}/tools"
 for tool in sh grep sed awk xargs cat mktemp rm dirname cp tr find head sleep; do
     target=$(command -v "${tool}")

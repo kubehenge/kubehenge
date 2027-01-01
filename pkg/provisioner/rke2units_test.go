@@ -30,7 +30,6 @@ type rke2UnitsFixture struct {
 	now    time.Time
 }
 
-// newRKE2UnitsFixture is web with two joined machines, VMs 101 and 102.
 func newRKE2UnitsFixture(t *testing.T, change func(*clusterv1.Cluster, []*clusterv1.Machine)) *rke2UnitsFixture {
 	t.Helper()
 	c := etcdCluster(`{"enabled":false}`)
@@ -221,7 +220,6 @@ func TestRKE2UnitsWaitQuietlyForTheGuestAgent(t *testing.T) {
 	}
 }
 
-// throughTokenJob is err as the controller gets it back from the Job that met it.
 func throughTokenJob(t *testing.T, err error) error {
 	t.Helper()
 	dir := t.TempDir()
@@ -246,7 +244,6 @@ func throughTokenJob(t *testing.T, err error) error {
 	return out
 }
 
-// unitRoot is a node's root with a fake systemctl, whose units are as states says.
 func unitRoot(t *testing.T, states map[string]string, files ...string) (string, func() []string) {
 	t.Helper()
 	root := t.TempDir()

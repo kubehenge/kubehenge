@@ -18,7 +18,6 @@ import type { Cluster, Machine, Versions } from "./types";
 import { Dialog } from "./ui";
 import { noUpgrade, versionsAsked } from "./upgrade-offer";
 
-// The clusters last visited, which search opens on.
 const recentKey = "kubehenge-recent-clusters";
 const recentKept = 3;
 
@@ -52,8 +51,6 @@ const versionsKey = (c: Cluster): string => {
   return `${distribution}/${os ?? ""}`;
 };
 
-// useOfferedVersions reads, while search is open, what each cluster may be upgraded to, so that search
-// offers an upgrade only where the cluster's header does.
 function useOfferedVersions(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, Versions> {
   const [offered, setOffered] = useState<ReadonlyMap<string, Versions>>(new Map());
   const asked = wanted ? [...new Set(clusters.map((c) => versionsKey(c)))].toSorted().join(" ") : "";
@@ -64,20 +61,15 @@ function useOfferedVersions(wanted: boolean, clusters: Cluster[]): ReadonlyMap<s
         try {
           const read = await api.versions(distribution, os === "" ? undefined : os);
           setOffered((m) => new Map(m).set(key, read));
-        } catch {
-          // Unread, the upgrade stays offered and its dialog says why it cannot.
-        }
+        } catch {}
       })();
     }
   }, [asked]);
   return offered;
 }
 
-// How many clusters search reads at once.
 const readsAtOnce = 4;
 
-// useMachines reads, while search is open, each cluster's machines, which the fleet list leaves out.
-// The server gives each user only the clusters and VMs they may see.
 function useMachines(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, Machine[]> {
   const [read, setRead] = useState<ReadonlyMap<string, Machine[]>>(new Map());
   const asked = wanted
@@ -98,9 +90,7 @@ function useMachines(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, 
       try {
         const { machines = [] } = await api.cluster(namespace, name, closed.signal);
         setRead((m) => new Map(m).set(key, machines));
-      } catch {
-        // Unread, its machines are not found and the rest of search works.
-      }
+      } catch {}
       await readNext();
     };
     for (let i = 0; i < readsAtOnce; i++) {
@@ -111,7 +101,6 @@ function useMachines(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, 
   return read;
 }
 
-// places are the machines and the Proxmox VE nodes search finds, each leading to a cluster's machines.
 function places(clusters: Cluster[], machines: ReadonlyMap<string, Machine[]>): Command[] {
   return clusters.flatMap((c) => {
     const key = `${c.namespace}/${c.name}`;
@@ -136,18 +125,15 @@ function places(clusters: Cluster[], machines: ReadonlyMap<string, Machine[]>): 
   });
 }
 
-/** upgradeRefused says why a cluster cannot be upgraded: it is paused, or has no version to go to. */
 export const upgradeRefused = (c: Cluster, offered: ReadonlyMap<string, Versions>): string | undefined =>
   c.paused === true ? "Paused" : noUpgrade(c, offered.get(versionsKey(c)))?.why;
 
-/** What search starts from: the clusters it opens on, and what each may be upgraded to. */
 export interface SearchStart {
   opening: string[];
   offered: ReadonlyMap<string, Versions>;
   places: Command[];
 }
 
-/** useSearchStart puts the clusters that need the reader first, then those last visited, without the one open. */
 export function useSearchStart(
   stands: readonly { cluster: Cluster; standing: { group: string } }[],
   here: { namespace: string; name: string } | undefined,
@@ -165,36 +151,24 @@ export function useSearchStart(
   return { opening, offered, places: searching ? places(clusters, machines) : [] };
 }
 
-/** Something the palette can do: go to a page, or start an action. */
 export interface Command {
   id: string;
   label: string;
-  /** What kind of thing it is, shown beside it: a cluster, a view, a page. */
   kind: string;
-  /** The key that does it outside the palette, when there is one. */
   keys?: string;
-  /** Further words it is found by. */
   words?: string;
-  /** Why it cannot start now. It stays listed, off, with the reason. */
   blocked?: string | undefined;
-  /** Where it stands among those listed first before anything is typed. */
   opens?: number | undefined;
-  /** Listed only once something is typed. */
   sought?: boolean;
   run: () => void;
 }
 
-// The palette shows this many matches. The rest are a few more letters away.
 const shownMatches = 12;
 
-// What a typed word counts for: the start of a word in the text, or inside one. A whole text
-// that is what was typed counts most.
 const wordStartScore = 3;
 const insideScore = 1;
 const exactScore = 10;
 
-// score says how well a query matches a text, every typed word found in it whole, or -1 when one
-// is not.
 export function score(query: string, text: string): number {
   const words = query
     .toLowerCase()
@@ -220,20 +194,14 @@ export function score(query: string, text: string): number {
   return total;
 }
 
-// Of equal matches, a cluster comes first, since a name most often means going there, then what one
-// can do, then the rest.
 const kindOrder: Readonly<Record<string, number>> = { Cluster: 0, Action: 1 };
 const doesFirst = (c: Command): number => kindOrder[c.kind] ?? 2;
 
 const isBlocked = (c: Command): number => (c.blocked === undefined ? 0 : 1);
 
-// Without a query the list opens on those marked for it, then on the other clusters.
 const opensAt = (c: Command): number =>
   c.opens ?? (c.kind === "Cluster" ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
 
-// Without a query, blocked entries stay listed after those that can run. With one, rank decides and
-// the open cluster's entries come first among equals, so a blocked one is never passed over for the
-// same action of another cluster.
 function matches(commands: Command[], query: string): Command[] {
   if (query.trim() === "") {
     return commands
@@ -247,7 +215,6 @@ function matches(commands: Command[], query: string): Command[] {
     .map((m) => m.c);
 }
 
-/** Palette finds any page, cluster or action by a few letters of its name. */
 export function Palette({ commands, onClose }: { commands: Command[]; onClose: () => void }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -257,7 +224,6 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   const shown = found.slice(0, shownMatches);
   const chosen = shown[Math.min(active, shown.length - 1)];
 
-  // The list scrolls, so the highlighted option is kept in view as the arrow keys move it.
   const chosenId = chosen === undefined ? undefined : `${listId}-${chosen.id}`;
   useEffect(() => {
     if (chosenId !== undefined) {
@@ -272,7 +238,6 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
       d.showModal();
       d.querySelector("input")?.focus();
     }
-    // A command that leads to another page moves the focus there itself, after this.
     return () => giveFocusBack(opener, d);
   }, []);
 
@@ -366,8 +331,6 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   );
 }
 
-// Keys shows a key, or a sequence of keys pressed one after the other, as keycaps: a letter as its
-// key is labelled.
 function Keys({ keys }: { keys: string }): JSX.Element {
   return (
     <>
@@ -378,16 +341,13 @@ function Keys({ keys }: { keys: string }): JSX.Element {
   );
 }
 
-/** A key, or a sequence of two ("g c"), that does something anywhere on the page, outside fields and dialogs. */
 export interface Shortcut {
   keys: string;
   what: string;
-  /** Whether the key is for this page. A key for another page does nothing here. */
   on?: boolean;
   run: () => void;
 }
 
-// typing tells whether a key goes into a field, where it is the user's text, not a command.
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -395,19 +355,12 @@ function typing(target: EventTarget | null): boolean {
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-// The second key of a sequence such as "g c" counts only this soon after the first.
 const sequenceWait = 1500;
 
-/**
- * useShortcuts runs the page's keys: Ctrl K (or ⌘ K) opens the palette from anywhere, the others
- * only where nothing else takes them, outside fields and with no dialog open, and not when switched off. Keys that leave the
- * page or change its layout are two-key sequences ("g c"), so a stray key does neither.
- */
 export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): void {
   const pending = useRef<{ key: string; at: number }>(undefined);
   const onKey = useEffectEvent((e: globalThis.KeyboardEvent) => {
     if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
-      // A dialog holds its entries, so the key is left to the browser there.
       if (document.querySelector("dialog[open]") === null) {
         e.preventDefault();
         openPalette();
@@ -436,7 +389,6 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
       pending.current = { key: e.key, at: now };
     }
   });
-  // Before the browser paints, so a key pressed as soon as the bar shows is not lost.
   useLayoutEffect(() => {
     const listener = (e: globalThis.KeyboardEvent): void => onKey(e);
     window.addEventListener("keydown", listener);
@@ -444,7 +396,6 @@ export function useShortcuts(openPalette: () => void, shortcuts: Shortcut[]): vo
   }, []);
 }
 
-/** ShortcutsDialog lists the keys the page answers to. */
 export function ShortcutsDialog({ shortcuts, onClose }: { shortcuts: Shortcut[]; onClose: () => void }): JSX.Element {
   return (
     <Dialog

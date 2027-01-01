@@ -14,23 +14,17 @@ import (
 	"sync"
 )
 
-// registry reads images from a registry that serves them anonymously, as the registries of the
-// images a build needs do. It goes through the HTTP client of the build's sources, so the site's
-// proxy and authorities apply, and it checks every blob against the digest the manifest names.
 type registry struct {
-	http *http.Client
-	mu   sync.Mutex
-	// tokens are the bearer tokens by registry and repository.
+	http   *http.Client
+	mu     sync.Mutex
 	tokens map[string]string
 }
 
-// platformOS and platformArch are the one platform the templates are built for.
 const (
 	platformOS   = "linux"
 	platformArch = "amd64"
 )
 
-// imageRef is an image's address: registry/repository, a tag, a digest, or both.
 type imageRef struct {
 	registry, repository, tag, digest string
 }
@@ -63,7 +57,6 @@ func (r imageRef) String() string {
 	return s
 }
 
-// reference is what a manifest request names: the digest if the image has one.
 func (r imageRef) reference() string {
 	if r.digest != "" {
 		return r.digest
@@ -71,7 +64,6 @@ func (r imageRef) reference() string {
 	return r.tag
 }
 
-// descriptor is a blob a manifest names.
 type descriptor struct {
 	MediaType string    `json:"mediaType"`
 	Digest    string    `json:"digest"`
@@ -79,14 +71,11 @@ type descriptor struct {
 	Platform  *platform `json:"platform,omitempty"`
 }
 
-// platform is what a descriptor of an index says its image runs on.
 type platform struct {
 	OS           string `json:"os"`
 	Architecture string `json:"architecture"`
 }
 
-// image is a single-platform image: its manifest as the registry served it, which its digest is
-// the hash of, its config and its layers.
 type image struct {
 	ref      imageRef
 	digest   string
@@ -103,8 +92,6 @@ func sha256Digest(b []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// image resolves ref to the linux/amd64 image its manifest, or the index it names, holds. A ref with
-// a digest must serve exactly that digest.
 func (g *registry) image(ctx context.Context, ref imageRef) (*image, error) {
 	body, err := g.manifest(ctx, ref, ref.reference())
 	if err != nil {
@@ -151,7 +138,6 @@ func (g *registry) manifest(ctx context.Context, ref imageRef, reference string)
 	return body, nil
 }
 
-// blob streams the blob d into w, and fails if what arrived is not d.
 func (g *registry) blob(ctx context.Context, ref imageRef, d descriptor, w io.Writer) error {
 	resp, err := g.get(ctx, ref, "blobs/"+d.Digest, "")
 	if err != nil {
@@ -168,7 +154,6 @@ func (g *registry) blob(ctx context.Context, ref imageRef, d descriptor, w io.Wr
 	return nil
 }
 
-// get asks for path under the repository, with the anonymous bearer token the registry hands out.
 func (g *registry) get(ctx context.Context, ref imageRef, path, accept string) (*http.Response, error) {
 	address := "https://" + ref.registry + "/v2/" + ref.repository + "/" + path
 	key := ref.registry + "/" + ref.repository
@@ -209,14 +194,12 @@ func (g *registry) get(ctx context.Context, ref imageRef, path, accept string) (
 	}
 }
 
-// bearer is the token kept for a repository, or none.
 func (g *registry) bearer(key string) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.tokens[key]
 }
 
-// keepBearer keeps a repository's token for the requests after.
 func (g *registry) keepBearer(key, token string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -226,7 +209,6 @@ func (g *registry) keepBearer(key, token string) {
 	g.tokens[key] = token
 }
 
-// token answers a registry's Bearer challenge anonymously.
 func (g *registry) token(ctx context.Context, challenge string) (string, error) {
 	params, ok := strings.CutPrefix(challenge, "Bearer ")
 	if !ok {

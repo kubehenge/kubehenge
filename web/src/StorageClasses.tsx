@@ -5,7 +5,6 @@ import { Head } from "./NodeSettings";
 import type { Storage } from "./types";
 import { Field } from "./ui";
 
-/** StorageClassesField edits the cluster's StorageClasses beside the default one. */
 export function StorageClassesField({
   rows,
   storages,

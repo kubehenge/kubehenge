@@ -18,8 +18,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationRestoreIdentityReads holds the restores identity to what a restore reads before it
-// starts: an API server without Velero answers not found where the identity may read.
 func TestIntegrationRestoreIdentityReads(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ctx := context.Background()
@@ -54,8 +52,6 @@ func TestIntegrationRestoreIdentityReads(t *testing.T) { //nolint:paralleltest /
 	}
 }
 
-// TestIntegrationInterfaceReadsAutoscaler holds the interface's account to the read of an autoscaler's
-// Deployment, without which the health page cannot say that none runs.
 func TestIntegrationInterfaceReadsAutoscaler(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ui, err := client.New(interfaceAccount(cfg), client.Options{Scheme: admin.Scheme()})
@@ -68,8 +64,6 @@ func TestIntegrationInterfaceReadsAutoscaler(t *testing.T) { //nolint:parallelte
 	}
 }
 
-// TestIntegrationInterfaceReadsControlPlanes holds the interface's account to the control plane of
-// every distribution, in a namespace it does not manage too: it shows such a cluster's health.
 func TestIntegrationInterfaceReadsControlPlanes(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t)
 	ui, err := client.New(interfaceAccount(cfg), client.Options{Scheme: admin.Scheme()})

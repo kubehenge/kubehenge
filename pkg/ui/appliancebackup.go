@@ -20,8 +20,6 @@ func (s *Server) applianceGuest(w http.ResponseWriter, r *http.Request, u user) 
 	return vmid, true
 }
 
-// addApplianceBackup adds the Proxmox VE backup job for the appliance's container that the
-// installer adds, with the signed-in user's rights, for an appliance no job includes.
 func (s *Server) addApplianceBackup(w http.ResponseWriter, r *http.Request, u user) {
 	vmid, ok := s.applianceGuest(w, r, u)
 	if !ok {
@@ -41,7 +39,6 @@ func (s *Server) addApplianceBackup(w http.ResponseWriter, r *http.Request, u us
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// forget drops every answer, after a change to the backup jobs.
 func (c *backupCache) forget() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

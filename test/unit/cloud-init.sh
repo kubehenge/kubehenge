@@ -1,10 +1,4 @@
 #!/bin/sh
-# Unit test of the fixes the node images carry into cloud-init and of the dual-stack check after them
-# (pkg/templates/node/cloud-init.sh): the module each fix changes, as it is before and after the fix
-# (read from the fix itself), stand-ins for rpm and for cloud-init's net-convert, which renders the
-# network only where the module is fixed, and the real patch.
-#
-#   test/unit/cloud-init.sh
 set -eu
 
 here=$(dirname "$0")
@@ -18,7 +12,6 @@ mkdir -p "${bin}" "${cache}"
 trap 'rm -rf "${root}"' EXIT
 
 passes=0 failures=0
-# truth <the wrong build it catches> <command>...: whether the command succeeds.
 truth() {
     what=$1
     shift
@@ -29,7 +22,6 @@ truth() {
         failures=$((failures + 1))
     fi
 }
-# said <the wrong build it catches> <text>: whether the last run printed the text.
 said() {
     if grep -qF -- "$2" "${root}/out"; then
         passes=$((passes + 1))
@@ -40,7 +32,6 @@ said() {
     fi
 }
 
-# The module before and after the fix, from the fix's one hunk.
 awk '/^@@/ { body = 1; next } body && /^[ -]/ { print substr($0, 2) }' "${fix}" > "${root}/before.py"
 awk '/^@@/ { body = 1; next } body && /^[ +]/ { print substr($0, 2) }' "${fix}" > "${root}/after.py"
 
@@ -52,9 +43,6 @@ case "$*" in
     *) exit 2 ;;
 esac
 EOF
-# net-convert notes each network it is given and, where the module is the fixed one, writes the
-# connection RENDER names: both metrics, the IPv6 one missing, or no connection at all. With the
-# module unfixed, or for the network named in BREAK, it fails as cloud-init does.
 cat > "${bin}/cloud-init" << 'EOF'
 #!/bin/sh
 [ "$1 $2" = "devel net-convert" ] || exit 2
@@ -82,7 +70,6 @@ mkdir -p "${out}/etc/NetworkManager/system-connections"
 EOF
 chmod +x "${bin}/rpm" "${bin}/cloud-init"
 
-# build <module> [<RENDER>] [<BREAK>]: a build of an image whose cloud-init has the module.
 build() {
     cp "$1" "${module}"
     : > "${cache}/network_manager.cpython-312.pyc"

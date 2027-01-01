@@ -10,15 +10,11 @@ import { defineConfig, type HeadConfig } from "vitepress";
 const repository = "https://github.com/kubehenge/kubehenge";
 const site = "https://kubehenge.dev";
 
-// The home page's fonts that sit above the fold, fetched at once instead of when the stylesheet is parsed.
 const homeFonts =
   /\/(JetBrainsMono-(Regular|Bold)|AtkinsonHyperlegibleNext-400|BigShouldersDisplay-(800|900))\.[^/]+\.woff2$/u;
 
 const sha256 = (text: string) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`;
 
-// A page may run only its own scripts and the inline ones VitePress writes into it, which are
-// listed by hash. GitHub Pages sets no headers, so this travels in the page. The inline style
-// attributes Vue renders are listed by hash too, and styles set from script are not restricted.
 function contentSecurityPolicy(html: string) {
   const scripts = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/gu)].map((m) => sha256(m[1]));
   const styles = [...html.matchAll(/\sstyle="([^"]*)"/gu)].map((m) => sha256(m[1]));
@@ -41,12 +37,6 @@ function contentSecurityPolicy(html: string) {
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
 
-// Each page's fingerprint and the day it last changed. Search engines trust a sitemap date only
-// if it moves when the page does, and IndexNow is sent only the pages whose fingerprint moved. The
-// state lives on the published site (/pages.json), never in git, as a committed copy made every
-// pull request that touches a page conflict with the others. A deployment build starts from the
-// published file, which the workflow fetches and PAGES_PREVIOUS names. Without it, as on a local
-// or pull request build, every page starts at its source's last commit.
 const previousFile = process.env.PAGES_PREVIOUS ?? "";
 const pagesName = "pages.json";
 
@@ -55,9 +45,6 @@ interface Page {
   lastmod: string;
 }
 
-// fingerprint hashes what a reader or a search result shows of a page: its title, description,
-// main text and images. The doc footer (edit link, dates, next and previous pages) and the content
-// hashes in asset names are left out, as they move without the page.
 function fingerprint(html: string): string {
   const head = [/<title>([\s\S]*?)<\/title>/u, /<meta name="description" content="([^"]*)"/u].map(
     (pattern) => pattern.exec(html)?.[1] ?? "",
@@ -79,7 +66,6 @@ function fingerprint(html: string): string {
     .digest("hex");
 }
 
-// A page with no earlier date starts at its source's last commit, or today while that is uncommitted.
 function firstSeen(url: string, today: string): string {
   const source = url === "" ? "website/index.md" : `${url}.md`;
   const day = execFileSync("git", ["log", "-1", "--format=%cs", "--", source], { cwd: root, encoding: "utf8" });
@@ -92,11 +78,8 @@ export default defineConfig({
   lang: "en-GB",
   cleanUrls: true,
   lastUpdated: true,
-  // GitHub's heading anchors, which the docs link to so that a link works on GitHub and here alike,
-  // and which scripts/changelog.sh checks the changelog's links against. VitePress's own turn an
-  // apostrophe into a hyphen, where GitHub drops it.
+  // VitePress's own slugify turns an apostrophe into a hyphen, where GitHub drops it.
   markdown: {
-    // The screenshots sit far down the pages, so they load when a reader gets there.
     image: { lazyLoad: true },
     anchor: {
       slugify: (heading) =>
@@ -106,12 +89,9 @@ export default defineConfig({
           .replaceAll(" ", "-"),
     },
   },
-  // VueUse's dark-mode switch writes a style element and reads it back to stop transitions, which
-  // makes the browser lay the page out again at start-up. The theme animates the switch itself.
   appearance: { disableTransition: false },
   head: [
     ["link", { rel: "icon", type: "image/svg+xml", href: "/logo.svg" }],
-    // What chat and social apps show for a shared link: Open Graph, and X's own card tags.
     ["meta", { property: "og:site_name", content: "Kubehenge" }],
     ["meta", { property: "og:type", content: "website" }],
     ["meta", { property: "og:locale", content: "en_GB" }],
@@ -121,7 +101,6 @@ export default defineConfig({
     ["meta", { property: "og:image:alt", content: "Kubehenge: Kubernetes for Proxmox VE, a ring of stones" }],
     ["meta", { name: "twitter:card", content: "summary_large_image" }],
   ],
-  // Each page's own title, description and address, and the address search engines index it at.
   transformHead({ pageData, title, description, assets }) {
     const path = pageData.relativePath.replace(/(?:^|\/)index\.md$/u, "").replace(/\.md$/u, "");
     const url = `${site}/${path}`;
@@ -139,8 +118,6 @@ export default defineConfig({
       ["meta", { property: "og:description", content: description }],
     ];
   },
-  // The theme preloads Inter and the icon stylesheet for every page. The home page uses neither, so
-  // it drops them. The content security policy goes last, as it lists the page's inline scripts.
   async transformHtml(code, _id, { pageData, siteConfig }) {
     let html = code;
     if (pageData.relativePath === "index.md") {
@@ -148,8 +125,6 @@ export default defineConfig({
         .replace(/\s*<link rel="preload" href="[^"]*inter-[^"]*\.woff2"[^>]*>/u, "")
         .replace(/\s*<link rel="preload stylesheet" href="[^"]*vp-icons[^"]*"[^>]*>/u, "");
     }
-    // The stylesheet blocks the first paint, so each page carries the rules it paints with and the
-    // whole sheet follows at the end of the body, where it blocks nothing.
     const beasties = new Beasties({
       path: siteConfig.outDir,
       publicPath: "/",
@@ -161,15 +136,13 @@ export default defineConfig({
     html = await beasties.process(
       html.replace(/<link rel="preload stylesheet"( href="[^"]*\/style\.[^"]*")[^>]*?>/u, '<link rel="stylesheet"$1>'),
     );
-    // Beasties finds a font family only where a rule names it, and these pages name theirs through
-    // custom properties, so it would leave every @font-face to the late sheet. They go in whole.
+    // Beasties finds a font only where a rule names it, not through custom properties, so all go inline.
     const sheet = /<link rel="stylesheet" href="([^"]+\.css)">/u.exec(html)?.[1];
     if (sheet !== undefined) {
       const faces = readFileSync(join(siteConfig.outDir, sheet), "utf8").match(/@font-face\{[^}]*\}/gu) ?? [];
       html = html.replace("</head>", `<style>${faces.join("")}</style>\n  </head>`);
     }
-    // Where script does not run, the home page shows the finished henge and no buttons that would
-    // do nothing. Beasties lifts a style out of a noscript, so this goes in after it.
+    // Beasties lifts a style out of a noscript, so this one goes in after it.
     if (pageData.relativePath === "index.md") {
       const still =
         ".kh .henge .ring-live,.kh .henge .ley,.kh .henge .controls,.kh .copy{display:none}.kh .henge .ring-still{display:flex}";
@@ -200,9 +173,7 @@ export default defineConfig({
   sitemap: {
     hostname: site,
     lastmodDateOnly: true,
-    // Runs once every page is written, so each date comes from the page as built.
     transformItems(items) {
-      // A named file that cannot be read fails the build, so a fault never resets every date.
       const known: Record<string, Page | undefined> =
         previousFile === "" ? {} : JSON.parse(readFileSync(previousFile, "utf8"));
       const today = new Date().toISOString().slice(0, 10);

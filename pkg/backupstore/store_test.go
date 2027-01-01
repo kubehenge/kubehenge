@@ -91,7 +91,6 @@ func TestDirSweepsOldUploadFilesAndKeepsNewOnes(t *testing.T) {
 			t.Errorf("%s exists: %v, want %v", filepath.Base(name), err == nil, want)
 		}
 	}
-	// Removing an object clears the old files beside it.
 	if err := os.WriteFile(old, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +108,6 @@ func TestDirSweepsOldUploadFilesAndKeepsNewOnes(t *testing.T) {
 func TestDirPutLeavesNoObjectWithoutItsMetadata(t *testing.T) {
 	t.Parallel()
 	d := Dir{Root: t.TempDir()}
-	// A file where the metadata's folder belongs makes its write fail.
 	if err := os.MkdirAll(filepath.Join(d.Root, "metadata"), privateDir); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +164,6 @@ func TestBackupStoreRefusesKeysOutsideIt(t *testing.T) {
 	}
 }
 
-// The etcd snapshot code stores, lists and prunes on the volume as on a bucket.
 func TestBackupStoreHoldsEtcdSnapshots(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -180,7 +177,6 @@ func TestBackupStoreHoldsEtcdSnapshots(t *testing.T) {
 			Name:              provisioner.EtcdSnapshotName(time.Date(2026, 1, 1, i, 0, 0, 0, time.UTC), "v1.37.2"),
 			KubernetesVersion: "v1.37.2", Distribution: "talos",
 		}
-		// etcd sends the database, then its SHA-256.
 		db := []byte("etcd database")
 		sum := sha256.Sum256(db)
 		if err = provisioner.StoreEtcdSnapshot(ctx, c, "management/etcd", taken, bytes.NewReader(append(db, sum[:]...)), id.Recipient()); err != nil {

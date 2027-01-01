@@ -23,15 +23,12 @@ const (
 	refreshPrefix = "khr_"
 
 	accessLifetime = time.Hour
-	// Several windows of one client can refresh at once, so a second use this soon ends nothing.
-	refreshGrace = time.Minute
+	refreshGrace   = time.Minute
 
-	// RFC 7636 section 4.1.
 	minVerifier = 43
 	maxVerifier = 128
 )
 
-// refusalError is an error of the token or revocation endpoint.
 type refusalError struct{ code, description string }
 
 func (r *refusalError) Error() string { return r.code + ": " + r.description }
@@ -48,8 +45,6 @@ type tokenResponse struct {
 	Scope   string `json:"scope"`
 }
 
-// Access returns the grant an access token opens. It fails with ErrInvalidToken, or with
-// ErrUnavailable while the appliance cannot answer.
 func (s *Server) Access(ctx context.Context, token string) (string, error) {
 	if !s.ready(ctx) {
 		return "", ErrUnavailable
@@ -74,8 +69,6 @@ func (s *Server) Access(ctx context.Context, token string) (string, error) {
 	return id, nil
 }
 
-// form reads the form of a token or revocation request and checks its client. It answers itself
-// when it returns false.
 func (s *Server) form(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 	w.Header().Set(cacheControl, noStore)
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
@@ -126,7 +119,6 @@ func fail(ctx context.Context, w http.ResponseWriter, err error) {
 	}
 }
 
-// token is the token endpoint for both grant types.
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.form(w, r)
 	if !ok {
@@ -151,7 +143,6 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	}
 	s.consume.Lock()
 	defer s.consume.Unlock()
-	// A client that hangs up must not stop a grant from ending or its tokens from being kept.
 	ctx := context.WithoutCancel(r.Context())
 	s.sweep(ctx)
 	response, err := issue(ctx, form)
@@ -162,7 +153,6 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-// redeem exchanges a code. s.consume is held.
 func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, error) {
 	var none tokenResponse
 	verifier := form.Get("code_verifier")
@@ -173,7 +163,7 @@ func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, er
 	c, ok := s.codes[hash(form.Get(paramCode))]
 	s.mu.Unlock()
 	now := s.config.Now()
-	// RFC 6749 has the address repeated here, OAuth 2.1 leaves it out.
+	// RFC 6749 has the redirect address repeated here, OAuth 2.1 leaves it out.
 	if !ok || c.clientID != form.Get(paramClient) ||
 		(form.Has(paramRedirect) && form.Get(paramRedirect) != c.redirect) || hash(verifier) != c.challenge {
 		return none, errInvalidGrant
@@ -196,14 +186,12 @@ func (s *Server) redeem(ctx context.Context, form url.Values) (tokenResponse, er
 	return response, err
 }
 
-// validVerifier checks a code verifier's form.
 func validVerifier(v string) bool {
 	return len(v) >= minVerifier && len(v) <= maxVerifier && strings.IndexFunc(v, func(c rune) bool {
 		return (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && !strings.ContainsRune("-._~", c)
 	}) < 0
 }
 
-// signOut ends a grant's tokens and keeps the grant, which its client signs in to again.
 func (s *Server) signOut(ctx context.Context, id string) error {
 	g, err := s.config.Store.Grant(ctx, id)
 	if err == nil {
@@ -215,8 +203,6 @@ func (s *Server) signOut(ctx context.Context, id string) error {
 	return nil
 }
 
-// refresh rotates a refresh token. The previous one gets the same pair again within its grace, and
-// ends the grant's tokens after it. s.consume is held.
 func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, error) {
 	var none tokenResponse
 	secret := form.Get("refresh_token")
@@ -236,7 +222,6 @@ func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, e
 		return none, errInvalidGrant
 	}
 	if g.Stopped {
-		// The client keeps its token for when the grant is started.
 		return none, errStopped
 	}
 	switch hash(secret) {
@@ -248,22 +233,18 @@ func (s *Server) refresh(ctx context.Context, form url.Values) (tokenResponse, e
 			return s.repeat(id, secret, g.Ends, &tokens)
 		}
 	}
-	// An older token may be a stolen one.
 	if err := s.signOut(ctx, id); err != nil {
 		return none, err
 	}
 	return none, errInvalidGrant
 }
 
-// pair derives a grant's next tokens from a seed, so that they can be given again.
 func (s *Server) pair(id, seed string) (string, string) {
 	name := base64.RawURLEncoding.EncodeToString([]byte(id))
 	body := name + "." + s.mac("next refresh", seed)
-	// The access token, then the refresh token.
 	return accessPrefix + name + "." + s.mac("next access", seed), refreshPrefix + body + "." + s.mac("refresh", body)
 }
 
-// repeat answers with the pair made from seed, if it is still the grant's current one.
 func (s *Server) repeat(id, seed string, end time.Time, tokens *Tokens) (tokenResponse, error) {
 	now := s.config.Now()
 	left := tokens.Rotated.Add(accessLifetime).Sub(now)
@@ -279,10 +260,8 @@ func (s *Server) repeat(id, seed string, end time.Time, tokens *Tokens) (tokenRe
 	}, nil
 }
 
-// ended tells whether a grant's end date has passed.
 func ended(end, now time.Time) bool { return !end.IsZero() && !now.Before(end) }
 
-// issue makes a new pair of tokens for a grant and keeps their hashes.
 func (s *Server) issue(ctx context.Context, id, seed string, end time.Time, tokens *Tokens) (tokenResponse, error) {
 	now := s.config.Now()
 	if ended(end, now.Add(time.Second)) {
@@ -296,14 +275,12 @@ func (s *Server) issue(ctx context.Context, id, seed string, end time.Time, toke
 	return s.repeat(id, seed, end, tokens)
 }
 
-// grantID reads the grant a token names.
 func grantID(body string) (string, bool) {
 	name, _, found := strings.Cut(body, ".")
 	id, err := base64.RawURLEncoding.DecodeString(name)
 	return string(id), found && err == nil && len(id) > 0
 }
 
-// parseRefresh reads a refresh token this server made, the used ones included.
 func (s *Server) parseRefresh(token string) (string, bool) {
 	rest, ok := strings.CutPrefix(token, refreshPrefix)
 	dot := strings.LastIndexByte(rest, '.')
@@ -313,7 +290,6 @@ func (s *Server) parseRefresh(token string) (string, bool) {
 	return grantID(rest[:dot])
 }
 
-// revoke ends the grant of a token (RFC 7009), which kills all of its tokens.
 func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.form(w, r)
 	if !ok {
@@ -332,7 +308,6 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// end ends the grant a token belongs to. A token that opens nothing is no error. s.consume is held.
 func (s *Server) end(ctx context.Context, token, clientID string) error {
 	id, refresh := s.parseRefresh(token)
 	if !refresh {

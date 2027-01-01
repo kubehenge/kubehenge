@@ -32,17 +32,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// UpgradePolicy is a cluster's upgrades variable.
 type UpgradePolicy struct {
-	// Mode is off, patch or minor.
-	Mode   string `json:"mode"`
-	Window Window `json:"window"`
-	// NodeImages has the nodes move to new template builds inside the window, whatever Mode says.
-	// Unset means on.
-	NodeImages *bool `json:"nodeImages,omitempty"`
+	Mode       string `json:"mode"`
+	Window     Window `json:"window"`
+	NodeImages *bool  `json:"nodeImages,omitempty"`
 }
 
-// Window is when automatic upgrades may start.
 type Window struct {
 	Weekdays        []string `json:"weekdays,omitempty"`
 	MonthDays       []int    `json:"monthDays,omitempty"`
@@ -51,11 +46,8 @@ type Window struct {
 	TimeZone        string   `json:"timeZone,omitempty"`
 }
 
-// defaultWindowMinutes is how long a window without a duration stays open.
 const defaultWindowMinutes = 240
 
-// Open tells whether now lies in the window. A window may run past midnight, so the one that
-// opened the day before counts too.
 func (w *Window) Open(now time.Time) (bool, error) {
 	loc, hm, err := w.zoneAndStart()
 	if err != nil {
@@ -79,8 +71,6 @@ func (w *Window) Open(now time.Time) (bool, error) {
 	return false, nil
 }
 
-// zoneAndStart is the window's time zone and the time of day it opens, with the defaults for
-// either left unset: the site time zone and 02:00.
 func (w *Window) zoneAndStart() (*time.Location, time.Time, error) {
 	loc, err := time.LoadLocation(cmp.Or(w.TimeZone, siteZone()))
 	if err != nil {
@@ -101,7 +91,6 @@ func (w *Window) onDay(d time.Time) bool {
 	return slices.Contains(w.Weekdays, d.Weekday().String()[:3]) || slices.Contains(w.MonthDays, d.Day())
 }
 
-// kubeVersion is a distribution's Kubernetes version: v1.36.5, v1.36.5+rke2r1 or v1.36.5+k3s1.
 type kubeVersion struct {
 	Minor, Patch, Build int
 	Raw                 string
@@ -130,30 +119,19 @@ func (a kubeVersion) less(b kubeVersion) bool {
 	return a.Build < b.Build
 }
 
-// Channels are a distribution's releases: the newest of each minor version, and the minor its
-// publisher calls stable.
 type Channels struct {
 	Latest      map[int]kubeVersion
 	StableMinor int
 }
 
-// supportedMinors is how many minor versions, counted down from the newest, a new cluster may
-// start on. Kubernetes patches its three newest and keeps the one before for a few weeks after a
-// release. The channels list every minor ever released, years past their last fix.
 const supportedMinors = 4
 
-// Offer is the newest release of each minor version, newest first.
 type Offer struct {
-	// Current are those a new cluster may start on.
 	Current []string
-	// Older are those of the minors before, still the next step of a cluster already on one.
-	Older []string
-	// Stable is the release of the minor the publisher calls stable, always among Current; ""
-	// when it lists none.
-	Stable string
+	Older   []string
+	Stable  string
 }
 
-// Versions are what the channels offer.
 func (ch Channels) Versions() Offer {
 	minors := slices.Sorted(maps.Keys(ch.Latest))
 	slices.Reverse(minors)
@@ -172,8 +150,6 @@ func (ch Channels) Versions() Offer {
 	return o
 }
 
-// OldestOffered is the oldest minor version a new cluster may start on, false when the channels
-// list none.
 func (ch Channels) OldestOffered() (int, bool) {
 	if len(ch.Latest) == 0 {
 		return 0, false
@@ -184,15 +160,11 @@ func (ch Channels) OldestOffered() (int, bool) {
 	return minors[i], true
 }
 
-// The modes of automatic upgrades, as a cluster's upgrades variable names them.
 const (
 	upgradePatch = "patch"
 	upgradeMinor = "minor"
 )
 
-// Target is the version an automatic upgrade moves to from current, or "" for none: in patch
-// mode the newest release of the same minor. In minor mode the newest of the next minor once that
-// is stable, else as in patch mode.
 func (ch Channels) Target(current, mode string) string {
 	cur, ok := parseKubeVersion(current)
 	if !ok || (mode != upgradePatch && mode != upgradeMinor) {
@@ -209,47 +181,31 @@ func (ch Channels) Target(current, mode string) string {
 	return ""
 }
 
-// offeredNew tells whether a new cluster may start on minor, given the newest minor there is.
 func (ch Channels) offeredNew(minor, newest int) bool {
 	return minor > newest-supportedMinors || minor >= ch.StableMinor
 }
 
-// Releases tells which Kubernetes versions a distribution offers on a node OS.
 type Releases interface {
 	Channels(ctx context.Context, distribution string, os templates.NodeOS) (Channels, error)
 }
 
-// ChannelServer reads RKE2's and k3s's release channels (update.rke2.io, update.k3s.io), whatever
-// the node OS. It reads kubeadm's from the templates Kubehenge has built for the node OS, as a
-// kubeadm node needs one for its version. It reads Talos's from Kubernetes's own, for the minor versions the Talos
-// release Kubehenge makes templates of runs. Talos is its own OS, so the node OS plays no part there.
 type ChannelServer struct {
-	HTTP    *http.Client
-	URLs    map[string]string
-	Proxmox *proxmox.Client
-	// Pins, when set, have RKE2's and k3s's channels leave out a minor version of which they pin no
-	// release, and name a pinned release newer than the channel's.
-	Pins ReleasePins
-	// Store, when set, adds the stored pins to Pins.
-	Store *PinStore
-	// Checksums read a release the channel names and no pin holds. One they cannot read gives way to
-	// the newest pinned release of its minor version. Nil, only pinned releases are named.
+	HTTP      *http.Client
+	URLs      map[string]string
+	Proxmox   *proxmox.Client
+	Pins      ReleasePins
+	Store     *PinStore
 	Checksums *ReleaseChecksums
 }
 
-// DefaultChannelURLs are the publishers' own. Talos's is where Kubernetes names the newest release
-// of each minor version, in stable-1.<minor>.txt.
 var DefaultChannelURLs = map[string]string{
 	"rke2":  "https://update.rke2.io/v1-release/channels",
 	"k3s":   "https://update.k3s.io/v1-release/channels",
 	"talos": KubernetesReleaseMarkers,
 }
 
-// KubernetesReleaseMarkers is where Kubernetes names the newest release of each minor version, in
-// stable-1.<minor>.txt.
 const KubernetesReleaseMarkers = "https://dl.k8s.io/release"
 
-// channelList is a release channel server's answer.
 type channelList struct {
 	Data []channel `json:"data"`
 }
@@ -259,10 +215,8 @@ type channel struct {
 	Latest string `json:"latest"`
 }
 
-// maxChannelList bounds what is read of a channel server's answer, a few KiB in practice.
 const maxChannelList = 4 << 20
 
-// Channels implements Releases.
 func (s *ChannelServer) Channels(ctx context.Context, distribution string, os templates.NodeOS) (Channels, error) {
 	if distribution == "kubeadm" {
 		return s.templateChannels(ctx, os)
@@ -307,8 +261,6 @@ func (s *ChannelServer) Channels(ctx context.Context, distribution string, os te
 	return ch, nil
 }
 
-// NewestPatch is the newest release of Kubernetes minor version 1.<minor> that Kubernetes names in
-// base/stable-1.<minor>.txt, or false for a minor it has not released yet.
 func (s *ChannelServer) NewestPatch(ctx context.Context, base string, minor int) (string, bool, error) {
 	v, found, err := s.markedRelease(ctx, base, minor)
 	if err != nil {
@@ -317,8 +269,6 @@ func (s *ChannelServer) NewestPatch(ctx context.Context, base string, minor int)
 	return v.Raw, found, nil
 }
 
-// keepPinned drops from ch a minor version of which no release is pinned, and takes the newest pinned
-// release where it is newer than the channel's or the channel's cannot be read.
 func (s *ChannelServer) keepPinned(ctx context.Context, distribution string, ch *Channels) error {
 	if s.Pins == nil {
 		return nil
@@ -355,7 +305,6 @@ func (s *ChannelServer) keepPinned(ctx context.Context, distribution string, ch 
 	return nil
 }
 
-// readable reports whether a cluster could start on a release no pin holds.
 func (s *ChannelServer) readable(ctx context.Context, version string) bool {
 	if s.Checksums == nil {
 		return false
@@ -369,7 +318,6 @@ func (s *ChannelServer) readable(ctx context.Context, version string) bool {
 	return true
 }
 
-// get reads a channel server's answer, and whether there is one at url.
 func (s *ChannelServer) get(ctx context.Context, url string) ([]byte, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
@@ -394,9 +342,6 @@ func (s *ChannelServer) get(ctx context.Context, url string) ([]byte, bool, erro
 	return body, true, nil
 }
 
-// kubernetesChannels are the newest Kubernetes release of each minor version the Talos release
-// Kubehenge makes templates of runs, as Kubernetes names them. Stable is the minor of the release
-// Talos itself installs by default.
 func (s *ChannelServer) kubernetesChannels(ctx context.Context, base string) (Channels, error) {
 	minors, err := templates.TalosKubernetesMinors(templates.DefaultTalosVersion)
 	if err != nil {
@@ -412,7 +357,6 @@ func (s *ChannelServer) kubernetesChannels(ctx context.Context, base string) (Ch
 		if err != nil {
 			return Channels{}, err
 		}
-		// A minor Talos runs that Kubernetes has not released yet is left out.
 		if found {
 			ch.Latest[m] = v
 		}
@@ -423,7 +367,6 @@ func (s *ChannelServer) kubernetesChannels(ctx context.Context, base string) (Ch
 	return ch, nil
 }
 
-// markedRelease is the release base/stable-1.<minor>.txt names.
 func (s *ChannelServer) markedRelease(ctx context.Context, base string, minor int) (kubeVersion, bool, error) {
 	url := fmt.Sprintf("%s/stable-1.%d.txt", base, minor)
 	raw, found, err := s.get(ctx, url)
@@ -452,31 +395,16 @@ func (s *ChannelServer) templateChannels(ctx context.Context, os templates.NodeO
 	return ch, nil
 }
 
-// poolTemplates is what the token sees of Kubehenge's templates, the controller's being those of
-// the template pool. The ClusterClasses clone from builds of templates of a node OS only. One
-// without a build tag, or of an operating system no family names, is a source no machine of theirs
-// could be built from.
 type poolTemplates struct {
-	// kubeadm are the Kubernetes versions of each node OS's kubeadm templates, newest first.
-	kubeadm map[templates.NodeOS][]kubeVersion
-	// nodeOSes are the node OSes RKE2's and k3s's templates are there for, by distribution.
+	kubeadm  map[templates.NodeOS][]kubeVersion
 	nodeOSes map[templates.Distribution][]templates.NodeOS
-	// builds are the builds of each line that clusters may move to.
-	builds NodeImageBuilds
-	// older are the builds whose kernel is older than the previous build's, which clusters never
-	// move to.
-	older NodeImageBuilds
-	// facts are what each build recorded, by line and build time, until sort sets the older ones
-	// aside.
-	facts map[string]map[time.Time]templates.BuildFacts
-	// talos are the Talos releases of the Talos templates, newest first.
-	talos []string
-	// down are the VMs of the pool on a node that is down.
-	down []DownTemplate
+	builds   NodeImageBuilds
+	older    NodeImageBuilds
+	facts    map[string]map[time.Time]templates.BuildFacts
+	talos    []string
+	down     []DownTemplate
 }
 
-// talosVersionOf is the Talos release a Talos template's tags name: exactly a release's tags, as
-// the Talos ClusterClass's machines select them.
 func talosVersionOf(tags []string) (string, bool) {
 	for _, tag := range tags {
 		v, ok := strings.CutPrefix(tag, "talos-")
@@ -490,7 +418,6 @@ func talosVersionOf(tags []string) (string, bool) {
 	return "", false
 }
 
-// kubeadmVersionOf is the Kubernetes version a kubeadm template's line tag names.
 func kubeadmVersionOf(tags []string) (kubeVersion, bool) {
 	req, ok := templates.RequestOf(tags)
 	if !ok || req.Distribution != templates.Kubeadm {
@@ -499,9 +426,6 @@ func kubeadmVersionOf(tags []string) (kubeVersion, bool) {
 	return parseKubeVersion(req.KubernetesVersion)
 }
 
-// listPoolTemplates reads the templates through the builder, which confirms each from its VM's
-// configuration: an upgrade started from a moment's stale listing would ask for a template that is
-// gone.
 func listPoolTemplates(ctx context.Context, c *proxmox.Client) (poolTemplates, error) {
 	inv, err := (&templates.Builder{Client: c}).Inventory(ctx)
 	if err != nil {
@@ -526,8 +450,6 @@ func listPoolTemplates(ctx context.Context, c *proxmox.Client) (poolTemplates, e
 	return seen, nil
 }
 
-// add records what the template of these tags offers: a Talos release, which has no builds, or a
-// build of a node OS line, with what it recorded of itself, if anything.
 func (p *poolTemplates) add(tags []string, facts *templates.BuildFacts) {
 	if v, ok := talosVersionOf(tags); ok && !slices.Contains(p.talos, v) {
 		p.talos = append(p.talos, v)
@@ -553,9 +475,6 @@ func (p *poolTemplates) add(tags []string, facts *templates.BuildFacts) {
 	}
 }
 
-// addDown records a VM on a down node. Its build stays among the builds, so that the build a
-// cluster's node image time picks does not move to another while the node is down. What the
-// template offers a new cluster is left out, since it cannot be cloned from.
 func (p *poolTemplates) addDown(r *proxmox.ClusterResource) {
 	tags := templates.NormaliseTags(templates.ParseTags(r.Tags))
 	vmid, _ := templates.VMID(r)
@@ -569,8 +488,6 @@ func (p *poolTemplates) addDown(r *proxmox.ClusterResource) {
 	p.builds[line] = append(p.builds[line], at)
 }
 
-// sort puts the versions and releases newest first, the node OSes by name and the builds oldest
-// first.
 func (p *poolTemplates) sort() {
 	for os := range p.kubeadm {
 		slices.SortFunc(p.kubeadm[os], func(a, b kubeVersion) int {
@@ -608,7 +525,6 @@ func (p *poolTemplates) sort() {
 	}
 }
 
-// newerFirst orders v1.x.y releases newest first.
 func newerFirst(a, b string) int {
 	va, _ := parseKubeVersion(a)
 	vb, _ := parseKubeVersion(b)
@@ -621,42 +537,27 @@ func newerFirst(a, b string) int {
 	return 0
 }
 
-// autoUpgraded records the last automatic upgrade on the Cluster.
 const autoUpgraded = "kubehenge.dev/auto-upgraded"
 
-// Upgrader starts the automatic upgrades clusters ask for, one step at a time, inside their
-// windows. Cluster API carries each upgrade out. The BeforeClusterUpgrade hook still applies.
 type Upgrader struct {
-	Client client.Client
-	// Reader reads live, past the cache, after a patch conflicted. Unset, Client is read.
-	Reader         client.Reader
-	ClassNamespace string
-	Releases       Releases
-	// RancherKubernetes holds back the cluster that runs Rancher, as the hook would.
+	Client            client.Client
+	Reader            client.Reader
+	ClassNamespace    string
+	Releases          Releases
 	RancherKubernetes KubernetesMinors
-	// Soak is how long a template build waits before clusters are offered it.
-	Soak time.Duration
-	// TalosImages lists the Talos releases Talos clusters move to the newest patch of.
-	TalosImages TalosImages
-	// Checker reads each cluster for removed APIs in use and fail-closed webhooks before an upgrade
-	// starts. Unset, no check is made.
-	Checker UpgradeChecker
-	// Events records a skipped upgrade and a cluster that fell out of support. Unset, none are.
-	Events   events.EventRecorder
-	Interval time.Duration
-	Now      func() time.Time
-	// Informers, if set, start a round as soon as a cluster's upgrades change, a cluster settles or
-	// a ClusterClass is offered other builds, rather than at the next Interval.
-	Informers cache.Informers
+	Soak              time.Duration
+	TalosImages       TalosImages
+	Checker           UpgradeChecker
+	Events            events.EventRecorder
+	Interval          time.Duration
+	Now               func() time.Time
+	Informers         cache.Informers
 
-	// supportAt is when the clusters' minors were last compared with what Kubehenge offers.
 	supportAt time.Time
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable: one replica upgrades.
 func (*Upgrader) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (u *Upgrader) Start(ctx context.Context) error {
 	wake := make(chan struct{}, 1)
 	if u.Informers != nil {
@@ -677,7 +578,6 @@ func (u *Upgrader) Start(ctx context.Context) error {
 	}
 }
 
-// RunOnce looks at every cluster once.
 func (u *Upgrader) RunOnce(ctx context.Context) {
 	log := ctrl.LoggerFrom(ctx).WithName("upgrader")
 	var list clusterv1.ClusterList
@@ -698,8 +598,6 @@ func (u *Upgrader) RunOnce(ctx context.Context) {
 			continue
 		}
 		if to == "" {
-			// An upgrade takes the newest node images itself, so a refresh is only looked for
-			// when none starts.
 			if err = u.refresh(ctx, c); err != nil {
 				log.Error(err, "node image refresh", "cluster", client.ObjectKeyFromObject(c))
 			}
@@ -729,15 +627,11 @@ func (u *Upgrader) RunOnce(ctx context.Context) {
 	}
 }
 
-// patchUnmoved patches c with change, locked on the version read. A status or annotation written
-// since has it read the cluster live and patch that. It reports false, having written nothing, when
-// what the decision rests on changed meanwhile.
 func (u *Upgrader) patchUnmoved(ctx context.Context, c *clusterv1.Cluster, change func(*clusterv1.Cluster)) (bool, error) {
 	read, moved := c, false
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		if read == nil {
 			read = &clusterv1.Cluster{}
-			// One that is gone reads empty, which its UID tells.
 			if err := client.IgnoreNotFound(liveOr(u.Reader, u.Client).Get(ctx, client.ObjectKeyFromObject(c), read)); err != nil {
 				return fmt.Errorf("reading the cluster: %w", err)
 			}
@@ -765,8 +659,6 @@ func (u *Upgrader) patchUnmoved(ctx context.Context, c *clusterv1.Cluster, chang
 	return !moved, nil
 }
 
-// watch sends on wake when a round could find something to do. A full channel already holds a
-// round to come, so changes in a burst start one.
 func (u *Upgrader) watch(ctx context.Context, wake chan<- struct{}) error {
 	nudge := func() {
 		select {
@@ -808,8 +700,6 @@ func (u *Upgrader) watch(ctx context.Context, wake chan<- struct{}) error {
 	return nil
 }
 
-// upgradeInputChanged tells whether a round could decide otherwise for the cluster now: its
-// upgrades variable changed, or it settled. The upgrader's own annotations change neither.
 func upgradeInputChanged(before, after *clusterv1.Cluster) bool {
 	return !settled(before) && settled(after) ||
 		before.Annotations[NodeImageRolloutAnnotation] != after.Annotations[NodeImageRolloutAnnotation] ||
@@ -825,7 +715,6 @@ func variableValue(c *clusterv1.Cluster, name string) []byte {
 	return nil
 }
 
-// next returns the version a cluster should move to now, or "".
 func (u *Upgrader) next(ctx context.Context, c *clusterv1.Cluster, channels map[string]Channels) (string, error) {
 	if !ownedAndLive(c, u.ClassNamespace) {
 		return "", nil
@@ -857,9 +746,6 @@ func (u *Upgrader) next(ctx context.Context, c *clusterv1.Cluster, channels map[
 	return u.unheld(ctx, c, ch, to)
 }
 
-// unheld is the first of to and, failing that, the newest patch release of the cluster's own minor
-// version that nothing holds back, or "". A hold on the next minor must not cost the cluster the
-// patch releases of its own. Where all are held, the cluster says why the first waits.
 func (u *Upgrader) unheld(ctx context.Context, c *clusterv1.Cluster, ch Channels, to string) (string, error) {
 	targets := []string{to}
 	if patch := ch.Target(c.Spec.Topology.Version, upgradePatch); patch != "" && patch != to {
@@ -886,8 +772,6 @@ func (u *Upgrader) unheld(ctx context.Context, c *clusterv1.Cluster, ch Channels
 	return "", nil
 }
 
-// channelsOf reads the release channels of a cluster's distribution on its node OS, once a round
-// for all the clusters that share them. Talos is its own OS, so its channels are read without one.
 func (u *Upgrader) channelsOf(ctx context.Context, c *clusterv1.Cluster, channels map[string]Channels) (Channels, error) {
 	dist := strings.TrimPrefix(c.Spec.Topology.ClassRef.Name, ClassPrefix)
 	var os templates.NodeOS
@@ -910,10 +794,6 @@ func (u *Upgrader) channelsOf(ctx context.Context, c *clusterv1.Cluster, channel
 	return ch, nil
 }
 
-// refresh moves a cluster's node image time to now, which has Cluster API replace its machines with
-// clones of the newest builds of their template lines, when the cluster is settled inside its
-// window and a build it does not run yet has been offered. Outside the window it records that it
-// holds the cluster, and until when.
 func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 	if !ownedAndLive(c, u.ClassNamespace) {
 		return nil
@@ -950,7 +830,6 @@ func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 		}
 		return u.hold(ctx, c, "")
 	}
-	// A rollout asked for is not held for the window.
 	open, err := policy.Window.Open(now)
 	if err != nil {
 		return err
@@ -981,10 +860,6 @@ func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 	return nil
 }
 
-// talosPatch moves a Talos cluster's talosVersion to the newest patch release of its minor version,
-// as node image refreshes bring the other distributions' nodes their updates: when the cluster is
-// settled inside its window, nodeImages is on, and no node upgrade is under way or failed. The
-// TalosUpgrader then upgrades the nodes in place.
 func (u *Upgrader) talosPatch(ctx context.Context, c *clusterv1.Cluster) error {
 	policy, _, err := optionalVariable[UpgradePolicy](c, "upgrades")
 	if err != nil || !policy.RefreshesNodeImages() || u.TalosImages == nil {
@@ -1012,7 +887,6 @@ func (u *Upgrader) talosPatch(ctx context.Context, c *clusterv1.Cluster) error {
 		return nil
 	}
 	if err = templates.TalosRunsKubernetes(to, c.Spec.Topology.Version); err != nil {
-		// A patch release that drops the cluster's Kubernetes waits for the person to move both.
 		return nil //nolint:nilerr // not a failure of the upgrader
 	}
 	value, err := json.Marshal(to)
@@ -1037,7 +911,6 @@ func (u *Upgrader) talosPatch(ctx context.Context, c *clusterv1.Cluster) error {
 	return nil
 }
 
-// newestTalosPatch is the newest of releases of current's minor version, or current.
 func newestTalosPatch(current string, releases []string) string {
 	minor, err := templates.TalosMinor(current)
 	if err != nil {
@@ -1052,19 +925,12 @@ func newestTalosPatch(current string, releases []string) string {
 	return newest
 }
 
-// waiting is the build a cluster's nodes run of a line (from) and the newer one offered that they
-// would move to (to); zero times when none waits.
 type waiting struct {
 	from, to time.Time
-	// at is the node image time that has the machines clone from to.
-	at time.Time
-	// blocked is the template on a down node that the move would have gone to, when no move is
-	// possible for that reason alone.
-	blocked DownTemplate
+	at       time.Time
+	blocked  DownTemplate
 }
 
-// waitingBuild is the build that waits for a cluster's nodes. A ClusterClass the controller has
-// not recorded builds on yet offers none.
 func (u *Upgrader) waitingBuild(ctx context.Context, c *clusterv1.Cluster, now time.Time) (waiting, error) {
 	builds, down, err := classBuildsAndDown(ctx, u.Client, c)
 	if errors.Is(err, errNoBuildsRecorded) {
@@ -1095,8 +961,6 @@ func (u *Upgrader) waitingBuild(ctx context.Context, c *clusterv1.Cluster, now t
 	return held, nil
 }
 
-// rolloutBuild is the move a cluster's rollout request makes. A build on a down node is not moved to,
-// as on schedule.
 func (u *Upgrader) rolloutBuild(ctx context.Context, c *clusterv1.Cluster, tag string, now time.Time) (waiting, error) {
 	builds, down, err := classBuildsAndDown(ctx, u.Client, c)
 	if errors.Is(err, errNoBuildsRecorded) {
@@ -1108,8 +972,6 @@ func (u *Upgrader) rolloutBuild(ctx context.Context, c *clusterv1.Cluster, tag s
 	return rolloutMove(builds.without(down), c, tag, now, u.Soak)
 }
 
-// forgetRollout takes a rollout request off a cluster that has nothing to move: its nodes run the
-// build or a newer one, or the build is gone.
 func (u *Upgrader) forgetRollout(ctx context.Context, c *clusterv1.Cluster) error {
 	if _, asked := c.Annotations[NodeImageRolloutAnnotation]; !asked {
 		return nil
@@ -1124,8 +986,6 @@ func (u *Upgrader) forgetRollout(ctx context.Context, c *clusterv1.Cluster) erro
 	return nil
 }
 
-// hold records on the cluster which build it is held from and until when, or with "" that it is
-// held from none. It writes only a change.
 func (u *Upgrader) hold(ctx context.Context, c *clusterv1.Cluster, held string) error {
 	if c.Annotations[NodeImageHeldAnnotation] == held {
 		return nil
@@ -1146,17 +1006,13 @@ func (u *Upgrader) hold(ctx context.Context, c *clusterv1.Cluster, held string) 
 	return nil
 }
 
-// errNoBuildsRecorded is a ClusterClass the controller has not recorded the template builds on yet.
 var errNoBuildsRecorded = errors.New("no template builds recorded yet")
 
-// ClassBuilds reads the builds of the template lines recorded on a cluster's ClusterClass.
 func ClassBuilds(ctx context.Context, r client.Reader, c *clusterv1.Cluster) (NodeImageBuilds, error) {
 	builds, _, err := classBuildsAndDown(ctx, r, c)
 	return builds, err
 }
 
-// classBuildsAndDown reads the builds recorded on a cluster's ClusterClass and the templates it
-// records as being on a down node.
 func classBuildsAndDown(ctx context.Context, r client.Reader, c *clusterv1.Cluster) (NodeImageBuilds, []DownTemplate, error) {
 	ref := c.Spec.Topology.ClassRef
 	ns := cmp.Or(ref.Namespace, c.Namespace)
@@ -1172,7 +1028,6 @@ func classBuildsAndDown(ctx context.Context, r client.Reader, c *clusterv1.Clust
 	return builds, down, err
 }
 
-// recordedBuilds reads the builds recorded on a ClusterClass.
 func recordedBuilds(class *clusterv1.ClusterClass) (NodeImageBuilds, error) {
 	recorded, ok := class.Annotations[NodeImageBuildsAnnotation]
 	if !ok {
@@ -1181,9 +1036,6 @@ func recordedBuilds(class *clusterv1.ClusterClass) (NodeImageBuilds, error) {
 	return ParseNodeImageBuilds(recorded)
 }
 
-// OlderBuilds reads the builds with an older kernel than the previous build's, as the controller
-// records them on the RKE2 ClusterClass in namespace. They are the same on every class that has any.
-// None is recorded before the controller has looked at the template pool.
 func OlderBuilds(ctx context.Context, r client.Reader, namespace string) (NodeImageBuilds, error) {
 	class := &clusterv1.ClusterClass{}
 	name := ClassPrefix + string(templates.RKE2)
@@ -1197,14 +1049,11 @@ func OlderBuilds(ctx context.Context, r client.Reader, namespace string) (NodeIm
 	return ParseNodeImageBuilds(recorded)
 }
 
-// paused tells whether Cluster API leaves the cluster alone, by spec.paused or the paused annotation.
 func paused(c *clusterv1.Cluster) bool {
 	_, annotated := c.Annotations[clusterv1.PausedAnnotation]
 	return ptr.Deref(c.Spec.Paused, false) || annotated
 }
 
-// markPaused says on a paused cluster that an automatic upgrade it is due waits until it is
-// resumed. An upgrade already under way is never touched.
 func (u *Upgrader) markPaused(ctx context.Context, c *clusterv1.Cluster, channels map[string]Channels, mode string) error {
 	ch, err := u.channelsOf(ctx, c, channels)
 	if err != nil {
@@ -1217,8 +1066,6 @@ func (u *Upgrader) markPaused(ctx context.Context, c *clusterv1.Cluster, channel
 	return nil
 }
 
-// settled tells whether a cluster is available with nothing rolling out, so an upgrade starts
-// from a known good state and never stacks on another, nor on a restore.
 func settled(c *clusterv1.Cluster) bool {
 	if RestoreInProgress(c) || paused(c) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.AvailableCondition) ||

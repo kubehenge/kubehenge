@@ -1,5 +1,4 @@
-// Package release is what Kubehenge's appliance knows of its own releases: the version it is, the
-// signed index of published releases, and which of them an upgrade may go to.
+// Package release is what the appliance knows of its own releases.
 package release
 
 import (
@@ -15,17 +14,10 @@ import (
 	"time"
 )
 
-// Version is this build's release, set at link time (-X); "dev" for anything built otherwise.
 var Version = "dev"
 
-// publicKeys verify the release index: Ed25519 public keys, base64 and comma-separated, the only
-// ones this build trusts, set at link time (-X) from release.pub. More than one while the release
-// key is being rotated. Empty in a build without one, which then upgrades nothing. Never
-// configurable at run time: whoever could change them could sign upgrades.
 var publicKeys = ""
 
-// PublicKeys returns the keys one of which the index has to be signed with. A malformed one is left
-// out.
 func PublicKeys() []ed25519.PublicKey { return parseKeys(publicKeys) }
 
 func parseKeys(list string) []ed25519.PublicKey {
@@ -39,30 +31,21 @@ func parseKeys(list string) []ed25519.PublicKey {
 	return keys
 }
 
-// Validity is how long a signed index counts as current. It is signed again every week, and with
-// every release, so an appliance served an old index warns after this long.
 const Validity = 14 * 24 * time.Hour
 
-// Index lists the published releases.
 type Index struct {
-	// Expires is when the index starts being warned about.
 	Expires  time.Time `json:"expires"`
 	Releases []Release `json:"releases"`
 }
 
-// Release is one published release and its appliance archive.
 type Release struct {
-	Version string `json:"version"`
-	// URL of the linux/amd64 archive, and its SHA-256 in hex.
-	URL    string `json:"url"`
-	SHA256 string `json:"sha256"`
-	// Tofu is the OpenTofu release the appliance runs the management-cluster module with.
-	Tofu *Artefact `json:"tofu,omitempty"`
-	// KeepsMachines says an upgrade to this release from the one before rebuilds no cluster machine.
-	KeepsMachines bool `json:"keepsMachines,omitempty"`
+	Version       string    `json:"version"`
+	URL           string    `json:"url"`
+	SHA256        string    `json:"sha256"`
+	Tofu          *Artefact `json:"tofu,omitempty"`
+	KeepsMachines bool      `json:"keepsMachines,omitempty"`
 }
 
-// Artefact is a download pinned by its checksum.
 type Artefact struct {
 	Version string `json:"version"`
 	URL     string `json:"url"`
@@ -70,20 +53,14 @@ type Artefact struct {
 }
 
 var (
-	// ErrSignature is an index whose signature does not verify.
 	ErrSignature = errors.New("the release index is not signed by Kubehenge's release key")
-	// ErrUndated is an index with no expiry, whose age cannot be told.
-	ErrUndated = errors.New("the release index carries no expiry")
+	ErrUndated   = errors.New("the release index carries no expiry")
 )
 
-// Sign signs an index's bytes. The signatures travel beside it, base64, one line for each key that
-// signed it.
 func Sign(index []byte, key ed25519.PrivateKey) string {
 	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, index))
 }
 
-// Parse verifies an index against keys and decodes it, as an appliance takes it: signed by one of
-// them and dated. Nothing in it is trusted before the signature is checked.
 func Parse(index []byte, signatures string, keys []ed25519.PublicKey) (*Index, error) {
 	ix, err := Verify(index, signatures, keys)
 	if err != nil {
@@ -95,8 +72,6 @@ func Parse(index []byte, signatures string, keys []ed25519.PublicKey) (*Index, e
 	return ix, nil
 }
 
-// Warning is what to tell someone who is shown or upgrades from an index past its expiry at now,
-// empty for a current one.
 func (ix *Index) Warning(now time.Time) string {
 	if now.Before(ix.Expires) {
 		return ""
@@ -104,9 +79,6 @@ func (ix *Index) Warning(now time.Time) string {
 	return fmt.Sprintf("The release list is from %s, over 14 days old. Newer releases may be out.", ix.Expires.Add(-Validity).UTC().Format(time.DateOnly))
 }
 
-// Verify verifies an index against keys and decodes it whatever its expiry, for signing it again:
-// one line of signatures has to verify under one of the keys. An index signed before indexes
-// carried an expiry has none, and the index built from it gets one.
 func Verify(index []byte, signatures string, keys []ed25519.PublicKey) (*Index, error) {
 	if len(keys) == 0 {
 		return nil, errors.New("this build carries no release key, so it upgrades nothing")
@@ -141,7 +113,6 @@ func signedBy(index []byte, signatures string, keys []ed25519.PublicKey) bool {
 	return false
 }
 
-// Renew sets the index to expire Validity after now.
 func (ix *Index) Renew(now time.Time) {
 	ix.Expires = now.Add(Validity).UTC().Truncate(time.Second)
 }
@@ -171,8 +142,6 @@ func isSHA256(s string) bool {
 	return true
 }
 
-// Add appends a release newer than every one in the index, so a published index only ever grows
-// and an upgrade never meets two releases of one version.
 func (ix *Index) Add(r Release) error {
 	if err := r.validate(); err != nil {
 		return err
@@ -187,7 +156,6 @@ func (ix *Index) Add(r Release) error {
 	return nil
 }
 
-// Marshal writes the index as it is published and signed.
 func (ix *Index) Marshal() ([]byte, error) {
 	out, err := json.MarshalIndent(ix, "", "  ")
 	if err != nil {
@@ -196,13 +164,10 @@ func (ix *Index) Marshal() ([]byte, error) {
 	return append(out, '\n'), nil
 }
 
-// SemVer is a release version, major.minor.patch.
 type SemVer struct{ Major, Minor, Patch int }
 
-// semVerParts are major, minor and patch.
 const semVerParts = 3
 
-// ParseVersion reads 1.2.3 or v1.2.3. Pre-releases are not offered as upgrades.
 func ParseVersion(s string) (SemVer, error) {
 	parts := strings.Split(strings.TrimPrefix(s, "v"), ".")
 	if len(parts) != semVerParts {
@@ -219,7 +184,6 @@ func ParseVersion(s string) (SemVer, error) {
 	return SemVer{v[0], v[1], v[2]}, nil
 }
 
-// Less orders versions.
 func (a SemVer) Less(b SemVer) bool {
 	if a.Major != b.Major {
 		return a.Major < b.Major
@@ -232,20 +196,14 @@ func (a SemVer) Less(b SemVer) bool {
 
 func (a SemVer) String() string { return fmt.Sprintf("%d.%d.%d", a.Major, a.Minor, a.Patch) }
 
-// Policy is how far an automatic upgrade may go.
 type Policy string
 
 const (
-	// PolicyOff upgrades nothing by itself.
-	PolicyOff Policy = "off"
-	// PolicyKeepMachines upgrades to patch releases that rebuild no cluster machine.
+	PolicyOff          Policy = "off"
 	PolicyKeepMachines Policy = "keep-machines"
-	// PolicyPatch upgrades within the installed minor version.
-	PolicyPatch Policy = "patch"
+	PolicyPatch        Policy = "patch"
 )
 
-// Newest returns the newest release above current that policy allows, or nil. One release on the
-// way that rebuilds machines ends what PolicyKeepMachines reaches.
 func (ix *Index) Newest(current string, policy Policy) *Release {
 	cur, err := ParseVersion(current)
 	if err != nil || policy == PolicyOff {
@@ -277,8 +235,6 @@ func (ix *Index) Newest(current string, policy Policy) *Release {
 	return best
 }
 
-// Held returns the newest patch release that an upgrade keeping machines leaves for a person, or
-// nil.
 func (ix *Index) Held(current string) *Release {
 	all := ix.Newest(current, PolicyPatch)
 	if all == ix.Newest(current, PolicyKeepMachines) {
@@ -287,8 +243,6 @@ func (ix *Index) Held(current string) *Release {
 	return all
 }
 
-// Find returns the release version names if it is newer than current. An upgrade never goes
-// back, so an old signed release cannot be replayed onto the appliance.
 func (ix *Index) Find(current, version string) (*Release, error) {
 	cur, err := ParseVersion(current)
 	if err != nil {

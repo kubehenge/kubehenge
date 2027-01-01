@@ -34,19 +34,14 @@ import (
 
 const refreshNamespace = "kubehenge-system"
 
-// leaseAPI is the part of a Kubernetes API server that leader election uses: one namespace's
-// Leases, with their resource versions checked on update as the API server does.
 type leaseAPI struct {
-	t     *testing.T
-	mu    sync.Mutex
-	lease *coordinationv1.Lease
-	// holders is every holder the Lease was written with, in turn.
-	holders []string
-	// renewAfterRead is how many reads have the Lease's version move on right after them.
+	t              *testing.T
+	mu             sync.Mutex
+	lease          *coordinationv1.Lease
+	holders        []string
 	renewAfterRead int
-	// read is closed once the Lease has been read while another holds it.
-	read     chan struct{}
-	readOnce sync.Once
+	read           chan struct{}
+	readOnce       sync.Once
 }
 
 func (a *leaseAPI) serve(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +60,6 @@ func (a *leaseAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		a.write(w, http.StatusOK)
 		if a.renewAfterRead > 0 {
-			// A renewal in flight lands after the read, as one cut off by the run's end can.
 			a.renewAfterRead--
 			n, _ := strconv.Atoi(a.lease.ResourceVersion)
 			a.lease.ResourceVersion = strconv.Itoa(n + 1)
@@ -103,8 +97,6 @@ func (a *leaseAPI) holder() string {
 	return *a.lease.Spec.HolderIdentity
 }
 
-// store keeps the Lease a request sends and answers with it, or refuses one written over a version
-// other than the API server's with a conflict, as the API server does.
 func (a *leaseAPI) store(w http.ResponseWriter, r *http.Request, version string, code int) {
 	lease := &coordinationv1.Lease{}
 	if err := json.NewDecoder(r.Body).Decode(lease); err != nil {
@@ -146,7 +138,6 @@ func (a *leaseAPI) start(t *testing.T) *rest.Config {
 	a.read = make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(a.serve))
 	t.Cleanup(srv.Close)
-	// The fake reads JSON alone. An API server takes it as it does protobuf.
 	return &rest.Config{Host: srv.URL, ContentType: "application/json"}
 }
 
@@ -156,7 +147,6 @@ func TestARefreshRunsHoldingTheLeaseAndReleasesIt(t *testing.T) {
 	cfg := api.start(t)
 	built := errors.New("built nothing")
 	var heldBy string
-	// Far inside the wait for another run's Lease, which a Lease this run cannot take would end in.
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
@@ -179,8 +169,6 @@ func TestARefreshRunsHoldingTheLeaseAndReleasesIt(t *testing.T) {
 	}
 }
 
-// A renewal the run's end cut off may still have moved the Lease on. The release reads it again
-// rather than leave it held until it runs out, and never takes another run's.
 func TestARefreshReleasesTheLeaseAVersionLater(t *testing.T) {
 	t.Parallel()
 	held := func(holder string) *leaseAPI {
@@ -239,7 +227,6 @@ func TestARefreshWaitsForTheOneUnderWay(t *testing.T) {
 			return nil
 		})
 	}()
-	// The other run holds the Lease for a minute yet: once this one has seen that, it is stopped.
 	<-api.read
 	cancel()
 	err := <-result
@@ -316,7 +303,6 @@ func TestARefusedRefreshSaysWhy(t *testing.T) {
 	}
 }
 
-// A run that could not start says why in a Warning event too, for kubectl.
 func TestARefusedRefreshRecordsAnEvent(t *testing.T) {
 	t.Parallel()
 	status, kube, _ := refreshStatusIn(t, &corev1.ConfigMap{Namespace: refreshNamespace, Name: provisioner.TemplateRefreshName})
@@ -337,7 +323,6 @@ func TestARefusedRefreshRecordsAnEvent(t *testing.T) {
 	}
 }
 
-// A run's end is its state and time, and a failure also its error and a Warning event.
 func TestARefreshRecordsHowItEnded(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -380,7 +365,6 @@ func TestARefreshRecordsHowItEnded(t *testing.T) {
 	}
 }
 
-// The status is for showing. A run whose status cannot be written goes on and says so in its log.
 func TestAStatusThatCannotBeWrittenIsLogged(t *testing.T) {
 	t.Parallel()
 	status, _, out := refreshStatusIn(t)
@@ -390,7 +374,6 @@ func TestAStatusThatCannotBeWrittenIsLogged(t *testing.T) {
 	}
 }
 
-// writeKubeconfig writes a kubeconfig for an API server at server, and points KUBECONFIG at it.
 func writeKubeconfig(t *testing.T, server string) {
 	t.Helper()
 	cfg := clientcmdapi.NewConfig()
@@ -420,7 +403,6 @@ func TestTheKubeadmPatchesSettingSwitchesThePatchBuildsOff(t *testing.T) {
 }
 
 func TestTheRefreshChecksItsFlagsFirst(t *testing.T) {
-	// No configuration at all, so that nothing reaches a cluster this machine's own kubeconfig names.
 	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
 	for _, c := range []struct {
 		name   string

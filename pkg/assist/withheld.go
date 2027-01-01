@@ -1,6 +1,5 @@
 package assist
 
-// Withheld are the routes of the interface no tool serves, each with why.
 var Withheld = byRoute(map[string][]string{
 	"sign-in": {
 		"GET /api/realms",

@@ -11,7 +11,6 @@ import (
 	"testing"
 )
 
-// stream is a page's open stream of changes, read a line at a time.
 type stream struct {
 	t     *testing.T
 	lines chan string
@@ -54,7 +53,6 @@ func openStream(t *testing.T, h *harness, b *browser) *stream {
 	return s
 }
 
-// next waits for a line of the stream that is not empty.
 func (s *stream) next() string {
 	s.t.Helper()
 	for {
@@ -69,7 +67,6 @@ func (s *stream) next() string {
 	}
 }
 
-// waitEnd waits for the server to end the stream.
 func (s *stream) waitEnd() {
 	s.t.Helper()
 	for {
@@ -84,7 +81,6 @@ func (s *stream) waitEnd() {
 	}
 }
 
-// watching starts telling the streams of changes, and has the browser's stream open on it.
 func watching(t *testing.T, b *browser) (*harness, *stream, context.CancelFunc) {
 	t.Helper()
 	h := b.h

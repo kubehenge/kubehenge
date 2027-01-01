@@ -56,7 +56,7 @@ func TestConcurrentVMListsMakeOneRequest(t *testing.T) {
 		wg.Go(func() { errs[i] = ListVMs(context.Background(), c, &got[i]) })
 	}
 	for s.asked.Load() == 0 {
-		time.Sleep(time.Millisecond) // until the first read is in flight, held by the server
+		time.Sleep(time.Millisecond)
 	}
 	close(s.release)
 	wg.Wait()

@@ -7,7 +7,6 @@ import { fakeServer, held, type Route } from "./fake-server";
 import { created, healthy, readAgain, signedIn, unreadable, web } from "./readstates-fixtures";
 import type { Cluster } from "./types";
 
-// The runs drawer starts folded. These tests read it, so they render with it open.
 const renderOpen = (): ReturnType<typeof render> => {
   localStorage.setItem("kubehenge-runs", "shown");
   return render(<App />);

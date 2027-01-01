@@ -32,7 +32,6 @@ var (
 	proxmoxClusterGVK = proxmoxMachineGVK.GroupVersion().WithKind("ProxmoxCluster")
 )
 
-// flakyCloud cannot remove a cluster's Proxmox VE objects for its first failures calls.
 type flakyCloud struct {
 	fakeCloud
 
@@ -47,15 +46,12 @@ func (f *flakyCloud) Remove(ctx context.Context, names Names, held Credentials, 
 	return f.fakeCloud.Remove(ctx, names, held, storages, force)
 }
 
-// failingCloud cannot remove a cluster's Proxmox VE objects, as when a node holding its volumes is
-// down.
 type failingCloud struct{ fakeCloud }
 
 func (*failingCloud) Remove(context.Context, Names, Credentials, []string, bool) ([]string, error) {
 	return nil, errors.New("node pve2 is offline")
 }
 
-// offlineNodeCloud cannot remove the volumes the owner VM 100 has on the offline node pve2.
 type offlineNodeCloud struct{ fakeCloud }
 
 func (*offlineNodeCloud) Remove(context.Context, Names, Credentials, []string, bool) ([]string, error) {
@@ -70,14 +66,11 @@ type deletionFixture struct {
 	now    time.Time
 }
 
-// newDeletionFixture is a cluster web being deleted since deletedAt, whose worker machine waits on
-// its node's drain, beside its ProxmoxMachine with VM 101 and a control plane not yet deleted.
 func newDeletionFixture(t *testing.T, cloud Cloud, edit func(*clusterv1.Cluster)) *deletionFixture {
 	t.Helper()
 	return newDeletionFixtureWith(t, cloud, edit, nil)
 }
 
-// newDeletionFixtureWith is newDeletionFixture with editMachine applied to the ProxmoxMachine.
 func newDeletionFixtureWith(t *testing.T, cloud Cloud, edit func(*clusterv1.Cluster), editMachine func(*unstructured.Unstructured)) *deletionFixture {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -144,7 +137,6 @@ func (f *deletionFixture) reconcile() {
 	}
 }
 
-// cluster is web as it is now, nil once it is gone.
 func (f *deletionFixture) cluster() *clusterv1.Cluster {
 	f.t.Helper()
 	c := &clusterv1.Cluster{}
@@ -176,14 +168,11 @@ func (f *deletionFixture) gone(gvk schema.GroupVersionKind, name string) bool {
 	return apierrors.IsNotFound(f.kube.Get(context.Background(), client.ObjectKey{Namespace: "team-a", Name: name}, o))
 }
 
-// A deletion says what it waits on, on the Cluster, and once it has waited longer than it should, a
-// condition and an event say so, with the way out.
 func TestDeletionSaysWhatItWaitsOn(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &fakeCloud{}, nil)
 	f.reconcile()
 	st := DeletionStatusOf(f.cluster())
-	// The ProxmoxMachine and the control plane, not being deleted yet, wait on nothing.
 	if len(st.Waiting) != 2 {
 		t.Fatalf("waiting %+v", st.Waiting)
 	}
@@ -224,8 +213,6 @@ func TestDeletionSaysWhatItWaitsOn(t *testing.T) {
 	}
 }
 
-// A VM that capmox cannot destroy shows what it says on the ProxmoxMachine, whole: the flag set on
-// the VM, or a VM of another name under its ID, and what to do about it.
 func TestDeletionQuotesWhyAVMIsNotDestroyed(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, message string }{
@@ -236,7 +223,6 @@ func TestDeletionQuotesWhyAVMIsNotDestroyed(t *testing.T) {
 			t.Parallel()
 			f := newDeletionFixtureWith(t, &fakeCloud{}, nil, func(pm *unstructured.Unstructured) {
 				pm.SetDeletionTimestamp(&metav1.Time{Time: deletedAt.Add(time.Minute)})
-				// Cluster API's summary of the provisioned condition, as capmox's Ready condition carries it.
 				_ = unstructured.SetNestedSlice(pm.Object, []any{map[string]any{
 					"type": clusterv1.ReadyCondition, "status": "False", "reason": "NotReady",
 					"message": "* VirtualMachineProvisioned: " + tc.message,
@@ -256,8 +242,6 @@ func TestDeletionQuotesWhyAVMIsNotDestroyed(t *testing.T) {
 	}
 }
 
-// The machines gone, a failing removal of the cluster's Proxmox VE objects is what the deletion
-// waits on.
 func TestDeletionSaysKubehengesOwnWait(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &failingCloud{}, func(c *clusterv1.Cluster) {
@@ -291,8 +275,6 @@ func TestDeletionSaysKubehengesOwnWait(t *testing.T) {
 	}
 }
 
-// A deletion held only by the removal of the etcd snapshots on the backup volume says so once it
-// has stalled, with the error that keeps failing.
 func TestDeletionNamesTheSnapshotRemoval(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &fakeCloud{}, func(c *clusterv1.Cluster) {
@@ -310,8 +292,6 @@ func TestDeletionNamesTheSnapshotRemoval(t *testing.T) {
 	}
 }
 
-// An abandoned deletion deletes what is left and lets machines go without a drain. What has not
-// finished by the grace loses its finalizers, and the Cluster its own last, each leftover named.
 func TestAbandonedDeletion(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &fakeCloud{}, func(c *clusterv1.Cluster) {
@@ -372,7 +352,6 @@ func TestAbandonedDeletion(t *testing.T) {
 	}
 }
 
-// What cannot be removed of an abandoned cluster's Proxmox VE objects is left behind too.
 func TestAbandonedDeletionLeavesThePool(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &failingCloud{}, func(c *clusterv1.Cluster) {
@@ -391,7 +370,6 @@ func TestAbandonedDeletionLeavesThePool(t *testing.T) {
 	}
 }
 
-// drop removes an object as its controller would, finalizers and all.
 func (f *deletionFixture) drop(gvk schema.GroupVersionKind, name string) {
 	f.t.Helper()
 	o := &unstructured.Unstructured{}
@@ -409,7 +387,6 @@ func (f *deletionFixture) drop(gvk schema.GroupVersionKind, name string) {
 	}
 }
 
-// addProxmoxCluster adds web's ProxmoxCluster, which capmox keeps until no ProxmoxMachine is left.
 func (f *deletionFixture) addProxmoxCluster() {
 	f.t.Helper()
 	pc := &unstructured.Unstructured{}
@@ -423,7 +400,6 @@ func (f *deletionFixture) addProxmoxCluster() {
 	}
 }
 
-// reconcileUntilGone reconciles up to n times and tells whether the cluster is gone by then.
 func (f *deletionFixture) reconcileUntilGone(n int) bool {
 	f.t.Helper()
 	for range n {
@@ -439,8 +415,6 @@ func abandoning(c *clusterv1.Cluster) {
 	c.Annotations = map[string]string{AbandonAnnotation: "web", runtimev1.OkToDeleteAnnotation: ""}
 }
 
-// With no ProxmoxMachine and no ProxmoxCluster left, nothing outside the management cluster can be
-// left behind, so an abandoned deletion does not wait out the grace.
 func TestAbandonedDeletionWithoutVMsReleasesAtOnce(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &fakeCloud{}, abandoning)
@@ -461,7 +435,6 @@ func TestAbandonedDeletionWithoutVMsReleasesAtOnce(t *testing.T) {
 	}
 }
 
-// A ProxmoxMachine left may still have its VM, so the grace is waited out in full.
 func TestAbandonedDeletionWithAVMWaitsTheGrace(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &fakeCloud{}, abandoning)
@@ -481,8 +454,6 @@ func TestAbandonedDeletionWithAVMWaitsTheGrace(t *testing.T) {
 	}
 }
 
-// capmox keeps a ProxmoxCluster until no ProxmoxMachine is left, then takes its finalizer off the
-// credentials Secret. Releasing it early would leave that Secret's finalizer for good, so it is waited for.
 func TestAbandonedDeletionWaitsForTheProxmoxCluster(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &fakeCloud{}, abandoning)
@@ -500,7 +471,6 @@ func TestAbandonedDeletionWaitsForTheProxmoxCluster(t *testing.T) {
 	}
 }
 
-// When the grace runs out, everything is released and what is left behind is named.
 func TestAbandonedDeletionGraceReleasesEverything(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &fakeCloud{}, abandoning)
@@ -523,8 +493,6 @@ func TestAbandonedDeletionGraceReleasesEverything(t *testing.T) {
 	}
 }
 
-// A removal of the Proxmox VE objects that fails is recorded as left behind once the grace is up,
-// and not before.
 func TestAbandonedDeletionWithoutVMsRecordsAFailedRemoval(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &failingCloud{}, abandoning)
@@ -544,8 +512,6 @@ func TestAbandonedDeletionWithoutVMsRecordsAFailedRemoval(t *testing.T) {
 	}
 }
 
-// An abandoned removal that fails on a node's volumes names the owner VM and the node, and the
-// attempts before the grace is up warn once with the error.
 func TestAbandonedDeletionNamesTheVolumesOnAnOfflineNode(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &offlineNodeCloud{}, abandoning)
@@ -565,8 +531,6 @@ func TestAbandonedDeletionNamesTheVolumesOnAnOfflineNode(t *testing.T) {
 	}
 }
 
-// A removal that fails and then works within the grace leaves nothing behind, and the deletion ends
-// when it works.
 func TestAbandonedDeletionWithoutVMsRetriesTheRemoval(t *testing.T) {
 	t.Parallel()
 	f := newDeletionFixture(t, &flakyCloud{failures: 2}, abandoning)

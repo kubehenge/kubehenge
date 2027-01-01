@@ -30,7 +30,6 @@ import {
   ReadError,
 } from "./ui";
 
-// The server's limits of an upload.
 const maxFiles = 8;
 const kibibyte = 1024;
 const maxFileBytes = kibibyte * kibibyte;
@@ -45,7 +44,6 @@ const sources: Record<InterfaceCertificateSource, string> = {
 
 const dateOf = (iso: string): string => dateOnly(iso);
 
-/** daysText says how long a certificate has, from its last valid day. */
 function daysText(notAfter: string): string {
   const days = daysLeft(new Date(notAfter));
   if (days < 0) {
@@ -57,7 +55,6 @@ function daysText(notAfter: string): string {
   return `${days} ${days === 1 ? "day" : "days"} left`;
 }
 
-/** hostOf is the name or address of a URL, or the text when it is none. */
 function hostOf(url: string): string {
   try {
     return new URL(url).hostname;
@@ -66,19 +63,15 @@ function hostOf(url: string): string {
   }
 }
 
-/** dnsNameOf is the host of a URL when it is a DNS name, and undefined for an IP address. */
 function dnsNameOf(url: string | undefined): string | undefined {
   const host = hostOf(url ?? "");
-  // An IPv6 host has colons, and an IPv4 one no letters, as no top-level domain is all digits.
   return host.includes(":") || !/[a-z]/iu.test(host) ? undefined : host;
 }
 
-/** commonName is the CN of a distinguished name, or the name as given when it has none. */
 function commonName(dn: string): string {
   return /(?:^|,)\s*CN=(?<name>[^,]+)/iu.exec(dn)?.groups?.["name"]?.trim() ?? dn;
 }
 
-/** Warnings are the facts about a certificate that an administrator has to act on, one line each. */
 function Warnings({ c }: { c: Certificate }): JSX.Element | null {
   const ends = new Date(c.notAfter);
   const days = daysLeft(ends);
@@ -103,13 +96,11 @@ function Warnings({ c }: { c: Certificate }): JSX.Element | null {
   );
 }
 
-/** Fingerprint shows a certificate's SHA-256, which a click copies. */
 function Fingerprint({ value }: { value: string }): JSX.Element {
   return (
     <>
       <span className="key fingerprint">
         {value.split(":").map((pair, i) => (
-          // Pairs repeat, so a pair's place is its only identity.
           // eslint-disable-next-line react/no-array-index-key
           <Fragment key={i}>
             {i > 0 && (
@@ -128,19 +119,16 @@ function Fingerprint({ value }: { value: string }): JSX.Element {
   );
 }
 
-/** validFor tells whether a certificate is valid for a name or address, a wildcard covering one label. */
 function validFor(c: Certificate, name: string): boolean {
   return [...(c.dnsNames ?? []), ...(c.ipAddresses ?? [])].some(
     (n) => n === name || (n.startsWith("*.") && name.slice(name.indexOf(".")) === n.slice(1)),
   );
 }
 
-/** permits tells whether the appliance CA may sign for a name or address, as its name constraints read. */
 function permits(ca: ApplianceCA, name: string): boolean {
   return ca.permits.some((p) => p === name || name.endsWith(`.${p}`));
 }
 
-/** addressEffects are what changing the public address to name does besides. */
 function addressEffects(c: Certificate, name: string): string[] {
   const certificate: Partial<Record<InterfaceCertificateSource, string>> = {
     "self-signed": "The self-signed certificate is made again for the new address.",
@@ -160,7 +148,6 @@ function addressEffects(c: Certificate, name: string): string[] {
   ];
 }
 
-/** typedAddress is a typed name or address as the server takes it, also when pasted as a URL. */
 const typedAddress = (typed: string): string =>
   typed
     .trim()
@@ -177,10 +164,6 @@ const addressReason = (locked: boolean, waiting: boolean): string | undefined =>
   return waiting ? "A change is under way" : undefined;
 };
 
-/**
- * PublicAddress shows the name or address users reach the interface at, with Open and whether it
- * resolves. Edit turns it into the field in place.
- */
 function PublicAddress({
   c,
   reason,
@@ -188,7 +171,6 @@ function PublicAddress({
   run,
 }: {
   c: Certificate;
-  /** Why the address cannot change now, if it cannot. */
   reason: string | undefined;
   running: boolean;
   run: (call: () => Promise<Replaced>) => Promise<unknown>;
@@ -285,7 +267,6 @@ function PublicAddress({
   );
 }
 
-/** OwnCA is the appliance's own CA, to download and trust once. */
 function OwnCA({ ca }: { ca: ApplianceCA }): JSX.Element {
   const heading = useId();
   return (
@@ -313,7 +294,6 @@ function OwnCA({ ca }: { ca: ApplianceCA }): JSX.Element {
   );
 }
 
-/** CAStatus is the one line on the CA that browsers have to trust, shown only while they would warn. */
 function CAStatus({ c }: { c: Certificate }): JSX.Element | null {
   if (!filled(c.trustedBy)) {
     return null;
@@ -325,7 +305,6 @@ function CAStatus({ c }: { c: Certificate }): JSX.Element | null {
   );
 }
 
-/** Facts is what the interface serves: how long it holds, whom it covers and where it is reached. */
 function Facts({ c, address }: { c: Certificate; address: ReactNode }): JSX.Element {
   const covers = [...(c.dnsNames ?? []), ...(c.ipAddresses ?? [])];
   return (
@@ -360,7 +339,6 @@ function Facts({ c, address }: { c: Certificate; address: ReactNode }): JSX.Elem
           <dd>
             <ol className="chain">
               {c.chain.map((subject, i) => (
-                // A subject can repeat, as when a root is cross-signed, so its turn is part of the key.
                 <li key={`${subject}#${c.chain.slice(0, i).filter((s) => s === subject).length}`}>{subject}</li>
               ))}
             </ol>
@@ -371,7 +349,6 @@ function Facts({ c, address }: { c: Certificate; address: ReactNode }): JSX.Elem
   );
 }
 
-// filesProblem is what is wrong with the chosen files before any is sent, by the server's own rule.
 function filesProblem(files: File[]): string | undefined {
   if (files.length > maxFiles) {
     return `At most ${maxFiles} files. Remove some`;
@@ -383,30 +360,17 @@ function filesProblem(files: File[]): string | undefined {
 const sameFile = (a: File, b: File): boolean =>
   a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
-/** What one way of changing the certificate is given by the page. */
 interface WayProps {
-  /** Whether a change is under way, which every action waits for. */
   waiting: boolean;
-  /** Whether the way is the one running. */
   running: boolean;
-  /** Whether the interface cannot keep a change. */
   locked: boolean;
-  /** run makes the change and returns what went wrong with it, if anything. */
   run: (call: () => Promise<Replaced>) => Promise<unknown>;
-  /** The saved ACME setting, if any. */
   acme: ACMEView | undefined;
-  /** Where the certificate served came from. */
   source: InterfaceCertificateSource;
-  /** Whether the appliance has a CA of its own. */
   hasCA: boolean;
-  /** The public address's DNS name, undefined for an IP address. */
   name: string | undefined;
 }
 
-/**
- * OnNode gives the command that signs a new certificate with the Proxmox VE cluster's CA, whose key
- * never leaves the node.
- */
 function OnNode(): JSX.Element {
   const command = `${fetchInstaller} && sh install.sh --certificate`;
   return (
@@ -422,11 +386,9 @@ function OnNode(): JSX.Element {
   );
 }
 
-/** Upload takes the certificate, its key and its chain as files, in any format. */
 function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): JSX.Element {
   const [files, setFiles] = useState<File[]>([]);
   const [passphrase, setPassphrase] = useState("");
-  // The passphrase field shows once a refusal asks for one, and stays for the next send.
   const [asked, setAsked] = useState(false);
   const [passphraseError, setPassphraseError] = useState<string>();
   const [error, setError] = useState<string>();
@@ -442,7 +404,6 @@ function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): 
 
   const choose = (e: ChangeEvent<HTMLInputElement>): void => {
     const chosen = [...(e.target.files ?? [])];
-    // The same file may be chosen again after it was removed.
     e.target.value = "";
     setFiles((was) => [...was, ...chosen.filter((f) => !was.some((w) => sameFile(w, f)))]);
   };
@@ -477,7 +438,6 @@ function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): 
               id={id}
               ref={picker}
               className="visually-hidden"
-              // The button opens the picker, so the input is no stop of its own.
               tabIndex={-1}
               type="file"
               multiple
@@ -540,10 +500,6 @@ function Upload({ way: { waiting, running, locked, run } }: { way: WayProps }): 
   );
 }
 
-/**
- * Confirmed is a way that changes the certificate with one click, once a dialog has said what
- * the change does.
- */
 function Confirmed({
   way: { waiting, running, locked, run, source },
   of,
@@ -554,12 +510,10 @@ function Confirmed({
   call,
 }: {
   way: WayProps;
-  /** The source the change gives, which needs no change while it is served. */
   of: InterfaceCertificateSource;
   action: string;
   busyAction: string;
   title: string;
-  /** What the change does, one sentence each. False leaves a sentence out. */
   effects: (string | false)[];
   call: () => Promise<Replaced>;
 }): JSX.Element {
@@ -624,10 +578,8 @@ function Confirmed({
 
 type WayId = "upload" | "acme" | "cluster-ca" | "appliance-ca" | "self-signed" | "installer";
 
-// What choosing another certificate does to a saved ACME setting.
 const acmeRemoved = "The ACME setting and its DNS credentials are removed.";
 
-// The ways to change the certificate. A further way is one more entry here.
 const ways: {
   id: WayId;
   label: string;
@@ -719,12 +671,6 @@ const ways: {
   },
 ];
 
-/**
- * InterfaceCertificate shows the certificate the interface serves, and changes it: files an
- * administrator gives, one the cluster's CA signs on the node, a new self-signed certificate, or the
- * one the installer made. onChanged lets the rest of the interface drop its warning about the
- * certificate it replaced.
- */
 export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }): JSX.Element {
   const read = usePoll(api.interfaceCertificate, pollIdle);
   const { data, error, put } = read;
@@ -743,7 +689,6 @@ export function InterfaceCertificate({ onChanged }: { onChanged?: () => void }):
   }
   const locked = !data.changeable;
   const waiting = running !== undefined;
-  // A certificate from ACME opens on its setting, any other on an upload.
   const way = chosenWay ?? (data.acme === undefined ? "upload" : "acme");
   const runFor =
     (id: WayId | "address") =>

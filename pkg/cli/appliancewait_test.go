@@ -62,11 +62,9 @@ func TestApplianceUpgradeEndingTheLoginIsNoFailure(t *testing.T) {
 	}
 }
 
-// A read the interface refuses for the upgrade under way is the upgrade's own answer.
 func TestApplianceUpgradeSaysWhatItWaitsFor(t *testing.T) {
 	t.Parallel()
 	f := newFakeInterface(t)
-	// Two polls, each of which asks three times.
 	f.upgradeHolds = 2 * pollTries
 	f.upgradeStatuses = []string{`{"state":"succeeded","from":"0.1.0","to":"0.2.0","time":"2027-03-02T12:00:00Z"}`}
 	out, err := f.run(f.args("admin@pve", "upgrade", "0.2.0")...)

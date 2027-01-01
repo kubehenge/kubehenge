@@ -18,51 +18,30 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// WorkloadClients reaches the workload clusters' API servers. found is false until Cluster API has
-// made a cluster's kubeconfig.
 type WorkloadClients interface {
 	Client(ctx context.Context, cluster *clusterv1.Cluster) (client.Client, bool, error)
-	// Attach streams stdin to a container of a pod, through the cluster's API server.
 	Attach(ctx context.Context, cluster *clusterv1.Cluster, namespace, pod, container string, stdin io.Reader) error
 }
 
-// A snapshot on the backup volume reaches a kubeadm, RKE2 or k3s node through the cluster's own API
-// server, the way the controller pulls its snapshots: nothing on the management cluster opens to the
-// workload network. The controller starts a pod of Kubehenge's image on the node, attaches to its
-// stdin and streams the snapshot, encrypted for this restore, into a file the node's restore reads.
-// etcd's images hold no shell, so the snapshot cannot go in through etcd's own pods.
 const (
 	receiverContainer = "receive"
 	receiverLabel     = "app.kubernetes.io/name"
 	receiverApp       = "kubehenge-restore"
-	// receiverSpace is how many times the snapshot's size the node needs free: the received copy, the
-	// decrypted one and the restored data directory, which share the node's disk.
-	receiverSpace = 3
-	// receiverStart bounds the wait for the pod to start, its image pull included.
-	receiverStart = 5 * time.Minute
+	receiverSpace     = 3
+	receiverStart     = 5 * time.Minute
 )
 
-// receiverPoll is how often the controller looks at the receiving pod.
 var receiverPoll = 2 * time.Second
 
-// errVolumeUnreached refuses a kubeadm, RKE2 or k3s restore from the volume where the controller
-// reaches no workload API server, or has no image to receive the snapshot with.
 var errVolumeUnreached = errors.New("the controller reaches no workload API server, through which a snapshot on the backup volume gets to the node. Download it and restore by hand")
 
-// ErrHandOverAPIDown says why a kubeadm, RKE2 or k3s restore from the volume cannot start: the
-// cluster's API server, the snapshot's way to the node, does not answer.
 var ErrHandOverAPIDown = errors.New("the cluster's API server does not answer, and a snapshot on the backup volume reaches the node only through it. Download the snapshot and restore by hand, or restore from a bucket target")
 
-// EtcdAloneCondition on a Cluster says that etcd runs on one control-plane node alone and the other
-// control planes are stopped, after a restore from the backup volume failed past resetting etcd to
-// that node. Restoring again from the snapshot finishes the restore.
 const (
 	EtcdAloneCondition = "EtcdOnOneNode"
 	EtcdAloneReason    = "RestoreFailedAfterReset"
 )
 
-// answers tells whether the cluster's API server answers on its address, for at most
-// resetAnswerTimeout.
 func (run *restoreRun) answers(ctx context.Context) bool {
 	if run.r.APIs == nil {
 		return false
@@ -72,12 +51,6 @@ func (run *restoreRun) answers(ctx context.Context) bool {
 	return run.r.APIs.Ready(actx, run.cluster) == nil
 }
 
-// handOverAlone gets the checked snapshot to the first node of a cluster whose API server does not
-// answer, most often one that lost its quorum, through which alone the snapshot reaches the node.
-// It stops every control-plane node, resets etcd on the first to a cluster of that node alone,
-// which keeps the node's own data, and starts it, so its API server answers. Then it streams the
-// snapshot in, for the restore to replace that data. The reset is the point of no return: from then
-// on a failure keeps the other control planes stopped (keepAlone).
 func (run *restoreRun) handOverAlone(ctx context.Context, password string, staged checkedSnapshot) error {
 	if err := run.stop(ctx); err != nil {
 		return err
@@ -98,10 +71,6 @@ func (run *restoreRun) handOverAlone(ctx context.Context, password string, stage
 	return run.handOver(ctx, password, staged)
 }
 
-// keepAlone leaves etcd on the first node alone after a failure past its reset. The first node's
-// control plane starts again. The others stay stopped, and held so that a reboot does not start
-// them, since their etcd members from before would make a cluster of their own beside it. A
-// condition on the cluster says so.
 func (run *restoreRun) keepAlone(ctx context.Context) []error {
 	errs := []error{run.on(ctx, run.nodes[0], "starting the control plane alone", run.scripts.StartNoWait)}
 	for _, n := range run.nodes[1:] {
@@ -116,9 +85,6 @@ func (run *restoreRun) keepAlone(ctx context.Context) []error {
 	return append(errs, errors.New(state))
 }
 
-// handOver streams the checked snapshot, encrypted with password, to the first node, and has the
-// node check and decrypt it. The pod and the file go afterwards, whatever happened. readSnapshot
-// has made sure of the workload clients and the receiver's image.
 func (run *restoreRun) handOver(ctx context.Context, password string, staged checkedSnapshot) error {
 	workload, found, err := run.r.Workloads.Client(ctx, run.cluster)
 	if err != nil {
@@ -148,7 +114,6 @@ func (run *restoreRun) handOver(ctx context.Context, password string, staged che
 	return run.on(ctx, run.nodes[0], "decrypting the snapshot", receivedScriptFor(file, password, staged.sum))
 }
 
-// receive starts the stream once the pod runs, and waits for the pod to check it.
 func (run *restoreRun) receive(ctx context.Context, workload client.Client, pod *corev1.Pod, password string, staged checkedSnapshot) error {
 	started, err := waitForPod(ctx, workload, pod, func(p *corev1.Pod) bool {
 		return p.Status.Phase != corev1.PodPending
@@ -186,7 +151,6 @@ func (run *restoreRun) receive(ctx context.Context, workload client.Client, pod 
 	return nil
 }
 
-// receiverRefusal is why the receiving pod failed, in its own words where it left them.
 func receiverRefusal(p *corev1.Pod) error {
 	for i := range p.Status.ContainerStatuses {
 		if t := p.Status.ContainerStatuses[i].State.Terminated; t != nil && t.Message != "" {
@@ -196,7 +160,6 @@ func receiverRefusal(p *corev1.Pod) error {
 	return fmt.Errorf("receiving the snapshot on node %s: the pod ended %s", p.Spec.NodeName, p.Status.Phase)
 }
 
-// waitForPod reads the pod until done says so, for at most receiverStart.
 func waitForPod(ctx context.Context, workload client.Client, pod *corev1.Pod, done func(*corev1.Pod) bool) (*corev1.Pod, error) {
 	ctx, cancel := context.WithTimeout(ctx, receiverStart)
 	defer cancel()
@@ -216,7 +179,6 @@ func waitForPod(ctx context.Context, workload client.Client, pod *corev1.Pod, do
 	}
 }
 
-// receiverPod runs `kubehenge etcd-snapshot receive` on node, writing to file in RestoreWorkDir.
 func receiverPod(id, node, image, file string, need int64) *corev1.Pod {
 	return &corev1.Pod{
 		Namespace: metav1.NamespaceSystem, Name: "kubehenge-restore-" + id,
@@ -235,7 +197,7 @@ func receiverPod(id, node, image, file string, need int64) *corev1.Pod {
 				SecurityContext: &corev1.SecurityContext{
 					RunAsUser: new(int64(0)), ReadOnlyRootFilesystem: new(true), AllowPrivilegeEscalation: new(false),
 					Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-					// It writes the host's RestoreWorkDir, which SELinux keeps a confined container from.
+					// SELinux keeps a confined container from writing the host's RestoreWorkDir.
 					SELinuxOptions: hostSELinux(),
 				},
 				VolumeMounts: []corev1.VolumeMount{{Name: "restore", MountPath: RestoreWorkDir}},
@@ -247,7 +209,6 @@ func receiverPod(id, node, image, file string, need int64) *corev1.Pod {
 	}
 }
 
-// receivedScript decrypts the received snapshot and checks it as fetchScript does.
 const receivedScript = `KUBEHENGE_PASSWORD="$password" openssl enc -d -aes-256-ctr -pbkdf2 -iter %d -md sha256 \
   -pass env:KUBEHENGE_PASSWORD -in "$received" -out "$work/snapshot.db"
 rm -f "$received"
@@ -259,8 +220,6 @@ func receivedScriptFor(file, password, sum string) string {
 	return script(fmt.Sprintf(receivedScript, opensslIterations), "received", file, "password", password, "sha256", sum)
 }
 
-// dropReceivers deletes the receiving pods a restore the controller stopped in left on the
-// cluster. The restore's own file on the node goes with the work directory.
 func (run *restoreRun) dropReceivers(ctx context.Context) error {
 	if run.r.Workloads == nil {
 		return nil

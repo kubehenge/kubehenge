@@ -14,13 +14,10 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// askReset asks for web's etcd to be reset to machine's own, as its roll stalled.
 func askReset(machine string) func(*clusterv1.Cluster) {
 	return askResetWhile(machine, RollStalledCondition)
 }
 
-// askResetWhile asks for web's etcd to be reset to machine's own, while the cluster has the
-// condition. An empty condition is a healthy cluster.
 func askResetWhile(machine, condition string) func(*clusterv1.Cluster) {
 	return func(c *clusterv1.Cluster) {
 		metav1.SetMetaDataAnnotation(&c.ObjectMeta, EtcdRestoreAnnotation,
@@ -29,15 +26,12 @@ func askResetWhile(machine, condition string) func(*clusterv1.Cluster) {
 	}
 }
 
-// hold gives the cluster the condition, when there is one.
 func hold(c *clusterv1.Cluster, condition string) {
 	if condition != "" {
 		meta.SetStatusCondition(&c.Status.Conditions, metav1.Condition{Type: condition, Status: metav1.ConditionTrue, Reason: "Test"})
 	}
 }
 
-// A reset reaches the controller from kubectl as it does from the interface, so the controller
-// refuses one of a cluster whose control plane is whole, before it touches anything.
 func TestControlPlaneResetRefusesAHealthyCluster(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, askResetWhile("web-cp-0", ""))
@@ -64,7 +58,6 @@ func TestControlPlaneResetRefusesAHealthyCluster(t *testing.T) {
 	}
 }
 
-// A snapshot restore is not a recovery, and goes ahead on a healthy cluster.
 func TestSnapshotRestoreNeedsNoCondition(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, nil)
@@ -74,8 +67,6 @@ func TestSnapshotRestoreNeedsNoCondition(t *testing.T) {
 	}
 }
 
-// A reset of a cluster whose API does not answer stops every control plane, resets etcd on the
-// machine kept from its own database, starts it, and replaces the others. Nothing is fetched.
 func TestControlPlaneReset(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, askReset("web-cp-1"))
@@ -100,8 +91,6 @@ func TestControlPlaneReset(t *testing.T) {
 	}
 }
 
-// While the cluster's API answers, its etcd has its quorum: the other machines are only replaced,
-// which removes their members, and nothing runs on any node.
 func TestControlPlaneResetOnlyReplacesWhileTheAPIAnswers(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, askReset("web-cp-0"))
@@ -116,8 +105,6 @@ func TestControlPlaneResetOnlyReplacesWhileTheAPIAnswers(t *testing.T) {
 	}
 }
 
-// A machine whose guest agent does not answer is not kept, and is replaced without being stopped.
-// One that is kept has to answer.
 func TestControlPlaneResetLeavesOutWhatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, askReset("web-cp-0"))
@@ -176,8 +163,6 @@ func TestControlPlaneResetRefuses(t *testing.T) {
 	}
 }
 
-// A Talos reset copies the kept node's etcd through its Talos API before wiping that node alone,
-// restores the copy there, and replaces the others rather than letting them join again.
 func TestTalosControlPlaneReset(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, askReset("web-cp-1"))
@@ -199,8 +184,6 @@ func TestTalosControlPlaneReset(t *testing.T) {
 	}
 }
 
-// A Talos reset whose etcd Talos leaves Failed gets the node's own etcd again, as nothing was
-// fetched.
 func TestTalosControlPlaneResetStartsAFailedEtcdAgain(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, askReset("web-cp-1"))
@@ -263,8 +246,6 @@ func TestPlanControlPlaneReset(t *testing.T) {
 	}
 }
 
-// Two of three control planes lost: the API is silent, the lost machines' VMs are off or gone, and
-// the reset keeps the survivor and replaces the others, whichever distribution runs on them.
 func TestControlPlaneResetAfterQuorumLoss(t *testing.T) {
 	t.Parallel()
 	for _, class := range []string{"kubeadm", "rke2", "k3s"} {
@@ -299,7 +280,6 @@ func TestControlPlaneResetAfterQuorumLoss(t *testing.T) {
 	}
 }
 
-// The reset cannot keep a machine whose VM is gone.
 func TestControlPlaneResetAfterQuorumLossNeedsASurvivor(t *testing.T) {
 	t.Parallel()
 	f := newRestoreFixture(t, askResetWhile("web-cp-0", QuorumLostCondition))
@@ -314,8 +294,6 @@ func TestControlPlaneResetAfterQuorumLossNeedsASurvivor(t *testing.T) {
 	}
 }
 
-// A Talos reset after two of three nodes are lost keeps the survivor's own etcd, as the other
-// distributions' does.
 func TestTalosControlPlaneResetAfterQuorumLoss(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, askResetWhile("web-cp-2", QuorumLostCondition))
@@ -335,7 +313,6 @@ func TestTalosControlPlaneResetAfterQuorumLoss(t *testing.T) {
 	}
 }
 
-// While the cluster's API answers, a Talos reset only replaces the other machines.
 func TestTalosControlPlaneResetOnlyReplacesWhileTheAPIAnswers(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, askReset("web-cp-0"))
@@ -352,7 +329,6 @@ func TestTalosControlPlaneResetOnlyReplacesWhileTheAPIAnswers(t *testing.T) {
 	}
 }
 
-// A Talos node that does not answer is not kept, and one that is kept has to.
 func TestTalosControlPlaneResetLeavesOutWhatDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	f, talos := newTalosRestoreFixture(t, askReset("web-cp-0"))

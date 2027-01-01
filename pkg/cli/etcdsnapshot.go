@@ -12,7 +12,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// snapshotMode keeps a decrypted snapshot, which holds every Secret of its cluster, to its owner.
 const snapshotMode = 0o600
 
 func newEtcdSnapshotCommand() *cobra.Command {

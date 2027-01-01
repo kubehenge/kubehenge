@@ -21,8 +21,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
-// consenting signs in to the interface in place of a person in a browser, allows the assistant of
-// link and follows the way back to the bridge.
 func consenting(certFile, link string) error {
 	raw, err := os.ReadFile(filepath.Clean(certFile))
 	if err != nil {

@@ -1,4 +1,3 @@
-# The minimal root file system build.sh composed, as a bootable container image.
 FROM scratch
 COPY rootfs/ /
 LABEL containers.bootc=1

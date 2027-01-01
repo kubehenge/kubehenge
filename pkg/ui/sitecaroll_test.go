@@ -24,7 +24,6 @@ func TestSiteCARollOpensAWindowNamingNoZoneInTheSiteTimeZone(t *testing.T) {
 	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{
 		Name: "upgrades", Value: apiextensionsv1.JSON{Raw: []byte(`{"mode":"patch","window":{"weekdays":["Mon"],"start":"02:00"}}`)},
 	})
-	// Sunday 17:30 UTC is Monday 02:30 in Tokyo.
 	now := time.Date(2026, time.November, 15, 17, 30, 0, 0, time.UTC)
 	for zone, want := range map[string]siteCARoll{"Asia/Tokyo": {Inherits: 1, Now: 1}, "UTC": {Inherits: 1, Windows: 1}} {
 		roll := siteCARollOf("new", zone, "kubehenge-system", []clusterv1.Cluster{*c}, nil, now)
@@ -66,7 +65,6 @@ func TestSiteCARollNamesHowManyRollNowAndHowManyWait(t *testing.T) {
 		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: variable, Value: apiextensionsv1.JSON{Raw: []byte(value)}})
 		return *c
 	}
-	// Wednesday noon: the Monday window is closed.
 	now := time.Date(2026, time.November, 18, 12, 0, 0, 0, time.UTC)
 	clusters := make([]clusterv1.Cluster, 0, provisioner.SiteRollLimit+4)
 	for i := range provisioner.SiteRollLimit + 2 {

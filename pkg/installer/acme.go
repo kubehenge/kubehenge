@@ -24,16 +24,11 @@ import (
 
 const (
 	stepACMEName = "acme"
-	// acmeWait bounds the wait for the first order. The order goes on after it in the interface,
-	// which retries a failure.
-	acmeWait = 3 * time.Minute
+	acmeWait     = 3 * time.Minute
 )
 
-// acmeStatePath is the order's progress in the appliance, which holds no secret.
 var acmeStatePath = path.Join(path.Dir(appliance.InterfaceCertificatePath), acme.StateFile)
 
-// CheckACME checks the ACME options as the interface will take them, so that a refusal shows before
-// anything is installed.
 func (s *Session) CheckACME() error {
 	if s.Cfg.ACME.Directory == "" {
 		return nil
@@ -41,8 +36,6 @@ func (s *Session) CheckACME() error {
 	return saveACME(&s.Cfg.ACME, s.Cfg.Name, "")
 }
 
-// saveACME keeps the ACME options in dir as the interface's setting, for the DNS name the
-// certificate is for. With dir empty it only checks them.
 func saveACME(f *acme.Files, name, dir string) error {
 	if name == "" || net.ParseIP(name) != nil {
 		return settingErr(settingCert, "ACME needs a DNS name for the interface", "Enter one, give --name, or choose another certificate")
@@ -56,7 +49,6 @@ func saveACME(f *acme.Files, name, dir string) error {
 	}
 	m := acme.New(dir)
 	m.Name = func() string { return name }
-	// The appliance listens on port 80 for the http-01 proof.
 	m.HTTPListening = true
 	if _, err = m.Save(req); err != nil {
 		if refusal, ok := errors.AsType[*acme.RefusalError](err); ok {
@@ -67,7 +59,6 @@ func saveACME(f *acme.Files, name, dir string) error {
 	return nil
 }
 
-// acmeServer names the ACME server of a directory as people know it.
 func acmeServer(directory string) string {
 	switch directory {
 	case acme.DirectoryLetsEncrypt:
@@ -81,8 +72,6 @@ func acmeServer(directory string) string {
 	return directory
 }
 
-// acmeCautions say where Let's Encrypt checks the name, which is the internet, and that a name
-// pointing at an address DHCP gives cannot be checked before the install.
 func (s *Session) acmeCautions() []string {
 	a := s.Cfg.ACME
 	if a.Directory == "" || a.Proof == acme.ProofDNS {
@@ -102,21 +91,16 @@ func (s *Session) acmeCautions() []string {
 	return out
 }
 
-// acmeOther is the ACME server choice that asks for a directory's address.
 const acmeOther = "other"
 
-// acmeAnswers are the answers of the ACME steps until they are taken.
 type acmeAnswers struct {
 	server, directory, proof, email, provider, credentials, ca, keyID, hmac string
 }
 
-// ownServer reports whether a directory is a server other than Let's Encrypt's, which may need its
-// CA trusted and an account binding.
 func ownServer(directory string) bool {
 	return directory != acme.DirectoryLetsEncrypt && directory != acme.DirectoryLetsEncryptStaging
 }
 
-// acmeFields asks the ACME server, the proof and the contact address.
 func acmeFields(m *Model) []huh.Field {
 	a, f := &m.a.acme, m.S.Cfg.ACME
 	a.server, a.proof, a.email = cmp.Or(f.Directory, acme.DirectoryLetsEncrypt), cmp.Or(f.Proof, acme.ProofTLSALPN), f.Email
@@ -136,7 +120,6 @@ func acmeFields(m *Model) []huh.Field {
 	}
 }
 
-// acmeMoreFields asks what the DNS proof and a server of one's own need.
 func acmeMoreFields(m *Model) []huh.Field {
 	a, f := &m.a.acme, m.S.Cfg.ACME
 	var fields []huh.Field
@@ -169,8 +152,6 @@ func acmeMoreFields(m *Model) []huh.Field {
 	return fields
 }
 
-// acmeApply takes the answers of an ACME step. It asks next what the DNS proof or a server of one's
-// own needs, then checks the setting as the interface will.
 func acmeApply(m *Model) tea.Cmd {
 	a, f := &m.a.acme, &m.S.Cfg.ACME
 	if m.a.certStep == certStepACME {
@@ -189,12 +170,9 @@ func acmeApply(m *Model) tea.Cmd {
 	return nil
 }
 
-// takeFirst copies the first form's answers and clears what no longer applies. It reports whether
-// the second form has questions left.
 func (a *acmeAnswers) takeFirst(f *acme.Files) bool {
 	f.Directory, f.Proof, f.Email = a.server, a.proof, strings.TrimSpace(a.email)
 	if a.server == acmeOther {
-		// The second form asks the directory's address.
 		f.Directory = strings.TrimSpace(a.directory)
 	}
 	if f.Proof != acme.ProofDNS {
@@ -206,7 +184,6 @@ func (a *acmeAnswers) takeFirst(f *acme.Files) bool {
 	return f.Proof == acme.ProofDNS || ownServer(f.Directory)
 }
 
-// takeMore copies the second form's answers.
 func (a *acmeAnswers) takeMore(f *acme.Files) {
 	if f.Proof == acme.ProofDNS {
 		f.DNSProvider, f.DNSCredentialsFile = strings.TrimSpace(a.provider), strings.TrimSpace(a.credentials)
@@ -217,13 +194,11 @@ func (a *acmeAnswers) takeMore(f *acme.Files) {
 	}
 }
 
-// putACME writes the ACME setting into the appliance's directory, as the interface keeps it.
 func (r *Runner) putACME(ctx context.Context, name string) error {
 	dir := filepath.Join(r.Work, "acme")
 	if err := os.MkdirAll(dir, permDir); err != nil {
 		return fmt.Errorf("making %s: %w", dir, err)
 	}
-	// The setting holds secrets, so no copy stays behind.
 	defer func() { _ = os.RemoveAll(dir) }()
 	if err := saveACME(&r.S.Cfg.ACME, name, dir); err != nil {
 		return err
@@ -247,15 +222,11 @@ func (r *Runner) putACME(ctx context.Context, name string) error {
 	return nil
 }
 
-// acmeOutcome is how the first order went within acmeWait: the certificate issued, the order's
-// error, or neither while it still runs.
 type acmeOutcome struct {
 	leaf    *x509.Certificate
 	failure string
 }
 
-// awaitACME follows the first order until the interface serves its certificate, the order fails, or
-// acmeWait passes.
 func (r *Runner) awaitACME(ctx context.Context) (acmeOutcome, error) {
 	for range int(acmeWait / stepPause) {
 		if out, err := r.inCT(ctx, "cat", acmeStatePath); err == nil {
@@ -276,7 +247,6 @@ func (r *Runner) awaitACME(ctx context.Context) (acmeOutcome, error) {
 	return acmeOutcome{}, nil
 }
 
-// acmeNote says how the first order went, for a run's last lines. It is empty once it issued.
 func acmeNote(got acmeOutcome) string {
 	switch {
 	case got.leaf != nil:
@@ -287,8 +257,6 @@ func acmeNote(got acmeOutcome) string {
 	return "the ACME order is still running. Follow it under Administration, Certificates"
 }
 
-// stepACME gives the running appliance its ACME setting and restarts it, so that it orders its
-// certificate. The certificate made here stays until the order succeeds.
 func (r *Runner) stepACME(ctx context.Context) error {
 	if err := r.putACME(ctx, r.S.Cfg.Name); err != nil {
 		return err

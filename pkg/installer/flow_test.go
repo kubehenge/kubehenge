@@ -25,7 +25,6 @@ func plainOn(t *testing.T, h *harness, cfg Config) (string, error) { //nolint:go
 	return out.String(), err
 }
 
-// The road with DHCP: the node's own network has a DHCP server, so --ip is left out.
 func TestPlainDHCPRoad(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -47,7 +46,6 @@ func TestPlainDHCPRoad(t *testing.T) {
 	}
 }
 
-// The road with a static address given by flags, as the end-to-end tests call it.
 func TestPlainStaticRoad(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -64,7 +62,6 @@ func TestPlainStaticRoad(t *testing.T) {
 	}
 }
 
-// Unattended on a node without DHCP and without --ip: refused before anything is created.
 func TestUnattendedWithoutIPOnNodeWithoutDHCP(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -82,7 +79,6 @@ func TestUnattendedWithoutIPOnNodeWithoutDHCP(t *testing.T) {
 	}
 }
 
-// Under DHCP no address arrives: the unattended run names the fix and removes the container.
 func TestUnattendedDHCPTimeoutCleansUp(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -109,8 +105,6 @@ func asNoAddress(err error, target **NoAddressError) bool {
 	return ok
 }
 
-// The node's default route can leave by another interface than the bridge. Its gateway is then
-// not on the bridge's subnet and is not offered as the container's gateway.
 func TestGatewayPrefillStaysOnTheBridgeSubnet(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -132,8 +126,6 @@ func TestGatewayPrefillStaysOnTheBridgeSubnet(t *testing.T) {
 	}
 }
 
-// Unattended and the API's certificate is vouched for by nothing here: refused with the
-// fingerprint and the flag that settles it, nothing created.
 func TestUnattendedUntrustedCA(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{untrusted: true})
@@ -146,7 +138,6 @@ func TestUnattendedUntrustedCA(t *testing.T) {
 	}
 }
 
-// A static --ip that answers on the bridge is refused in plain mode before the node is changed.
 func TestPlainRefusesStaticAddressInUse(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -245,8 +236,6 @@ func TestQuestionsTrustCA(t *testing.T) {
 	}
 }
 
-// An address that answers an ARP probe is in use. One that does not is free only where the node
-// is known to hear the network, and otherwise it is not checked.
 func TestCheckAddressStates(t *testing.T) {
 	t.Parallel()
 	const dev, address, gateway = "vmbr0", "192.0.2.254", "192.0.2.1"
@@ -275,8 +264,6 @@ func TestCheckAddressStates(t *testing.T) {
 	}
 }
 
-// After a failed DHCP run the container is removed and the retry starts at its creation: the
-// OpenTofu and the template that were fetched are not fetched or unpacked again.
 func TestRetryResumesAfterTheDownloads(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})
@@ -314,7 +301,6 @@ func TestStaticPrefillAndAddressInUse(t *testing.T) {
 	if got, _ := h.node.SuggestAddress(context.Background(), "vmbr0", s.Facts); got != "192.0.2.253" {
 		t.Fatalf("the next suggestion is %q", got)
 	}
-	// A failed attempt's container leaves its address remembered but silent, and it is offered again.
 	h.exec.on("ip -4 neigh show dev vmbr0", "192.0.2.253 lladdr 02:00:00:00:00:02 STALE\n192.0.2.252 lladdr 02:00:00:00:00:03 REACHABLE\n")
 	h.exec.on("ip neigh show 192.0.2.253 dev vmbr0", "192.0.2.253 lladdr 02:00:00:00:00:02 STALE\n")
 	if got, _ := h.node.SuggestAddress(context.Background(), "vmbr0", s.Facts); got != "192.0.2.253" {
@@ -322,7 +308,6 @@ func TestStaticPrefillAndAddressInUse(t *testing.T) {
 	}
 }
 
-// A new appliance beside a running management cluster says so at the end, and never advises removing it.
 func TestPlainSaysAManagementClusterRunsHere(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{dhcp: true})

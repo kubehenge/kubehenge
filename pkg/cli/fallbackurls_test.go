@@ -25,7 +25,6 @@ func parsedProxmoxFlags(t *testing.T, args ...string) (*pve.Config, func() error
 }
 
 func TestFallbackURLsMakeTheClientsFailOver(t *testing.T) {
-	// The environment is read when the flags are made, so this test cannot run in parallel.
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":{"version":"9.0"}}`))
 	}))
@@ -52,7 +51,6 @@ func TestFallbackURLsMakeTheClientsFailOver(t *testing.T) {
 }
 
 func TestControllerEndpointCarriesTheFallbacks(t *testing.T) {
-	// The environment is read when the flags are made, so this test cannot run in parallel.
 	t.Setenv("KUBEHENGE_PROXMOX_FALLBACK_URLS", "https://pve2.example.test:8006, https://pve3.example.test:8006")
 	conn := &pve.Config{}
 	cmd := newControllerCommand(conn)

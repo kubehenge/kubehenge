@@ -388,8 +388,6 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 		return &corev1.Secret{Name: name, Namespace: "team-a", Labels: map[string]string{ClusterSpecClusterLabel: cluster}}
 	}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(c, labelled("web-b", "web"), labelled("web-a", "web"), labelled("other-a", "other")).Build()
-	// The cache of the real manager does not hold ConfigMaps of a cluster's namespace, so the record
-	// is read through the Reader and never the Client.
 	noCache := interceptor.NewClient(kube, interceptor.Funcs{Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 		if _, ok := obj.(*corev1.ConfigMap); ok {
 			return errors.New("unable to get: " + key.String() + " because of unknown namespace for the cache")
@@ -404,7 +402,6 @@ func TestSpecSecretsRecordsTheLabelledSecretsOfEachCluster(t *testing.T) {
 	if err != nil || strings.Join(names, " ") != "web-a web-b" {
 		t.Fatalf("recorded %q, %v", names, err)
 	}
-	// A label taken off goes from the record, and a cluster with none keeps an empty one.
 	if err = kube.Delete(t.Context(), labelled("web-a", "web")); err != nil {
 		t.Fatal(err)
 	}

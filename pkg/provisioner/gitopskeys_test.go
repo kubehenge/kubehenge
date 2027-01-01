@@ -17,8 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// Rotating keeps the key in use and makes a new one beside it, the pending key, which a second
-// rotation replaces. The rest of the Secret stays. A cluster with no key has none to replace.
 func TestRotateDeployKey(t *testing.T) {
 	t.Parallel()
 	old, oldPublic, err := newDeployKey("old")
@@ -64,7 +62,6 @@ func TestRotateDeployKey(t *testing.T) {
 	}
 }
 
-// The controller switches to the pending key once the repository's host takes it, and not before.
 func TestPendingDeployKeyIsSwitchedToOnceAccepted(t *testing.T) {
 	t.Parallel()
 	const repo = "ssh://git@git.example.org/a/b.git"
@@ -107,7 +104,6 @@ func TestPendingDeployKeyIsSwitchedToOnceAccepted(t *testing.T) {
 	}
 }
 
-// Many callers asking about one key make one login to the forge for a while, and a new key is asked at once.
 func TestDeployKeyProbesAnswerOnceForAWhile(t *testing.T) {
 	t.Parallel()
 	asked := 0
@@ -135,7 +131,6 @@ func TestDeployKeyProbesAnswerOnceForAWhile(t *testing.T) {
 	}
 }
 
-// The repository host answers with the key once the forge holds it, and refuses it before.
 func TestDeployKeyAccepted(t *testing.T) {
 	t.Parallel()
 	private, _, err := newDeployKey("test")

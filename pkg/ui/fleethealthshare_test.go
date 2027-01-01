@@ -63,7 +63,6 @@ func TestFleetHealthSharedRoundEndsWithTheUsersOwnWrite(t *testing.T) {
 	if reads() != first {
 		t.Fatalf("a second request within %v read again", fleetHealthShared)
 	}
-	// Any write of the user's own, even one refused.
 	expect(t, b.do("DELETE", "/api/tokens/has%20space", ""), http.StatusUnprocessableEntity)
 	expect(t, b.do("GET", "/api/fleet/health", ""), http.StatusOK)
 	if reads() == first {

@@ -8,7 +8,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
 
-// requireStatePassphrase makes the test's passphrase required, so that a wrong one is refused.
 func requireStatePassphrase(t *testing.T, a *appliance.Appliance) {
 	t.Helper()
 	if err := a.RequirePassphrase(t.Context(), statePassphrase, statePassphrase); err != nil {
@@ -16,8 +15,6 @@ func requireStatePassphrase(t *testing.T, a *appliance.Appliance) {
 	}
 }
 
-// The appliance keeps the state's key: repair access needs the privileges alone. An administrator
-// may require a passphrase, which every action then asks for, and switch it off again.
 func TestRequiringAStatePassphrase(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

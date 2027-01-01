@@ -14,41 +14,31 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// releasePinView is a stored pin.
 type releasePinView struct {
 	Version string     `json:"version"`
 	File    string     `json:"file"`
 	Script  string     `json:"script"`
 	By      string     `json:"by,omitempty"`
 	At      *time.Time `json:"at,omitempty"`
-	// InUse names a cluster that runs the release, which keeps its pin from being removed.
-	InUse string `json:"inUse,omitempty"`
-	// Differs says that this Kubehenge ships other digests for the release, which the stored ones win over.
-	Differs bool `json:"differs,omitempty"`
+	InUse   string     `json:"inUse,omitempty"`
+	Differs bool       `json:"differs,omitempty"`
 }
 
 type releasePinsView struct {
-	Pins []releasePinView `json:"pins"`
-	// Checks says whether this interface can read a release to pin it.
-	Checks bool `json:"checks"`
+	Pins   []releasePinView `json:"pins"`
+	Checks bool             `json:"checks"`
 }
 
 type releasePinRequest struct {
 	Version string `json:"version"`
-	// File and Script are the digests the administrator was shown. Saving checks the release still
-	// has them.
-	File   string `json:"file,omitempty"`
-	Script string `json:"script,omitempty"`
+	File    string `json:"file,omitempty"`
+	Script  string `json:"script,omitempty"`
 }
 
-// ManagementReader reads from the management cluster once the appliance has made it, and finds
-// nothing before.
 type ManagementReader struct{ s *Server }
 
-// ManagementReader is the interface's reader of the management cluster.
 func (s *Server) ManagementReader() ManagementReader { return ManagementReader{s} }
 
-// Get implements client.Reader.
 func (m ManagementReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 	kube := m.s.currentKube()
 	if kube == nil {
@@ -60,7 +50,6 @@ func (m ManagementReader) Get(ctx context.Context, key client.ObjectKey, obj cli
 	return nil
 }
 
-// List implements client.Reader.
 func (m ManagementReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
 	kube := m.s.currentKube()
 	if kube == nil {
@@ -72,8 +61,6 @@ func (m ManagementReader) List(ctx context.Context, list client.ObjectList, opts
 	return nil
 }
 
-// pinsReady checks the user may look after the management cluster and that it exists, and returns
-// the store of the pins.
 func (s *Server) pinsReady(w http.ResponseWriter, r *http.Request, u user) (*provisioner.PinStore, bool) {
 	kube := s.currentKube()
 	if kube == nil {
@@ -115,7 +102,6 @@ func (s *Server) listPins(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// checkPin reads a release's checksum file and install script for the administrator to see.
 func (s *Server) checkPin(w http.ResponseWriter, r *http.Request, u user) {
 	if _, ok := s.pinsReady(w, r, u); !ok {
 		return
@@ -149,7 +135,6 @@ func (s *Server) digests(w http.ResponseWriter, r *http.Request, version string)
 	return provisioner.ReleasePin{}, false
 }
 
-// pinAsShown refuses digests that are not the ones the release has.
 func pinAsShown(w http.ResponseWriter, req *releasePinRequest, pin *provisioner.ReleasePin) bool {
 	if pin.File != req.File || pin.Script != req.Script {
 		writeError(w, http.StatusConflict, req.Version+" changed since it was read. Check it again")
@@ -158,7 +143,6 @@ func pinAsShown(w http.ResponseWriter, req *releasePinRequest, pin *provisioner.
 	return true
 }
 
-// addPin saves a pin once the release still has the digests the administrator was shown.
 func (s *Server) addPin(w http.ResponseWriter, r *http.Request, u user) {
 	store, ok := s.pinsReady(w, r, u)
 	if !ok {
@@ -188,7 +172,6 @@ func (s *Server) addPin(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusCreated, releasePinView{Version: req.Version, File: pin.File, Script: pin.Script, By: u.ticket.Username})
 }
 
-// pinRemoval answers what removing a pin gave, or would give.
 func (s *Server) pinRemoval(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case errors.Is(err, provisioner.ErrPinInUse):

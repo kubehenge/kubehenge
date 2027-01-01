@@ -28,16 +28,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
-// clusterOptions reach Kubehenge's interface as the user "kubehenge login" signed in.
 type clusterOptions struct {
 	namespace, output, node string
-	// dryRun makes a change command print the interface's plan and change nothing.
-	dryRun bool
-	// noWait and timeout are the wait flags: --timeout left at 0 is the command's own default.
-	noWait  bool
-	timeout time.Duration
-	// errOut takes warnings, which stay out of what a script reads from standard output.
-	errOut io.Writer
+	dryRun                  bool
+	noWait                  bool
+	timeout                 time.Duration
+	errOut                  io.Writer
 }
 
 func newClusterCommand() *cobra.Command {
@@ -140,8 +136,6 @@ warnings, and changes nothing.`,
 	return cmd
 }
 
-// pausedCommand sets whether Cluster API reconciles a cluster. While it is paused nothing upgrades,
-// renews certificates or replaces machines.
 func (o *clusterOptions) pausedCommand(use, short string, paused bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   use,
@@ -185,7 +179,6 @@ A value left out is the cluster class's.`,
 	return cmd
 }
 
-// etcdQuotaBounds are the etcd variable's quotaGiB limits, as the chart's schema has them.
 const (
 	minEtcdQuotaGiB = 2
 	maxEtcdQuotaGiB = 8
@@ -234,10 +227,8 @@ request the controller defragments large, fragmented members inside the cluster'
 
 const clusterNameArg = "give the cluster's name"
 
-// listClusterUse is the usage of a list command of one cluster.
 const listClusterUse = "list NAME"
 
-// createFlags are the values of the create command's flags.
 type createFlags struct {
 	file, from, identity, class, version, namespace string
 	bridge, storage, endpoint, gateway              string
@@ -247,10 +238,8 @@ type createFlags struct {
 	custom                                          *nodeCustomFlags
 }
 
-// proposalFlags go with a NAME, beside --class, --version, --namespace and --workers.
 var proposalFlags = []string{"bridge", "storage", "endpoint", "addresses", "gateway", "dns"}
 
-// clusterProposal is the interface's answer to a proposal.
 type clusterProposal struct {
 	Cluster   json.RawMessage    `json:"cluster"`
 	Choices   []proposedChoice   `json:"choices"`
@@ -269,7 +258,6 @@ type proposedQuestion struct {
 	Answers  []string `json:"answers"`
 }
 
-// request is what the flags ask a proposal for.
 func (f *createFlags) request(cmd *cobra.Command, name string) map[string]any {
 	req := map[string]any{"name": name}
 	for key, set := range map[string]string{
@@ -291,8 +279,6 @@ func (f *createFlags) request(cmd *cobra.Command, name string) map[string]any {
 	return req
 }
 
-// createNamed asks the interface to propose the cluster NAME and the flags describe, prints what
-// was chosen and creates it, unless a question is left.
 func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createFlags) error {
 	if f.file != "" || f.from != "" {
 		return errors.New("give a name, or the request with -f, or an exported spec with --from, not more than one")
@@ -327,7 +313,6 @@ func (o *clusterOptions) createNamed(cmd *cobra.Command, name string, f *createF
 	return o.created(cmd.Context(), out, "/api/clusters", proposed.Cluster)
 }
 
-// createFromFile creates the cluster a request file (-f) or an exported spec (--from) describes.
 func (o *clusterOptions) createFromFile(cmd *cobra.Command, f *createFlags) error {
 	if f.class != "" || f.version != "" || f.namespace != "" || cmd.Flags().Changed(workersName) {
 		return errors.New("--class, --version, --namespace and --workers go with a NAME")
@@ -339,7 +324,6 @@ func (o *clusterOptions) createFromFile(cmd *cobra.Command, f *createFlags) erro
 		return errors.New("give a name, the request with -f, or an exported spec with --from")
 	}
 	if f.from != "" {
-		// An exported spec is created as it was saved, so that it matches what was backed up.
 		if cmd.Flags().Changed(graceFlag) || f.custom.any() {
 			return fmt.Errorf("--%s and the node customisation flags belong to -f", graceFlag)
 		}
@@ -421,19 +405,14 @@ set in the backup settings. It opens them on this machine, so a new appliance ne
 	return create
 }
 
-// namespaceFlag adds -n to a command that finds a cluster by its name. The others either list
-// every namespace or, as create, take the namespace in the request.
 func (o *clusterOptions) namespaceFlag(f *pflag.FlagSet) {
 	f.StringVarP(&o.namespace, "namespace", "n", "", "the cluster's namespace, needed only when clusters in two namespaces share the name")
 }
 
-// machineAction is one of what a machine's row offers in the interface.
 type machineAction struct {
 	use, short, method, tail, done string
-	// undoable is false for an action that takes the machine's VM and disks, which asks for --yes.
-	undoable bool
-	// forget is set for the action that lets go of a machine being deleted. Its request names the machine.
-	forget bool
+	undoable                       bool
+	forget                         bool
 }
 
 var machineActions = []machineAction{
@@ -446,7 +425,6 @@ var machineActions = []machineAction{
 	{"forget", "Let go of a machine stuck deleting without destroying its VM, which needs Sys.Modify", http.MethodPut, "/forgotten", "asked to be forgotten", false, true},
 }
 
-// forgetBody names the machine in the request that asks to forget it, and is empty for the others.
 func forgetBody(a *machineAction, machine string) any {
 	if !a.forget {
 		return nil
@@ -492,53 +470,43 @@ func (o *clusterOptions) machineCommand() *cobra.Command {
 	return cmd
 }
 
-// listedCluster is what list shows of the interface's description of a cluster.
 type listedCluster struct {
-	Namespace    string `json:"namespace"`
-	Name         string `json:"name"`
-	Distribution string `json:"distribution"`
-	Version      string `json:"version"`
-	// Running is the version the nodes run while an upgrade to Version is under way.
-	Running      string            `json:"running"`
-	Hosts        []string          `json:"hosts"`
-	Phase        string            `json:"phase"`
-	Available    bool              `json:"available"`
-	Deleting     bool              `json:"deleting"`
-	ControlPlane replicas          `json:"controlPlane"`
-	Workers      replicas          `json:"workers"`
-	Conditions   []listedCondition `json:"conditions"`
-	// ControllerError, Machines and Talos are what the interface shows as failed, read by the waits.
-	ControllerError string          `json:"controllerError"`
-	Machines        []listedMachine `json:"machines"`
-	Talos           *listedTalos    `json:"talos"`
-	Deletion        *listedDeletion `json:"deletion"`
-	// Verdict is the interface's verdict on the cluster's health, read beside the list.
-	Verdict string `json:"-"`
-	// Reason is the worst item the interface's health page found, as the fleet words it.
-	Reason string `json:"-"`
+	Namespace       string            `json:"namespace"`
+	Name            string            `json:"name"`
+	Distribution    string            `json:"distribution"`
+	Version         string            `json:"version"`
+	Running         string            `json:"running"`
+	Hosts           []string          `json:"hosts"`
+	Phase           string            `json:"phase"`
+	Available       bool              `json:"available"`
+	Deleting        bool              `json:"deleting"`
+	ControlPlane    replicas          `json:"controlPlane"`
+	Workers         replicas          `json:"workers"`
+	Conditions      []listedCondition `json:"conditions"`
+	ControllerError string            `json:"controllerError"`
+	Machines        []listedMachine   `json:"machines"`
+	Talos           *listedTalos      `json:"talos"`
+	Deletion        *listedDeletion   `json:"deletion"`
+	Verdict         string            `json:"-"`
+	Reason          string            `json:"-"`
 }
 
 type listedDeletion struct {
 	Waiting []provisioner.DeletionWait `json:"waiting"`
 }
 
-// verdictWords are the words the interface gives a provisioned cluster by its health verdict.
 var verdictWords = map[string]string{"degraded": "Degraded", verdictUnreachable: "Unreachable", "changing": "Updating"}
 
 const conditionTrue = "True"
 
-// phaseWords are the interface's words for the phases Cluster API names otherwise.
 var phaseWords = map[string]string{"Provisioned": "Available", "Provisioning": "Creating"}
 
-// upgrading tells whether the cluster is being upgraded, which the interface calls Upgrading.
 func (c *listedCluster) upgrading() bool {
 	return slices.ContainsFunc(c.Conditions, func(l listedCondition) bool {
 		return l.Type == topologyReconciled && l.Status != conditionTrue && l.Reason == "ClusterUpgrading"
 	})
 }
 
-// versionWord is the version, and while an upgrade is under way the one the nodes run, then the one
-// they go to.
 func (c *listedCluster) versionWord() string {
 	if c.Running == "" || c.Running == c.Version {
 		return c.Version
@@ -546,8 +514,6 @@ func (c *listedCluster) versionWord() string {
 	return c.Running + " -> " + c.Version
 }
 
-// word is the cluster's phase in the interface's words, or what its health says where the phase shows
-// nothing wrong.
 func (c *listedCluster) word() string {
 	if c.Phase == "Provisioned" {
 		if c.upgrading() {
@@ -570,8 +536,6 @@ type listedCondition struct {
 	Message string `json:"message"`
 }
 
-// status is the cluster's phase or health word, and the reason its upgrade is held where it is. A firewall that
-// filters nothing is said beside it, since it holds nothing up.
 func (c *listedCluster) status() string {
 	held := func(kind string) *listedCondition {
 		for i := range c.Conditions {
@@ -602,7 +566,6 @@ func (c *listedCluster) status() string {
 	return c.word()
 }
 
-// pausedDeletion is why a deletion waits on a paused cluster, or "".
 func (c *listedCluster) pausedDeletion() string {
 	if c.Deletion == nil {
 		return ""
@@ -671,8 +634,6 @@ func (o *clusterOptions) list(ctx context.Context, out io.Writer) error {
 	return nil
 }
 
-// writeClusters prints the interface's answer as JSON or YAML. With --node it prints only the clusters
-// kept, so that a script gets what a person sees.
 func (o *clusterOptions) writeClusters(out io.Writer, body []byte, kept []listedCluster) error {
 	if o.node != "" {
 		var all []json.RawMessage
@@ -702,7 +663,6 @@ func (o *clusterOptions) writeClusters(out io.Writer, body []byte, kept []listed
 	return writeIndented(out, body)
 }
 
-// fleetEntry is how the interface's fleet health lists one cluster.
 type fleetEntry struct {
 	Namespace string      `json:"namespace"`
 	Name      string      `json:"name"`
@@ -716,8 +676,6 @@ type fleetItem struct {
 	What    string `json:"what"`
 }
 
-// fleetReason is the reason the fleet shows for a cluster: its worst item and how many more there are.
-// A workload's pods say nothing of the cluster itself, so they are left out as there.
 func fleetReason(verdict string, attention []fleetItem, more int) string {
 	if verdict == verdictUnreachable {
 		return "API server unreachable"
@@ -732,8 +690,6 @@ func fleetReason(verdict string, attention []fleetItem, more int) string {
 	return items[0].What
 }
 
-// addVerdicts gives each cluster the verdict the interface shows for it. A list that cannot be read
-// leaves the phases standing.
 func (o *clusterOptions) addVerdicts(ctx context.Context, clusters []listedCluster) {
 	body, err := o.call(ctx, http.MethodGet, "/api/fleet/health", nil)
 	if err != nil {
@@ -753,8 +709,6 @@ func (o *clusterOptions) addVerdicts(ctx context.Context, clusters []listedClust
 	}
 }
 
-// raw prints the interface's answer about the cluster named, JSON indented and anything else as it is.
-// writeBody writes the interface's JSON answer indented, or as YAML for --output yaml.
 func (o *clusterOptions) writeBody(out io.Writer, body []byte) error {
 	if o.output == outputYAML {
 		doc, err := yaml.JSONToYAML(body)
@@ -800,7 +754,6 @@ func (o *clusterOptions) exportCommand() *cobra.Command {
 	return cmd
 }
 
-// export saves a cluster's spec, as the backup target keeps it, to a file or the output.
 func (o *clusterOptions) export(ctx context.Context, out io.Writer, name, file string) error {
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
@@ -812,8 +765,8 @@ func (o *clusterOptions) export(ctx context.Context, out io.Writer, name, file s
 	}
 	state, count := provisioner.SpecSecretsState(body)
 	if file == "" {
-		_, err = out.Write(body) // Its first line says whether the Secrets are in it.
-		return err               //nolint:wrapcheck // the writer's own error
+		_, err = out.Write(body)
+		return err //nolint:wrapcheck // the writer's own error
 	}
 	if err := os.WriteFile(file, body, privateFileMode); err != nil {
 		return fmt.Errorf("saving the spec: %w", err)
@@ -848,7 +801,6 @@ opens those sealed to one of the extra recipients set in the backup settings, on
 	return cmd
 }
 
-// restoreSecrets sends a saved spec to the cluster it names, which restores what is missing.
 func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file, identityFile string, earlier bool) error {
 	raw, err := readInput(file)
 	if err != nil {
@@ -872,7 +824,6 @@ func (o *clusterOptions) restoreSecrets(ctx context.Context, out io.Writer, file
 	return o.writeBody(out, body)
 }
 
-// secretsNote says whether a saved spec holds its Secrets' values.
 func secretsNote(state string, count int) string {
 	switch state {
 	case provisioner.SpecSecretsSealed:
@@ -884,7 +835,6 @@ func secretsNote(state string, count int) string {
 	}
 }
 
-// readInput reads the file the user names, or standard input for "-".
 func readInput(file string) ([]byte, error) {
 	if file == "-" {
 		raw, err := io.ReadAll(os.Stdin)
@@ -900,8 +850,6 @@ func readInput(file string) ([]byte, error) {
 	return raw, nil
 }
 
-// create makes a cluster from the wizard's request in file, with the host outage grace and the
-// node customisation the flags set over it.
 func (o *clusterOptions) create(ctx context.Context, out io.Writer, file string, grace *int, custom *nodeCustomFlags) error {
 	raw, err := readInput(file)
 	if err != nil {
@@ -928,8 +876,6 @@ func (o *clusterOptions) create(ctx context.Context, out io.Writer, file string,
 	return o.created(ctx, out, "/api/clusters", json.RawMessage(req))
 }
 
-// createFromSpec makes a cluster from a spec saved by export. The interface checks it as it checks
-// the wizard's request, and names first what it would leave out.
 func (o *clusterOptions) createFromSpec(cmd *cobra.Command, f *createFlags) error {
 	ctx, out := cmd.Context(), cmd.OutOrStdout()
 	raw, err := readInput(f.from)
@@ -958,7 +904,6 @@ func (o *clusterOptions) createFromSpec(cmd *cobra.Command, f *createFlags) erro
 		for _, name := range check.Skipped {
 			_, _ = fmt.Fprintf(out, "not restored: %s\n", name)
 		}
-		// --without-secrets was this consent before --yes.
 		if !f.yes && !f.withoutSecrets && !confirmedWith(cmd.InOrStdin(), out, "Create the cluster without them? [y/N] ") {
 			return errors.New("no cluster was created: add --yes to go ahead")
 		}
@@ -966,9 +911,6 @@ func (o *clusterOptions) createFromSpec(cmd *cobra.Command, f *createFlags) erro
 	return o.created(ctx, out, "/api/cluster-specs", request, check.Skipped...)
 }
 
-// openWithIdentity opens the spec's Secrets on this machine with an identity file, so that the
-// private key never leaves it. A Secret the file's keys cannot open is left for the appliance's own
-// key.
 func openWithIdentity(spec []byte, identityFile string) ([]map[string]any, error) {
 	f, err := os.Open(identityFile) //nolint:gosec // the file the administrator named
 	if err != nil {
@@ -996,7 +938,6 @@ func openWithIdentity(spec []byte, identityFile string) ([]map[string]any, error
 		if err != nil {
 			return nil, fmt.Errorf("secret %s/%s: %w", sp.Namespace, sp.Name, err)
 		}
-		// Who holds a key of the spec may open it under any name.
 		data, _, err := sp.OpenedData("", plain)
 		if err != nil {
 			return nil, fmt.Errorf("secret %s/%s: %w", sp.Namespace, sp.Name, err)
@@ -1034,7 +975,6 @@ func (o *clusterOptions) created(ctx context.Context, out io.Writer, path string
 	return o.await(ctx, made.Name, clusterAPIPath(made.Namespace, made.Name), goalCreated)
 }
 
-// scaleRequest is the interface's change for scale's flags.
 func scaleRequest(controlPlanes *int32, workers []string) (map[string]any, error) {
 	req := map[string]any{}
 	if controlPlanes != nil {
@@ -1058,12 +998,10 @@ func scaleRequest(controlPlanes *int32, workers []string) (map[string]any, error
 	return req, nil
 }
 
-// timeoutKeys are the names timeouts takes, and the field of the interface's request each sets.
 var timeoutKeys = map[string]string{
 	"drain": "nodeDrainTimeoutSeconds", "detach": "nodeVolumeDetachTimeoutSeconds", "deletion": "nodeDeletionTimeoutSeconds",
 }
 
-// timeoutValues reads "drain=30m,detach=10m" as the interface's timeouts in seconds.
 func timeoutValues(spec string) (map[string]int64, error) {
 	out := map[string]int64{}
 	for part := range strings.SplitSeq(spec, ",") {
@@ -1079,7 +1017,6 @@ func timeoutValues(spec string) (map[string]int64, error) {
 		if err != nil || d < 0 {
 			return nil, fmt.Errorf("timeouts %q: %q is not a duration such as 30m, or 0 for never", spec, value)
 		}
-		// The interface counts whole seconds, where 0 means never.
 		if d > 0 && d < time.Second {
 			return nil, fmt.Errorf("timeouts %q: %q is under a second. Give at least 1s, or 0 for never", spec, value)
 		}
@@ -1088,14 +1025,10 @@ func timeoutValues(spec string) (map[string]int64, error) {
 	return out, nil
 }
 
-// graceFlag is the flag for the cluster variable hostOutageGraceMinutes. The interface and the
-// webhook check the value too, so a bad one is refused before a request goes out and again there.
 const graceFlag = "host-outage-grace-minutes"
 
-// variablesKey is the field of a request body that holds the cluster's variables.
 const variablesKey = "variables"
 
-// requestVariables are the variables of a request body, an empty set put in when it has none.
 func requestVariables(req map[string]any) map[string]any {
 	vars, ok := req[variablesKey].(map[string]any)
 	if !ok {
@@ -1118,7 +1051,6 @@ func checkGrace(minutes int) error {
 	return nil
 }
 
-// withGrace sets the host outage grace in a create request, over the file's own value.
 func withGrace(request []byte, minutes int) ([]byte, error) {
 	if err := checkGrace(minutes); err != nil {
 		return nil, err
@@ -1135,7 +1067,6 @@ func withGrace(request []byte, minutes int) ([]byte, error) {
 	return out, nil
 }
 
-// timeoutsRequest is the interface's change for timeouts' flags.
 func timeoutsRequest(controlPlanes string, pools []string) (map[string]any, error) {
 	req := map[string]any{}
 	if controlPlanes != "" {
@@ -1166,7 +1097,6 @@ func timeoutsRequest(controlPlanes string, pools []string) (map[string]any, erro
 	return req, nil
 }
 
-// changeAction is the interface's name for what a change does, by which of its settings it carries.
 func changeAction(req map[string]any) string {
 	switch paused, ok := req["paused"].(bool); {
 	case ok && paused:
@@ -1177,12 +1107,8 @@ func changeAction(req map[string]any) string {
 	return "scale"
 }
 
-// actionWords are the actions whose key is not how a person says them.
 var actionWords = map[string]string{"backUp": "back up", "etcdSnapshot": "take a snapshot", "etcdRestore": "restore etcd"}
 
-// available refuses an action the interface says cannot start now, with its reason, before anything
-// is asked or sent: the same reason the interface shows beside the action. The backups' own view is
-// asked as well for the actions Velero's answering decides.
 func (o *clusterOptions) available(ctx context.Context, path, action string) error {
 	views := []string{path}
 	if action == "backUp" || action == actionRestore {
@@ -1208,8 +1134,6 @@ func (o *clusterOptions) available(ctx context.Context, path, action string) err
 	return nil
 }
 
-// creatable refuses a new cluster that the interface says cannot be made now, as it does on its
-// create form: the management cluster is busy, no node answers, or no class has a VM template.
 func (o *clusterOptions) creatable(ctx context.Context) error {
 	body, err := o.call(ctx, http.MethodGet, "/api/classes", nil)
 	if err != nil {
@@ -1274,9 +1198,6 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	return o.await(ctx, name, path, goalChanged)
 }
 
-// warnIfPaused says what the interface says of a change to a paused cluster, which Cluster API leaves
-// undone until it is resumed, and reports whether it is paused. The change is still made, as in the
-// interface.
 func (o *clusterOptions) warnIfPaused(ctx context.Context, path, name string) bool {
 	body, err := o.call(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -1292,9 +1213,6 @@ func (o *clusterOptions) warnIfPaused(ctx context.Context, path, name string) bo
 	return true
 }
 
-// warnOf prints what the interface's plan warns of for a change, such as scaling away every
-// worker, but for what said already holds, and returns said with what it printed. A plan that cannot
-// be read says nothing: the change itself reports what is wrong.
 func (o *clusterOptions) warnOf(ctx context.Context, path string, req map[string]any, said []string) []string {
 	if _, held := req["paused"]; held {
 		return said
@@ -1306,7 +1224,6 @@ func (o *clusterOptions) warnOf(ctx context.Context, path string, req map[string
 	return o.printWarnings(plan.Warnings, said)
 }
 
-// sayWarnings prints the warnings an answer to a create or a change carries.
 func (o *clusterOptions) sayWarnings(body []byte, said []string) {
 	var answer struct {
 		Warnings []string `json:"warnings"`
@@ -1326,7 +1243,6 @@ func (o *clusterOptions) printWarnings(warnings, said []string) []string {
 	return said
 }
 
-// poolNames is the pools of a cluster's description, by name and label.
 type poolNames struct {
 	WorkerPools []poolName `json:"workerPools"`
 }
@@ -1336,9 +1252,6 @@ type poolName struct {
 	Label string `json:"label"`
 }
 
-// renamePools turns the pool names in a change into the cluster's own, so that Workers, as the
-// interface calls the default pool, and md-0 name the same pool. A name that is a pool's own wins,
-// and one that matches none is left for the interface to refuse or, for pool set, to add.
 func (o *clusterOptions) renamePools(ctx context.Context, path string, req map[string]any) {
 	if req["workerPools"] == nil && req["pools"] == nil {
 		return
@@ -1380,8 +1293,6 @@ func renamedPools[V any](m map[string]V, rename func(string) string) map[string]
 	return out
 }
 
-// clusterRemoval is a deletion's request: the cluster's name, and whether its etcd snapshots on the
-// backup volume go too.
 type clusterRemoval struct {
 	Confirm             string `json:"confirm"`
 	DeleteEtcdSnapshots bool   `json:"deleteEtcdSnapshots,omitempty"`
@@ -1409,12 +1320,10 @@ func (o *clusterOptions) delete(ctx context.Context, out io.Writer, removal clus
 	return o.await(ctx, removal.Confirm, path, goalDeletion)
 }
 
-// noClusterError is the refusal of a name no cluster the user sees has.
 type noClusterError struct{ name string }
 
 func (e *noClusterError) Error() string { return "no cluster " + e.name }
 
-// seen is nil when the user sees a cluster of that name in --namespace.
 func (o *clusterOptions) seen(ctx context.Context, name string) error {
 	body, err := o.call(ctx, http.MethodGet, "/api/clusters", nil)
 	if err != nil {
@@ -1430,8 +1339,6 @@ func (o *clusterOptions) seen(ctx context.Context, name string) error {
 	return nil
 }
 
-// clusterPath is the interface's path of the cluster named, in --namespace or, without it, the
-// only cluster the user sees by that name.
 func (o *clusterOptions) clusterPath(ctx context.Context, name string) (string, error) {
 	namespace := o.namespace
 	if namespace == "" {
@@ -1461,8 +1368,6 @@ func (o *clusterOptions) clusterPath(ctx context.Context, name string) (string, 
 	return "/api/clusters/" + url.PathEscape(namespace) + "/" + url.PathEscape(name), nil
 }
 
-// call sends a request to the interface as the login's user and returns the answer's body, or the
-// interface's error.
 func (*clusterOptions) call(ctx context.Context, method, path string, body any) ([]byte, error) {
 	c, err := openInterface(ctx)
 	if err != nil {
@@ -1471,14 +1376,11 @@ func (*clusterOptions) call(ctx context.Context, method, path string, body any) 
 	return c.call(ctx, method, path, body, nil)
 }
 
-// open sends a request and returns the answer, its body unread, once it says the request went
-// through. The caller closes the body.
 func (*clusterOptions) open(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	c, err := openInterface(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// A download takes as long as the link needs, so only the wait for the answer is bounded.
 	if t, ok := c.http.Transport.(*http.Transport); ok {
 		t.ResponseHeaderTimeout, c.http.Timeout = c.http.Timeout, 0
 	}

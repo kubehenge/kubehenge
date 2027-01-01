@@ -104,7 +104,6 @@ const rocky: NodeOSChoice = {
   mac: "selinux",
 };
 
-// rke2OS is rke2 as the server lists it: with the node OSes its clusters may run.
 const rke2OS: ClusterClass = {
   ...rke2,
   variables: [...rke2.variables, { name: "nodeOS", required: false, schema: { type: "object" } }],
@@ -255,7 +254,6 @@ describe("sign-in", () => {
     await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
       "The sign-in through the identity provider failed.",
     );
-    // One click away beside the password form, and not among the password realms.
     const sso = await screen.findByRole("link", { name: "Continue with Company SSO" });
     expect(sso).toHaveAttribute("href", "/api/openid/start?realm=sso&return=%2F");
     expect(screen.getByLabelText("Realm")).toHaveValue("pve");
@@ -532,7 +530,6 @@ const signIn = async (user: UserEvent, dialog: HTMLElement): Promise<void> => {
 
 describe("a session that ends under an open page", () => {
   const realms = { body: [{ realm: "pve", type: "pve", default: true }] };
-  // The session lookup answers as the current user, and "POST /api/session" signs in as that user.
   const setup = (signingInAs: string): Record<string, Route> => ({
     "GET /api/session": () => ({ body: { user: "alice@pve", csrf: "c1" } }),
     "GET /api/realms": realms,
@@ -593,7 +590,6 @@ describe("a session that ends under an open page", () => {
     await typeName(user);
     const dialog = await endSession(routes);
     const before = opened.length;
-    // The server refuses the stream of an ended session, which stays closed.
     for (const stream of opened.slice(-1)) {
       stream.readyState = 2;
     }
@@ -767,7 +763,6 @@ describe("clusters", () => {
     await waitFor(() => expect(dialog.getByText("version v1.33.13+rke2r3 has no VM template")).toBeInTheDocument());
     expect(dialog.getByText("None spare. Choose fewer nodes.")).toBeInTheDocument();
     await waitFor(() => expect(dialog.getByText("1 problem")).toBeInTheDocument());
-    // The pods have their own list, so the line names only what is wrong with the cluster.
     expect(dialog.getByText("Node web-md-0-a not ready")).toBeInTheDocument();
     expect(dialog.queryByText("Pod crash-looping")).not.toBeInTheDocument();
     expect(dialog.getByRole("link", { name: "Health" })).toHaveAttribute("href", "/clusters/default/web/health");
@@ -797,7 +792,6 @@ describe("clusters", () => {
     const dialog = within(screen.getByRole("dialog"));
     await waitFor(() => expect(dialog.getByText("In use")).toBeInTheDocument());
     expect(dialog.getByText("Can block changes during a drain")).toBeInTheDocument();
-    // What each means and the first step sit behind its "i".
     expect(dialog.getByRole("button", { name: "About Removed APIs" })).toHaveAttribute("aria-expanded", "false");
     expect(dialog.getByText(/Move them to the new API/u)).not.toBeVisible();
     expect(dialog.getByText(/Add a second replica/u)).not.toBeVisible();
@@ -898,7 +892,6 @@ describe("clusters", () => {
     fakeServer({
       ...signedIn,
       "GET /api/clusters/default/web": () => ({ body: going }),
-      // A newer version is offered, or Upgrade stays off with nothing to go to.
       "GET /api/versions/rke2": () => ({
         body: { versions: ["v1.37.2+rke2r1", "v1.37.1+rke2r1"], stable: "v1.37.2+rke2r1" },
       }),
@@ -1062,13 +1055,11 @@ describe("clusters", () => {
     render(<App />);
     await expect(screen.findByText("No machines yet")).resolves.toBeInTheDocument();
     routes["GET /api/clusters/default/web"] = { status: 404, body: { error: "no such cluster" } };
-    // The cluster's own conditions close its health page.
     await user.click(screen.getByRole("link", { name: "Health" }));
     await expect(
       screen.findByRole("cell", { name: /^Needs attention:\s*ControlPlaneAvailable$/u }),
     ).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Summary" }));
-    // Nothing moves in it, so its page asks again only every 30 s.
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(screen.queryByText(/Cluster not found/u)).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(25_000));
@@ -1248,7 +1239,6 @@ describe("clusters", () => {
     expect(screen.queryByRole("button", { name: "Reboot md-a" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reboot cp-a" }));
     const dialog = screen.getByRole("dialog", { name: "Reboot cp-a" });
-    // web has one control plane.
     expect(dialog).toHaveTextContent("The API stops until it is back.");
     await user.click(within(dialog).getByRole("button", { name: "Reboot" }));
     await waitFor(() => expect(reads(calls, "POST /api/clusters/default/web/machines/cp-a/reboot")).toBe(1));
@@ -1307,7 +1297,6 @@ describe("clusters", () => {
   });
 });
 
-// The free addresses on vmbr0's network, where a host answers on 10.0.0.33.
 const freeOn: Route = (body) => {
   const sent = JSON.stringify(body);
   if (sent.includes('"nodes":0')) {
@@ -1325,8 +1314,6 @@ const bridgeOn = (node: string, bridge: string, n: number): Record<string, Route
   }),
 });
 
-// openNetwork is the wizard's Network step on three nodes whose search domains differ, with the
-// first node's bridge chosen. It returns the Search domains field.
 async function openNetwork(user: UserEvent): Promise<HTMLElement> {
   window.history.replaceState(null, "", "/clusters/new");
   fakeServer({
@@ -1534,7 +1521,6 @@ describe("create", () => {
       request({ ...defaults, podSecurity: { admission: "baseline", kyverno: "off" } }, rke2).variables,
     ).toMatchObject({ podSecurity: { admission: "baseline" } });
     expect(request(defaults, rke2).variables).not.toHaveProperty("cis");
-    // CIS hardening has admission enforce restricted, and the variable says so.
     expect(request({ ...defaults, cis: true }, rke2).variables).toMatchObject({
       cis: true,
       podSecurity: { admission: "restricted" },
@@ -1703,7 +1689,6 @@ describe("create", () => {
     expect(request(unmonitored, withLogs).variables).not.toHaveProperty("logs");
     expect(Object.fromEntries(summary(unmonitored, withLogs))).toMatchObject({ Logs: "Off" });
     expect(addonMemory(unmonitored, withLogs).mib).toBe(0);
-    // A card's cost is the add-on's own, whether it is chosen or not.
     expect(addonCostMiB(withLogs, ["logs"])).toBe(512);
     expect(addonCostMiB(withLogs, ["monitoring", "logs"])).toBe(2048);
     expect(addonCostMiB(rke2, ["logs"])).toBe(0);
@@ -1798,7 +1783,6 @@ describe("create", () => {
       "Load balancer": "MetalLB, on 198.51.100.0/28, over BGP as AS 65001",
     });
     expect(fieldProblems("Network", bgp, withLB)).toStrictEqual({});
-    // The password is stored as the cluster's credential, never sent as a variable.
     const signed = { ...bgp, loadBalancerAuthenticated: true, loadBalancerPassword: "s3cret" };
     expect(request(signed, withLB).variables["loadBalancer"]).toMatchObject({ bgp: { authenticated: true } });
     expect(JSON.stringify(request(signed, withLB))).not.toContain("s3cret");
@@ -1816,12 +1800,10 @@ describe("create", () => {
     expect(fieldProblems("Network", { ...signed, loadBalancerPassword: "a:b" }, withLB)).toStrictEqual({
       loadBalancerPassword: "No spaces, colons or commas",
     });
-    // Layer 2 holds the pool and the API address to the nodes' network.
     expect(fieldProblems("Network", { ...bgp, loadBalancerMode: "l2" }, withLB)).toMatchObject({
       endpoint: "Use an address on the gateway's network",
       loadBalancerAddresses: "198.51.100.0/28 is outside the gateway's network",
     });
-    // kube-vip and Talos only answer by ARP, so the mode stays layer 2.
     expect(request({ ...bgp, loadBalancer: "kube-vip" }, withLB).variables["loadBalancer"]).not.toHaveProperty("mode");
     expect(request(bgp, { ...withLB, distribution: "talos" }).variables["loadBalancer"]).not.toHaveProperty("bgp");
 
@@ -1870,7 +1852,6 @@ describe("create", () => {
       mode: "patch",
       window: { start: "02:00", durationMinutes: 240, timeZone: zone },
     });
-    // The nodes still move to new template builds in that window.
     expect(request(form, withUpgrades).variables["upgrades"]).toStrictEqual({
       mode: "off",
       window: { start: "02:00", durationMinutes: 240, timeZone: zone },
@@ -1879,7 +1860,6 @@ describe("create", () => {
     expect(Object.fromEntries(summary({ ...form, upgradeMode: "minor" }, withUpgrades))["Automatic upgrades"]).toBe(
       `Patch and minor releases and node images, daily 02:00 for 4 h ${zone}`,
     );
-    // Talos nodes take Talos patch releases in the same window.
     const talos = { ...withUpgrades, distribution: "talos" };
     expect(request(form, talos).variables["upgrades"]).toStrictEqual({
       mode: "off",
@@ -1915,7 +1895,6 @@ describe("create", () => {
       variables: [...rke2.variables, { name: "autoscaler", required: false, schema: { type: "object" } }],
     };
     const scaled = { ...form, workerAutoscale: true, workerReplicas: 1, workerMax: 4 };
-    // A class without the autoscaler takes the fixed number.
     expect(request(scaled, rke2)).not.toHaveProperty("workerAutoscaling");
     expect(request(scaled, withAutoscaler)).toMatchObject({ workerReplicas: 1, workerAutoscaling: { min: 1, max: 4 } });
     expect(Object.fromEntries(summary(scaled, withAutoscaler))["Workers"]).toBe("1 to 4, autoscaled");
@@ -1926,14 +1905,11 @@ describe("create", () => {
     expect(fieldProblems("General", { ...scaled, workerReplicas: 5 }, withAutoscaler)).toStrictEqual({
       workerMax: "A whole number from 5 to 100",
     });
-    // The addresses count every worker the pool may have: three control planes, four workers and one for rollouts.
     expect(fieldProblems("Network", { ...scaled, addresses: "10.0.0.21-10.0.0.27" }, withAutoscaler).addresses).toMatch(
       /^Enter at least 8 addresses/u,
     );
-    // A pool that may grow keeps the control planes to the control plane's work, even from none.
     const fromNone = { ...scaled, workerReplicas: 0, headlamp: false, monitoring: false };
     expect(fieldProblems("Machines", fromNone, withAutoscaler)).toStrictEqual({});
-    // Rancher's agent alone holds no worker up. The add-ons need a worker that stays.
     expect(fieldProblems("Add-ons", fromNone, withAutoscaler)).toStrictEqual({});
     expect(fieldProblems("Add-ons", { ...fromNone, headlamp: true }, withAutoscaler)).toStrictEqual({
       addons: "The add-ons need a worker. On General, set the fewest workers to 1 or more.",
@@ -1960,13 +1936,11 @@ describe("create", () => {
     const onRocky = { ...form, nodeOS: "rocky-10" };
     expect(request(onRocky, onOS).variables["nodeOS"]).toStrictEqual({ family: "rocky", release: "10" });
     expect(Object.fromEntries(summary(onRocky, onOS))["Node OS"]).toBe("Rocky Linux 10");
-    // The class's own message is for its default node OS. The one chosen has its own.
     expect(fieldProblems("General", onRocky, { ...onOS, noTemplate: "for the default" })).toStrictEqual({
       nodeOS:
         "There is no RKE2 VM template on Rocky Linux 10 yet; an administrator builds it on the Administration page.",
     });
     expect(fieldProblems("General", form, { ...onOS, noTemplate: "for the default" })).toStrictEqual({});
-    // Talos offers none, and a class that does not define the variable is sent none.
     expect(request(form, rke2).variables).not.toHaveProperty("nodeOS");
     expect(Object.fromEntries(summary(form, rke2))).not.toHaveProperty("Node OS");
   });
@@ -1982,7 +1956,6 @@ describe("create", () => {
       "Enter a version like v1.36.5+rke2r1",
     ]);
     expect(problems("General", { ...form, name: "Web" }, rke2)).toHaveLength(1);
-    // A cluster without its template would wait for ever for its first VM.
     expect(
       problems("General", form, {
         ...rke2,
@@ -2018,14 +1991,12 @@ describe("create", () => {
     expect(
       problems("Machines", { ...form, workerMachine: { cores: 1.5, memoryMiB: 4096, diskGiB: 40 } }, rke2),
     ).toHaveLength(1);
-    // The class's own minimums, which follow its distribution's sizing guide.
     expect(
       fieldProblems("Machines", { ...form, controlPlaneMachine: { cores: 1, memoryMiB: 4096, diskGiB: 30 } }, rke2),
     ).toStrictEqual({ controlPlaneMachine: "A whole number of cores, at least 2" });
     expect(
       fieldProblems("Machines", { ...form, workerMachine: { cores: 2, memoryMiB: 2048, diskGiB: 40 } }, rke2),
     ).toStrictEqual({ workerMachine: "At least 4 GiB of memory" });
-    // Without workers the control planes run the workloads too, so they need a worker's least on top.
     const alone = { ...form, workerReplicas: 0 };
     expect(
       fieldProblems("Machines", { ...alone, controlPlaneMachine: { cores: 2, memoryMiB: 8192, diskGiB: 30 } }, rke2),
@@ -2041,7 +2012,6 @@ describe("create", () => {
       fieldProblems("Machines", { ...alone, controlPlaneMachine: { cores: 4, memoryMiB: 8192, diskGiB: 30 } }, rke2),
     ).toStrictEqual({});
     expect(problems("General", { ...form, workerReplicas: 1.5 }, rke2)).toStrictEqual(["A whole number from 0 to 100"]);
-    // Three control-plane nodes, two workers and one for rollouts need six addresses.
     expect(fieldProblems("Network", { ...form, addresses: "10.0.0.21-10.0.0.25" }, rke2).addresses).toMatch(
       /^Enter at least 6 addresses/u,
     );
@@ -2107,8 +2077,6 @@ describe("create", () => {
     ).toStrictEqual(["Headlamp", "monitoring", "Kyverno", "Istio", "cert-manager", "Rancher"]);
     const plain: ClusterClass = { ...rke2, annotations: {} };
     expect(addonMemory(form, plain).mib).toBe(0);
-    // A worker needs the class's least, or what it uses itself and its share of the add-ons in
-    // Proxmox VE's steps, whichever is more: two least workers hold them, one does not.
     const least = { cores: 4, memoryMiB: 4096, diskGiB: 40 };
     expect(fieldProblems("Machines", { ...form, workerMachine: least }, figured)).toStrictEqual({});
     const one = { ...form, workerReplicas: 1, workerMachine: least };
@@ -2120,10 +2088,8 @@ describe("create", () => {
     expect(withRoom(form, figured)).toStrictEqual(form);
     expect(addonRaise(one, figured, "workerMachine")).toBe("Add-ons raise the least to 7 GiB memory");
     expect(addonRaise(one, plain, "workerMachine")).toBeUndefined();
-    // A class that says nothing of its nodes' own use counts its least for it.
     const unmeasured: ClusterClass = { ...figured, annotations: { "kubehenge.dev/addon-memory": addons } };
     expect(fieldProblems("Machines", one, unmeasured).workerMachine).toMatch(/^At least 11 GiB of memory/u);
-    // Without workers the control planes carry them.
     const alone = {
       ...form,
       workerReplicas: 0,
@@ -2161,10 +2127,8 @@ describe("create", () => {
       "At least 5 GiB of memory for the add-ons chosen",
     );
     expect(withRoom(withWorkers, grown).controlPlaneMachine).toStrictEqual({ ...least, memoryMiB: 5120 });
-    // Headlamp alone adds nothing to them.
     const headlamp = { ...withWorkers, monitoring: false, rancherRegister: false };
     expect(fieldProblems("Machines", headlamp, grown).controlPlaneMachine).toBeUndefined();
-    // Without workers it adds to what they use themselves, under the add-ons' pods.
     const alone = { ...withWorkers, workerReplicas: 0, controlPlaneReplicas: 1 };
     expect(addonNeedMiB(alone, grown)).toBe(3200 + 1000 + 1656);
   });
@@ -2185,12 +2149,10 @@ describe("create", () => {
     expect(fieldProblems("Machines", calico, grown).controlPlaneMachine).toBe(
       "At least 5 GiB of memory for the add-ons chosen",
     );
-    // The class's own CNI is what the node figures were measured with.
     expect(addonMemory({ ...calico, cni: "" }, grown).controlPlaneMiB).toBe(904);
   });
 
   it("gives the nodes that carry the add-ons the CPU their pods ask for", () => {
-    // Flux's figure as its pods asked for before Kubehenge gave them 10m each.
     const figures =
       '{"headlamp":10,"monitoring":20,"logs":75,"kyverno":400,"istio":400,"clusterMesh":0,"loadBalancer":50,"certManager":0,"rancherAgent":0,"flux":500}';
     const figured: ClusterClass = {
@@ -2216,14 +2178,11 @@ describe("create", () => {
       names: ["Headlamp", "monitoring", "logs", "Kyverno", "Istio", "the load balancer", "Flux"],
       millicores: 1455,
     });
-    // A worker needs the cores for what it requests itself and its share: one such worker does not
-    // hold them on two cores, two do.
     expect(fieldProblems("Machines", heavy, figured)).toStrictEqual({
       workerMachine: "A whole number of cores, at least 3 for the add-ons chosen",
     });
     expect(withRoom(heavy, figured).workerMachine).toStrictEqual({ ...least, cores: 3 });
     expect(fieldProblems("Machines", { ...heavy, workerReplicas: 2 }, figured)).toStrictEqual({});
-    // What the cluster runs once can all land on one worker, and is shared out over two.
     const once: ClusterClass = {
       ...rke2,
       annotations: {
@@ -2233,7 +2192,6 @@ describe("create", () => {
     };
     expect(withRoom(heavy, once).workerMachine).toStrictEqual({ ...least, cores: 4 });
     expect(fieldProblems("Machines", { ...heavy, workerReplicas: 2 }, once)).toStrictEqual({});
-    // A class that says nothing of its nodes' own CPU counts their least for it.
     const unmeasured: ClusterClass = { ...rke2, annotations: { "kubehenge.dev/addon-cpu": figures } };
     expect(fieldProblems("Machines", heavy, unmeasured).workerMachine).toMatch(
       /^A whole number of cores, at least 4 for the add-ons chosen$/u,
@@ -2256,16 +2214,12 @@ describe("create", () => {
       names: ["Headlamp", "monitoring", "Istio"],
       mib: 1300,
     });
-    // What the pods use fits the class's least worker, what they request does not: the worker keeps
-    // 3600 MiB itself, and carries the 1300 MiB requested with the 140 the cluster runs once.
     expect(machineLeast(istio, rke2, "workerMachine").memoryMiB).toBe(4096);
     expect(fieldProblems("Machines", istio, requested)).toStrictEqual({
       workerMachine: "At least 5 GiB of memory for the add-ons chosen",
     });
     expect(withRoom(istio, requested).workerMachine).toStrictEqual({ ...least, memoryMiB: 5120 });
-    // Two workers share the requests out.
     expect(machineLeast({ ...istio, workerReplicas: 2 }, requested, "workerMachine").memoryMiB).toBe(5120);
-    // The workers carry the pods the chosen CNI runs once per cluster with the rest.
     const withCNI: ClusterClass = {
       ...requested,
       annotations: { ...requested.annotations, "kubehenge.dev/cni-memory-requests": '{"cilium":128,"calico":192}' },
@@ -2515,9 +2469,7 @@ describe("create", () => {
     await user.type(screen.getByLabelText("Kubernetes version"), "v1.36.5+rke2r1");
     await user.click(screen.getByRole("button", { name: "Next" }));
 
-    // The one bridge, like the one usable storage after, is chosen already.
     await waitFor(() => expect(screen.getByLabelText("Bridge")).toHaveValue("vmbr0"));
-    // The bridge's network gives the prefix length, gateway and DNS servers, and the examples.
     await waitFor(() => expect(screen.getByLabelText("DNS servers")).toHaveValue("10.0.0.53"));
     expect(screen.getByLabelText("Search domains")).toHaveValue("corp.example");
     expect(screen.getByLabelText("Gateway")).toHaveValue("10.0.0.1");
@@ -2526,7 +2478,6 @@ describe("create", () => {
     expect(screen.getByLabelText("Node addresses")).toHaveAccessibleDescription(
       "Ranges like 10.0.0.21-10.0.0.29, networks or addresses",
     );
-    // Free addresses are filled in. One typed that a host answers on is marked until it changes.
     await waitFor(() => expect(screen.getByLabelText("API address")).toHaveValue("10.0.0.30"));
     const addresses = screen.getByLabelText("Node addresses");
     expect(addresses).toHaveValue("10.0.0.31-10.0.0.33");
@@ -2537,11 +2488,9 @@ describe("create", () => {
     await user.clear(addresses);
     await user.type(addresses, "10.0.0.40-10.0.0.46");
     await waitFor(() => expect(addresses).toHaveAccessibleDescription(/^Ranges like/u));
-    // A VLAN's network is not the bridge's own.
     await user.type(screen.getByLabelText("VLAN tag"), "10");
     expect(screen.getByLabelText("Gateway")).toHaveValue("");
     expect(screen.getByLabelText("API address")).toHaveValue("");
-    // A problem replaces the hint rather than sitting above it.
     await user.clear(screen.getByLabelText("VLAN tag"));
     await user.type(screen.getByLabelText("VLAN tag"), "4095");
     expect(screen.getByLabelText("VLAN tag")).toHaveAttribute("aria-invalid", "true");
@@ -2560,17 +2509,14 @@ describe("create", () => {
     await user.click(screen.getByRole("radio", { name: "HA rule nodes" }));
     await user.selectOptions(screen.getByLabelText("HA rule"), "fast");
     expect(screen.getByRole("option", { name: "fast (SSD): pve2, strict" })).toBeInTheDocument();
-    // An emptied number stays empty and is refused, instead of turning into 0.
     const cores = workerCores();
     await user.clear(cores);
     expect(cores).toHaveValue(null);
     await user.type(cores, "4");
     expect(cores).toHaveValue(4);
     await user.click(screen.getByRole("button", { name: "Next" }));
-    // The add-ons' memory shows as they are chosen. Rancher's agent counts while the cluster registers.
     expect(screen.getByText(/^Each worker needs at least 4 GiB/u)).toBeInTheDocument();
     expect(screen.getByText(/Add-ons use about 0\.5 GiB of memory: Rancher's agent\.$/u)).toBeInTheDocument();
-    // Rancher raises the machines to the cores it needs, and they stay raised once it is unticked.
     expect(screen.getByText(/Needs 4 cores per node\.$/u)).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Install Rancher/u }));
     expect(
@@ -2582,24 +2528,20 @@ describe("create", () => {
     expect(within(screen.getByRole("group", { name: "Control plane" })).getByLabelText("Cores")).toHaveValue(4);
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
-    // The class's default providers come pre-filled. Adding one more is checked before going on.
     expect(screen.getByLabelText("Issuer URL")).toHaveValue("https://sso.example");
     await user.click(screen.getByRole("button", { name: "Add identity provider" }));
     const added = within(screen.getByRole("group", { name: "Identity provider 2" }));
     expect(added.getByLabelText("Issuer URL")).toHaveFocus();
     expect(added.getByLabelText("Issuer URL")).not.toHaveAttribute("aria-invalid");
     await user.type(added.getByLabelText("Issuer URL"), "http://mine.example");
-    // A field says what is wrong with it once it was edited. The others wait for Next.
     expect(added.getByLabelText("Issuer URL")).toHaveAccessibleDescription(/^Enter an https:\/\/ URL/u);
     expect(added.getByLabelText("Client ID")).not.toHaveAttribute("aria-invalid");
     await user.click(screen.getByRole("button", { name: "Next" }));
-    // Next stays on the step, marks every problem and puts the cursor on the first.
     await waitFor(() => expect(added.getByLabelText("Issuer URL")).toHaveFocus());
     expect(added.getByLabelText("Client ID")).toHaveAccessibleDescription(/^Enter a client ID/u);
     expect(screen.getByRole("button", { name: "Add identity provider" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Remove identity provider 2" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
-    // Confirm has the API server check the cluster, and weighs it against the nodes it may use.
     const before = screen.getByLabelText("Before creating");
     await waitFor(() => expect(before).toHaveTextContent("Valid"));
     expect(before).toHaveTextContent(/MemoryNeeds [\d.]+ GiB, 4\.0 GiB free/u);

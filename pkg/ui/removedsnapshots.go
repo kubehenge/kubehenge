@@ -16,8 +16,6 @@ import (
 
 const volumeWaking = "the backup volume is waking. Try again in a minute"
 
-// removedEtcdSnapshots lists the removed clusters of a namespace whose snapshots the backup volume
-// keeps, those the user may see in the pool the cluster had.
 func (s *Server) removedEtcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	ctx, cancel := context.WithTimeout(r.Context(), etcdStoreTimeout)
 	defer cancel()
@@ -82,7 +80,6 @@ func (s *Server) mayDeleteRemoved(w http.ResponseWriter, r *http.Request, u user
 	return true
 }
 
-// stillRemoved refuses while a cluster of the name exists.
 func (s *Server) stillRemoved(w http.ResponseWriter, r *http.Request, u user) bool {
 	namespace, name := r.PathValue("namespace"), r.PathValue("name")
 	err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: namespace, Name: name}, &clusterv1.Cluster{})
@@ -97,7 +94,6 @@ func (s *Server) stillRemoved(w http.ResponseWriter, r *http.Request, u user) bo
 	return true
 }
 
-// removedCluster reads what the backup volume keeps of a removed cluster.
 func (s *Server) removedCluster(w http.ResponseWriter, r *http.Request, u user) (provisioner.RemovedCluster, bool) {
 	namespace, name := r.PathValue("namespace"), r.PathValue("name")
 	ctx, cancel := context.WithTimeout(r.Context(), etcdStoreTimeout)
@@ -131,8 +127,6 @@ func (s *Server) removedCluster(w http.ResponseWriter, r *http.Request, u user) 
 	return provisioner.RemovedCluster{}, false
 }
 
-// deleteRemovedEtcdSnapshots deletes a removed cluster's snapshots on the backup volume and its
-// backup keys. It takes the privilege a deletion of the cluster took, and the typed name.
 func (s *Server) deleteRemovedEtcdSnapshots(w http.ResponseWriter, r *http.Request, u user) {
 	namespace, name := r.PathValue("namespace"), r.PathValue("name")
 	if !s.mayDeleteRemoved(w, r, u) {

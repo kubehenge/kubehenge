@@ -5,7 +5,6 @@ import { fakeServer, held, type Route } from "./fake-server";
 import { FleetFaults, ManagementHealthCard, healthVerdict } from "./ManagementHealth";
 import type { ManagementHealth } from "./types";
 
-// fix opens the steps of every fault, which a line keeps behind its Fix button.
 function fix(): void {
   for (const b of screen.getAllByRole("button", { name: /^(?:Fix|Details)\b/u })) {
     fireEvent.click(b);
@@ -80,7 +79,6 @@ describe("the management cluster's health", () => {
     fix();
     const items = within(screen.getByRole("list", { name: "Problems" })).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    // The worse one comes first, each with what to do.
     expect(items[0]).toHaveTextContent("mgmt-2 not ready");
     expect(items[0]).toHaveTextContent("Kubelet stopped posting node status");
     expect(items[0]).toHaveTextContent("Check that its VM runs in Proxmox VE.");
@@ -107,7 +105,6 @@ describe("the management cluster's health", () => {
     const item = within(screen.getByRole("list", { name: "Problems" })).getByRole("listitem");
     expect(item).toHaveTextContent("pve2 certificate not trusted");
     expect(item).toHaveTextContent("Proxmox VE cannot verify its certificate.");
-    // The command is on a line of its own, to copy.
     expect(within(item).getByText("pvecm updatecerts --force && systemctl restart pveproxy").tagName).toBe("CODE");
   });
 

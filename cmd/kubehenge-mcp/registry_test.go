@@ -68,7 +68,6 @@ func TestTheRegistryEntry(t *testing.T) {
 		}
 	}
 
-	// The schema's limits are behind a $ref, so prove they are applied.
 	entry["description"] = strings.Repeat("a", 101)
 	if resolved.Validate(entry) == nil {
 		t.Error("a description of 101 characters passed the schema")

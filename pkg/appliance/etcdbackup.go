@@ -21,69 +21,43 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// The bounds and defaults of the management cluster's etcd backups.
 const (
-	DefaultEtcdBackupHours = 6
-	DefaultEtcdBackupKeep  = 28
-	maxEtcdBackupHours     = 168
-	maxEtcdBackupKeep      = 500
-	// etcdBackupRetry is how soon a snapshot that failed is tried again.
-	etcdBackupRetry = 15 * time.Minute
-	// etcdBackupCredentialTTL is how long the talosconfig the snapshots are taken with lasts. Every
-	// apply and every save of the settings makes a new one.
+	DefaultEtcdBackupHours  = 6
+	DefaultEtcdBackupKeep   = 28
+	maxEtcdBackupHours      = 168
+	maxEtcdBackupKeep       = 500
+	etcdBackupRetry         = 15 * time.Minute
 	etcdBackupCredentialTTL = 365 * 24 * time.Hour
-	// etcdBackupRenewWithin is how near its end the talosconfig is made again, and etcdBackupRenewEvery
-	// how often a failed renewal is tried again.
-	etcdBackupRenewWithin = 30 * 24 * time.Hour
-	etcdBackupRenewEvery  = 24 * time.Hour
-	// etcdBackupTimeout bounds one snapshot, taken and stored.
-	etcdBackupTimeout = 30 * time.Minute
+	etcdBackupRenewWithin   = 30 * 24 * time.Hour
+	etcdBackupRenewEvery    = 24 * time.Hour
+	etcdBackupTimeout       = 30 * time.Minute
 )
 
-// ErrNoEtcdBackups is a snapshot or restore asked for while backups are not set up.
 var ErrNoEtcdBackups = errors.New("backups of the management cluster's etcd are not set up")
 
-// ErrEtcdSnapshotTaking refuses a snapshot while another is being taken.
 var ErrEtcdSnapshotTaking = errors.New("a snapshot is being taken already")
 
-// ErrEtcdRecovering refuses a snapshot while etcd is being restored. It would store the cluster
-// half made, as the newest backup the restore then reads.
 var ErrEtcdRecovering = errors.New("the management cluster is being recovered. Take a snapshot once that has finished")
 
-// ErrEtcdRemoving refuses a snapshot while the management cluster is being removed. It would
-// write the removed cluster's backup back after the removal cleared it.
 var ErrEtcdRemoving = errors.New("the management cluster is being removed")
 
-// snapshotRefusals are the runs no snapshot may start beside, each with its refusal. Each stops a
-// snapshot under way before it goes on (stopEtcdSnapshot).
 var snapshotRefusals = map[string]error{
 	"recover": ErrEtcdRecovering, "recreate": ErrEtcdRecovering, "etcd-restore": ErrEtcdRecovering,
 	"remove": ErrEtcdRemoving,
 }
 
-// snapshotRun is an etcd snapshot under way. Its owner closes done once it has returned, after
-// its last write to the appliance's disk.
 type snapshotRun struct {
-	done chan struct{}
-	// cancel ends the snapshot's context, once the snapshot has made it. cancelled asks for that
-	// before then.
+	done      chan struct{}
 	cancel    context.CancelCauseFunc
 	cancelled bool
 }
 
-// errSnapshotStopped is the cause a stopped snapshot's context carries. Such a snapshot did not
-// fail: the run that stopped it decides what happens to the backups, so its error is recorded
-// nowhere and the backups' status keeps the last real result.
 var errSnapshotStopped = errors.New("the etcd snapshot was stopped for a recovery or a removal")
 
-// snapshotStopped tells whether a snapshot's context ended because a run stopped it.
 func snapshotStopped(ctx context.Context) bool {
 	return errors.Is(context.Cause(ctx), errSnapshotStopped)
 }
 
-// stopEtcdSnapshot cancels the snapshot under way, if any, and waits for it to return. A run that
-// restores or removes the management cluster calls it first, once it holds the job, so that no
-// snapshot can start after it either (claimEtcdSnapshot).
 func (a *Appliance) stopEtcdSnapshot(ctx context.Context, j *Job) error {
 	a.mu.Lock()
 	run := a.snapshot
@@ -106,34 +80,25 @@ func (a *Appliance) stopEtcdSnapshot(ctx context.Context, j *Job) error {
 	}
 }
 
-// TalosAccess reaches the management cluster's control-plane nodes for its etcd backups, and for
-// its first etcd start. provisioner.ManagementTalos is the real one.
 type TalosAccess interface {
 	BackupConfig(ctx context.Context, admin []byte, address string, ttl time.Duration) ([]byte, error)
 	Snapshot(ctx context.Context, talosconfig []byte, nodes []string) (io.ReadCloser, error)
-	// EtcdData tells whether any node holds etcd's data on its disk, whatever state etcd is in.
 	EtcdData(ctx context.Context, admin []byte, nodes []string) (bool, error)
 	Restore(ctx context.Context, admin []byte, nodes []string, open func() (io.ReadCloser, error), log func(string)) error
 	StartFirstEtcd(ctx context.Context, admin []byte, nodes []string, starts map[string]provisioner.EtcdStart, record func() error, log func(string))
 }
 
-// EtcdBackupSettings is how the management cluster's etcd is backed up: into which of the backup
-// targets, how often, and how many snapshots are kept.
 type EtcdBackupSettings struct {
-	Target     string    `json:"target"`
-	EveryHours int       `json:"everyHours"`
-	Keep       int       `json:"keep"`
-	By         string    `json:"by,omitempty"`
-	Since      time.Time `json:"since"`
-	// SpecRecipients are age public keys, besides the appliance's own, that each cluster spec's
-	// Secrets are sealed to. A holder of the matching private key opens a spec without the appliance.
-	SpecRecipients []string `json:"specRecipients,omitempty"`
+	Target         string    `json:"target"`
+	EveryHours     int       `json:"everyHours"`
+	Keep           int       `json:"keep"`
+	By             string    `json:"by,omitempty"`
+	Since          time.Time `json:"since"`
+	SpecRecipients []string  `json:"specRecipients,omitempty"`
 }
 
-// maxSpecRecipients bounds the extra recipients of a spec's Secrets.
 const maxSpecRecipients = 8
 
-// Validate checks the settings against the targets there are.
 func (s *EtcdBackupSettings) Validate(targets []BackupTarget) error {
 	var errs []error
 	if !slices.ContainsFunc(targets, func(t BackupTarget) bool { return t.Name == s.Target }) {
@@ -158,47 +123,32 @@ func (s *EtcdBackupSettings) Validate(targets []BackupTarget) error {
 	return errors.Join(errs...)
 }
 
-// EtcdBackupStatus is what the interface shows of the backups.
 type EtcdBackupStatus struct {
-	Settings *EtcdBackupSettings       `json:"settings,omitempty"`
-	Last     *provisioner.EtcdSnapshot `json:"last,omitempty"`
-	Next     *time.Time                `json:"next,omitempty"`
-	Error    string                    `json:"error,omitempty"`
-	Failed   *time.Time                `json:"failed,omitempty"`
-	// Taking is set while a snapshot is being taken.
-	Taking bool `json:"taking,omitempty"`
-	// Warning stands while the backups are off.
-	Warning *EtcdBackupWarning `json:"warning,omitempty"`
-	// ExportDue is set when no export of the appliance's state was taken since the settings it
-	// carries last changed, after a snapshot succeeded.
-	ExportDue  bool       `json:"exportDue,omitempty"`
-	ExportedAt *time.Time `json:"exportedAt,omitempty"`
-	// SpecKey is set once the appliance holds the recovery key that opens the stored specs' Secrets.
-	// Only an export carries it.
-	SpecKey bool `json:"specKey,omitempty"`
-	// SpecKeyPending is set while a replaced recovery key waits for the last spec to be re-sealed.
-	SpecKeyPending bool `json:"specKeyPending,omitempty"`
-	// SnapshotKey is set while the appliance can hand out a key that opens snapshots.
-	SnapshotKey bool `json:"snapshotKey,omitempty"`
-	// Volume is how the backups on the management cluster's own volume go, which need no settings.
-	Volume *VolumeBackupStatus `json:"volume,omitempty"`
-	// Where sums up where the backups are, when the last ran and why one failed.
-	Where *BackupSummary `json:"summary,omitempty"`
+	Settings       *EtcdBackupSettings       `json:"settings,omitempty"`
+	Last           *provisioner.EtcdSnapshot `json:"last,omitempty"`
+	Next           *time.Time                `json:"next,omitempty"`
+	Error          string                    `json:"error,omitempty"`
+	Failed         *time.Time                `json:"failed,omitempty"`
+	Taking         bool                      `json:"taking,omitempty"`
+	Warning        *EtcdBackupWarning        `json:"warning,omitempty"`
+	ExportDue      bool                      `json:"exportDue,omitempty"`
+	ExportedAt     *time.Time                `json:"exportedAt,omitempty"`
+	SpecKey        bool                      `json:"specKey,omitempty"`
+	SpecKeyPending bool                      `json:"specKeyPending,omitempty"`
+	SnapshotKey    bool                      `json:"snapshotKey,omitempty"`
+	Volume         *VolumeBackupStatus       `json:"volume,omitempty"`
+	Where          *BackupSummary            `json:"summary,omitempty"`
 }
 
-// etcdBackupKeys is what the appliance keeps to take snapshots with nobody signed in: the target's
-// access key, the age recipient snapshots are encrypted to, and the control-plane nodes.
 type etcdBackupKeys struct {
-	AccessKeyID     string   `json:"accessKeyID"`
-	SecretAccessKey string   `json:"secretAccessKey"`
-	Recipient       string   `json:"recipient"`
-	Nodes           []string `json:"nodes"`
-	// FollowsTarget says the key is a copy of the backup target's, SetAt when that one was stored.
-	FollowsTarget bool      `json:"followsTarget,omitempty"`
-	SetAt         time.Time `json:"setAt,omitzero"`
+	AccessKeyID     string    `json:"accessKeyID"`
+	SecretAccessKey string    `json:"secretAccessKey"`
+	Recipient       string    `json:"recipient"`
+	Nodes           []string  `json:"nodes"`
+	FollowsTarget   bool      `json:"followsTarget,omitempty"`
+	SetAt           time.Time `json:"setAt,omitzero"`
 }
 
-// etcdBackupRecord is how the last snapshot went.
 type etcdBackupRecord struct {
 	Last   *provisioner.EtcdSnapshot `json:"last,omitempty"`
 	Error  string                    `json:"error,omitempty"`
@@ -229,7 +179,6 @@ func writeJSONFile(path string, v any) error {
 	return WriteFileAtomic(path, raw)
 }
 
-// EtcdBackups returns the backups' settings and how the last snapshot went.
 func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 	st := &EtcdBackupStatus{}
 	st.Settings, _ = readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json"))
@@ -260,7 +209,6 @@ func (a *Appliance) EtcdBackups() *EtcdBackupStatus {
 func nextEtcdBackup(st *EtcdBackupStatus, now time.Time) time.Time {
 	next := st.Settings.Since
 	if st.Last != nil {
-		// A last snapshot dated ahead of this clock would hold the next one back until it caught up.
 		last := st.Last.Time
 		if last.After(now) {
 			last = now
@@ -280,17 +228,12 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// EtcdBackupDue tells whether a scheduled snapshot is due at now, for the target or the volume.
 func (a *Appliance) EtcdBackupDue(now time.Time) bool {
 	st := a.EtcdBackups()
 	due := (st.Settings != nil && !now.Before(*st.Next)) || a.volumeBackupDue(now)
 	return due && !st.Taking && a.Idle() == nil
 }
 
-// ConfigureEtcdBackups sets the backups up, or changes them, with the passphrase, which opens the
-// state's admin talosconfig and encrypts the key the snapshots are encrypted to. Empty access keys
-// keep the ones stored. The target gets that key, encrypted, beside the snapshots. A target that
-// holds one already keeps it, when the passphrase opens it.
 func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSettings, accessKeyID, secretAccessKey, passphrase string, useTargetKey bool) error {
 	saved := a.SavedSettings()
 	if saved == nil {
@@ -299,7 +242,6 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	if err := s.Validate(saved.BackupTargets); err != nil {
 		return err
 	}
-	// Pasted keys often end in a newline, which breaks the S3 signature.
 	accessKeyID, secretAccessKey = strings.TrimSpace(accessKeyID), strings.TrimSpace(secretAccessKey)
 	a.keysMu.Lock()
 	defer a.keysMu.Unlock()
@@ -331,7 +273,6 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 		return err
 	}
 	keys.Recipient = identity.Recipient().String()
-	// The copy stays after the target is switched off, while its snapshots remain.
 	sealed, err := sealIdentity(identity, passphrase, a.KeyWorkFactor)
 	if err != nil {
 		return err
@@ -351,7 +292,6 @@ func (a *Appliance) ConfigureEtcdBackups(ctx context.Context, s *EtcdBackupSetti
 	return a.applyEtcdBackupSettings(ctx, s, was)
 }
 
-// configuredKeys are the keys a change of the backups leaves them with.
 func (a *Appliance) configuredKeys(ctx context.Context, target, id, secret string, useTargetKey bool, old *etcdBackupKeys) (*etcdBackupKeys, error) {
 	missing := errors.New("access key: both its ID and its secret are needed, or set one on the backup target")
 	switch {
@@ -366,7 +306,6 @@ func (a *Appliance) configuredKeys(ctx context.Context, target, id, secret strin
 	if err == nil {
 		return keys, nil
 	}
-	// The copy stands in for the target's key while the management cluster cannot be read.
 	if was, readErr := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json")); old != nil && old.FollowsTarget && readErr == nil && was.Target == target {
 		return old, nil
 	}
@@ -376,8 +315,6 @@ func (a *Appliance) configuredKeys(ctx context.Context, target, id, secret strin
 	return nil, err
 }
 
-// applyEtcdBackupSettings writes the settings, and seals the stored specs again where a recipient
-// is gone or the recovery key cannot stand beside the new ones.
 func (a *Appliance) applyEtcdBackupSettings(ctx context.Context, s *EtcdBackupSettings, was []string) error {
 	replace, err := a.specKeyCannotMix(s.SpecRecipients)
 	if err != nil {
@@ -409,8 +346,6 @@ func (a *Appliance) applyEtcdBackupSettings(ctx context.Context, s *EtcdBackupSe
 	return nil
 }
 
-// specKeyCannotMix tells whether the recovery key is of the kind age refuses to seal to beside the
-// post-quantum recipients.
 func (a *Appliance) specKeyCannotMix(recipients []string) (bool, error) {
 	if len(recipients) == 0 {
 		return false, nil
@@ -425,15 +360,11 @@ func (a *Appliance) specKeyCannotMix(recipients []string) (bool, error) {
 	return !id.PostQuantum(), nil
 }
 
-// specResealDue tells whether a recipient is removed or an earlier re-seal never finished: its marker
-// outlives the failure, so sending the same request again finishes it.
 func (a *Appliance) specResealDue(was, now []string) bool {
 	_, err := os.Stat(a.etcdBackupFile("spec-reseal.pending"))
 	return err == nil || slices.ContainsFunc(was, func(k string) bool { return !slices.Contains(now, k) })
 }
 
-// etcdBackupCredential reads the control-plane nodes from the admin talosconfig into keys, and has
-// the first that answers make a talosconfig that may take etcd snapshots and nothing else.
 func (a *Appliance) etcdBackupCredential(ctx context.Context, admin []byte, keys *etcdBackupKeys) ([]byte, error) {
 	if a.Talos == nil {
 		return nil, errors.New("this appliance does not reach Talos nodes")
@@ -454,8 +385,6 @@ func (a *Appliance) etcdBackupCredential(ctx context.Context, admin []byte, keys
 	return nil, errors.Join(errs...)
 }
 
-// renewEtcdBackupCredential makes the snapshots' talosconfig again after an apply, which may have
-// changed the nodes, when backups are set up.
 func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte) error {
 	a.keysMu.Lock()
 	defer a.keysMu.Unlock()
@@ -476,8 +405,6 @@ func (a *Appliance) renewEtcdBackupCredential(ctx context.Context, admin []byte)
 	return writeJSONFile(a.etcdBackupFile("keys.json"), keys)
 }
 
-// EtcdBackupCredentialExpires is when the first of the bucket's and the volume's snapshot
-// talosconfigs runs out, zero when there is none.
 func (a *Appliance) EtcdBackupCredentialExpires() time.Time {
 	bucket, volume := a.bucketBackupCredentialExpires(), a.volumeBackupCredentialExpires()
 	if bucket.IsZero() || !volume.IsZero() && volume.Before(bucket) {
@@ -487,20 +414,15 @@ func (a *Appliance) EtcdBackupCredentialExpires() time.Time {
 }
 
 func (a *Appliance) bucketBackupCredentialExpires() time.Time {
-	raw, _ := os.ReadFile(a.etcdBackupFile(talosconfigName)) // none read gives the zero time
+	raw, _ := os.ReadFile(a.etcdBackupFile(talosconfigName))
 	return CredentialsExpire(nil, raw)
 }
 
-// volumeBackupCredentialExpires is when the volume snapshots' talosconfig runs out, zero when there
-// is none.
 func (a *Appliance) volumeBackupCredentialExpires() time.Time {
-	raw, _ := os.ReadFile(a.etcdBackupFile(volumeTalosconfig)) // none read gives the zero time
+	raw, _ := os.ReadFile(a.etcdBackupFile(volumeTalosconfig))
 	return CredentialsExpire(nil, raw)
 }
 
-// renewEtcdBackupWhenDue makes the bucket's and the volume's snapshot talosconfigs again once less
-// than etcdBackupRenewWithin of one remains, at most once a day, while no run is going. A failure
-// leaves the old one in place. A required passphrase leaves it to the owner's next apply.
 func (a *Appliance) renewEtcdBackupWhenDue(ctx context.Context, now time.Time) error {
 	due := func(expires time.Time) bool {
 		return !expires.IsZero() && expires.Sub(now) < etcdBackupRenewWithin
@@ -539,13 +461,11 @@ func (a *Appliance) renewEtcdBackupWhenDue(ctx context.Context, now time.Time) e
 	return errors.Join(errs...)
 }
 
-// EtcdBackupKeysStored tells whether an access key for the backups is kept.
 func (a *Appliance) EtcdBackupKeysStored() bool {
 	_, err := os.Stat(a.etcdBackupFile("keys.json"))
 	return err == nil
 }
 
-// StopEtcdBackups switches the backups off and forgets the access key. The snapshots stay.
 func (a *Appliance) StopEtcdBackups() error {
 	var errs []error
 	for _, name := range []string{"settings.json", "keys.json", talosconfigName, "status.json"} {
@@ -564,8 +484,6 @@ func targetOf(targets []BackupTarget, name string) BackupTarget {
 	return targets[i]
 }
 
-// OpenTarget reaches a backup target the way the saved settings say: through the proxy, trusting the
-// site CA and the target's own.
 func (a *Appliance) OpenTarget(t *provisioner.BackupTarget, credential map[string][]byte) (provisioner.ObjectStore, error) { //nolint:ireturn // an OpenStore
 	if a.Dir == "" {
 		return provisioner.OpenTarget(t, credential) //nolint:wrapcheck // the target's own errors name it
@@ -589,9 +507,6 @@ func (a *Appliance) openEtcdStore(t *BackupTarget, keys *etcdBackupKeys) (provis
 	return store, nil
 }
 
-// etcdIdentity opens the identity the target keeps for the management cluster's snapshots with the
-// passphrase, or makes one and stores it there, encrypted with the passphrase at scrypt's work
-// factor, age's own when 0.
 func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, passphrase string, workFactor int) (*provisioner.AgeKey, error) {
 	key := provisioner.ManagementEtcdIdentity(prefix)
 	r, err := store.Get(ctx, key)
@@ -616,7 +531,6 @@ func etcdIdentity(ctx context.Context, store provisioner.ObjectStore, prefix, pa
 	return provisioner.NewAgeKey(identity), nil
 }
 
-// sealIdentity encrypts identity with the passphrase at scrypt's work factor, age's own when 0.
 func sealIdentity(identity fmt.Stringer, passphrase string, workFactor int) ([]byte, error) {
 	to, err := age.NewScryptRecipient(passphrase)
 	if err != nil {
@@ -659,7 +573,6 @@ func openIdentity(r io.Reader, passphrase string) (*provisioner.AgeKey, error) {
 	return identity, nil
 }
 
-// backupSetup is everything a snapshot or restore reads of the backups' settings.
 type backupSetup struct {
 	settings *EtcdBackupSettings
 	keys     *etcdBackupKeys
@@ -691,8 +604,6 @@ func (a *Appliance) backupSetup() (*backupSetup, error) {
 	return &backupSetup{settings: s, keys: keys, target: target, store: store}, nil
 }
 
-// TakeEtcdSnapshot takes a snapshot of the management cluster's etcd now, stores it encrypted in
-// the target, deletes all but the newest the settings keep, and records how it went.
 func (a *Appliance) TakeEtcdSnapshot(ctx context.Context) (*provisioner.EtcdSnapshot, error) {
 	if err := a.claimEtcdSnapshot(); err != nil {
 		return nil, err
@@ -700,9 +611,6 @@ func (a *Appliance) TakeEtcdSnapshot(ctx context.Context) (*provisioner.EtcdSnap
 	return a.snapshotEtcd(ctx, nil)
 }
 
-// TakeScheduledEtcdSnapshot takes the snapshot the schedules have due at now, into the places
-// whose own schedule has it due, so that each keeps the spacing it was set to. It returns
-// ErrNoSnapshotDue when none is due.
 func (a *Appliance) TakeScheduledEtcdSnapshot(ctx context.Context, now time.Time) (*provisioner.EtcdSnapshot, error) {
 	if err := a.claimEtcdSnapshot(); err != nil {
 		return nil, err
@@ -710,8 +618,6 @@ func (a *Appliance) TakeScheduledEtcdSnapshot(ctx context.Context, now time.Time
 	return a.snapshotEtcd(ctx, &now)
 }
 
-// StartEtcdSnapshot takes a snapshot as TakeEtcdSnapshot does, in the background, and returns
-// once the backups' status shows it being taken.
 func (a *Appliance) StartEtcdSnapshot(ctx context.Context) error {
 	if err := a.claimEtcdSnapshot(); err != nil {
 		return err
@@ -729,7 +635,6 @@ func (a *Appliance) StartEtcdSnapshot(ctx context.Context) error {
 	return nil
 }
 
-// claimEtcdSnapshot marks a snapshot as being taken, unless one is or the backups are off.
 func (a *Appliance) claimEtcdSnapshot() error {
 	if a.EtcdBackups().Settings == nil && a.volumeBackupKeys() == nil {
 		return ErrNoEtcdBackups
@@ -748,20 +653,15 @@ func (a *Appliance) claimEtcdSnapshot() error {
 	return nil
 }
 
-// ErrNoSnapshotDue is TakeScheduledEtcdSnapshot's answer when no place has a snapshot due.
 var ErrNoSnapshotDue = errors.New("no management snapshot is due")
 
-// snapshotPlaces are the places one snapshot goes.
 type snapshotPlaces struct {
-	// vol is the backup volume's keys, nil where the volume takes none.
-	vol *volumeBackupKeys
-	// b and berr are the bucket target's setup, and bucket whether it takes the snapshot.
+	vol    *volumeBackupKeys
 	b      *backupSetup
 	berr   error
 	bucket bool
 }
 
-// placesFor picks every place backups go, or with due set, those whose schedule has one due then.
 func (a *Appliance) placesFor(due *time.Time) (snapshotPlaces, error) {
 	p := snapshotPlaces{vol: a.volumeBackupKeys()}
 	p.b, p.berr = a.backupSetup()
@@ -783,8 +683,6 @@ func (a *Appliance) placesFor(due *time.Time) (snapshotPlaces, error) {
 	return p, nil
 }
 
-// snapshotEtcd takes a snapshot into every place backups go, or with due set, into those whose
-// schedule has one due then.
 func (a *Appliance) snapshotEtcd(ctx context.Context, due *time.Time) (*provisioner.EtcdSnapshot, error) {
 	ctx, finish := a.runSnapshot(ctx)
 	defer finish()
@@ -842,9 +740,6 @@ func (a *Appliance) snapshotEtcd(ctx context.Context, due *time.Time) (*provisio
 	return stored, errors.Join(errs...)
 }
 
-// runSnapshot bounds the claimed snapshot run by its timeout and hands stopEtcdSnapshot its cancel,
-// which a stop asked for before the run began takes effect at once. finish frees the claim and
-// tells a waiting stop that nothing more is written.
 func (a *Appliance) runSnapshot(ctx context.Context) (context.Context, func()) {
 	ctx, timeout := context.WithTimeout(ctx, etcdBackupTimeout)
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -865,7 +760,6 @@ func (a *Appliance) runSnapshot(ctx context.Context) (context.Context, func()) {
 	}
 }
 
-// backUpToTarget stores the snapshot in file in the target and records how it went.
 func (a *Appliance) backUpToTarget(ctx context.Context, b *backupSetup, berr error, file string, taken *provisioner.EtcdSnapshot) (*provisioner.EtcdSnapshot, error) {
 	if berr != nil {
 		a.etcdBackupFailed(berr)
@@ -891,8 +785,6 @@ func (a *Appliance) etcdBackupRecord() *etcdBackupRecord {
 	return rec
 }
 
-// etcdBackupFailed records why the backups failed, for the interface, which shows it until the
-// next snapshot is taken.
 func (a *Appliance) etcdBackupFailed(err error) {
 	rec := a.etcdBackupRecord()
 	now := a.now()
@@ -902,7 +794,6 @@ func (a *Appliance) etcdBackupFailed(err error) {
 	}
 }
 
-// pruneWarning is what a snapshot that was stored shows when the older ones could not be deleted.
 func pruneWarning(pruneErr error) string {
 	if pruneErr == nil {
 		return ""
@@ -910,16 +801,12 @@ func pruneWarning(pruneErr error) string {
 	return "The snapshot was taken, but " + pruneErr.Error()
 }
 
-// storedSnapshot is a snapshot that was stored, and why the older ones could not be deleted.
 type storedSnapshot struct {
 	snap     *provisioner.EtcdSnapshot
 	pruneErr error
 }
 
-// storeEtcdSnapshot stores the snapshot. A failure to delete the older ones is returned apart, as
-// the snapshot is stored.
 func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *provisioner.EtcdSnapshot, now time.Time) (storedSnapshot, error) {
-	// The bucket fills in its own record of the snapshot.
 	snap := *taken
 	to, err := provisioner.ParseAgeRecipient(b.keys.Recipient)
 	if err != nil {
@@ -936,7 +823,6 @@ func storeEtcdSnapshot(ctx context.Context, b *backupSetup, file string, taken *
 	return storedSnapshot{&snap, pruneErr}, nil
 }
 
-// ListEtcdSnapshots lists the management cluster's snapshots in the target, newest first.
 func (a *Appliance) ListEtcdSnapshots(ctx context.Context) ([]provisioner.EtcdSnapshot, error) {
 	b, err := a.backupSetup()
 	if err != nil {
@@ -949,14 +835,10 @@ func (a *Appliance) ListEtcdSnapshots(ctx context.Context) ([]provisioner.EtcdSn
 	return list, nil
 }
 
-// EtcdRestoreRequest is what a restore of the management cluster's etcd was started with.
 type EtcdRestoreRequest struct {
 	Snapshot string `json:"snapshot"`
 }
 
-// RestoreEtcd restores the management cluster's etcd from a snapshot, on the user's ticket, as a
-// run of its own in the background. The passphrase opens the admin talosconfig and the snapshots'
-// key. Neither needs the management cluster's API, which may be down.
 func (a *Appliance) RestoreEtcd(ctx context.Context, name, passphrase string, ticket *pve.Ticket) error {
 	if !provisioner.ValidSnapshotName(name) {
 		return fmt.Errorf("%q is no snapshot's name", name)
@@ -993,8 +875,6 @@ func (a *Appliance) RestoreEtcd(ctx context.Context, name, passphrase string, ti
 	})
 }
 
-// etcdRestoreAccess is what a restore of the management cluster's etcd needs to read the snapshots
-// and reach the control-plane nodes.
 type etcdRestoreAccess struct {
 	setup  *backupSetup
 	admin  []byte
@@ -1018,8 +898,6 @@ func (a *Appliance) etcdRestoreAccess(ctx context.Context, passphrase string) (*
 	return &etcdRestoreAccess{setup: b, admin: admin, nodes: nodes, folder: provisioner.ManagementEtcdFolder(b.target.Prefix)}, nil
 }
 
-// fetchEtcdSnapshot decrypts a snapshot into a file of the appliance's and checks it against the
-// checksum stored with it, before anything is wiped.
 func (a *Appliance) fetchEtcdSnapshot(ctx context.Context, b *backupSetup, folder, name, passphrase string) (string, error) {
 	identity, err := b.snapshotIdentity(ctx, passphrase)
 	if err != nil {
@@ -1062,11 +940,8 @@ func (b *backupSetup) snapshotIdentity(ctx context.Context, passphrase string) (
 	return openIdentity(r, passphrase)
 }
 
-// snapshotKeyName is the appliance's sealed copy of the target's snapshot key.
 const snapshotKeyName = "snapshot-key.age"
 
-// SnapshotKey is the age identities that open the management cluster's snapshots without the
-// appliance: the target's, also after it was switched off, and the backup volume's.
 func (a *Appliance) SnapshotKey(ctx context.Context, passphrase string) ([]byte, error) {
 	key, err := a.statePassphrase(ctx, passphrase)
 	if err != nil {
@@ -1102,7 +977,6 @@ func (a *Appliance) SnapshotKey(ctx context.Context, passphrase string) ([]byte,
 	return []byte(out.String()), nil
 }
 
-// targetIdentity opens the appliance's copy of the target's key, or else the target's own.
 func (a *Appliance) targetIdentity(ctx context.Context, passphrase string) (*provisioner.AgeKey, error) {
 	sealed, err := os.ReadFile(a.etcdBackupFile(snapshotKeyName))
 	if err == nil {

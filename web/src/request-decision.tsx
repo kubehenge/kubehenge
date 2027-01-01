@@ -6,7 +6,6 @@ import { buttonWord, delayedWords, destroys, mayStayEmpty, refsWord, secretWords
 import type { AssistantRequest, Decision } from "./requests-api";
 import { Field, filled, sentence } from "./ui";
 
-// The changes a backup can be taken before.
 export const backedUp = new Set(["delete_cluster", "restore_backup", "restore_etcd"]);
 
 function missingOf(name: string | undefined, secret: string | undefined): string | undefined {
@@ -16,7 +15,6 @@ function missingOf(name: string | undefined, secret: string | undefined): string
   return secret === undefined ? undefined : `Enter the ${secretWords(secret).label} first`;
 }
 
-// A cluster with no backup target cannot take one.
 export function offersBackUp(q: AssistantRequest): boolean {
   const none = q.preview.warnings?.some((w) => w.code === "no-backup") === true;
   return q.answers?.["backup"] !== undefined && backedUp.has(q.action ?? "") && !none;
@@ -74,7 +72,6 @@ function Secrets({
   });
 }
 
-/** RequestDecision approves or refuses a request, with a note for the assistant. */
 export function RequestDecision({
   q,
   busy,
@@ -107,7 +104,6 @@ export function RequestDecision({
     e.preventDefault();
     if (allowed && missing === undefined) {
       const choice = backUp ? "take_first" : "none";
-      // The server holds a change that waits for a backup nobody can take.
       const dropped = !tickable && asked === "take_first" && backedUp.has(q.action ?? "");
       onApprove({
         ...(dropped && { answers: { backup: "none" } }),
@@ -163,7 +159,6 @@ export function RequestDecision({
   );
 }
 
-// An approved change that waits can still be called off, or run without the backup it waits for.
 export function Waits({
   q,
   busy,
@@ -176,7 +171,6 @@ export function Waits({
   onRefuse: (decision: Decision) => void;
 }): JSX.Element {
   const why = filled(q.cannotApprove) ? sentence(refsWord(q.cannotApprove)) : undefined;
-  // Secrets are entered on approval and not kept here, so a change with them cannot be sent again.
   const skippable =
     q.held === "waiting for the backup" && q.answers?.["backup"] === "take_first" && (q.secrets?.length ?? 0) === 0;
   const now = q.action === "delete_cluster" ? "Delete now without a backup" : "Restore now without a backup";

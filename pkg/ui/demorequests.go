@@ -66,8 +66,6 @@ func demoFinishedRequests() []demoRequest {
 	}
 }
 
-// demoWaitingRequests carry no preview where the demo can ask for them as an assistant does, which
-// keeps what they show true of the sample clusters. The one that takes a secret is written out.
 func demoWaitingRequests() []demoRequest {
 	settings := demoArgs(demoPayments)
 	settings.Body = fmt.Appendf(nil, `{"pools":{%q:{"machine":{"cores":4,"memoryMiB":32768,"diskGiB":80}}}}`, workerPool)

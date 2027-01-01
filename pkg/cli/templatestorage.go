@@ -15,7 +15,6 @@ const (
 	storageAvailable = "available"
 )
 
-// storageResource is a storage on one node as Proxmox VE's resource list shows it.
 type storageResource struct {
 	Storage string `json:"storage"`
 	Node    string `json:"node"`
@@ -30,8 +29,6 @@ func (s *storageResource) takes(content string) bool {
 	return slices.Contains(strings.Split(s.Content, ","), content)
 }
 
-// mostRoom is the storage with the most room that takes disk images on one of the nodes, among
-// the ones the filter keeps.
 func mostRoom(list []storageResource, nodes []string, keep func(storageResource) bool) string {
 	free := map[string]int64{}
 	for _, s := range list {
@@ -49,9 +46,6 @@ func mostRoom(list []storageResource, nodes []string, keep func(storageResource)
 	return best
 }
 
-// defaultTemplateStorage is the shared storage with the most room that takes disk images on one of
-// the nodes. Without one, a template on a one-node cluster takes that node's own storage with the
-// most room, since it is cloned there only. Otherwise the build asks for a storage to be named.
 func defaultTemplateStorage(list []storageResource, nodes []string) (string, error) {
 	if best := mostRoom(list, nodes, func(s storageResource) bool { return s.Shared != 0 }); best != "" {
 		return best, nil
@@ -69,7 +63,6 @@ func defaultTemplateStorage(list []storageResource, nodes []string) (string, err
 		". Name the storage with --storage, and keep in mind that a template on node-local storage can be cloned on its own node only")
 }
 
-// sharedNote says, for a storage that is not shared, what that means for the template, or "".
 func sharedNote(list []storageResource, storage string, nodes []string) string {
 	i := slices.IndexFunc(list, func(s storageResource) bool { return s.Storage == storage })
 	if i < 0 || list[i].Shared != 0 {
@@ -79,8 +72,6 @@ func sharedNote(list []storageResource, storage string, nodes []string) string {
 		"Use shared storage to let clusters run on every node", storage, strings.Join(nodes, ", "))
 }
 
-// importStorageOf is "local" where it takes imports on one of the nodes, else the only storage that
-// does. With none it stays "local", for the build's pre-flight to refuse.
 func importStorageOf(list []storageResource, nodes []string) (string, error) {
 	var names []string
 	for _, s := range list {
@@ -99,7 +90,6 @@ func importStorageOf(list []storageResource, nodes []string) (string, error) {
 	return "", fmt.Errorf("several storages take the import content type: %s. Name one with --import-storage", strings.Join(names, ", "))
 }
 
-// resolveImportStorage fills in the storage for the downloaded image when none was given.
 func resolveImportStorage(ctx context.Context, c *proxmox.Client, storage string, nodes []string) (string, error) {
 	if storage != "" {
 		return storage, nil
@@ -111,8 +101,6 @@ func resolveImportStorage(ctx context.Context, c *proxmox.Client, storage string
 	return importStorageOf(list, nodes)
 }
 
-// resolveStorage fills in the builder's storage when none was given, and returns a note when the
-// storage is not shared.
 func resolveStorage(ctx context.Context, c *proxmox.Client, storage string, nodes []string) (string, string, error) {
 	var list []storageResource
 	if err := c.Get(ctx, "/cluster/resources?type=storage", &list); err != nil {

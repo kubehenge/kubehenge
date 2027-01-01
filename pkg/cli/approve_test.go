@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// approvals is an interface holding one request, which a decision ends.
 type approvals struct {
 	request map[string]any
 	after   map[string]any

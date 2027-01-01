@@ -32,7 +32,6 @@ spec:
             - key: topology.kubernetes.io/region
               operator: In
               values: [{{ .Values.backupVolume.region | quote }}]
-            {{- /* On shared storage every node reaches the disk, as for the plugin's own shared volumes. */}}
             {{- with .Values.backupVolume.zone }}
             - key: topology.kubernetes.io/zone
               operator: In

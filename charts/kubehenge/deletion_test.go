@@ -33,8 +33,6 @@ type deletionWorkers struct {
 	MachineDeployments []deletionMachines `json:"machineDeployments"`
 }
 
-// Cluster API waits for ever on a disruption budget or a volume that will not detach unless the
-// class bounds it, so every class bounds the wait for its control planes and each worker class.
 func TestEveryClassBoundsTheWaitForARemovedMachinesNode(t *testing.T) {
 	t.Parallel()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",

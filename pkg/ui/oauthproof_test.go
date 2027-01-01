@@ -56,7 +56,6 @@ func TestTheProofAndTheRedirectFollowTheCertificateServed(t *testing.T) {
 		t.Error("no proof for the certificate that replaced it")
 	}
 
-	// httptest's peer.
 	h.server.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
 	h.handler = h.server.Handler()
 	if got := consentTo(h, b).Get("fingerprint"); got != "proxied" {

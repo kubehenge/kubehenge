@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of the assertions in test/e2e/ci/egress.sh on fixture flow logs: a lane that bypassed the
-# intercepting proxy, the CONNECT proxy or its exceptions fails, and one that did not passes.
-#
-#   test/unit/egress.sh
 set -eu
 
 here=$(dirname "$0")
@@ -16,13 +12,11 @@ bad() {
     printf 'FAIL: %s\n' "$*"
     failures=$((failures + 1))
 }
-# passes_on <what> <egress.sh arguments>...
 passes_on() {
     passes_on_what=$1
     shift
     if sh "${egress}" "$@" > /dev/null 2>&1; then ok; else bad "${passes_on_what}: refused"; fi
 }
-# fails_on <what> <message> <egress.sh arguments>...: the message must name what is wrong.
 fails_on() {
     fails_on_what=$1
     fails_on_message=$2
@@ -39,8 +33,6 @@ fails_on() {
     fi
 }
 
-# What mitmproxy prints in transparent mode and as an intercepting proxy: a request inside a
-# re-signed connection, and a connection whose client refused the certificate, which holds no request.
 cat > "${work}/intercepting.log" << 'EOF'
 [18:04:49.334] HTTP(S) proxy listening at *:8080.
 [18:04:53.975][172.20.99.11:42846] client connect
@@ -61,15 +53,12 @@ fails_on "an appliance whose client refused the certificate" '172\.20\.99\.40 ma
     intercepted "${work}/intercepting.log" '172\.20\.99\.40'
 fails_on "a source that never connected" '172\.20\.99\.12 made no HTTPS request' \
     intercepted "${work}/intercepting.log" '172\.20\.99\.11' '172\.20\.99\.12'
-# Only a request in plain HTTP, or the address inside a longer one, is no proof.
 printf '172.20.99.11:1: GET http://example.com/ HTTP/1.1\n1172.20.99.12:1: GET https://example.com/ HTTP/1.1\n' > "${work}/plain.log"
 fails_on "a plain HTTP request" '172\.20\.99\.11 made no HTTPS request' intercepted "${work}/plain.log" '172\.20\.99\.11'
 fails_on "an address inside a longer one" '172\.20\.99\.12 made no HTTPS request' intercepted "${work}/plain.log" '172\.20\.99\.12'
-# The check holds an empty log to be a bypass too.
 : > "${work}/empty.log"
 fails_on "a log with nothing in it" 'made no HTTPS request' intercepted "${work}/empty.log" '172\.20\.99\.11'
 
-# A CONNECT proxy that tunnels: no request lines, only the connections it opened, and what it refused.
 cat > "${work}/tunnel.log" << 'EOF'
 [18:05:00.563][172.20.99.11:45624] client connect
 [18:05:00.571][172.20.99.11:45624] server connect registry.k8s.io:443 (34.96.108.209:443)
@@ -89,13 +78,11 @@ for host in 172.21.99.2:8006 pve:8006 172.20.99.11:6443 10.244.0.5:80 192.168.1.
     cat "${work}/tunnel.log" >> "${work}/internal.log"
     fails_on "a request for ${host}" "${host%%:*}" internal "${work}/internal.log"
 done
-# Hosts that only start like an internal one are external.
 printf '%s\n' '[18:05:01.000][172.20.99.11:1] server connect pve.example.com:443 (1.2.3.4:443)' \
     '[18:05:01.000][172.20.99.11:1] server connect 172.32.0.1:443 (1.2.3.4:443)' \
     '[18:05:01.000][172.20.99.11:1] server connect 110.1.1.1:443 (1.2.3.4:443)' > "${work}/external.log"
 passes_on "external hosts named like internal ones" internal "${work}/external.log"
 
-# No file holds the password.
 printf 'hunter2xyz' > "${work}/secret"
 printf 'GET https://example.com/\n' > "${work}/clean.log"
 printf 'proxy password hunter2xyz for e2e\n' > "${work}/dirty.log"
@@ -111,10 +98,8 @@ printf '172.20.99.11:50000: CONNECT ghcr.io:443\n              << 407 Proxy Auth
 passes_on "a proxy that refused nothing" unrefused "${work}/clean.log"
 fails_on "a refused request" 'refused requests for their credentials' unrefused "${work}/refused.log"
 
-# The wait for the proxy gives up within its bound when nothing listens, and says where it waited.
 fails_on "a proxy that never answers" 'nothing accepted a connection on 127.0.0.1:1 within 1 s' ready 127.0.0.1 1 1
 
-# The kind is one of the four, and the run's directory holds the flow log check reads.
 fails_on "an unknown kind" 'unknown kind tls' check "${work}" tls '172\.20\.99\.11'
 fails_on "no arguments" 'usage:' start
 mkdir "${work}/egress"

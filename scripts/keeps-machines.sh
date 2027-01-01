@@ -1,27 +1,17 @@
 #!/bin/sh
-# Prints true when nothing a cluster's machines are made from changed since the release tagged:
-# the ClusterClass templates, what they read, what the controller's patches write into machines,
-# the image signatures the module passes them, and the minor versions of the Cluster API providers that make machines.
-#
-#   scripts/keeps-machines.sh <tag>
 set -eu
 
 since=$1
 chart=charts/kubehenge
 git rev-parse -q --verify "${since}^{commit}" > /dev/null
-# Every template but those of the controller and the interface counts, so that a new one does.
 git diff --quiet "${since}" HEAD -- "${chart}/templates" "${chart}/files" \
     ":(exclude)${chart}/templates/controller.yaml" ":(exclude)${chart}/templates/interface.yaml" \
     ":(exclude)${chart}/templates/networkpolicies.yaml" ":(exclude)${chart}/templates/autoscaler.yaml" \
     ":(exclude)${chart}/templates/templaterefresh.yaml" ":(exclude)${chart}/templates/tokenjobs.yaml" || exit 0
 patches=pkg/provisioner/testdata/machine-patches.json
-# A release from before the golden file is compared by the script its patches embed.
 git cat-file -e "${since}:${patches}" 2> /dev/null || patches=pkg/provisioner/release.sh
 git diff --quiet "${since}" HEAD -- "${patches}" || exit 0
 
-# inputs <revision>: the values the release sets for every class, the image signatures and the
-# providers' versions, or a failure when one is not found. The rest of values.yaml is the user's own
-# or an add-on's.
 inputs() {
     values=$(git show "$1:${chart}/values.yaml")
     module=$(git show "$1:management-cluster/talos.tf")

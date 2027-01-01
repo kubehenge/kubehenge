@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// proofKey asks for the key of a secret, which is its hash where the store holds it.
 func proofKey(t *testing.T, s *Store, secret string) []byte {
 	t.Helper()
 	h := sha256.Sum256([]byte(secret))

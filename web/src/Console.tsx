@@ -29,17 +29,14 @@ import { setTheme, themes } from "./theme";
 import { TopBar } from "./TopBar";
 import type { Cluster, Versions } from "./types";
 
-/** The cluster whose page is open, and which of its views. */
 export interface Here {
   namespace: string;
   name: string;
   view: View;
 }
 
-// The views of a cluster's page, by the digit that opens each.
 const viewKeys = views.map((v, i) => ({ view: v, key: String(i + 1) }));
 
-// Whether the runs menu is open is kept across reloads.
 const runsKey = "kubehenge-runs";
 
 function useRunsShown(): [boolean, () => void] {
@@ -56,13 +53,12 @@ function useRunsShown(): [boolean, () => void] {
     try {
       localStorage.setItem(runsKey, next ? "shown" : "folded");
     } catch {
-      // A browser that keeps nothing still opens and folds the menu.
+      // A browser that keeps nothing still opens and folds the drawer.
     }
   };
   return [shown, toggle];
 }
 
-// nextCluster is the cluster `by` places on from the open one in the rail's order. It goes round.
 function nextCluster(order: Cluster[], here: Here | undefined, by: number): Cluster | undefined {
   const at = order.findIndex((c) => c.namespace === here?.namespace && c.name === here.name);
   if (at === -1) {
@@ -147,7 +143,6 @@ function pageCommands(canCreate: boolean | undefined, canManage: boolean, down: 
   return commands;
 }
 
-// The everyday words a user types for an action, which its label does not hold.
 const actionWords: Partial<Record<Intent, string>> = {
   upgrade: "update",
   scale: "resize grow shrink",
@@ -161,8 +156,6 @@ const actionWords: Partial<Record<Intent, string>> = {
   review: "plan apply staged changes",
 };
 
-// actionCommands are what the user may start on a cluster, on its page.
-// Changing a setting is offered for the open cluster only, so that the other clusters' entries stay few.
 const actionCommands = (
   c: Cluster,
   label: { id: string; shown: string; settings?: boolean; offered: ReadonlyMap<string, Versions> },
@@ -180,8 +173,6 @@ const actionCommands = (
     }));
 };
 
-// clusterCommands are the open cluster's views and actions first, then every cluster, then every
-// cluster's views and actions.
 function clusterCommands(order: Cluster[], here: Here | undefined, search: SearchStart): Command[] {
   const { offered } = search;
   const opensAt = (c: Cluster): number | undefined => {
@@ -207,7 +198,6 @@ function clusterCommands(order: Cluster[], here: Here | undefined, search: Searc
     opens: opensAt(c),
     run: () => navigate(clusterPath(c.namespace, c.name)),
   }));
-  // The open cluster's views and actions are listed first, once.
   const others = order.filter((c) => c !== open);
   const everyView = others.flatMap((c) =>
     views
@@ -227,15 +217,10 @@ function clusterCommands(order: Cluster[], here: Here | undefined, search: Searc
   return [...hereViews, ...hereActions, ...clusters, ...everyView, ...everyAction];
 }
 
-// shellClass picks the shell's grid: the first-run page has no rail.
 function shellClass(settingUp: boolean): string {
   return settingUp ? "shell shell-setup" : "shell";
 }
 
-/**
- * Console is the frame round every page: the top bar, the fleet rail on the left, the running work
- * on the right, the palette and the keys.
- */
 export function Console({
   user,
   headlamp,
@@ -262,7 +247,6 @@ export function Console({
   path: string;
   here: Here | undefined;
   demo: boolean;
-  /** The notice above the page, as wide as the page area. */
   banner?: ReactNode;
   main: RefObject<HTMLElement | null>;
   onSignOut: () => void;
@@ -271,13 +255,10 @@ export function Console({
   const fleet = useFleet();
   const down = useNotAnswering();
   const runs = useRuns();
-  // A failed runs read shows in the panel, with its retry, even with nothing else to list.
   const anyRuns = hasRuns(runs, fleet);
   const [palette, setPalette] = useState(false);
-  // The element the plan bar is placed in, under the page.
   const [dock, setDock] = useState<HTMLElement | null>(null);
   const [keys, setKeys] = useState(false);
-  // Under 900px the rail is a drawer. Going to a page puts it away.
   const [railAt, setRailAt] = useState<string>();
   const railOpen = railAt === path;
   const [runsShown, toggleRuns] = useRunsShown();
@@ -351,7 +332,6 @@ export function Console({
     ...search.places,
   ];
 
-  // The drawer closes on Esc and on a press outside it, as a menu does.
   useEffect(() => {
     const close = (): void => setRailAt(undefined);
     const onKey = (e: KeyboardEvent): void => {
@@ -375,7 +355,6 @@ export function Console({
   }, [railOpen]);
 
   const runsOpen = !settingUp && anyRuns && runsShown;
-  // A sheet covers the page, so what is under it leaves the tab order and the accessibility tree.
   const covered = useCovered(runsOpen);
   return (
     <DockContext value={dock}>

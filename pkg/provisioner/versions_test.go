@@ -17,16 +17,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// versionedPVE answers the reads of OnlineNodes and NodeMTUs, with the version each node reports. A
-// node in broken answers its version with an error.
 type versionedPVE struct {
 	mu       sync.Mutex
 	versions map[string]string
 	broken   map[string]bool
 	asked    map[string]int
-	// vmNets are the net0 settings of the VMs of pool "p", by node, and bridges each node's bridge MTU.
-	vmNets  map[string]string
-	bridges map[string]int
+	vmNets   map[string]string
+	bridges  map[string]int
 }
 
 func (f *versionedPVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -170,8 +167,6 @@ func TestVersionNoteNamesTheNodesOfEachVersion(t *testing.T) {
 	}
 }
 
-// A VM goes to the oldest nodes while one has room, to any placeable node when none has, and is
-// never refused for the versions alone.
 func TestPlacementPrefersTheOldestMajorVersionWhileItHasRoom(t *testing.T) {
 	t.Parallel()
 	const need = 4096

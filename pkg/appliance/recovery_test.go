@@ -41,7 +41,6 @@ func configure(t *testing.T, a *Appliance, at time.Time) {
 	}
 }
 
-// freshAppliance is a new appliance on the same bucket, with no management cluster of its own.
 func freshAppliance(t *testing.T, store *memoryStore) (*Appliance, *fakeManagementTalos) {
 	t.Helper()
 	fresh, talos := backupAppliance(t, store)
@@ -319,7 +318,6 @@ func TestImportRestoresWhatTheExportCarried(t *testing.T) {
 	}
 }
 
-// The export carries the state's key, sealed while a passphrase is required.
 func TestExportCarriesTheStateKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -355,7 +353,6 @@ func TestExportCarriesTheStateKey(t *testing.T) {
 	}
 }
 
-// An import that fails after the keys leaves no state, so a retry is not refused.
 func TestImportWritesTheStateLast(t *testing.T) {
 	t.Parallel()
 	a, store, now := backedUp(t)
@@ -415,7 +412,6 @@ func flip(b []byte, at int) []byte {
 	return out
 }
 
-// tracedTalos records, when it restores, which applies had run: the order is what is tested.
 type tracedTalos struct {
 	fakeManagementTalos
 
@@ -428,8 +424,6 @@ func (f *tracedTalos) Restore(ctx context.Context, admin []byte, nodes []string,
 	return f.fakeManagementTalos.Restore(ctx, admin, nodes, open, log)
 }
 
-// appliesIn lists the applies the fake OpenTofu ran, in order, each by the arguments of the plan it
-// applied, which carry its targets.
 func appliesIn(log string) []string {
 	raw, _ := os.ReadFile(filepath.Clean(log))
 	var calls [][]string
@@ -449,7 +443,6 @@ func appliesIn(log string) []string {
 	return out
 }
 
-// leasedTalos puts the management cluster's lease back at a generation when it restores etcd.
 type leasedTalos struct {
 	fakeManagementTalos
 
@@ -563,8 +556,6 @@ func TestExportIsDueAfterTheStatePassphraseChanges(t *testing.T) {
 	}
 }
 
-// An install with only the backup volume exports and imports like one with a target, and the new
-// appliance recovers from the volume.
 func TestVolumeOnlyInstallExportsAndImportsAndRecovers(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -606,7 +597,6 @@ func TestVolumeOnlyInstallExportsAndImportsAndRecovers(t *testing.T) {
 	}
 }
 
-// The import writes the lease, so the apply the docs name next is not refused as stale.
 func TestImportWritesTheLeaseSoTheNextApplyIsNotRefused(t *testing.T) {
 	t.Parallel()
 	a, store, now := backedUp(t)

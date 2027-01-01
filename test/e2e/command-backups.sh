@@ -1,8 +1,5 @@
 #!/bin/sh
 # shellcheck disable=SC2154 # the sourcing test's cluster and S3 store.
-# The kubehenge command's etcd snapshots, defragmentation, backups and restores, and the web page's
-# routes where the command has none. Sourced by workload-cluster.sh, whose S3 store serves and whose
-# cluster keeps its etcd snapshots in it.
 
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
     -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${work}/interface.crt" 2> /dev/null
@@ -14,7 +11,6 @@ logged_in() { "${kubehenge}" login https://127.0.0.1:18443 --ca "${work}/interfa
 until_true 60 "kubehenge login to the interface, with the token" logged_in
 kh() { "${kubehenge}" cluster "$@" -n "${ns}"; }
 web_token=$(jq -r .token "${KUBEHENGE_LOGIN_FILE}")
-# web <path under the cluster> [<curl argument>...]
 web() {
     web_path=$1
     shift
@@ -54,7 +50,6 @@ set_variable backups "{\"enabled\":true,\"target\":\"${KUBEHENGE_E2E_BACKUP_TARG
 velero_ready "${work}/workload"
 wl create namespace e2e-command
 wl -n e2e-command create configmap marker --from-literal=marker="${etcd_marker}"
-# Which namespaces a backup offers to restore is read from their pods and claims. This one stays unbound.
 printf '%s' '{"apiVersion":"v1","kind":"PersistentVolumeClaim","metadata":{"name":"unbound"},"spec":{"storageClassName":"","accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":"1Gi"}}}}' |
     wl -n e2e-command apply -f -
 backed_up() { cli_said=$(kh backup "${name}"); }
@@ -82,7 +77,6 @@ web "restores/${cli_restore}/results" | jq -e '[.errors | .. | strings] | length
     fail "the restore's results hold errors"
 web "restores/${cli_restore}/log" | jq -e '.lines | length > 0' > /dev/null || fail "the restore has no log"
 
-# Twelve hours off, so that the schedule takes no backup of its own here.
 cli_hour=$((($(date -u +%-H) + 12) % 24))
 until_true 300 "kubehenge changes the backup schedule" kh backup-schedule "${name}" --schedule "30 ${cli_hour} * * *" \
     --time-zone Europe/Zurich --retention-days 14 --no-wait
@@ -104,6 +98,5 @@ set_variable backups "{\"enabled\":false,\"target\":\"${KUBEHENGE_E2E_BACKUP_TAR
 until_true 900 "Velero removed" absent wl get namespace velero
 kill "${interface_pid}" 2> /dev/null || true
 interface_pid=
-# Before the next interface writes the file anew.
 scan_text interface "${work}/interface.log"
 unset KUBEHENGE_LOGIN_FILE

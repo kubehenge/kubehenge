@@ -64,7 +64,6 @@ describe("the cluster's summary", () => {
     render(<App />);
     const map = await screen.findByRole("region", { name: "Placement" });
     await within(map).findByText("pve3");
-    // pve4 holds none of its machines and is not among the nodes it may use.
     expect(within(map).queryByText("pve4")).not.toBeInTheDocument();
     const tiles = [...within(map).getByRole("list", { name: "Proxmox VE nodes" }).children];
     expect(tiles.map((t) => t.textContent)).toStrictEqual([
@@ -73,7 +72,6 @@ describe("the cluster's summary", () => {
       "pve3Empty",
       expect.stringMatching(/^Hidden node1 worker/u),
     ]);
-    // Control planes first on each node, each machine named with its role and state.
     expect(
       within(map)
         .getAllByRole("link")

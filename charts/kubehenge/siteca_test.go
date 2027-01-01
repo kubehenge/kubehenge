@@ -14,8 +14,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// helmTemplateWith renders one template of the chart with values that need more than --set can
-// carry, such as a certificate's newlines.
 func helmTemplateWith(t *testing.T, show string, values map[string]any) string {
 	t.Helper()
 	raw, err := json.Marshal(values)
@@ -50,7 +48,6 @@ func deploymentArgs(t *testing.T, rendered string) []string {
 	return nil
 }
 
-// certificateBody is a line of the certificate's base64, which the nodes' files carry.
 func certificateBody(pem string) string {
 	return strings.Split(pem, "\n")[1]
 }
@@ -116,7 +113,6 @@ func TestControllerGetsTheSiteCAAndTimeZone(t *testing.T) {
 			t.Errorf("the controller lacks %s in %v", want, args)
 		}
 	}
-	// The ConfigMap and the volume's source, then the volume and the mount that name it.
 	if got, mounted := strings.Count(out, "kubehenge-site-ca"), strings.Count(out, "name: site-ca"); got != 2 || mounted != 2 {
 		t.Errorf("the ConfigMap is named %d times and mounted by %d entries, want 2 and 2", got, mounted)
 	}
@@ -163,8 +159,6 @@ func TestOwnCAsStandAloneSoDroppingTheSiteCAChangesNothing(t *testing.T) {
 
 func TestSchedulesInTheClassTakeNoSiteTimeZoneTheControllerCannotCheck(t *testing.T) {
 	t.Parallel()
-	// An unknown zone in the class defaults would have admission refuse every cluster with a
-	// schedule. The controller resolves a schedule naming none at run time, UTC for an unknown zone.
 	for _, zone := range []string{"Pacific/Auckland", "Mars/Olympus"} {
 		out := helmTemplateWith(t, "templates/rke2.yaml", map[string]any{"timeZone": zone})
 		if got := strings.Count(out, `default: "`+zone+`"`); got != 0 {

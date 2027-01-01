@@ -49,11 +49,8 @@ import { oneOf } from "./values";
 
 const kubernetesVersion = /^v1\.\d+\.\d+$/u;
 
-// unreadTemplates is why no template is built while the list of them is not read.
 const unreadTemplates = "Templates not read.";
 
-// Templates lists the VM templates clusters are cloned from and builds them with the signed-in
-// administrator's Proxmox VE session.
 export function Templates({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
   return (
     <>
@@ -63,7 +60,6 @@ export function Templates({ status, onStarted }: { status: SetupStatus; onStarte
   );
 }
 
-// A running job, a refresh or a blocked action is looked at again soon.
 const templatesPace = (d: TemplatesRead | undefined): number =>
   d?.job?.state === "running" || refreshBusy(d?.refresh) || anyBlocked(d?.blocked) ? pollRunning : pollIdle;
 
@@ -173,7 +169,6 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
   );
 }
 
-// templateState is the word a build's row carries, from its own facts and what a roll out would do.
 function templateState(t: VMTemplate): { state: "ok" | "warning" | "idle"; text: string } {
   if (t.unused === true) {
     return { state: "warning", text: "Old build, not used" };
@@ -192,8 +187,6 @@ function TemplateStatus({ t }: { t: VMTemplate }): JSX.Element {
   return <Status state={state} text={text} />;
 }
 
-// lineTitle names a group of builds as a person would, such as "RKE2, AlmaLinux 10". A template
-// named otherwise, or one not used, keeps its own name.
 function lineTitle(line: string, [first]: VMTemplate[]): string {
   const distribution = /^kubehenge-(?<distribution>rke2|k3s|kubeadm|talos)\b/u.exec(line)?.groups?.["distribution"];
   if (distribution === undefined || first?.unused === true) {
@@ -204,9 +197,6 @@ function lineTitle(line: string, [first]: VMTemplate[]): string {
   return [name, version, first?.nodeOS].filter(Boolean).join(", ");
 }
 
-// TemplateTable lists the builds under their template, each with its state and the one action it
-// allows: Roll out where clusters are behind, else Delete where none uses it. The hardware shows once
-// while every build has the same.
 function TemplateTable({
   templates,
   building,
@@ -296,8 +286,6 @@ function TemplateTable({
   );
 }
 
-// BuildJob says how the last build an administrator started went, with its log.
-/** hardwareText lists a template's CPU type and the options its clones carry over. */
 export function hardwareText(h: TemplateHardware | undefined): JSX.Element | string {
   if (h === undefined) {
     return <span className="muted">Not recorded</span>;
@@ -330,7 +318,6 @@ function BuildJob({ job }: { job: Job }): JSX.Element {
   );
 }
 
-/** Whether the weekly build runs, or was asked for and has not started. */
 export function refreshBusy(r: TemplateRefresh | undefined): boolean {
   return r !== undefined && (r.last?.state === "running" || r.requested.length > 0);
 }
@@ -345,8 +332,6 @@ function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
   return `${last.state}${by}${at}`;
 }
 
-// AutomaticBuilds is the weekly build of the node OS templates: when it runs, how its last run went,
-// and Build now.
 function AutomaticBuilds({
   status,
   onStarted,
@@ -476,13 +461,11 @@ function AutomaticBuilds({
 
 const distributions = ["rke2", "k3s", "kubeadm", "talos"] as const;
 
-// talosHint says why the release is typed rather than chosen, when the releases could not be read.
 function talosHint(releases: TalosReleases | undefined): string | undefined {
   const reason = releases?.error;
   return filled(reason) ? `${sentence(reason)} Such as ${talosExample}` : undefined;
 }
 
-// releaseLabel names a release as the build dialog offers it: v1.14.4 (default, has a template).
 function releaseLabel(r: TalosReleases, v: string): string {
   const notes = [...(v === r.default ? ["default"] : []), ...(r.templates.includes(v) ? ["has a template"] : [])];
   return notes.length > 0 ? `${v} (${notes.join(", ")})` : v;
@@ -490,7 +473,6 @@ function releaseLabel(r: TalosReleases, v: string): string {
 
 interface BuildForm {
   distribution: (typeof distributions)[number];
-  /** The node OS as one word, such as almalinux-10. Empty, the default. */
   nodeOS: string;
   kubernetesVersion: string;
   talosVersion: string;
@@ -498,7 +480,6 @@ interface BuildForm {
   storage: string;
   importStorage: string;
   isoStorage: string;
-  /** The QEMU CPU type. Empty keeps the newest build's. */
   cpuType: string;
   ssd: HardwareChoice;
   discard: HardwareChoice;
@@ -506,7 +487,6 @@ interface BuildForm {
   numa: HardwareChoice;
 }
 
-/** HardwareChoice sets a template option: unset keeps the newest build's, else it is on or off. */
 type HardwareChoice = "" | "on" | "off";
 
 const hardwareOptions = [
@@ -518,7 +498,6 @@ const hardwareOptions = [
 
 const cpuTypePattern = /^[\w.-]+$/u;
 
-// The CPU types Proxmox VE ships, offered beside any custom model typed.
 const cpuTypes = ["host", "max", "kvm64", "x86-64-v2-AES", "x86-64-v3", "x86-64-v4"];
 
 export function buildRequest(f: BuildForm): TemplateRequest {
@@ -539,7 +518,6 @@ export function buildRequest(f: BuildForm): TemplateRequest {
   if (f.distribution === "kubeadm") {
     req.kubernetesVersion = f.kubernetesVersion.trim();
   }
-  // Talos is its own OS, and a build VM of the default one writes its image.
   if (f.distribution === "talos") {
     req.talosVersion = f.talosVersion.trim();
   } else if (f.nodeOS) {
@@ -551,7 +529,6 @@ export function buildRequest(f: BuildForm): TemplateRequest {
   return req;
 }
 
-/** buildProblems finds, field by field, what the build would be refused for. */
 export function buildProblems(f: BuildForm): Partial<Record<keyof BuildForm, string>> {
   const p: Partial<Record<keyof BuildForm, string>> = {};
   if (f.distribution === "kubeadm" && !kubernetesVersion.test(f.kubernetesVersion.trim())) {
@@ -575,8 +552,6 @@ export function buildProblems(f: BuildForm): Partial<Record<keyof BuildForm, str
   return p;
 }
 
-// NodeOSField chooses the node OS a template is built of, for every distribution but Talos, which
-// is its own OS.
 function NodeOSField({
   nodeOSes,
   value,
@@ -606,8 +581,6 @@ function NodeOSField({
 
 const other = "__other__";
 
-// OtherChoice is a choice of the values offered, with Other to type one that is not. Without any
-// offered, it is the input alone.
 function OtherChoice({
   id,
   label,
@@ -663,11 +636,6 @@ function OtherChoice({
 
 const typedOrSole = (typed: string, offered: string[]): string => (filled(typed) ? typed : (sole(offered) ?? ""));
 
-/**
- * withChoices fills what the user has not picked. A lone choice is taken. The cloud-init storage is
- * optional, so stays the node's first. The Talos release is the one templates are made of by
- * default, unless it has one already.
- */
 function withChoices(
   entered: BuildForm,
   o: {
@@ -692,8 +660,6 @@ function withChoices(
   };
 }
 
-// useKubeadmVersions are the Kubernetes versions kubeadm templates exist of on the node OS, the list
-// the create wizard offers, newest first. None while it is not read, or when it cannot be.
 function useKubeadmVersions(kubeadm: boolean, nodeOS: string): string[] {
   const [read, setRead] = useState<{ nodeOS: string; versions: string[] }>();
   useEffect(() => {
@@ -705,9 +671,7 @@ function useKubeadmVersions(kubeadm: boolean, nodeOS: string): string[] {
       let versions: string[] = [];
       try {
         ({ versions } = await api.versions("kubeadm", nodeOS === "" ? undefined : nodeOS));
-      } catch {
-        // The version is typed in instead.
-      }
+      } catch {}
       if (current) {
         setRead({ nodeOS, versions });
       }
@@ -781,7 +745,6 @@ function BuildDialog({
 
   const onNode = (content: string): string[] =>
     storages.filter((s) => s.node === entered.node && s.content.includes(content)).map((s) => s.storage);
-  // Shared storage first: clones of a template on it start on any node.
   const diskStorages = storages
     .filter((s) => s.node === entered.node && s.content.includes("images"))
     .toSorted((a, b) => Number(b.shared) - Number(a.shared))
@@ -983,8 +946,6 @@ function BuildDialog({
   );
 }
 
-// RolloutDialog confirms moving the clusters on a template line to one of its builds now. It names
-// the clusters, which replace their nodes one at a time.
 function RolloutDialog({
   template: t,
   onClose,
@@ -1095,7 +1056,6 @@ function DeleteDialog({
   );
 }
 
-// BuildCell says when a template was built, or why it has no build time.
 function BuildCell({ t }: { t: VMTemplate }): JSX.Element {
   if (t.unused === true) {
     return <span className="muted">Not built here</span>;

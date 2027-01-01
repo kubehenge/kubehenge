@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// The hosts a container that cannot resolve the best one is tried with: the one chosen first, then
-// the rest by rank, none twice.
 func TestAPIHostsOrdered(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})
@@ -34,8 +32,6 @@ func TestAPIHostsOrdered(t *testing.T) {
 	}
 }
 
-// The check of the appliance's realms goes to the container's address whatever the name in the URL
-// resolves to, and never through a proxy. It sets the proxy variables, so it does not run in parallel.
 func TestRealmsCheckBypassesProxyAndReachesTheAddress(t *testing.T) {
 	h := newHarness(t, opts{})
 	cert, err := h.node.MakeCertificate("kubehenge", []string{"127.0.0.1"}, "kubehenge.example.org", time.Now())
@@ -64,9 +60,6 @@ func TestRealmsCheckBypassesProxyAndReachesTheAddress(t *testing.T) {
 	}
 }
 
-// The name an installed appliance is reached by: a certificate this cluster's CA signed keeps its
-// own, and a name the container claims counts only where this node's DNS resolves it to the
-// appliance's address, in the address's family.
 func TestPublicName(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -119,8 +112,6 @@ func TestPublicName(t *testing.T) {
 	}
 }
 
-// The address an administrator set on the certificate page comes before the name a certificate
-// signed here carries, under the same DNS check, since the container wrote it.
 func TestPublicNameFromThePage(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -147,8 +138,6 @@ func TestPublicNameFromThePage(t *testing.T) {
 	}
 }
 
-// Only a 404 for the pinned template sends the install to the index. Any other answer, and an
-// unreachable mirror, leave it to the download and its own error.
 func TestTemplateGone(t *testing.T) {
 	t.Parallel()
 	var methods []string

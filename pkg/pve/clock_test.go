@@ -36,9 +36,6 @@ func TestNodeTimeZoneIsTheNodesOwn(t *testing.T) {
 	}
 }
 
-// A ticket one node signed and another refuses seconds later is the nodes' clocks, not a session
-// that ended. The fake refuses every ticket but alice's own, as a node does that finds a ticket
-// from the future.
 func TestARefusedFreshTicketBlamesTheNodesClocks(t *testing.T) {
 	t.Parallel()
 	a := fakeTicketAPI(t)

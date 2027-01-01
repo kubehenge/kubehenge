@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of check_restricted_pods in test/e2e/common.sh, which fails on the namespaces whose pods
-# fall short of Pod Security's restricted level, against a stand-in kubectl.
-#
-#   test/unit/restricted-pods.sh
 set -eu
 
 here=$(dirname "$0")
@@ -13,7 +9,6 @@ mkdir "${root}/bin"
 . "${here}/../e2e/common.sh"
 
 passes=0 failures=0
-# expect <what> <wanted> <got>
 expect() {
     if [ "$3" = "$2" ]; then
         passes=$((passes + 1))
@@ -23,8 +18,6 @@ expect() {
     fi
 }
 
-# A kubectl that lists the namespaces labelled below restricted as ${root}/labelled, and answers the
-# dry run with the warnings in ${root}/warnings.
 cat > "${root}/bin/kubectl" << EOF
 #!/bin/sh
 case "\$*" in
@@ -48,7 +41,6 @@ Warning: node-exporter-y: host namespaces
 EOF
 echo node-exporter > "${root}/labelled"
 
-# check <kubeconfig> [namespace...]: the failure's text, or ok.
 check() {
     # shellcheck disable=SC2310 # its failure is the answer.
     if out=$( (check_restricted_pods "$@") 2>&1); then out=ok; fi

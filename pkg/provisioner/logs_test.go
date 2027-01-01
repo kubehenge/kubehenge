@@ -13,7 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// extraObjects are a release's extraObjects, by kind and name.
 func extraObjects(t *testing.T, values map[string]any) map[string]map[string]any {
 	t.Helper()
 	out := map[string]map[string]any{}
@@ -73,7 +72,6 @@ func TestLogsInstallLokiAndBothAlloys(t *testing.T) {
 		if v["namespace"] != namespace {
 			t.Errorf("%s in %v, want %s", name, v["namespace"], namespace)
 		}
-		// The Add-on Provider for Helm reads values as a template of its own.
 		if strings.Contains(raw[name], "{{") {
 			t.Errorf("%s's values hold a template action", name)
 		}
