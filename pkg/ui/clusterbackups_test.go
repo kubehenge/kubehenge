@@ -71,6 +71,7 @@ var veleroKinds = map[schema.GroupVersionResource]string{
 	veleroBackups: "BackupList", veleroRestores: "RestoreList", veleroSchedule: "ScheduleList",
 	veleroLocation: "BackupStorageLocationList", veleroVolumes: "PodVolumeRestoreList",
 	veleroDeletions: "DeleteBackupRequestList", veleroDownloads: "DownloadRequestList",
+	veleroSaved: "PodVolumeBackupList",
 }
 
 func location(name, source string, volumeData bool) *unstructured.Unstructured {
@@ -270,6 +271,23 @@ func TestBackupNamespaces(t *testing.T) {
 	if err := h.kube.Create(t.Context(), identity); err != nil {
 		t.Fatal(err)
 	}
+	saved := velero("PodVolumeBackup", "chosen-a", map[string]string{"velero.io/backup-name": "chosen"}, map[string]any{
+		"status": map[string]any{"progress": map[string]any{"totalBytes": int64(2048)}},
+	})
+	if _, err := v.client.Resource(veleroSaved).Namespace(provisioner.VeleroNamespace).Create(t.Context(), saved, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	resultsStore(t, h, strings.Repeat("o", 32), `{"v1/Namespace":["empty","gone"],"v1/Pod":["gone/p","shop/p"],"v1/PersistentVolume":["pv-1"]}`)
+	viewer := h.browser()
+	viewer.signIn("viewer@pve")
+	seen := viewer.do("GET", "/api/clusters/default/one/backups/chosen/namespaces", "")
+	expect(t, seen, http.StatusOK)
+	if got := strings.TrimSpace(seen.Body.String()); got != `{"present":["data","shop"]}` {
+		t.Errorf("a viewer gets %s", got)
+	}
+	if slices.ContainsFunc(v.client.Actions(), func(a k8stesting.Action) bool { return a.Matches("create", "downloadrequests") }) {
+		t.Error("the store was read for a viewer")
+	}
 	b := h.browser()
 	b.signIn("dev@pve")
 	rec := b.do("GET", "/api/clusters/default/one/backups/chosen/namespaces", "")
@@ -280,6 +298,9 @@ func TestBackupNamespaces(t *testing.T) {
 	}
 	if !slices.Equal(view.Present, []string{"data", "shop"}) {
 		t.Errorf("namespaces %v, want the ones in use that the backup does not leave out", view.Present)
+	}
+	if !slices.Equal(view.Held, []string{"empty", "gone", "shop"}) || view.Size != 2048 {
+		t.Errorf("the backup holds %v, %d bytes", view.Held, view.Size)
 	}
 }
 

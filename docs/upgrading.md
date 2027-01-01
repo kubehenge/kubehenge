@@ -12,7 +12,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 ### From the Administration page
 
-**Administration** in the top bar opens the Administration page, for those with the [setup privileges](install.md#who-may-set-it-up) on `/`. Its **Kubehenge** box shows:
+**Administration** in the top bar opens **Updates**, for those with the [setup privileges](install.md#who-may-set-it-up) on `/`. Its **Kubehenge** box shows:
 
 - **Installed** is the running release.
 - Beside it, **Up to date**, or the newest newer release with **All n newer** to list the rest. When the release index could not be fetched or checked, it says **Check failed** with the reason, and **Check again** tries once more.
@@ -34,7 +34,7 @@ A new minor version always waits for **Upgrade to `<version>`**. The first set-u
 
 Whether a release rebuilds cluster machines is marked in the signed [release index](#the-release-index) by the release build, which compares the ClusterClasses, and the minor versions of the providers that make machines, with the release before. A release without the mark counts as one that rebuilds. So does an upgrade across several releases of which one rebuilds. While a release waits for this reason, the box and `kubehenge appliance upgrades` say so, and [notifications](install-settings.md#notifications) tell it once.
 
-**Hour** picks the hour of the day (03:00 by default), in the **Time zone** below it. Until upgrade settings are saved, the zone is the site time zone, else UTC. A choice made in set-up, or switching automatic upgrades on from off, takes the browser's. The interface checks once a day in that hour, never during a run of the management cluster or a template build. Sessions go on during the check. They are refused only while a newer release, already downloaded, is being installed. A release that did not start and was rolled back is not installed again on its own. A check that cannot read the release index records nothing, and the page shows **Check failed** when opened.
+**Hour** picks the hour of the day (03:00 by default), in the **Upgrade time zone** below it. Until upgrade settings are saved, the zone is the site time zone, else UTC. A choice made in set-up, or switching automatic upgrades on from off, takes the browser's. The interface checks once a day in that hour, never during a run of the management cluster or a template build. Sessions go on during the check. They are refused only while a newer release, already downloaded, is being installed. A release that did not start and was rolled back is not installed again on its own. A check that cannot read the release index records nothing, and the page shows **Check failed** when opened.
 
 Only Kubehenge's own software is upgraded, never the workload clusters. The management cluster follows an appliance upgrade at once, with the automatic upgrader or the next session of a user who may set it up ([below](#automatically-after-kubehenge)).
 
@@ -115,7 +115,7 @@ Applying again runs with your Proxmox VE session like the first run and takes ab
 
 #### When it is behind
 
-The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of the Administration page says `Running 0.1.0. 0.2.0 is ready.`
+The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of **Administration**, **Management cluster** says `Running 0.1.0. 0.2.0 is ready.`
 
 **Upgrade…** beside it lists the components whose versions change, from the old to the new (Kubehenge's ClusterClasses and controller by its chart's version). It then applies the settings as they are, as **Apply again…** does.
 
@@ -137,7 +137,7 @@ The [changelog](changelog.md) says which classes a release changes. Apply such a
 
 **Management cluster**, under the automatic upgrades in the Kubehenge box, is **After each Kubehenge upgrade** from the first successful apply of the interface. The appliance then applies the management cluster again once it runs a newer Kubehenge release than the one that last applied it. The run happens:
 
-- at once for the first run after an appliance upgrade, and in the hour Kubehenge's own upgrades use (**Hour**, **Time zone**), whether or not those are on, for any later one
+- at once for the first run after an appliance upgrade, and in the hour Kubehenge's own upgrades use (**Hour**, **Upgrade time zone**), whether or not those are on, for any later one
 - at most once a day, never during another run or a template build
 - only after any Kubehenge upgrade asked for in the same hour has begun, so the run applies the newer release
 - as an ordinary run, marked on the page as started automatically

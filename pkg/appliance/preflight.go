@@ -13,11 +13,20 @@ import (
 )
 
 const (
+	vmCores     = 4
 	vmMemoryMiB = 4096
 	vmDiskGiB   = 32
 	gib         = int64(1) << 30
 	mib         = int64(1) << 20
 )
+
+type VMSize struct {
+	Cores     int `json:"cores"`
+	MemoryMiB int `json:"memoryMiB"`
+	DiskGiB   int `json:"diskGiB"`
+}
+
+var ManagementVM = VMSize{Cores: vmCores, MemoryMiB: vmMemoryMiB, DiskGiB: vmDiskGiB}
 
 const moduleName = "kubehenge"
 
@@ -531,7 +540,7 @@ func (s *Settings) warnPlacement(inv *Inventory, f *Findings) {
 		f.Warnings = append(f.Warnings, fmt.Sprintf("%s share %s. One node failing then takes more than one etcd member down. Choose %s to survive a node failure.", plural(n, "management VM"), plural(len(s.Nodes), "Proxmox VE node"), plural(n, "node")))
 	}
 	u, err := url.Parse(inv.ProxmoxURL)
-	if err != nil || u.Hostname() == "" {
+	if err != nil || u.Hostname() == "" || len(inv.Nodes) == 1 {
 		return
 	}
 	host := u.Hostname()

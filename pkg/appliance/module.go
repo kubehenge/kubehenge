@@ -317,6 +317,10 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	if err != nil {
 		return err
 	}
+	s.ControllerImageRelease = ""
+	if s.ControllerImage != "" {
+		s.ControllerImageRelease = a.Release
+	}
 	settings, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding the settings: %w", err)
@@ -667,10 +671,19 @@ func guestAgentAuditRefused(d *tofuDiagnostic) bool {
 	return strings.Contains(text, "network interfaces from QEMU agent") && strings.Contains(text, "403")
 }
 
+// Every -target is the appliance's own, so OpenTofu's warnings about it ask nothing of the user.
+func ownTargeting(m *tofuMessage) bool {
+	s := m.Diagnostic.Summary
+	return m.Level == "warn" && (s == "Resource targeting is in effect" || s == "Applied changes may be incomplete")
+}
+
 func jsonMessage(line string) string {
 	var m tofuMessage
 	if json.Unmarshal([]byte(line), &m) != nil {
 		return strings.TrimSpace(line)
+	}
+	if m.Type == diagnosticLine && ownTargeting(&m) {
+		return ""
 	}
 	if m.Type == diagnosticLine && m.Diagnostic.Detail != "" {
 		if guestAgentAuditRefused(&m.Diagnostic) {

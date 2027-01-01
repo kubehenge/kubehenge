@@ -74,13 +74,8 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                     </table>
                   </div>
                 )}
-                <div className={data.tokens.length === 0 ? "state-row" : "actions"}>
-                  {data.tokens.length === 0 && (
-                    <>
-                      <span>No tokens yet</span>
-                      <span className="muted">For scripts and CI</span>
-                    </>
-                  )}
+                {data.tokens.length === 0 && <p className="muted">No tokens yet, for scripts and CI</p>}
+                <div className="actions">
                   <button
                     type="button"
                     className="primary"

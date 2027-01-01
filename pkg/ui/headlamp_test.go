@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,14 +21,44 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/clientcmd"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
 )
+
+func TestHeadlampDoesNotLogAnApiServerThatRefusesForAMoment(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	withHeadlamp(t, h)
+	var logged strings.Builder
+	h.server.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	kube, ok := h.kube.(client.WithWatch)
+	if !ok {
+		t.Fatal("the harness's client does not watch")
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	refusals := 0
+	h.server.setKube(interceptor.NewClient(kube, interceptor.Funcs{
+		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+			refusals++
+			if refusals > 5 {
+				stop()
+			}
+			return apierrors.NewForbidden(corev1.Resource("clusters"), "", errors.New("not ready"))
+		},
+	}))
+	h.server.syncHeadlamp(ctx, time.Millisecond)
+	if strings.Contains(logged.String(), "headlamp's kubeconfig") {
+		t.Fatalf("logged %s", logged.String())
+	}
+}
 
 func adminKubeconfig(namespace, name, server string) *corev1.Secret {
 	raw := `apiVersion: v1

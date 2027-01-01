@@ -26,6 +26,7 @@ import {
   Dialog,
   ErrorBox,
   Toast,
+  bytes,
   Field,
   ReadError,
   Status,
@@ -356,7 +357,7 @@ function KindsField({
 }: {
   label: string;
   names?: readonly string[];
-  hint?: string;
+  hint?: string | undefined;
   error: string | undefined;
   value: string;
   onChange: (typed: string) => void;
@@ -365,19 +366,21 @@ function KindsField({
   return (
     <fieldset className="group kinds">
       <legend>{label}</legend>
-      {names.map((kind) => (
-        <label key={kind} className="check">
-          <input
-            type="checkbox"
-            checked={chosen.includes(kind)}
-            onChange={(e) =>
-              onChange((e.target.checked ? [...chosen, kind] : chosen.filter((k) => k !== kind)).join(", "))
-            }
-          />{" "}
-          {kind}
-        </label>
-      ))}
-      {hint !== undefined && <p className="hint kinds-hint">{hint}</p>}
+      <div className="kinds-list">
+        {names.map((kind) => (
+          <label key={kind} className="check">
+            <input
+              type="checkbox"
+              checked={chosen.includes(kind)}
+              onChange={(e) =>
+                onChange((e.target.checked ? [...chosen, kind] : chosen.filter((k) => k !== kind)).join(", "))
+              }
+            />{" "}
+            {kind}
+          </label>
+        ))}
+      </div>
+      {hint !== undefined && <p className="hint">{hint}</p>}
       {error !== undefined && <p className="field-error">{error}</p>}
     </fieldset>
   );
@@ -403,6 +406,24 @@ function NamesField({
   );
 }
 
+function useBackupContents(
+  c: Cluster,
+  backup: BackupRun,
+): { title: string; offer: { label: string; names: string[]; hint?: string } } {
+  const read = useOnce(async () => api.backupNamespaces(c.namespace, c.name, backup.name));
+  const held = read.data?.held;
+  const size = read.data?.size;
+  const title = `Restore ${backupTitle(backup.name)}`;
+  const present = backup.from === undefined ? (read.data?.present ?? []) : [];
+  return {
+    title: size === undefined ? title : `${title}, ${bytes(size)} of volumes`,
+    offer:
+      held === undefined
+        ? { label: `In ${c.name} now`, names: present, hint: "The backup may not hold all of these" }
+        : { label: "In the backup", names: held },
+  };
+}
+
 export function RestoreDialog({
   cluster: c,
   backup,
@@ -424,10 +445,7 @@ export function RestoreDialog({
   const [error, setError] = useState<string>();
   const dataHint = useId();
   const reader = useReader(c, backup.name, into);
-  const present = useOnce(async () =>
-    backup.from === undefined ? api.backupNamespaces(c.namespace, c.name, backup.name) : { present: [] },
-  );
-  const offered = present.data?.present ?? [];
+  const { title, offer } = useBackupContents(c, backup);
   const target = into === c.name ? { name: c.name, volumeData } : reader;
   const readable = target?.volumeData === true;
   const fields = { ...typed, volumeData: readable && typed.volumeData };
@@ -453,7 +471,7 @@ export function RestoreDialog({
   const shown = (f: RestoreField): string | undefined => problems[f];
   return (
     <Dialog
-      title={`Restore ${backupTitle(backup.name)}`}
+      title={title}
       onClose={onClose}
       onSubmit={() => {
         void restore();
@@ -524,11 +542,11 @@ export function RestoreDialog({
           />
         ) : (
           <>
-            {offered.length > 0 && (
+            {offer.names.length > 0 && (
               <KindsField
-                label={`In ${c.name} now`}
-                names={offered}
-                hint="The backup may not hold all of these"
+                label={offer.label}
+                names={offer.names}
+                hint={offer.hint}
                 error={undefined}
                 value={fields.namespaces}
                 onChange={(namespaces) => update({ namespaces })}

@@ -83,7 +83,7 @@ function privilegeRemedy(message: string, applyOff: boolean): string | undefined
 
 type ProxmoxToken = NonNullable<NonNullable<ManagementHealth["proxmox"]>["tokens"]>[number];
 
-function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
+function tokenProblem(t: ProxmoxToken, applyOff: boolean, node: string | undefined): Problem {
   return {
     key: `token/${t.name}`,
     severity: "error",
@@ -91,7 +91,7 @@ function tokenProblem(t: ProxmoxToken, applyOff: boolean): Problem {
     subject: tokenSubject[t.problem] ?? "token",
     detail: t.message === undefined ? undefined : withoutGrant(withoutInstall(t.message)),
     ...tokenFix[t.problem],
-    ...(t.problem === "Certificate" ? caFix() : {}),
+    ...(t.problem === "Certificate" ? caFix(node) : {}),
     ...(t.problem === "Privileges" ? { remedy: privilegeRemedy(t.message ?? "", applyOff) } : {}),
   };
 }
@@ -120,7 +120,7 @@ function proxmoxProblems(h: ManagementHealth, clusters: readonly Cluster[] | und
     found.push(unreachableProblem(n.node, n.reason, clusters));
   }
   const cut = (p?.unreachable ?? []).length > 0;
-  found.push(...(p?.tokens ?? []).map((t) => tokenProblem(t, applyOff || cut)));
+  found.push(...(p?.tokens ?? []).map((t) => tokenProblem(t, applyOff || cut, h.applianceNode)));
   if (filled(p?.blind)) {
     found.push({
       key: "blind",
@@ -168,7 +168,7 @@ function clusterProblems(h: ManagementHealth): Problem[] {
       ),
     });
   }
-  for (const c of (h.controllers ?? []).filter((x) => x.ready < x.wanted)) {
+  for (const c of (h.controllers ?? []).filter((m) => isShort(m))) {
     found.push({
       key: `deploy/${c.namespace}/${c.name}`,
       severity: "warning",
@@ -219,7 +219,7 @@ interface Verdict {
   text: string;
 }
 
-function useManagementVerdict(run: { phase?: string | undefined } | undefined): Verdict | undefined {
+export function useManagementVerdict(run: { phase?: string | undefined } | undefined): Verdict | undefined {
   const { data: h, error } = usePoll(api.managementHealth, pollIdle, managementKept);
   if (!h) {
     return undefined;
@@ -420,6 +420,9 @@ function ProxmoxReach({ proxmox }: { proxmox: NonNullable<ManagementHealth["prox
   );
 }
 
+const isShort = (c: NonNullable<ManagementHealth["controllers"]>[number]): boolean =>
+  c.ready < c.wanted && c.starting !== true;
+
 const count = (bad: number, text: string): JSX.Element => <Status state={bad === 0 ? "ok" : "warning"} text={text} />;
 
 function UsageRows({ usage }: { usage: ManagementHealth["usage"] }): JSX.Element {
@@ -447,7 +450,8 @@ function AnsweringHealth({
   const nodes = h.nodes ?? [];
   const controllers = h.controllers ?? [];
   const nodesDown = nodes.filter((n) => !n.ready).length;
-  const controllersShort = controllers.filter((c) => c.ready < c.wanted).length;
+  const controllersShort = controllers.filter((c) => isShort(c)).length;
+  const controllersReady = controllers.filter((c) => c.ready >= c.wanted).length;
   const problems = problemsOf(h, useFleet()?.clusters, applyOff);
   const versions = [...new Set(nodes.map((n) => [n.kubelet, n.os].filter((v) => filled(v)).join(" on ")))]
     .filter((v) => filled(v))
@@ -458,7 +462,7 @@ function AnsweringHealth({
       <Faults problems={problems} />
       {nodesDown > 0 || controllersShort > 0 || (h.etcd !== undefined && h.etcd.healthy < h.etcd.members) ? (
         <p className="health-counts muted">
-          {`Nodes ${nodes.length - nodesDown} of ${nodes.length} · Controllers ${controllers.length - controllersShort} of ${controllers.length}${etcd}`}
+          {`Nodes ${nodes.length - nodesDown} of ${nodes.length} · Controllers ${controllersReady} of ${controllers.length}${etcd}`}
         </p>
       ) : null}
       <dl className="summary">
@@ -474,9 +478,7 @@ function AnsweringHealth({
             <dt>Nodes</dt>
             <dd>{count(nodesDown, `${nodes.length - nodesDown} of ${nodes.length} ready`)}</dd>
             <dt>Controllers</dt>
-            <dd>
-              {count(controllersShort, `${controllers.length - controllersShort} of ${controllers.length} ready`)}
-            </dd>
+            <dd>{count(controllersShort, `${controllersReady} of ${controllers.length} ready`)}</dd>
             {h.etcd !== undefined && (
               <>
                 <dt>etcd</dt>

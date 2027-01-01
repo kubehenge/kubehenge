@@ -2,7 +2,6 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { AppliancePage } from "./AppliancePage";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
 import { ExportBox, FleetBackupWarning, SnapshotKey } from "./ManagementRecovery";
@@ -284,7 +283,7 @@ describe("management cluster backups", () => {
     const { unmount } = render(<FleetBackupWarning />);
     await expect(screen.findByText(/Export due/u)).resolves.toBeInTheDocument();
     unmount();
-    render(<AppliancePage status={{ appliance: true, ready: true, allowed: true }} />);
+    render(<ManagementBackups appliance />);
     await expect(screen.findByRole("heading", { name: "Appliance export" })).resolves.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Download snapshot key" })).not.toHaveLength(0);
   });

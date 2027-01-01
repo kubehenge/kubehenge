@@ -1,44 +1,114 @@
-import { useEffect, type JSX } from "react";
+import { useEffect, useId, type JSX } from "react";
 
-import { adminPath, adminViews, type AdminView } from "./admin-views";
+import { adminGroups, adminName, adminPath, adminViews, type AdminView } from "./admin-views";
 import { AdminPage } from "./AdminPages";
 import { api } from "./api";
 import { anyBlocked } from "./blocked";
-import { ManagementTabState } from "./ManagementHealth";
+import { useManagementVerdict } from "./ManagementHealth";
 import { Link, navigate } from "./router";
-import type { Job } from "./types";
-import { Skeleton, Status, pollIdle, pollRunning, usePoll, Views, ReadError } from "./ui";
+import type { Job, Upgrades } from "./types";
+import { Skeleton, Status, pollIdle, pollRunning, usePoll, ReadError } from "./ui";
 
 const runningWhat: Partial<Record<NonNullable<Job["kind"]>, string>> = {
   remove: "Removing the management cluster",
   "etcd-restore": "Restoring the management cluster's etcd",
 };
 
-function AdminHead({ view, appliance }: { view: AdminView; appliance: boolean }): JSX.Element {
+interface ListProps {
+  view: AdminView | "";
+  running: boolean;
+  upgrades: Upgrades | undefined;
+}
+
+function AdminList({ list }: { list: ListProps }): JSX.Element {
+  const { view, running, upgrades } = list;
+  const ids = useId();
+  const verdict = useManagementVerdict(undefined);
+  const newest = upgrades?.available.at(-1);
+  const marks: Partial<Record<AdminView, ReturnType<typeof useManagementVerdict>>> = {
+    management: running ? { state: "progress", text: "Applying" } : verdict,
+    updates: newest === undefined ? undefined : { state: "warning", text: newest },
+  };
+  const groups = adminGroups.map((group) => ({ group, views: adminViews.filter((v) => v.group === group) }));
   return (
     <>
-      <div className="page-head">
-        <div className="page-title">
-          <h2>Administration</h2>
-        </div>
-      </div>
-      <Views label="Administration pages" open={view}>
-        {adminViews
-          .filter((v) => v.path !== "" || appliance)
-          .map((v) => (
-            <Link key={v.path} to={adminPath(v.path)} current={view === v.path}>
-              {v.label}
-              {v.path === "management" && (
-                <>
-                  {" "}
-                  <ManagementTabState />
-                </>
-              )}
-            </Link>
-          ))}
-      </Views>
+      <nav className="admin-list" aria-label="Administration pages">
+        {groups.map(({ group, views }) => (
+          <div key={group}>
+            <span className="admin-group" id={`${ids}${group}`}>
+              {group}
+            </span>
+            <ul aria-labelledby={`${ids}${group}`}>
+              {views.map((v) => {
+                const mark = marks[v.path];
+                return (
+                  <li key={v.path}>
+                    <Link to={adminPath(v.path)} current={view === v.path}>
+                      {v.label}
+                      {mark !== undefined && (
+                        <>
+                          {" "}
+                          <Status state={mark.state} text={mark.text} />
+                        </>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <select
+        className="admin-pick"
+        aria-label="Administration page"
+        value={view}
+        onChange={(e) => {
+          const chosen = adminViews.find((v) => v.path === e.target.value);
+          if (chosen !== undefined) {
+            navigate(adminPath(chosen.path));
+          }
+        }}
+      >
+        {groups.map(({ group, views }) => (
+          <optgroup key={group} label={group}>
+            {views.map((v) => (
+              <option key={v.path} value={v.path}>
+                {marks[v.path] === undefined ? v.label : `${v.label} (${marks[v.path]?.text})`}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
     </>
   );
+}
+
+function AdminFrame({ list, name, children }: { list: ListProps; name: string; children: JSX.Element }): JSX.Element {
+  return (
+    <section className="page">
+      <div className="admin-layout">
+        <AdminList list={list} />
+        <div className="admin-main">
+          <div className="page-head">
+            <div className="page-title">
+              <h2>{name}</h2>
+            </div>
+          </div>
+          {children}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const providersHash = "#identity-providers";
+
+function movedTo(view: AdminView | ""): AdminView | undefined {
+  if (view === "") {
+    return "updates";
+  }
+  return view === "management" && window.location.hash === providersHash ? "access" : undefined;
 }
 
 export function Administration({
@@ -46,7 +116,7 @@ export function Administration({
   editing = false,
   onSetupChanged,
 }: {
-  view: AdminView;
+  view: AdminView | "";
   editing?: boolean;
   onSetupChanged: () => void;
 }): JSX.Element {
@@ -55,7 +125,8 @@ export function Administration({
   );
   const { data: status, error, reload } = read;
   const gone =
-    status !== undefined && !status.ready && status.job?.kind === "remove" && status.job.state === "succeeded";
+    status !== undefined &&
+    (!status.allowed || (!status.ready && status.job?.kind === "remove" && status.job.state === "succeeded"));
   useEffect(() => {
     if (gone) {
       onSetupChanged();
@@ -63,48 +134,50 @@ export function Administration({
   }, [gone, onSetupChanged]);
 
   const upgrades = usePoll(api.upgrades, () => pollIdle);
-  const appliance = upgrades.data?.appliance !== false;
+  const moved = movedTo(view);
   useEffect(() => {
-    if (!appliance && view === "") {
-      navigate(adminPath("management"), true);
+    if (moved !== undefined) {
+      navigate(`${adminPath(moved)}${window.location.search}${window.location.hash}`, true);
     }
-  }, [appliance, view]);
+  }, [moved]);
 
-  if (!status) {
+  const running = status?.job?.state === "running";
+  const list = { view, running, upgrades: upgrades.data };
+  const name = adminName(view, editing);
+  if (!status || view === "") {
     return (
-      <section className="page">
-        <AdminHead view={view} appliance={appliance} />
+      <AdminFrame list={list} name={name}>
         <section className="panel">
           <ReadError read={read} />
           {error === undefined && <Skeleton rows={6} />}
         </section>
-      </section>
+      </AdminFrame>
     );
   }
-  const running = status.job?.state === "running";
   return (
-    <section className="page">
-      <AdminHead view={view} appliance={appliance} />
-      <ReadError read={read} />
-      {running && view !== "management" && (
-        <output className="notice">
-          <Status
-            state="progress"
-            text={runningWhat[status.job?.kind ?? "apply"] ?? "Applying the management cluster"}
-          />{" "}
-          <Link to={adminPath("management")}>View progress</Link>
-        </output>
-      )}
-      <div className="object-view admin-view">
-        <AdminPage
-          view={view}
-          editing={editing}
-          status={status}
-          running={running}
-          reload={reload}
-          onSetupChanged={onSetupChanged}
-        />
-      </div>
-    </section>
+    <AdminFrame list={list} name={name}>
+      <>
+        <ReadError read={read} />
+        {running && view !== "management" && (
+          <output className="notice">
+            <Status
+              state="progress"
+              text={runningWhat[status.job?.kind ?? "apply"] ?? "Applying the management cluster"}
+            />{" "}
+            <Link to={adminPath("management")}>View progress</Link>
+          </output>
+        )}
+        <div className="object-view admin-view">
+          <AdminPage
+            view={view}
+            editing={editing}
+            status={status}
+            running={running}
+            reload={reload}
+            onSetupChanged={onSetupChanged}
+          />
+        </div>
+      </>
+    </AdminFrame>
   );
 }

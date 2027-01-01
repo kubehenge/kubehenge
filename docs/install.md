@@ -295,7 +295,7 @@ A browser sign-in ends after 8 hours unused or 30 days in all. To change either,
 
 On first sign-in, an administrator sees the setup page. It creates the management cluster with the `management-cluster/` module and OpenTofu, inside the appliance.
 
-The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings on one page, with one section per step.
+The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings, each on the page it belongs to.
 
 The steps are numbered and show a tick once done. What most sites leave alone sits in a closed group at the end of its step: **Images** (the Talos and cloud-init image storages), **Network details** (VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges), **Cluster options**, **Headlamp** and **Restore**. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists the values you set under their step names, which link back to the step, and the defaults as one block, with the warnings first. Where every step is valid, **Skip to review** jumps there. After a failed run the page opens on Review with the settings kept.
 
@@ -327,16 +327,27 @@ The one exception is automatic upgrades of the management cluster, on unless swi
 
 #### Administration
 
-The same privileges open Administration later, in eight pages:
+The same privileges open Administration later. Its pages are listed in three groups.
 
-- **Appliance**, Kubehenge's own release and upgrades, and the export of its state.
+Platform:
+
+- **Updates**, Kubehenge's own release and upgrades.
 - **Management cluster**, its health, its settings (applying them again or changing them), its admin credentials and state passphrase, and its removal.
-- **Backups**, the [management cluster's etcd snapshots](install-settings.md#back-up-the-management-clusters-etcd).
-- **Templates**, the VM templates and their weekly build.
-- **Certificates**, the interface's address and certificate, and the DNS-01 credential for every cluster.
-- **Notifications**, the [targets that are told](install-settings.md#notifications).
-- **Activity**, [who did what](architecture.md#activity).
+- **Proxmox VE**, the connection, and what clusters may use.
+- **Network**, DNS, time and the company network.
+- **Certificates**, the interface's address and certificate, the site CA and the DNS-01 credential for every cluster.
+
+People:
+
+- **Access**, sign-in times, identity providers and the Proxmox VE rights each job needs.
 - **API tokens**, the tokens for `kubehenge login` and the command line.
+- **Activity**, [who did what](architecture.md#activity).
+
+Operation:
+
+- **Backups**, the [management cluster's etcd snapshots](install-settings.md#back-up-the-management-clusters-etcd) and the export of the appliance's state.
+- **Templates**, the VM templates and their weekly build.
+- **Notifications**, the [targets that are told](install-settings.md#notifications).
 
 They also bring the warnings about the [backup](install-settings.md#back-up-the-appliance) and the [certificate](upgrading.md#the-interfaces-certificate).
 
@@ -486,7 +497,7 @@ Each node OS template keeps several builds, newest first with the time each was 
 
 ### Automatic builds
 
-Below the list, **Automatic builds** shows when the weekly build next runs and how its last run went, with its log. **Build now** has the management cluster run it at once ([templates.md](templates.md#the-weekly-build)). After the first templates exist, the weekly build keeps them current. Only a kubeadm version no cluster runs yet needs a build by hand.
+Below the list, **Automatic builds** shows when the weekly build next runs and how its last run went, with its log. **Rebuild all**, in the **Build template** dialog, has the management cluster run it at once ([templates.md](templates.md#the-weekly-build)). After the first templates exist, the weekly build keeps them current. Only a kubeadm version no cluster runs yet needs a build by hand.
 
 ### Building from the command line
 

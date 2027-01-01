@@ -115,7 +115,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if refused {
 			s.Log.InfoContext(r.Context(), "sign-in refused", "user", username, "address", clientAddress(r), "error", err)
-			writeError(w, http.StatusUnauthorized, signInRefused)
+			writeError(w, http.StatusUnauthorized, s.signInRefusal(r.Context(), username))
 			return
 		}
 		s.anonymousProxmoxError(w, r, err)
@@ -171,7 +171,16 @@ func (s *Server) signInWithToken(w http.ResponseWriter, r *http.Request) {
 
 const maxUsernameLength = 64
 
-const signInRefused = "Sign-in failed. Check the user name, password and realm, or set up the required second factor."
+const signInRefused = "Sign-in failed. Check the user name, password and realm"
+
+func (s *Server) signInRefusal(ctx context.Context, username string) string {
+	realms, err := s.Accounts.Realms(ctx)
+	name := username[strings.LastIndex(username, "@")+1:]
+	if err == nil && slices.ContainsFunc(realms, func(r pve.Realm) bool { return r.Realm == name && r.TFA }) {
+		return signInRefused + ", or set up the required second factor."
+	}
+	return signInRefused + "."
+}
 
 func secondFactorRefused(kind string, c *pve.Challenge) string {
 	switch {

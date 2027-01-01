@@ -1,6 +1,6 @@
 import { lazy, useEffect, type JSX, type ReactNode } from "react";
 
-import { adminPath, adminViews, managementEditPath, type AdminView } from "./admin-views";
+import { adminName, adminPath, adminViews, managementEditPath, type AdminView } from "./admin-views";
 import { clusterPath, views, type View } from "./cluster-paths";
 import { ClusterList } from "./ClusterList";
 import { Link, match, usePath } from "./router";
@@ -46,7 +46,7 @@ const CreateCluster = lazy(async () => {
 
 export type Route =
   | { page: "loading" | "setup" | "forbidden" | "unread" | "create" | "list" | "none" }
-  | { page: "administration"; view: AdminView; editing: boolean }
+  | { page: "administration"; view: AdminView | ""; editing: boolean }
   | { page: "cluster"; namespace: string; name: string; view: View }
   | { page: "run"; id: string }
   | { page: "tokens" | "assistants" | "consent" | "approvals" };
@@ -59,7 +59,10 @@ export interface At {
 
 function adminAt(path: string, canManage: boolean | undefined): At | undefined {
   const editing = path === managementEditPath;
-  const admin = adminViews.find((v) => adminPath(v.path) === (editing ? adminPath("management") : path));
+  const admin =
+    path === "/administration"
+      ? ({ path: "", label: "" } as const)
+      : adminViews.find((v) => adminPath(v.path) === (editing ? adminPath("management") : path));
   if (admin === undefined) {
     return undefined;
   }
@@ -69,7 +72,7 @@ function adminAt(path: string, canManage: boolean | undefined): At | undefined {
   }
   return {
     route,
-    title: admin.path === "" ? "Administration" : `Administration: ${editing ? "Edit settings" : admin.label}`,
+    title: admin.path === "" ? "Administration" : `Administration: ${adminName(admin.path, editing)}`,
     key: "/administration",
   };
 }

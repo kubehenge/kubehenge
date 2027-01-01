@@ -64,9 +64,10 @@ func (b block) refusal() string {
 }
 
 const (
-	noManagement = "No management cluster"
-	beingDeleted = "Being deleted"
-	backupsOff   = "Backups off"
+	noManagement   = "No management cluster"
+	managementPage = "/administration/management"
+	beingDeleted   = "Being deleted"
+	backupsOff     = "Backups off"
 )
 
 func (s *Server) holding() block { return s.heldBy(func(*runView) bool { return true }) }
@@ -126,7 +127,7 @@ func (s *Server) applianceBlocks(ready bool) map[string]block {
 		case busy.Why != "":
 			b[action] = busy
 		case action != actionApply && action != actionApplianceUpgrade && !ready:
-			b[action] = block{Why: noManagement, Link: "/administration/management"}
+			b[action] = block{Why: noManagement, Link: managementPage}
 		}
 	}
 	return b
@@ -220,11 +221,11 @@ func (s *Server) createBlock(r *http.Request, u user) block {
 		return b
 	}
 	if !s.managementAnswers(r.Context(), u.kube) {
-		return block{Why: managementUnanswered, Link: "/administration/management"}
+		return block{Why: managementUnanswered, Link: managementPage}
 	}
 	nodes, err := s.visibleNodes(r, u)
 	if err == nil && !slices.ContainsFunc(nodes, func(n pve.Node) bool { return n.Online }) {
-		return block{Why: "No Proxmox VE node reachable", Link: "/administration"}
+		return block{Why: "No Proxmox VE node reachable", Link: "/administration/proxmox"}
 	}
 	return block{}
 }

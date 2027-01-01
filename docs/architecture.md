@@ -431,7 +431,7 @@ A node OS template is a line of timestamped builds. Every week a CronJob in the 
 
 The refresh holds a Lease so that one run builds at a time. It builds each line, then deletes all but its two newest builds. It keeps any build a cluster's node image time picks and any a ProxmoxMachine still waiting for its VM selects. It writes how it went to the ConfigMap `kubehenge-template-refresh`, which the interface shows.
 
-Build now and creators' requests go through the ConfigMap `kubehenge-template-requests`, where the interface may only write a request. The controller starts the CronJob's Job for it (with `--missing` for a creator's request). The interface never holds the builder's token.
+Rebuild all and creators' requests go through the ConfigMap `kubehenge-template-requests`, where the interface may only write a request. The controller starts the CronJob's Job for it (with `--missing` for a creator's request). The interface never holds the builder's token.
 
 The refresh's Proxmox VE user and token may build and delete VMs in the template pool and nothing else ([install-settings.md](install-settings.md#what-the-template-builds-may-do)).
 
@@ -1431,7 +1431,7 @@ Every cluster accepts client certificates and ServiceAccount tokens, as Kubernet
 
 ### Kubehenge itself
 
-The appliance's Administration page shows the installed release and newer ones, and upgrades with a button. By default it also upgrades once a day at a chosen hour, to patch releases that rebuild no cluster machine, which the signed release index marks. It can be set to every patch release, or off.
+**Administration, Updates** shows the installed release and newer ones, and upgrades with a button. By default it also upgrades once a day at a chosen hour, to patch releases that rebuild no cluster machine, which the signed release index marks. It can be set to every patch release, or off.
 
 `install.sh --upgrade` does the same, with `kubehenge appliance health` of the new binary as the check. The CLI in the appliance (`kubehenge appliance`) is a client of the interface, signed in as a Proxmox VE user. Its upgrades and etcd backups therefore pass the interface's privilege checks and validation.
 

@@ -388,7 +388,7 @@ The Templates list on the Administration page names each such template (`Templat
 
 **Skipped, older kernel** means the build installed an older kernel than the one before, as from a mirror one sync behind. No cluster moves to it. The controller asks for another build an hour later, 3 times at most. Its log line names the build.
 
-If the mirror stays behind, the build stays out until a newer one arrives. **Build now** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
+If the mirror stays behind, the build stays out until a newer one arrives. **Rebuild all** makes another. `kubehenge template list` shows the builds. Each template's description holds `kubehenge-build: kernel=… packages=…`.
 
 ### No newer kubeadm patch release is offered
 
@@ -396,7 +396,7 @@ A kubeadm cluster is offered only versions with a template. The weekly build mak
 
 - `template_refresh.kubeadm_patches` is `false`.
 - The refresh could not read `dl.k8s.io/release/stable-1.<minor>.txt`, as its log on the Administration page says. The other minor versions go on.
-- The last run failed, or has not run yet. **Build now** runs it.
+- The last run failed, or has not run yet. **Rebuild all** runs it.
 
 ### Template build fails
 
@@ -1234,7 +1234,7 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 | `"release … did not start: …; rolled back to …"` | The new release was installed, but its interface did not answer within 2 minutes, or stopped and was restarted soon after. The updater, or `install.sh --upgrade`, put the old release back. `journalctl -u kubehenge` shows why the new one did not start. Report it with that log ([below](#reporting-a-problem)). |
 | `"…. Rolling back to … failed too"`, or the interface does not come back after an upgrade | Neither release serves. See `journalctl -u kubehenge`, and upgrade or reinstall the release from the shell with `install.sh --upgrade` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). |
 | "Appliance disk N % full", "the upgrade needs M MiB" or "OpenTofu needs M MiB" | The container's disk is too small. Grow it on the Proxmox VE node with `pct resize <id> rootfs +4G`, while it runs. |
-| "Distribution: not installed on the management cluster" or "Cluster class … has no setting …" when creating a cluster | The upgraded appliance offers a distribution or setting whose ClusterClass the management cluster does not have yet. Apply the management cluster again (**Upgrade…** at the top of the Administration page) to install the new release's ClusterClasses ([upgrading.md](upgrading.md#in-the-appliance)). |
+| "Distribution: not installed on the management cluster" or "Cluster class … has no setting …" when creating a cluster | The upgraded appliance offers a distribution or setting whose ClusterClass the management cluster does not have yet. Apply the management cluster again (**Upgrade…** under **Administration**, **Management cluster**) to install the new release's ClusterClasses ([upgrading.md](upgrading.md#in-the-appliance)). |
 
 ### Management cluster etcd backups
 

@@ -70,7 +70,7 @@ ConfigMap kubehenge-template-refresh there, which the interface shows.
 
 The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.
 
-Signed in and given no flag, it asks the interface for a refresh now, as its Build now does, and the
+Signed in and given no flag, it asks the interface for a refresh now, as its Rebuild all does, and the
 controller runs it. With a flag, or when not signed in, it runs the refresh itself, as the CronJob does.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

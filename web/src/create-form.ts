@@ -211,7 +211,7 @@ export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
 export const maxMachine: Machine = { cores: 512, memoryMiB: 4_194_304, diskGiB: 131_072 };
 
-const mibPerGiB = 1024;
+export const mibPerGiB = 1024;
 const places = 10;
 
 const wholeGiB = (mib: number): number => Math.ceil(mib / mibPerGiB) * mibPerGiB;
@@ -1582,6 +1582,7 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
 const alwaysShown = new Set([
   "Node OS",
   "Load balancer",
+  "etcd snapshots",
   "Namespace",
   "Name",
   "Distribution",

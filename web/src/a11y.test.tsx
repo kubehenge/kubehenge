@@ -1270,6 +1270,9 @@ const cases: Case[] = [
   { name: "run, running template", path: "/runs/tmpl-1", routes: richAdmin, ready: loaded },
   { name: "run, finished upgrade", path: "/runs/up-1", routes: richAdmin, ready: loaded },
   { name: "management, failed", path: "/administration/management", routes: richAdmin, ready: loaded },
+  { name: "proxmox, facts", path: "/administration/proxmox", routes: richAdmin, ready: loaded },
+  { name: "network, facts", path: "/administration/network", routes: richAdmin, ready: loaded },
+  { name: "access, sign-in and rights", path: "/administration/access", routes: richAdmin, ready: loaded },
   {
     name: "appliance, failed upgrade",
     path: "/administration",

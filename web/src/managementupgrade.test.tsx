@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
 import { fakeServer, type Answer, type Route } from "./fake-server";
+import { ApplyDialog } from "./Setup";
+import { ScheduleEdit } from "./TemplateSchedule";
+import type { SetupStatus } from "./types";
 import { StatePassphrase } from "./ui";
 
 const saved = {
@@ -31,6 +34,8 @@ const behind = {
   ],
 };
 
+const none = (): void => undefined;
+
 const administrationPage = (setup: unknown): Record<string, Route> => ({
   "GET /api/session": { body: { user: "root@pam", csrf: "c1" } },
   "GET /api/setup": { body: setup },
@@ -41,6 +46,73 @@ const administrationPage = (setup: unknown): Record<string, Route> => ({
   "GET /api/runs": { body: [] },
   "GET /api/clusters": { body: [] },
   "GET /api/fleet/health": { body: [] },
+});
+
+const savedSince = (settings: unknown) =>
+  fakeServer({
+    "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings, settingsStamp: "b" } },
+    "POST /api/setup": {
+      status: 202,
+      body: { user: "root@pam", kind: "apply", started: new Date().toISOString(), state: "running" },
+    },
+  });
+
+const sentBy = (calls: ReturnType<typeof fakeServer>) => calls.findLast((c) => c.key === "POST /api/setup");
+
+describe("settings saved by someone else meanwhile", () => {
+  it("are what an apply of the saved settings sends, with their version", async () => {
+    const calls = savedSince({ ...saved, mtu: 1450 });
+    const user = userEvent.setup({ delay: null });
+    render(
+      <StatePassphrase value={false}>
+        <ApplyDialog title="Apply settings again" action="Apply" settings={saved} onClose={none} onStarted={none} />
+      </StatePassphrase>,
+    );
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(sentBy(calls)?.body).toStrictEqual({ settings: { ...saved, mtu: 1450 }, passphrase: "" }),
+    );
+    expect(sentBy(calls)?.headers.get("X-Kubehenge-Settings")).toBe("b");
+  });
+
+  const status: SetupStatus = { appliance: true, ready: true, allowed: true, settings: saved };
+  const schedule = async (): Promise<ReturnType<typeof userEvent.setup>> => {
+    const user = userEvent.setup({ delay: null });
+    render(
+      <StatePassphrase value={false}>
+        <ScheduleEdit status={status} onStarted={none}>
+          Off
+        </ScheduleEdit>
+      </StatePassphrase>,
+    );
+    await user.click(screen.getByRole("button", { name: "Switch on" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    return user;
+  };
+  const refresh = { enabled: true, weekday: "Sun", time: "01:00" };
+
+  it("stay when the refresh schedule is saved", async () => {
+    const calls = savedSince({ ...saved, mtu: 1450 });
+    await schedule();
+    await waitFor(() =>
+      expect(sentBy(calls)?.body).toStrictEqual({
+        settings: { ...saved, mtu: 1450, templateRefresh: refresh },
+        passphrase: "",
+      }),
+    );
+    expect(sentBy(calls)?.headers.get("X-Kubehenge-Settings")).toBe("b");
+  });
+
+  it("stop a save over another schedule once", async () => {
+    const calls = savedSince({ ...saved, templateRefresh: { ...refresh, weekday: "Mon" } });
+    const user = await schedule();
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+      "The schedule changed meanwhile. Save again to keep yours.",
+    );
+    expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sentBy(calls)?.body).toMatchObject({ settings: { templateRefresh: refresh } }));
+  });
 });
 
 describe("the management cluster behind the appliance", () => {

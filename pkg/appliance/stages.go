@@ -18,12 +18,27 @@ type JobStage struct {
 	State string `json:"state"`
 	Done  int    `json:"done,omitempty"`
 	Total int    `json:"total,omitempty"`
+	// What OpenTofu waits for and since how long, such as "cert-manager 1m0s".
+	Awaits string `json:"awaits,omitempty"`
 }
 
 var (
 	plannedChanges  = regexp.MustCompile(`^Plan: (\d+) to add, (\d+) to change, (\d+) to destroy`)
 	changedResource = regexp.MustCompile(`: (?:Creation|Modifications|Destruction) complete`)
+	stillWaiting    = regexp.MustCompile(`^(.+?): Still \w+\.{3} \[(?:.*, )?(\S+) elapsed\]$`)
 )
+
+var awaitedResources = []struct{ address, name string }{
+	{"proxmox_download_file.talos", "Talos image"},
+	{"proxmox_virtual_environment_vm.node", "management VM"},
+	{"talos_machine.this", "Talos"},
+	{"talos_cluster.this", "Kubernetes"},
+	{"talos_cluster_health.", "cluster health"},
+	{"helm_release.cert_manager", "cert-manager"},
+	{"helm_release.cluster_api_operator", "Cluster API operator"},
+	{"helm_release.cluster_api_providers", "Cluster API providers"},
+	{"helm_release.kubehenge", "Kubehenge"},
+}
 
 var templateParts = []struct{ name, begins string }{
 	{"Fetch image", "downloading "},
@@ -67,14 +82,35 @@ func templateStages(state string, log []string) []JobStage {
 type runProgress struct {
 	prepared, planned, applied bool
 	total, done                int
+	waitsFor, waited           string
+}
+
+func (p *runProgress) noteWait(line string) {
+	if m := stillWaiting.FindStringSubmatch(line); m != nil {
+		p.waitsFor, p.waited = m[1], m[2]
+	} else if p.waitsFor != "" && strings.HasPrefix(line, p.waitsFor+": ") {
+		p.waitsFor = ""
+	}
+}
+
+func (p *runProgress) awaits() string {
+	for _, r := range awaitedResources {
+		if strings.Contains(p.waitsFor, r.address) {
+			return r.name + " " + p.waited
+		}
+	}
+	return ""
 }
 
 func scanRun(begins string, log []string) runProgress {
 	var p runProgress
 	for _, line := range log {
+		p.noteWait(line)
 		switch {
 		case line == begins:
 			p.prepared = true
+		// A targeted run before the real one, with a plan of its own, is preparation.
+		case !p.prepared:
 		case p.planned && strings.HasPrefix(line, "Apply complete!") || strings.HasPrefix(line, "Destroy complete!"):
 			p.applied = true
 		case !p.planned:
@@ -138,6 +174,9 @@ func stagesOf(kind, state string, log []string) []JobStage {
 	markStages(stages, reached, state)
 	if stages[2].State != stageWaiting {
 		stages[2].Done = min(p.done, p.total)
+	}
+	if stages[2].State == stageRunning {
+		stages[2].Awaits = p.awaits()
 	}
 	return stages
 }

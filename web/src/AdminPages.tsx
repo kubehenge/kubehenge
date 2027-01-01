@@ -1,9 +1,10 @@
 import type { JSX } from "react";
 
+import { AccessRights, SignInTimes } from "./AccessPage";
 import { ApplianceActivity } from "./Activity";
 import { adminPath, managementEditPath, type AdminView } from "./admin-views";
 import { ApiTokens } from "./ApiTokens";
-import { AppliancePage } from "./AppliancePage";
+import { ApplianceUpgrades } from "./ApplianceUpgrades";
 import { reasonOf } from "./blocked";
 import { SharedDNS01 } from "./Certificates";
 import { Credentials } from "./Credentials";
@@ -14,8 +15,9 @@ import { Notifications } from "./Notifications";
 import { DangerZone } from "./RemoveManagement";
 import { navigate } from "./router";
 import { RunsProgress } from "./RunPage";
+import { CertificateCheck, SettingsFacts } from "./SettingsFacts";
 import { BackupTargetsSection, IdentityProvidersSection } from "./SettingsLists";
-import { ManagementCluster } from "./Setup";
+import { ManagementCluster, extraNamespaceRows, pageRows, settingRows } from "./Setup";
 import { RequirePassphrase } from "./StatePassphrase";
 import { Templates } from "./Templates";
 import type { SetupStatus } from "./types";
@@ -36,8 +38,80 @@ export function AdminPage({
   onSetupChanged: () => void;
 }): JSX.Element {
   switch (view) {
-    case "": {
-      return <AppliancePage status={status} />;
+    case "updates": {
+      return (
+        <section className="panel appliance-grid">
+          <ApplianceUpgrades />
+        </section>
+      );
+    }
+    case "proxmox": {
+      return (
+        <section className="panel">
+          <SettingsFacts
+            status={status}
+            title="Available to clusters"
+            rows={settingRows(status, pageRows.proxmoxChoices)}
+            section="Clusters"
+          />
+          <SettingsFacts
+            status={status}
+            title="Cluster options"
+            rows={settingRows(status, pageRows.proxmoxOptions)}
+            section="Clusters"
+          />
+          <CertificateCheck status={status} />
+        </section>
+      );
+    }
+    case "network": {
+      if (status.settings === undefined) {
+        return <NoSettings status={status} />;
+      }
+      return (
+        <section className="panel">
+          <SettingsFacts
+            status={status}
+            title="DNS and time"
+            rows={settingRows(status, pageRows.naming)}
+            section="Network"
+          />
+          <SettingsFacts
+            status={status}
+            title="Company network"
+            rows={settingRows(status, [...pageRows.company, ...pageRows.certificates])}
+            section="Network"
+          />
+        </section>
+      );
+    }
+    case "access": {
+      return (
+        <>
+          <section className="panel">
+            <SignInTimes status={status} />
+            <SettingsFacts
+              status={status}
+              title="In clusters"
+              rows={[...settingRows(status, pageRows.headlamp), ...extraNamespaceRows(status)]}
+              section="Services"
+            />
+          </section>
+          {status.settings !== undefined && (
+            <section className="panel">
+              <IdentityProvidersSection
+                status={status}
+                onStarted={() => {
+                  void reload();
+                }}
+              />
+            </section>
+          )}
+          <section className="panel">
+            <AccessRights />
+          </section>
+        </>
+      );
     }
     case "backups": {
       return (
@@ -53,6 +127,13 @@ export function AdminPage({
               />
             }
             busy={status.busyClusters}
+            appliance={status.appliance}
+          />
+          <SettingsFacts
+            status={status}
+            title="etcd in clusters"
+            rows={settingRows(status, pageRows.restores)}
+            section="Services"
           />
         </section>
       );
@@ -67,6 +148,12 @@ export function AdminPage({
               void reload();
             }}
           />
+          <SettingsFacts
+            status={status}
+            title="Build settings"
+            rows={settingRows(status, pageRows.templates)}
+            section="Clusters"
+          />
         </section>
       );
     }
@@ -74,6 +161,12 @@ export function AdminPage({
       return (
         <section className="panel wide">
           <ApplianceActivity />
+          <SettingsFacts
+            status={status}
+            title="Recorded"
+            rows={settingRows(status, pageRows.activity)}
+            section="Clusters"
+          />
         </section>
       );
     }
@@ -82,6 +175,12 @@ export function AdminPage({
         <section className="panel">
           <InterfaceCertificate onChanged={onSetupChanged} />
           <SharedDNS01 />
+          <SettingsFacts
+            status={status}
+            title="Trusted by clusters"
+            rows={settingRows(status, pageRows.certificates)}
+            section="Network"
+          />
         </section>
       );
     }
@@ -107,6 +206,21 @@ export function AdminPage({
       reload={reload}
       onSetupChanged={onSetupChanged}
     />
+  );
+}
+
+function NoSettings({ status }: { status: SetupStatus }): JSX.Element {
+  return (
+    <section className="panel">
+      <div className="box">
+        <p className="muted">{status.ready ? "No saved settings" : "No management cluster yet"}</p>
+        <div className="actions">
+          <button type="button" onClick={() => navigate(adminPath("management"))}>
+            Set up
+          </button>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -138,16 +252,6 @@ function ManagementPage({
         <section className="panel">
           <Credentials running={running} />
           <RequirePassphrase status={status} running={running} onChanged={onSetupChanged} />
-        </section>
-      )}
-      {!editing && status.settings !== undefined && (
-        <section className="panel">
-          <IdentityProvidersSection
-            status={status}
-            onStarted={() => {
-              void reload();
-            }}
-          />
         </section>
       )}
       {!editing && (

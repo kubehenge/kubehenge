@@ -98,7 +98,12 @@
 .switch-row > .hint,
 .switch-row > .info-text {
   margin-block: 6px 0;
+}
+
+.switch-row > .hint {
+  margin-block-start: 3px;
   padding-inline-start: 24px;
+  line-height: 1.4;
 }
 
 .switch-row > .info-text {
@@ -251,11 +256,6 @@
   rotate: 45deg;
 }
 
-.switch-row > .hint {
-  margin-block-start: 3px;
-  line-height: 1.4;
-}
-
 .toolbar h2 + button {
   margin-inline-start: auto;
 }
@@ -396,6 +396,9 @@
 :is(.wizard.setup, .setup-manage) .switch-row > :is(.hint, .info-text) {
   margin-block-start: 8px;
   margin-inline-start: 0;
+}
+
+:is(.wizard.setup, .setup-manage) .switch-row > .hint {
   padding-inline-start: 38px;
 }
 

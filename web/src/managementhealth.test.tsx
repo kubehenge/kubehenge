@@ -87,6 +87,19 @@ describe("the management cluster's health", () => {
     expect(screen.getByText("Nodes 1 of 2 · Controllers 1 of 2")).toBeInTheDocument();
   });
 
+  it("does not count a controller that is still starting as a fault", async () => {
+    show({
+      answers: true,
+      verdict: "Healthy",
+      nodes: [ready("mgmt-1")],
+      controllers: [{ ...deployment("kubehenge-system", "kubehenge-backup-store", 0), starting: true }],
+    });
+    await expect(screen.findByText("Healthy")).resolves.toBeInTheDocument();
+    expect(screen.getByText("0 of 1 ready")).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Controllers 0 of 1/u)).not.toBeInTheDocument();
+  });
+
   it("names a Proxmox VE node that is online and does not answer forwarded calls, with its reason", async () => {
     show({
       answers: true,

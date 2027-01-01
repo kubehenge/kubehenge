@@ -23,6 +23,17 @@ function Confirm(): JSX.Element {
   return <ConfirmStep read={read} room={room} summary={[]} onStep={vi.fn<() => void>()} />;
 }
 
+describe("the open part of Confirm", () => {
+  it("keeps the node OS, the load balancer and etcd snapshots out of Defaults", () => {
+    const rows: [string, string][] = [
+      ["Node OS", "AlmaLinux 10"],
+      ["Load balancer", "Cilium"],
+      ["etcd snapshots", "Off"],
+    ];
+    expect(changedRows(rows, rows).changed).toStrictEqual(rows);
+  });
+});
+
 describe("the checks before creating", () => {
   it("read memory as needed against free and name the settings check in plain words", () => {
     render(<CreateChecks read={undefined} room={room} />);

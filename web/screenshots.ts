@@ -87,8 +87,18 @@ const states: State[] = [
     before: "Degraded",
     ready: "Try now",
   },
-  { file: "remove-clusters-failed.png", path: "/administration", fail: ["/api/clusters"], ready: "Clusters not read." },
-  { file: "remove-clusters-pending.png", path: "/administration", hang: ["/api/clusters"], ready: "Danger zone" },
+  {
+    file: "remove-clusters-failed.png",
+    path: "/administration/management",
+    fail: ["/api/clusters"],
+    ready: "Clusters not read.",
+  },
+  {
+    file: "remove-clusters-pending.png",
+    path: "/administration/management",
+    hang: ["/api/clusters"],
+    ready: "Danger zone",
+  },
   {
     file: "cluster-read-failed.png",
     path: "/",
@@ -155,7 +165,12 @@ const states: State[] = [
     fail: ["/api/appliance/etcd-backups"],
     ready: "Try now",
   },
-  { file: "admin-health-failed.png", path: "/administration", fail: ["/api/setup/health"], ready: "Try now" },
+  {
+    file: "admin-health-failed.png",
+    path: "/administration/management",
+    fail: ["/api/setup/health"],
+    ready: "Try now",
+  },
   {
     file: "notifications-targets-failed.png",
     path: "/administration/notifications",
@@ -182,7 +197,7 @@ const states: State[] = [
     fail: ["/api/classes"],
     ready: "Try now",
   },
-  { file: "admin-setup-failed.png", path: "/administration", fail: ["/api/setup"], ready: "Try now" },
+  { file: "admin-setup-failed.png", path: "/administration/management", fail: ["/api/setup"], ready: "Try now" },
   { file: "rail-health-failed.png", path: "/clusters/clusters/web", fail: ["/api/fleet/health"], ready: "Try now" },
   { file: "admin-activity-failed.png", path: "/administration/activity", fail: ["/api/activity"], ready: "Try now" },
   {
@@ -193,7 +208,7 @@ const states: State[] = [
   },
   {
     file: "admin-appliance-failed.png",
-    path: "/administration/appliance",
+    path: "/administration/updates",
     fail: ["/api/appliance/upgrades"],
     ready: "Try now",
   },
@@ -226,7 +241,6 @@ const states: State[] = [
     click: { role: "button", name: "Set up backups…" },
     ready: "Edit backups",
   },
-  { file: "admin-appliance-outside.png", path: "/administration/appliance", ready: "Upgrades need the appliance." },
   {
     file: "options-storages-failed.png",
     path: "/clusters/clusters/web/options",

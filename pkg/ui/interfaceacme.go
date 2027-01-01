@@ -174,6 +174,6 @@ func (s *Server) findCertificate(found *notifyFound) {
 		return
 	}
 	found.problems = append(found.problems, notify.Notice{
-		Key: notifyCertificateKey, Severity: notify.Error, Title: "Certificate not renewed", Text: strings.TrimSpace(msg), Link: s.notifyLink("/administration"),
+		Key: notifyCertificateKey, Severity: notify.Error, Title: "Certificate not renewed", Text: strings.TrimSpace(msg), Link: s.notifyLink("/administration/certificates"),
 	})
 }

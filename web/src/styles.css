@@ -867,7 +867,11 @@ button.go {
 .rail-group h3,
 .runs-group h3 {
   margin: 12px 16px 4px;
+}
 
+.rail-group h3,
+.runs-group h3,
+.admin-group {
   font-size: 11px;
   font-weight: 700;
   color: var(--dim);
@@ -1494,6 +1498,88 @@ button.go {
 
 .preflight dt a {
   color: inherit;
+}
+
+.admin-layout {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.admin-main {
+  min-inline-size: 0;
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  inline-size: 17rem;
+
+  white-space: nowrap;
+}
+
+.admin-list ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-group {
+  padding-inline: 10px;
+}
+
+.admin-list li > a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+
+  padding: 6px 10px;
+  border-radius: 6px;
+
+  color: var(--text);
+}
+
+.admin-list a:hover {
+  text-decoration: none;
+  background: var(--hover);
+}
+
+.admin-list a[aria-current="page"] {
+  font-weight: 600;
+  background: var(--selected);
+}
+
+.admin-pick {
+  display: none;
+}
+
+@media (width < 1100px) {
+  .admin-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .admin-list {
+    display: none;
+  }
+
+  .admin-pick {
+    display: block;
+    inline-size: 100%;
+  }
+}
+
+.right + .right {
+  margin-block-start: 16px;
+}
+
+.right h4,
+.right p {
+  margin: 0 0 4px;
 }
 
 .attention-strip > a:first-of-type {
@@ -2326,6 +2412,7 @@ fieldset.choices .check {
 
 fieldset.kinds .check {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .addon-card > .check:first-of-type {
@@ -2365,6 +2452,10 @@ fieldset.group {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--dim);
+}
+
+.addon-card.chosen .addon-cost {
+  color: var(--text);
 }
 
 .addon-card.corner .addon-cost {
@@ -2653,6 +2744,12 @@ fieldset.group {
     align-self: center;
     padding: 0;
   }
+
+  .grid.stack-wide.templates td.row-action:has(> button) {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    padding-block-start: 6px;
+  }
 }
 
 .row-menu-toggle svg {
@@ -2722,6 +2819,14 @@ fieldset.group {
 
 .backups-off .actions {
   justify-content: flex-start;
+}
+
+.admin-view .summary-head > .actions {
+  margin-block-start: -6px;
+}
+
+:where(.admin-view .box, .admin-view .summary-head) > p:first-child {
+  margin-block-start: 0;
 }
 
 .actions-sticky {
@@ -3532,6 +3637,10 @@ details.values > summary {
 details.fold {
   display: block;
   margin-block-start: 12px;
+}
+
+.admin-view .box > details.fold:first-child {
+  margin-block-start: 0;
 }
 
 details.detail > dl {
@@ -4927,7 +5036,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .fault-what > :first-child,
 .silenced-alerts .fault-line > :first-child {
   flex: 0 1 auto;
-  min-inline-size: 14rem;
+  min-inline-size: 18rem;
 }
 
 .host .problems {
@@ -5185,15 +5294,14 @@ details.support > summary {
   transform: none;
 }
 
-fieldset.kinds {
+.kinds-list {
+  overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: 4px 12px;
-}
 
-fieldset.kinds > .field-error,
-.kinds-hint {
-  grid-column: 1 / -1;
+  max-block-size: 20em;
+  padding: 3px;
 }
 
 .check-row {
@@ -5251,6 +5359,12 @@ details.progress-log > .log {
 
 .failure .detail-text .log {
   margin: 8px 0 0;
+}
+
+.failure .detail-text .actions,
+.failure .detail-text .error {
+  font-family: var(--sans);
+  font-size: 14px;
 }
 
 .failure .detail-text .actions {
@@ -5497,12 +5611,12 @@ fieldset.group > .actions:not(:has(.primary)) {
   margin-block-start: 8px;
 }
 
-.page:has(> nav[aria-label="Administration pages"]) .actions:not(.actions-sticky, dialog *) {
+.admin-layout > .admin-main .actions:not(.actions-sticky, dialog *) {
   justify-content: flex-start;
 }
 
 @media (width > 600px) {
-  .page:has(> nav[aria-label="Administration pages"]) form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
+  .admin-layout > .admin-main form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
     padding-inline-start: 200px;
   }
 }

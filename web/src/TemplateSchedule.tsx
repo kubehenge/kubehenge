@@ -10,6 +10,7 @@ import {
   revealed,
   passphraseMissing,
   useStatePassphrase,
+  useUnchangedSince,
   weekdayName,
   weekdays,
 } from "./ui";
@@ -35,17 +36,21 @@ function ScheduleForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const ask = useStatePassphrase();
-  if (status.settings === undefined) {
+  const unchangedSince = useUnchangedSince(saved, "The schedule changed meanwhile. Save again to keep yours.");
+  const { settings } = status;
+  if (settings === undefined) {
     return null;
   }
-  const settings = { ...status.settings, templateRefresh: { ...saved, enabled: true, weekday: day, time } };
   const unchanged = refresh !== undefined && day === refresh.weekday && time === refresh.time;
   const problem = passphraseMissing(ask, passphrase) ? "Enter the state passphrase." : undefined;
   const save = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(settings, passphrase);
+      const { settings: newest = settings, settingsStamp } = await api.setupStatus();
+      const templateRefresh = { ...newest.templateRefresh, enabled: true, weekday: day, time };
+      unchangedSince(newest.templateRefresh, templateRefresh);
+      await api.setup({ ...newest, templateRefresh }, passphrase, { stamp: settingsStamp });
       onStarted();
     } catch (err) {
       setError(errorMessage(err));

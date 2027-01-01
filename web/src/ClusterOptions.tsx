@@ -849,7 +849,7 @@ function useFormSwitch<A extends string>(
       if (off === undefined) {
         undo();
       } else {
-        void send(off);
+        void send(off, at.cluster);
       }
     } else if (form.on) {
       undo();
@@ -886,7 +886,7 @@ function useSwitch<A extends string>(
       })();
       return;
     }
-    void send(req);
+    void send(req, c);
   };
   return { on, planned: toggle !== undefined && on !== toggle.on(c), busy, error, flip };
 }

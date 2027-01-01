@@ -220,6 +220,25 @@ const confirmApply = async (user: UserEvent): Promise<void> => {
   await user.click(within(ask).getByRole("button", { name: "Apply" }));
 };
 
+const copyALongLog = async (whole: Route): Promise<void> => {
+  const job = {
+    user: "root@pam",
+    kind: "apply",
+    started: "2026-01-01T10:20:30Z",
+    state: "running",
+    log: ["two"],
+    lines: 2,
+  };
+  fakeServer({
+    ...administrator,
+    "GET /api/setup": { body: { appliance: true, ready: false, allowed: true, job } },
+    "GET /api/setup?log=all": whole,
+  });
+  const user = userEvent.setup({ delay: null });
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "Copy log" }));
+};
+
 describe("setup", () => {
   it("builds the settings", () => {
     expect(settings({ ...form, vlan: "30" })).toStrictEqual({
@@ -1737,7 +1756,22 @@ describe("setup", () => {
     fakeServer({
       ...administrator,
       ...oneNode,
-      "GET /api/setup": { body: { appliance: true, ready: false, allowed: true } },
+      "GET /api/setup": {
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          managementVM: { cores: 4, memoryMiB: 4096, diskGiB: 32 },
+        },
+      },
+      "GET /api/appliance/upgrades": {
+        body: {
+          appliance: true,
+          version: "0.1.0",
+          available: [],
+          settings: { policy: "off", hour: 3, timeZone: "UTC" },
+        },
+      },
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
@@ -1750,6 +1784,9 @@ describe("setup", () => {
     await user.click(screen.getByRole("button", { name: "Skip to review" }));
     expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-current", "step");
     expect(screen.queryByRole("button", { name: "Skip to review" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 × 4 vCPU, 4 GiB memory, 32 GiB disk")).toBeVisible();
+    const policy = await screen.findByText("Automatic upgrades", { selector: "dt" });
+    expect(policy.nextElementSibling).toHaveTextContent("Off");
   });
 
   it("offers the management cluster only what every chosen node has, and clusters what any node has", async () => {
@@ -2114,6 +2151,32 @@ describe("setup", () => {
     vi.unstubAllGlobals();
   });
 
+  it("saves the whole log of a run that is longer than what the page shows", async () => {
+    const started = "2026-01-01T10:20:30Z";
+    const job = { user: "root@pam", kind: "apply", started, state: "running", log: ["two"], lines: 2 };
+    const status = { appliance: true, ready: false, allowed: true, job };
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: status },
+      "GET /api/setup?log=all": { body: { ...status, job: { ...job, log: ["one", "two"] } } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Copy log" }));
+    await expect(navigator.clipboard.readText()).resolves.toBe("one\ntwo\n");
+  });
+
+  it("says why the whole log could not be read", async () => {
+    await copyALongLog({ status: 500, body: { error: "no log today" } });
+    await expect(screen.findByText("no log today")).resolves.toBeInTheDocument();
+  });
+
+  it("keeps the shown run's lines when a newer run has replaced it", async () => {
+    await copyALongLog({ body: { job: { started: "2026-01-02T00:00:00Z", log: ["newer"] } } });
+    await expect(screen.findByRole("button", { name: "Copied" })).resolves.toBeInTheDocument();
+    await expect(navigator.clipboard.readText()).resolves.toBe("two\n");
+  });
+
   it("offers the log of a failed run, cancelled or not", async () => {
     withJob({
       user: "root@pam",
@@ -2133,6 +2196,59 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Download log" })).toBeInTheDocument();
   });
 
+  it("shows the end of a failed run's log once Details opens, and keeps a later scroll", async () => {
+    const sizes = { scrollHeight: 0, clientHeight: 100 };
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => sizes.scrollHeight });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => sizes.clientHeight });
+    try {
+      withJob({
+        user: "root@pam",
+        kind: "apply",
+        started: "2026-01-01T10:20:30Z",
+        state: "failed",
+        error: "tofu apply: exit status 1",
+        log: ["one", "two"],
+      });
+      render(<App />);
+      const user = userEvent.setup({ delay: null });
+      const summary = await screen.findByText("Details");
+      const log = screen.getByRole("region", { name: "Log", hidden: true });
+      expect(log).toHaveClass("confirm");
+      sizes.scrollHeight = 500;
+      await user.click(summary);
+      await waitFor(() => expect(log.scrollTop).toBe(500));
+      log.scrollTop = 100;
+      log.dispatchEvent(new Event("scroll"));
+      await user.click(summary);
+      await user.click(summary);
+      expect(log.scrollTop).toBe(100);
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+      Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+    }
+  });
+
+  it("says in plain words that a refused clipboard took no log", async () => {
+    withJob({
+      user: "root@pam",
+      kind: "apply",
+      started: "2026-01-01T10:20:30Z",
+      state: "failed",
+      log: ["one"],
+    });
+    const user = userEvent.setup({ delay: null });
+    const refusal = new DOMException("Write permission denied.", "NotAllowedError");
+    const write = vi.spyOn(navigator.clipboard, "write").mockRejectedValue(refusal);
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(refusal);
+    render(<App />);
+    await user.click(await screen.findByText("Details"));
+    await user.click(screen.getByRole("button", { name: "Copy log" }));
+    await expect(screen.findByText("Log not copied. Download it instead.")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
+    write.mockRestore();
+    writeText.mockRestore();
+  });
+
   it("names the stages of a run under way, with the count of what the apply has changed", async () => {
     withJob({
       user: "root@pam",
@@ -2143,7 +2259,7 @@ describe("setup", () => {
       stages: [
         { name: "Prepare", state: "done" },
         { name: "Plan", state: "done" },
-        { name: "Apply", state: "running", done: 2, total: 14 },
+        { name: "Apply", state: "running", done: 2, total: 14, awaits: "cert-manager 1m0s" },
         { name: "Finish", state: "waiting" },
       ],
     });
@@ -2154,7 +2270,7 @@ describe("setup", () => {
         .getAllByRole("listitem")
         .map((s) => s.className),
     ).toStrictEqual(["stage stage-done", "stage stage-done", "stage stage-running", "stage stage-waiting"]);
-    expect(within(steps).getByText("2 of 14")).toBeInTheDocument();
+    expect(within(steps).getByText("2 of 14, cert-manager 1m0s")).toBeInTheDocument();
   });
 
   it("shows a failed run without a log", async () => {
@@ -2194,7 +2310,7 @@ describe("setup", () => {
     certificateIn(10);
     const { unmount } = render(<App />);
     await expect(screen.findByText(/certificate expires on/u)).resolves.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Appliance" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Certificates" })).toHaveAttribute("href", "/administration/certificates");
     unmount();
 
     certificateIn(300);
@@ -2219,7 +2335,10 @@ describe("setup", () => {
     });
     render(<App />);
     const alert = await screen.findByText(/Appliance address moved from 192\.0\.2\.40 to 192\.0\.2\.41\./u);
-    expect(within(alert).getByRole("link", { name: "Appliance" })).toBeInTheDocument();
+    expect(within(alert).getByRole("link", { name: "Certificates" })).toHaveAttribute(
+      "href",
+      "/administration/certificates",
+    );
   });
 
   it("reconnects with the state passphrase once the token has run out", async () => {
@@ -2294,18 +2413,19 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     const { unmount } = render(<App />);
     const pages = await screen.findByRole("navigation", { name: "Administration pages" });
-    await user.click(within(pages).getByRole("link", { name: "Appliance" }));
-    await expect(screen.findByRole("heading", { name: "Proxmox VE API" })).resolves.toBeInTheDocument();
-    expect(window.location.pathname).toBe("/administration");
+    await user.click(within(pages).getByRole("link", { name: "Proxmox VE" }));
+    await expect(screen.findByRole("heading", { name: "Connection" })).resolves.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/administration/proxmox");
     expect(screen.getByText("Certificate check").nextElementSibling).toHaveTextContent("Off");
     expect(screen.getByText("sh install.sh --upgrade --proxmox-ca <file>")).toBeInTheDocument();
     unmount();
 
     routes["GET /api/setup"] = { body: { appliance: true, ready: true, allowed: true } };
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/proxmox");
     render(<App />);
-    await expect(screen.findByRole("heading", { name: /^Admin credentials/u })).resolves.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Proxmox VE API" })).not.toBeInTheDocument();
+    await expect(screen.findByRole("heading", { name: "Connection" })).resolves.toBeInTheDocument();
+    expect(screen.getByText("Certificate check").nextElementSibling).toHaveTextContent("On");
+    expect(screen.queryByText(/--proxmox-ca/u)).not.toBeInTheDocument();
   });
 
   it("asks about the setup every few seconds only while a run goes on", async () => {
@@ -2340,7 +2460,7 @@ describe("setup", () => {
     [{ etcdRestoreOff: true }, "By hand, on with the next apply"],
     [{ etcdRestoreLeftOff: true }, "By hand, needs VM.GuestAgent.Unrestricted on /"],
   ])("says that etcd restores do not run: %o", async (flags, shown) => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/backups");
     const saved = {
       nodes: ["pve1"],
       nodeAddresses: ["192.0.2.11/24"],
@@ -2386,7 +2506,7 @@ describe("setup", () => {
     await expect(screen.findByRole("heading", { name: "Management cluster" })).resolves.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Administration" })).toHaveAttribute("aria-current", "page");
     expect(document.title).toBe("Administration: Management cluster · Kubehenge");
-    expect(screen.getByText("192.0.2.11/24")).toBeInTheDocument();
+    await expect(screen.findByText("192.0.2.11/24")).resolves.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Apply again…" }));
     const dialog = screen.getByRole("dialog", { name: "Apply settings again" });
@@ -2449,7 +2569,7 @@ describe("setup", () => {
     expect(screen.getByRole("heading", { name: /^State passphrase/u })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    await screen.findByRole("heading", { name: "Edit settings" });
+    await screen.findByRole("heading", { level: 2, name: "Edit settings" });
     expect(screen.queryByRole("heading", { name: "Health" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Danger zone" })).not.toBeInTheDocument();
@@ -2581,7 +2701,7 @@ describe("setup", () => {
   });
 
   it("shows a saved proxy password as set, and replaces or removes it without ever holding it", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/network");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2608,10 +2728,10 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await screen.findByRole("heading", { name: "Management cluster" });
+    await screen.findByRole("heading", { name: "Company network" });
     expect(screen.getByText("http://proxy.example:3128, user alice, password set")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Change Company network" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     expect(wizard.getByLabelText("Proxy user")).toBeVisible();
     expect(wizard.getByLabelText("Proxy user")).toHaveValue("alice");
@@ -2632,7 +2752,7 @@ describe("setup", () => {
   });
 
   it("loads saved chart mirrors into the form and sends them back", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/network");
     const pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
     const saved = {
       nodes: ["pve1"],
@@ -2660,10 +2780,10 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await screen.findByRole("heading", { name: "Management cluster" });
+    await screen.findByRole("heading", { name: "Company network" });
     expect(screen.getByText("ghcr.io=oci://registry.example.org/ghcr")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Change Company network" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const mirrors = wizard.getByLabelText("Chart mirrors");
     expect(mirrors).toHaveValue("ghcr.io=oci://registry.example.org/ghcr");
@@ -2689,7 +2809,7 @@ describe("setup", () => {
   });
 
   it("switches restores through the guest agent on only once what they grant is confirmed", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/backups");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2734,7 +2854,7 @@ describe("setup", () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);
     await expect(screen.findByText("By hand")).resolves.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Change etcd in clusters" }));
     const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
     const choice = wizard.getByLabelText("Restore through guest agent");
 

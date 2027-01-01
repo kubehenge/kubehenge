@@ -260,7 +260,7 @@ func checkEgress(v *EgressProxy) error {
 		case err != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "":
 			return fmt.Errorf("%s is no http:// or https:// address with a host and no path", name)
 		case u.User != nil:
-			return fmt.Errorf("%s holds credentials, which the Cluster would show in plain text. Give the address alone. A proxy with a password is set under Administration, Management cluster", name)
+			return fmt.Errorf("%s holds credentials, which the Cluster would show in plain text. Give the address alone. A proxy with a password is set under Administration, Network", name)
 		case !proxyHost.MatchString(u.Host):
 			return fmt.Errorf("%s has a host with characters other than letters, digits, dots, hyphens, a port or an IPv6 address in brackets", name)
 		}

@@ -443,7 +443,7 @@ func (s *Server) findBackupGaps(found *notifyFound) {
 	if s.Appliance == nil {
 		return
 	}
-	link := s.notifyLink("/administration")
+	link := s.notifyLink("/administration/backups")
 	st := s.Appliance.EtcdBackups()
 	if st.Warning.Shown() {
 		found.problems = append(found.problems, notify.Notice{
@@ -486,25 +486,24 @@ func (s *Server) findHeldRelease(ctx context.Context, found *notifyFound) {
 	if v := up.held(ix, settings); v != "" {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyUpgradeRebuildsKey, Severity: notify.Warning, Title: "Kubehenge " + v + " is waiting",
-			Text: "Upgrading to " + v + " may rebuild cluster machines, so it waits. Upgrade in Administration when that suits you.", Link: s.notifyLink("/administration"),
+			Text: "Upgrading to " + v + " may rebuild cluster machines, so it waits. Upgrade in Administration when that suits you.", Link: s.notifyLink("/administration/updates"),
 		})
 	}
 }
 
 func (s *Server) findExpiries(found *notifyFound) {
-	link := s.notifyLink("/administration")
 	if s.Appliance != nil {
 		if last := s.Appliance.LastApplied(); last != nil && s.runsOutSoon(last.CredentialsExpire) {
 			found.problems = append(found.problems, notify.Notice{
 				Key: notifyCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Management cluster's admin credentials expire", "Management cluster's admin credentials expired", last.CredentialsExpire),
-				Text: "Only an apply renews them. Apply the settings in Administration.", Link: link,
+				Text: "Only an apply renews them. Apply the settings in Administration.", Link: s.notifyLink(managementPage),
 			})
 		}
 	}
 	if served := s.servedCertificate(); served != nil && served.source == certificateInstaller && s.runsOutSoon(served.pair.Leaf.NotAfter) {
 		found.problems = append(found.problems, notify.Notice{
 			Key: notifyInterfaceCertificateKey, Severity: notify.Warning, Title: s.expiryTitle("Interface certificate expires", "Interface certificate expired", served.pair.Leaf.NotAfter),
-			Text: "Renew it with sh install.sh --certificate in the node's shell, or change it under Administration, Certificates.", Link: link,
+			Text: "Renew it with sh install.sh --certificate in the node's shell, or change it under Administration, Certificates.", Link: s.notifyLink("/administration/certificates"),
 		})
 	}
 }
@@ -526,22 +525,22 @@ func (s *Server) findEtcdCredentials(found *notifyFound) {
 	}
 	expires := s.Appliance.EtcdBackupCredentialExpires()
 	before := etcdCredentialsWarnBefore
-	text := "The appliance renews it daily and has not managed to. Set up the backups again in Administration."
+	text, path := "The appliance renews it daily and has not managed to. Set up the backups again in Administration.", "/administration/backups"
 	if s.Appliance.PassphraseNeeded() {
 		before = credentialsWarnBefore
-		text = "The appliance cannot renew it without the passphrase. Apply the management cluster again in Administration to renew it."
+		text, path = "The appliance cannot renew it without the passphrase. Apply the management cluster again in Administration to renew it.", managementPage
 	}
 	if expires.IsZero() || expires.Sub(s.now()) >= before {
 		return
 	}
 	found.problems = append(found.problems, notify.Notice{
 		Key: notifyEtcdCredentialsKey, Severity: notify.Warning, Title: s.expiryTitle("Etcd backups' credentials end", "Etcd backups' credentials have ended", expires),
-		Text: text, Link: s.notifyLink("/administration"),
+		Text: text, Link: s.notifyLink(path),
 	})
 }
 
 func (s *Server) findManagement(ctx context.Context, kube client.Client, namespaces managedNamespaces, found *notifyFound) {
-	link := s.notifyLink("/administration")
+	link := s.notifyLink(managementPage)
 	if kube == nil {
 		return
 	}
@@ -554,7 +553,7 @@ func (s *Server) findManagement(ctx context.Context, kube client.Client, namespa
 	}
 	ctx, cancel := context.WithTimeout(ctx, managementHealthTimeout)
 	defer cancel()
-	v, err := readManagementHealth(ctx, kube)
+	v, err := readManagementHealth(ctx, kube, s.now())
 	if err != nil {
 		found.read[""] = true
 		found.problems = append(found.problems, notify.Notice{
@@ -572,9 +571,13 @@ func (s *Server) findManagement(ctx context.Context, kube client.Client, namespa
 		}
 	}
 	for _, c := range v.Controllers {
-		if c.Ready < c.Wanted {
+		key := "management/controller/" + c.Namespace + "/" + c.Name
+		if c.Starting {
+			found.read[key] = false
+		}
+		if c.short() {
 			found.problems = append(found.problems, notify.Notice{
-				Key: "management/controller/" + c.Namespace + "/" + c.Name, Severity: notify.Warning,
+				Key: key, Severity: notify.Warning,
 				Title: c.Name + " not ready", Text: fmt.Sprintf("%d of %d replicas ready in %s.", c.Ready, c.Wanted, c.Namespace), Link: link,
 			})
 		}

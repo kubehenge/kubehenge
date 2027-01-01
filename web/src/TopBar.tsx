@@ -170,7 +170,7 @@ export function TopBar({
           </span>
         )}
         {newer !== undefined && (
-          <Link to={adminPath("")} className="version-new">
+          <Link to={adminPath("updates")} className="version-new">
             {newer} available
           </Link>
         )}
