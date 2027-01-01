@@ -131,6 +131,11 @@ variable "proxmox_fallback_endpoints" {
   default = []
 }
 
+variable "capmox_own_sign_in" {
+  type    = bool
+  default = true
+}
+
 variable "mtu" {
   type    = number
   default = null
@@ -148,6 +153,7 @@ module "management_cluster" {
   workload_bridges       = var.workload_bridges
 
   proxmox_fallback_endpoints = var.proxmox_fallback_endpoints
+  capmox_own_sign_in         = var.capmox_own_sign_in
 
   image_datastore     = var.datastore
   vm_datastore        = var.datastore

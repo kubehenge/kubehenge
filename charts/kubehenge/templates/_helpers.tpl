@@ -396,7 +396,7 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
   required: false
   schema:
     openAPIV3Schema:
-      {{- include "kubehenge.machineSchema" (dict "cores" 2 "minCores" 2 "memoryMiB" (.controlPlaneMemoryMiB | default 4096) "minMemoryMiB" 4096 "diskGiB" .controlPlaneDiskGiB "minDiskGiB" .minDiskGiB) | nindent 6 }}
+      {{- include "kubehenge.machineSchema" (dict "cores" 2 "minCores" 2 "memoryMiB" (.controlPlaneMemoryMiB | default 4096) "minMemoryMiB" (.controlPlaneMinMemoryMiB | default 4096) "diskGiB" .controlPlaneDiskGiB "minDiskGiB" .minDiskGiB) | nindent 6 }}
 - name: workerMachine
   required: false
   schema:
@@ -2574,6 +2574,10 @@ Call with the root context.
         matchResources:
           infrastructureCluster: true
       jsonPatches:
+        - op: add
+          path: /spec/template/spec/credentialsRef
+          valueFrom:
+            template: {{ "name: {{ .builtin.cluster.name }}.capmox" | quote }}
         - op: replace
           path: /spec/template/spec/controlPlaneEndpoint/host
           valueFrom:

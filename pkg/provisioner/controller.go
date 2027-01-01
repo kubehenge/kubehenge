@@ -130,6 +130,15 @@ func (r *Reconciler) reconcileOnce(ctx context.Context, req ctrl.Request) (ctrl.
 	if !Owns(cluster, r.ClassNamespace) {
 		return ctrl.Result{}, nil
 	}
+	if cluster.DeletionTimestamp.IsZero() {
+		if err := r.ensureLocationSecret(ctx, cluster); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	// Another location has nothing on the first Proxmox VE to keep.
+	if locationOf(cluster) != localLocation {
+		return ctrl.Result{}, nil
+	}
 	result, err := r.reconcileCluster(ctx, cluster)
 	r.report(ctx, cluster, err)
 	return result, err

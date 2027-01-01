@@ -760,3 +760,8 @@ variable "proxy" {
     error_message = "proxy.no_proxy and proxy.ca_bundle need proxy.url."
   }
 }
+
+variable "capmox_own_sign_in" {
+  type    = bool
+  default = true
+}

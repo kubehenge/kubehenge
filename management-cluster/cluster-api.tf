@@ -32,8 +32,9 @@ locals {
     name      = "capmox-variables"
     namespace = local.capmox_namespace
     data = {
-      PROXMOX_URL     = local.pve_relay ? "http://127.0.0.1:8006" : var.proxmox_endpoint
-      PROXMOX_TOKEN   = proxmox_user_token.cluster_api.id
+      # Emptied, not left out: Helm's patch of stringData leaves a dropped key in the Secret's data.
+      PROXMOX_URL     = !var.capmox_own_sign_in ? "" : local.pve_relay ? "http://127.0.0.1:8006/location/local" : var.proxmox_endpoint
+      PROXMOX_TOKEN   = var.capmox_own_sign_in ? proxmox_user_token.cluster_api.id : ""
       ClusterTopology = "true"
     }
   }
@@ -58,9 +59,13 @@ locals {
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-root-cert-file=/etc/proxmox-ca/ca.crt" },
     { op = "add", path = "/spec/template/spec/containers/0/volumeMounts/-", value = { name = "proxmox-ca", mountPath = "/etc/proxmox-ca", readOnly = true } },
     { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxmox-ca", secret = { secretName = "proxmox-ca" } } },
-    ], local.pve_relay ? [
-    { op = "add", path = "/spec/template/spec/initContainers", value = [merge(local.pve_relay_container, { args = concat(local.pve_relay_container.args, ["--errors-as-500"]) })] },
-  ] : [])
+    { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "locations", secret = { secretName = "kubehenge-locations" } } },
+    { op = "add", path = "/spec/template/spec/initContainers", value = [merge(local.pve_relay_container, {
+      name         = "kubehenge-location-relay"
+      args         = ["pve-proxy", "--listen=127.0.0.1:8006", "--locations=/etc/locations"]
+      volumeMounts = [{ name = "locations", mountPath = "/etc/locations", readOnly = true }]
+    })] },
+  ])
 
   pve_relay = length(var.proxmox_fallback_endpoints) > 0
   pve_relay_container = {
@@ -375,6 +380,14 @@ resource "helm_release" "cluster_api_providers" {
       {
         (local.cluster_api_variables.name) = { namespace = local.cluster_api_variables.namespace, data = local.cluster_api_variables.data }
         (local.capmox_variables.name)      = { namespace = local.capmox_variables.namespace, data = local.capmox_variables.data }
+        kubehenge-locations = {
+          namespace = local.capmox_namespace
+          data = {
+            "local.url"   = var.proxmox_endpoint
+            "local.ca"    = var.proxmox_ca_certificate
+            "local.token" = proxmox_user_token.cluster_api.id
+          }
+        }
         (local.controller_secret.name) = {
           namespace = local.controller_secret.namespace
           data      = { "ca.crt" = var.proxmox_ca_certificate }
@@ -403,6 +416,11 @@ resource "helm_release" "cluster_api_providers" {
     ]]) : [], [
     {
       name  = "secrets.${local.capmox_variables.name}.data.PROXMOX_SECRET"
+      value = var.capmox_own_sign_in ? local.cluster_api_token_secret : ""
+      type  = "string"
+    },
+    {
+      name  = "secrets.kubehenge-locations.data.local\\.secret"
       value = local.cluster_api_token_secret
       type  = "string"
     },
@@ -503,7 +521,7 @@ resource "helm_release" "kubehenge" {
         fallbackUrls     = var.proxmox_fallback_endpoints
         insecure         = var.proxmox_insecure
         secret           = local.controller_secret.name
-        capmoxSecret     = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
+        capmoxSecret     = var.capmox_own_sign_in ? "${local.capmox_variables.namespace}/${local.capmox_variables.name}" : ""
         trustHash        = local.controller_trust_hash
         bootstrapStorage = var.bootstrap_datastore
         clusterGroup     = proxmox_virtual_environment_group.clusters.group_id
