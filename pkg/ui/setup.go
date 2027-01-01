@@ -137,8 +137,7 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 		run = *saved
 	}
 	s.leaveEtcdRestoreOff(&run, privs)
-	v.EtcdRestoreLeftOff = run.EtcdRestoreLeftOff()
-	v.EtcdRestoreOff = a.EtcdRestoreOff()
+	v.EtcdRestoreLeftOff, v.EtcdRestoreOff = run.EtcdRestoreLeftOff(), a.EtcdRestoreOff()
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()

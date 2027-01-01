@@ -25,7 +25,7 @@ type JobStage struct {
 var (
 	plannedChanges  = regexp.MustCompile(`^Plan: (\d+) to add, (\d+) to change, (\d+) to destroy`)
 	changedResource = regexp.MustCompile(`: (?:Creation|Modifications|Destruction) complete`)
-	stillWaiting    = regexp.MustCompile(`^(.+?): Still \w+\.\.\. \[(?:.*, )?(\S+) elapsed\]$`)
+	stillWaiting    = regexp.MustCompile(`^(.+?): Still \w+\.{3} \[(?:.*, )?(\S+) elapsed\]$`)
 )
 
 var awaitedResources = []struct{ address, name string }{

@@ -510,8 +510,7 @@ func (r *Runner) prepareTofu(ctx context.Context, out io.Writer) (tofuPlan, erro
 			r.sayf(out, "keeping OpenTofu %s, newer than the installer's %s", have, r.TofuV)
 			return false, nil
 		}
-		_, err := r.inCT(ctx, "test", "-e", "/usr/local/share/.kubehenge-rollback/shell-pending")
-		if have == r.TofuV && err != nil {
+		if have == r.TofuV && !r.shellPending(ctx) {
 			r.sayf(out, "ok   OpenTofu %s, already installed", have)
 			return false, nil
 		}
@@ -520,6 +519,11 @@ func (r *Runner) prepareTofu(ctx context.Context, out io.Writer) (tofuPlan, erro
 		return false, err
 	}
 	return true, nil
+}
+
+func (r *Runner) shellPending(ctx context.Context) bool {
+	_, err := r.inCT(ctx, "test", "-e", "/usr/local/share/.kubehenge-rollback/shell-pending")
+	return err == nil
 }
 
 func (r *Runner) stage(out io.Writer, label string, run func() error) error {
