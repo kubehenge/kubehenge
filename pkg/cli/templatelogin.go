@@ -17,11 +17,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// buildPollEvery is how often a template build the interface runs is asked how far it is.
 const buildPollEvery = 3 * time.Second
 
-// interfaceTemplate is a template as the interface's list shows it. Hardware reads the interface's
-// camel-case names, which encoding/json matches without regard to case.
 type interfaceTemplate struct {
 	VMID     int                 `json:"vmid"`
 	Node     string              `json:"node"`
@@ -38,7 +35,6 @@ type interfaceTemplates struct {
 	Job       *appliance.JobView  `json:"job"`
 }
 
-// leftOutTemplate is a template the interface's list leaves out, with no Name where it has none.
 type leftOutTemplate struct {
 	VMID int    `json:"vmid"`
 	Node string `json:"node"`
@@ -60,7 +56,6 @@ func listInterfaceTemplates(ctx context.Context, c *interfaceClient) (interfaceT
 	return view, nil
 }
 
-// ofLine are the templates on a template's line, its builds newest first as the interface lists them.
 func (v *interfaceTemplates) ofLine(t *templates.Template) []interfaceTemplate {
 	var line []interfaceTemplate
 	for _, found := range v.Templates {
@@ -84,8 +79,6 @@ func printInterfaceTemplates(cmd *cobra.Command, list []interfaceTemplate) error
 	return nil
 }
 
-// printInterfaceList prints the templates, then on stderr those left out, in the words of the
-// interface's page.
 func printInterfaceList(cmd *cobra.Command, view *interfaceTemplates) error {
 	if err := printInterfaceTemplates(cmd, view.Templates); err != nil {
 		return err
@@ -103,8 +96,6 @@ func printInterfaceList(cmd *cobra.Command, view *interfaceTemplates) error {
 	return nil
 }
 
-// deleteViaInterface deletes the templates of a line, or one build of it, one request each. The
-// interface refuses a build a cluster clones from, as its page does.
 func deleteViaInterface(cmd *cobra.Command, c *interfaceClient, t *templates.Template, build string) (int, error) {
 	if !t.Refreshed() && build != "" {
 		return 0, fmt.Errorf("%s has no builds", t.LineName)
@@ -129,7 +120,6 @@ func deleteViaInterface(cmd *cobra.Command, c *interfaceClient, t *templates.Tem
 	return deleted, nil
 }
 
-// rollOutViaInterface asks the interface to move the clusters on the line to the build.
 func rollOutViaInterface(ctx context.Context, c *interfaceClient, out io.Writer, t *templates.Template, build string) error {
 	if !t.Refreshed() {
 		return fmt.Errorf("%s has no builds", t.LineName)
@@ -157,7 +147,6 @@ func rollOutViaInterface(ctx context.Context, c *interfaceClient, out io.Writer,
 	return fmt.Errorf("%s has no build %s", t.LineName, build)
 }
 
-// refreshViaInterface asks for the template refresh to run now, as the page's Build now does.
 func refreshViaInterface(ctx context.Context, c *interfaceClient, out io.Writer) error {
 	if _, err := c.call(ctx, http.MethodPost, "/api/templates/refresh", nil, nil); err != nil {
 		return fmt.Errorf("asking for the template refresh: %w", err)
@@ -166,7 +155,6 @@ func refreshViaInterface(ctx context.Context, c *interfaceClient, out io.Writer)
 	return wrapPrint(err)
 }
 
-// interfaceBuild is what the interface takes to build a template.
 type interfaceBuild struct {
 	Distribution      string `json:"distribution"`
 	KubernetesVersion string `json:"kubernetesVersion,omitempty"`
@@ -183,7 +171,6 @@ type interfaceBuild struct {
 	NUMA              *bool  `json:"numa,omitempty"`
 }
 
-// interfaceStorages picks the storages as the direct build does, from the storages the user sees.
 func interfaceStorages(ctx context.Context, c *interfaceClient, body *interfaceBuild) error {
 	if body.Storage != "" && body.ImportStorage != "" {
 		return nil
@@ -220,8 +207,6 @@ func interfaceStorages(ctx context.Context, c *interfaceClient, body *interfaceB
 	return err
 }
 
-// createViaInterface has the interface build the template, and follows the build to its end. Ending
-// the command leaves the build running there.
 func createViaInterface(cmd *cobra.Command, c *interfaceClient, t *templates.Template, body *interfaceBuild) error {
 	ctx := cmd.Context()
 	var err error
@@ -268,8 +253,6 @@ func createViaInterface(cmd *cobra.Command, c *interfaceClient, t *templates.Tem
 	return wrapPrint(err)
 }
 
-// logNew writes the lines of the job's log that come after the seen ones, and returns how many the
-// log has now. Progress is best effort, as the direct build's is.
 func logNew(w io.Writer, job *appliance.JobView, seen int) int {
 	total := max(job.Lines, len(job.Log))
 	fresh := max(min(total-seen, len(job.Log)), 0)

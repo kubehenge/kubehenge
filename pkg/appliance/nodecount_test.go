@@ -25,7 +25,6 @@ func v6Nodes(n int) []string {
 	return out
 }
 
-// nodeCountSettings are valid settings of each address family set, with n node addresses in each.
 func nodeCountSettings(n int) map[string]*Settings {
 	v4 := settings("pve1")
 	v4.NodeAddresses = v4Nodes(n)

@@ -46,7 +46,6 @@ import {
   Status,
 } from "./ui";
 
-// The text the person pastes to their assistant, which runs it.
 const promptFor = ({ address, version, fingerprint }: Listing): string => {
   const pin = fingerprint === undefined ? "" : ` --fingerprint ${fingerprint}`;
   return [
@@ -59,7 +58,6 @@ const promptFor = ({ address, version, fingerprint }: Listing): string => {
   ].join(" ");
 };
 
-// Go writes a time never set as year 1.
 const never = (lastUse: string): boolean => lastUse === "" || lastUse.startsWith("0001");
 
 interface Loaded {
@@ -82,7 +80,6 @@ interface Stopping {
 const untilStart = "It can do nothing until you press Start.";
 const cancelled = "Everything waiting or delayed is cancelled.";
 
-// A kubeconfig already fetched is past anything a stop reaches.
 const theyUntilStart = "They can do nothing until you press Start.";
 const stillWorks = (actions: AssistantActions, grants: Grant[], who = "it"): string[] =>
   grants.some((g) => g.stopped !== true && holdsKubeconfig(actions, g.switches))
@@ -96,14 +93,12 @@ const removing = (g: Grant): Stopping => ({
   stop: async () => removeGrant(g.id),
 });
 
-/** Assistants lists the AI assistants that may act for people, and connects, limits and stops them. */
 export function Assistants(): JSX.Element {
   const read = usePoll(load, pollIdle);
   const [connecting, setConnecting] = useState(false);
   const [keying, setKeying] = useState(false);
   const [changing, setChanging] = useState<Grant>();
   const [rekeying, setRekeying] = useState<Grant>();
-  // The server says it once, and the next read must not take it back.
   const [restored, setRestored] = useState(false);
   if (read.data?.list.restored === true && !restored) {
     setRestored(true);
@@ -229,7 +224,6 @@ export function Assistants(): JSX.Element {
                       list={list}
                       actions={actions}
                       onMade={() => {
-                        // The button that opened the dialog stays, to take the focus back.
                         setConnecting(true);
                         reload();
                       }}
@@ -314,7 +308,6 @@ function Notices({ list, restored }: { list: Listing; restored: boolean }): JSX.
   );
 }
 
-// Two rows that would read the same are told apart by when each connected.
 const alike = (a: Grant, b: Grant): boolean => a.name === b.name && a.person === b.person && a.client === b.client;
 
 function Grants({
@@ -331,7 +324,6 @@ function Grants({
   onStart: (grant: Grant) => void;
 }): JSX.Element {
   const others = list.grants.some((g) => !g.mine);
-  // Newest use first.
   const grants = list.grants.toSorted((a, b) => Date.parse(b.lastUse) - Date.parse(a.lastUse));
   return (
     <div className="scroll">
@@ -507,7 +499,6 @@ function ForbidAllowed({ forbidden, onChanged }: { forbidden: boolean; onChanged
   );
 }
 
-// Connect is the one text to paste, and the ways for an assistant that cannot run it.
 function Connect({
   list,
   onKey,
@@ -759,7 +750,6 @@ function ChangeDialog({
         await saveSwitches(grant.id, Object.fromEntries(changed), newLoss);
         setBefore(switches);
         setSavedLoss(newLoss ?? savedLoss);
-        // A client lists its tools when it connects, so one switched on shows only after that.
         onRights(changed.some(([n, s]) => s !== "off" && (before[n] ?? "off") === "off"));
       }
       if (dates) {

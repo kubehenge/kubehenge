@@ -28,20 +28,16 @@ import (
 
 const toolCall = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_clusters"}}`
 
-// fakeAppliance is the server side of connecting, as the design writes it.
 type fakeAppliance struct {
-	t   *testing.T
-	srv *httptest.Server
-	mu  sync.Mutex
-	// cert is what is served, own what the appliance says it serves.
+	t                   *testing.T
+	srv                 *httptest.Server
+	mu                  sync.Mutex
 	cert, own           tls.Certificate
 	access, challenge   string
 	tokens, refreshes   int
 	bearers, proofPosts []string
-	// down answers as while the appliance restarts, cut drops the connection of a call, and a
-	// refresh waits for hold, which asked announces.
-	down, cut   bool
-	hold, asked chan struct{}
+	down, cut           bool
+	hold, asked         chan struct{}
 }
 
 func newFakeAppliance(t *testing.T) *fakeAppliance {
@@ -153,7 +149,6 @@ func (f *fakeAppliance) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// person signs in and presses Connect in place of a browser, which is sent back with fingerprint.
 func (f *fakeAppliance) person(fingerprint func() string) func(string) error {
 	return func(link string) error {
 		u, err := url.Parse(link)
@@ -214,7 +209,6 @@ func connectCall(args string) string {
 	return `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"connect","arguments":{` + args + `}}}`
 }
 
-// until calls connect until its answer holds want, past what else is on stdout.
 func (r *mcpRun) until(args, want string) {
 	r.t.Helper()
 	deadline := time.Now().Add(mcpTestWait)
@@ -365,7 +359,6 @@ func TestMCPConnectToolSignsInFromTheChat(t *testing.T) {
 	}
 }
 
-// valid fails on a line of stdout that is no JSON-RPC message.
 func valid(t *testing.T, line string) {
 	t.Helper()
 	var m map[string]json.RawMessage
@@ -381,7 +374,6 @@ func valid(t *testing.T, line string) {
 	}
 }
 
-// answerTo reads stdout up to a line that holds want, and checks every line on the way.
 func (r *mcpRun) answerTo(line, want string) string {
 	r.t.Helper()
 	if line != "" {
@@ -535,7 +527,6 @@ func TestMCPGivesTheLinkWhileTheBrowserStillOpens(t *testing.T) {
 
 const signInProcess = "KUBEHENGE_TEST_SIGNIN"
 
-// TestMCPSignInProcess is the process kubehenge mcp connect leaves behind, started by the test below.
 func TestMCPSignInProcess(t *testing.T) {
 	t.Parallel()
 	spec := os.Getenv(signInProcess)

@@ -19,10 +19,8 @@ import { ErrorBox, Field, ReadSection, Status, dateOnly, errorMessage, pollIdle,
 const gone = "Already answered or expired. Start again from your assistant.";
 const notFound = 404;
 const isGone = (err: unknown): boolean => err instanceof ApiError && err.status === notFound;
-// The longest interval a timer takes: an answered link is never read again.
 const never = 2_147_483_647;
 
-// An address comes as a URL or as a host and port.
 const hostOf = (address: string): string => new URL(address.includes("://") ? address : `http://${address}`).hostname;
 
 const loopback = (host: string): boolean => host === "localhost" || host === "[::1]" || /^127(?:\.\d+){3}$/u.test(host);
@@ -44,7 +42,6 @@ function draftOf(id: string): Draft {
   return isDraft(draft) ? draft : {};
 }
 
-/** Consent asks the signed-in user whether the assistant that sent them here may act for them. */
 export function Consent(): JSX.Element {
   const id = useQuery("request") ?? "";
   const read = usePoll(

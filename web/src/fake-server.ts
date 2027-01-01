@@ -7,17 +7,14 @@ import type { ClusterClass } from "./types";
 import { sole } from "./ui";
 import { record, records, text as str, texts } from "./values";
 
-/** What a route answers: a status, 200 unless given, and a JSON body or else a text. */
 export interface Answer {
   status?: number;
   body?: unknown;
   text?: string;
 }
 
-/** A route answers as given, or works its answer out from the request's JSON body. */
 export type Route = Answer | ((body: unknown) => Answer | Promise<Answer>);
 
-/** A request the page made. */
 export interface Call {
   key: string;
   body: unknown;
@@ -30,7 +27,6 @@ const httpNoContent = 204;
 const httpBadRequest = 400;
 const httpNotFound = 404;
 
-// Statuses whose answer may have no body at all.
 const bodiless = new Set([httpAccepted, httpNoContent]);
 
 function pathOf(input: RequestInfo | URL): string {
@@ -40,8 +36,6 @@ function pathOf(input: RequestInfo | URL): string {
   return input instanceof URL ? `${input.pathname}${input.search}` : input.url;
 }
 
-// bodyOf is what a request carried: JSON as it is, and a multipart form as each field's values, a
-// file by its name.
 function bodyOf(body: BodyInit | null | undefined): unknown {
   if (typeof body === "string") {
     return JSON.parse(body);
@@ -58,7 +52,6 @@ function bodyOf(body: BodyInit | null | undefined): unknown {
 const answerOf = async (route: Route, body: unknown): Promise<Answer> =>
   typeof route === "function" ? route(body) : route;
 
-// abortOf fails once a request's signal aborts, as a browser's fetch does however long the server takes.
 function abortOf(signal: AbortSignal | null | undefined): Promise<never> {
   // oxlint-disable-next-line promise/avoid-new -- settled by the signal's event
   return new Promise((_resolve, reject) => {
@@ -70,7 +63,6 @@ function abortOf(signal: AbortSignal | null | undefined): Promise<never> {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
-// The settings a change names, as the server lists those it plans.
 function settingsOf(req: unknown): string[] {
   if (!isRecord(req)) {
     return [];
@@ -86,11 +78,6 @@ function settingsOf(req: unknown): string[] {
   return [...topology, ...Object.keys(isRecord(req["variables"]) ? req["variables"] : {})];
 }
 
-/**
- * planOf answers a cluster's plan as the server would, from the routes a test gives the cluster:
- * refused as its change route refuses, else with the cluster as that route answers it, or as its
- * read does, and every setting the change names. It replaces no machine.
- */
 async function planOf(routes: Record<string, Route>, path: string, body: unknown): Promise<Answer | undefined> {
   const change = routes[`PATCH ${path}`];
   if (change === undefined) {
@@ -108,8 +95,6 @@ async function planOf(routes: Record<string, Route>, path: string, body: unknown
   };
 }
 
-// What the server's plan says a setting does to the machines: CIS hardening and the node
-// customisation replace every one, a pool's labels and taints its workers.
 function effectOf(setting: string, req: unknown): string {
   if (setting === "cis" || setting === "nodeCustomisation") {
     return "all";
@@ -122,7 +107,6 @@ const planPath = /^POST (?<path>.+)\/plan$/u;
 
 type Reading = (path: string) => Promise<unknown>;
 
-// readingOf is what a test's GET route answers, or nothing where it has none or refuses.
 const readingOf =
   (routes: Record<string, Route>): Reading =>
   async (path) => {
@@ -133,7 +117,6 @@ const readingOf =
 
 const hasGateway = (b: Record<string, unknown>): boolean => Boolean(b["gateway"] ?? b["gateway6"]);
 
-// The bridge the server chooses, and its network on a node.
 async function networkOf(
   get: Reading,
   cls: ClusterClass | undefined,
@@ -169,7 +152,6 @@ async function networkOf(
   };
 }
 
-// The only usable bridge, else the first that reaches a gateway.
 function chosenBridge(bridges: Record<string, unknown>[], allowed: string[] | undefined): string {
   const usable = [
     ...new Set([
@@ -198,7 +180,6 @@ async function rancherOf(get: Reading): Promise<boolean> {
   return clusters.some((c) => record(record(c["variables"])["rancher"])["install"] === true);
 }
 
-// The proposal the server would make of a test's routes, for a test that gives none of its own.
 async function proposalOf(routes: Record<string, Route>, req: unknown): Promise<Answer> {
   const get = readingOf(routes);
   const asked = record(req);
@@ -236,18 +217,11 @@ async function proposalOf(routes: Record<string, Route>, req: unknown): Promise<
 
 const proposalKey = "POST /api/clusters/proposal";
 
-// What the server answers unless a test says otherwise. A cluster's options and dialogs wait for
-// the classes, so a test that names none is answered that there are none.
 const defaults: Record<string, Route> = {
   "GET /api/classes": { body: [] },
   "GET /api/assistants/requests": { body: { requests: [] } },
 };
 
-/**
- * fakeServer answers fetch from routes keyed by "METHOD path" and records the requests made. It
- * reads routes and headers as each request comes, so a test changes what the server says by
- * changing them.
- */
 export function fakeServer(routes: Record<string, Route>, headers: Record<string, string> = {}): Call[] {
   const calls: Call[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init = {}) => {
@@ -270,14 +244,9 @@ export function fakeServer(routes: Record<string, Route>, headers: Record<string
   return calls;
 }
 
-/**
- * held is a route whose answer waits until the test gives it or fails it, as a slow request or one
- * the network loses.
- */
 export function held(): { route: () => Promise<Answer>; answer: (a: Answer) => void; fail: (err: Error) => void } {
   let answer: ((a: Answer) => void) | undefined;
   let fail: ((err: Error) => void) | undefined;
-  // A promise settled from outside, as Promise.withResolvers makes one from ES2024 on.
   // oxlint-disable-next-line promise/avoid-new -- the only way to it in ES2023
   const given = new Promise<Answer>((resolve, reject) => {
     answer = resolve;
@@ -286,10 +255,8 @@ export function held(): { route: () => Promise<Answer>; answer: (a: Answer) => v
   return { route: async () => given, answer: (a) => answer?.(a), fail: (err) => fail?.(err) };
 }
 
-/** acceptBox matches the name of a plan's box that accepts its problems. */
 export const acceptBox = /^(?:Upgrade|Apply) (?:although|despite) /u;
 
-/** acceptProblems ticks the box a plan asks for once its checks found a problem, after they are read. */
 export async function acceptProblems(user: UserEvent): Promise<void> {
   const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
   await waitFor(() => expect(plan.queryByText("Checking")).not.toBeInTheDocument());
@@ -299,7 +266,6 @@ export async function acceptProblems(user: UserEvent): Promise<void> {
   }
 }
 
-/** applyStaged reviews the plan of what a cluster's page has staged and applies it. */
 export async function applyStaged(user: UserEvent): Promise<void> {
   await user.click(await screen.findByRole("button", { name: "Review plan" }));
   await acceptProblems(user);
@@ -307,5 +273,4 @@ export async function applyStaged(user: UserEvent): Promise<void> {
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 }
 
-/** reads counts the requests made with a key. */
 export const reads = (calls: Call[], key: string): number => calls.filter((c) => c.key === key).length;

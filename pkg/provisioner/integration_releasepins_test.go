@@ -12,8 +12,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TestIntegrationAnUnshippedPatchIsKeptAsItIsAdmitted creates and upgrades clusters on patches no build
-// pins, through the chart's webhook and with the controller's own rights.
 func TestIntegrationAnUnshippedPatchIsKeptAsItIsAdmitted(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	api, hooks := startClusterAPI(t, "testdata/clusterapi-values.yaml")
 	ctx := context.Background()
@@ -45,7 +43,6 @@ func TestIntegrationAnUnshippedPatchIsKeptAsItIsAdmitted(t *testing.T) { //nolin
 	}
 	c := clusterOf("kubehenge-k3s", "prod", 5, nil)
 	c.Spec.Topology.Version = first
-	// Cluster API asks the control plane before an upgrade, and no controller makes one here.
 	c.Annotations = map[string]string{clusterv1.ClusterTopologyUnsafeUpdateVersionAnnotation: ""}
 	if err := api.Client.Create(ctx, c.DeepCopy(), client.DryRunAll); err != nil {
 		t.Fatalf("a dry run: %v", err)

@@ -48,7 +48,6 @@ const rke2: ClusterClass = {
   ],
 };
 
-// Talos is its own OS: its class offers no node OSes.
 const talos: ClusterClass = {
   name: "kubehenge-talos",
   distribution: "talos",
@@ -123,7 +122,6 @@ describe("a missing template", () => {
     });
     const button = await screen.findByRole("button", { name: "Build template" });
     expect(screen.queryByLabelText("Node OS")).not.toBeInTheDocument();
-    // The releases without a template, newest first, the default marked.
     expect(
       within(screen.getByLabelText("Talos release to build"))
         .getAllByRole("option")
@@ -159,7 +157,6 @@ describe("a missing template", () => {
       "the weekly build",
       "other",
     ]);
-    // The run names the templates it builds by their line, not by the keys they were asked for by.
     fakeServer({
       "GET /api/template-builds": {
         body: { allowed: true, requested: ["talos-v1.14.9"], building: ["kubehenge-talos-v1.16.0"] },

@@ -24,7 +24,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// assisting is an appliance's interface with assistants, and admin@pve signed in.
 func assisting(t *testing.T) (*harness, *browser) {
 	t.Helper()
 	h := newHarness(t, cluster("default", "one"), &corev1.ConfigMap{Namespace: "kubehenge-system", Name: assistantsConfigMap})
@@ -106,7 +105,6 @@ func TestAListingThatKeepsTheNoticeLeavesItForThePerson(t *testing.T) {
 func TestConnectingAndEndingAnAssistant(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)
-	// Another appliance's token, which this one leaves alone.
 	h.accounts.apiTokens = map[string][]pve.APIToken{"admin@pve": {{Name: "ci"}, {Name: assistantTokenPrefix + "other"}}}
 	made := connectKey(h, b)
 	if !strings.HasPrefix(made.Key, "khk_") || !made.Grant.Mine || made.Grant.Tokens != nil {
@@ -322,7 +320,6 @@ func TestASignedOutAssistantIsReconnectedUnlessANewOneIsAsked(t *testing.T) {
 	signOut := func(more string) {
 		exchange := consentWith(h, b, more)
 		expect(t, h.tokenRequest(exchange), http.StatusOK)
-		// A code used twice ends the tokens and keeps the grant.
 		expect(t, h.tokenRequest(exchange), http.StatusBadRequest)
 	}
 	signOut("")
@@ -408,13 +405,11 @@ const (
 	oauthVerifier = "a-verifier-of-at-least-forty-three-characters-long"
 )
 
-// consentTo registers a client, asks for consent and allows it. It returns the code's exchange.
 func consentTo(h *harness, b *browser) url.Values {
 	h.t.Helper()
 	return consentWith(h, b, "")
 }
 
-// consentWith also answers with more, fields of the consent written before the others.
 func consentWith(h *harness, b *browser, more string) url.Values {
 	h.t.Helper()
 	return consentAs(h, b, registerClient(h), more)
@@ -485,7 +480,6 @@ func TestSigningInWithOAuth(t *testing.T) {
 	}
 }
 
-// A code that a restart forgot leaves a grant without tokens, which ends.
 func TestAnUnusedOAuthGrantEnds(t *testing.T) {
 	t.Parallel()
 	h, b := assisting(t)

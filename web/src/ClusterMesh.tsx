@@ -18,7 +18,6 @@ import {
 } from "./ui";
 import { flag, record, text, texts } from "./values";
 
-/** A cluster's clusterMesh variable. */
 export interface Mesh {
   enabled: boolean;
   peers: string[];
@@ -29,19 +28,15 @@ export function meshOf(v: unknown): Mesh {
   return { enabled: flag(r["enabled"]) === true, peers: texts(r["peers"]) ?? [] };
 }
 
-/** runsCilium tells whether a cluster runs Cilium, which Cluster Mesh links clusters of. */
 export const runsCilium = (c: Cluster): boolean => text(c.variables["cni"]) === "cilium";
 
-/** meshInfo says what Cluster Mesh links, and what a link lets each side read. */
 export const meshInfo =
   "Joins clusters in the same namespace that list each other. Their workloads can reach each other.";
 
-/** meshText says in a line whether a cluster is in a mesh, and what it is linked with. */
 export function meshText(c: Cluster): string {
   if (!meshOf(c.variables["clusterMesh"]).enabled) {
     return "Off";
   }
-  // The peers a change chose show before the controller has read them, so they stand beside those it has.
   const chosen = meshOf(c.variables["clusterMesh"]).peers;
   const standing = (c.mesh ?? []).filter((p) => chosen.length === 0 || chosen.includes(p.name));
   const linked = standing.filter((p) => !filled(p.refused)).map((p) => p.name);
@@ -58,10 +53,6 @@ export function meshText(c: Cluster): string {
   return `On, ${parts.join(", ")}`;
 }
 
-/**
- * MeshPeersField chooses the clusters to link with: the other clusters of the namespace that run
- * Cilium, and those already listed, which stay offered even where the user cannot see them.
- */
 export function MeshPeersField({
   namespace,
   self,

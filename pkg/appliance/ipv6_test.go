@@ -12,7 +12,6 @@ import (
 	"testing"
 )
 
-// ipv6Settings is a valid IPv6-only cluster.
 func ipv6Settings() *Settings {
 	s := settings("pve1")
 	s.IPFamilies = []string{"IPv6"}
@@ -23,7 +22,6 @@ func ipv6Settings() *Settings {
 	return s
 }
 
-// dualSettings is a valid dual-stack cluster whose primary family is the first.
 func dualSettings(families ...string) *Settings {
 	s := settings("pve1")
 	s.IPFamilies = families
@@ -154,7 +152,6 @@ func TestRangesFollowTheFamilies(t *testing.T) {
 	if err != nil || !slices.Equal(r.pods, []string{"fd5e:4b1c:9a20::/56", "10.244.0.0/16"}) || !slices.Equal(r.services, []string{"fd5e:4b1c:9a21::/112", "10.96.0.0/12"}) {
 		t.Errorf("dual-stack, IPv6 first: %+v %v", r, err)
 	}
-	// The nodes sit in the first candidates' own range.
 	s := ipv6Settings()
 	s.NodeAddressesIPv6, s.GatewayIPv6, s.APIAddress = []string{"fd5e:4b1c:9a20::11/64"}, "fd5e:4b1c:9a20::1", "fd5e:4b1c:9a20::10"
 	r, err = s.ranges()
@@ -219,8 +216,6 @@ func TestIPv6NodeCount(t *testing.T) {
 	}
 }
 
-// An IPv4 cluster's variables and saved settings are byte for byte what they were before IPv6, so
-// that a running management cluster plans no change.
 func TestIPv4SettingsKeepTheirModuleVariables(t *testing.T) {
 	t.Parallel()
 	plain := settings("pve1")
@@ -232,7 +227,6 @@ func TestIPv4SettingsKeepTheirModuleVariables(t *testing.T) {
 	rich.TimeServers = []string{"ntp.example.org"}
 	rich.PodSubnets = []string{"10.50.0.0/16"}
 	rich.ServiceSubnets = []string{"10.60.0.0/16"}
-	// Naming IPv4 changes the saved settings, not what the module is given.
 	named := settings("pve1")
 	named.IPFamilies = []string{"IPv4"}
 	for _, c := range []struct {

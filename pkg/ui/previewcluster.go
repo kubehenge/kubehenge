@@ -21,14 +21,12 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// liveFor is the check of a handler that changes a cluster.
 func (s *Server) liveFor(u user, priv string) func(http.ResponseWriter, *http.Request) (*clusterv1.Cluster, bool) {
 	return func(w http.ResponseWriter, r *http.Request) (*clusterv1.Cluster, bool) {
 		return s.liveCluster(w, r, u, priv)
 	}
 }
 
-// calmFor is liveFor for a handler that waits for the cluster's change under way.
 func (s *Server) calmFor(u user, priv string) func(http.ResponseWriter, *http.Request) (*clusterv1.Cluster, bool) {
 	return func(w http.ResponseWriter, r *http.Request) (*clusterv1.Cluster, bool) {
 		c, ok := s.liveCluster(w, r, u, priv)
@@ -74,8 +72,6 @@ func (s *Server) previewOtherCordons(ctx context.Context, u user, p *preview, c 
 	}
 }
 
-// previewSilence previews a silence of the cluster, or of one machine when it is named. A nil
-// request lifts the silence.
 func (s *Server) previewSilence(ctx context.Context, u user, key client.ObjectKey, machine string, q *silenceRequest) (*preview, *previewRefusal) {
 	var obj client.Object
 	path := clusterPath(key)
@@ -194,7 +190,6 @@ func (s *Server) previewAddonChanges(ctx context.Context, u user, key client.Obj
 	return p.done()
 }
 
-// machines adds the cluster's machines to the preview and returns them.
 func (s *Server) previewMachines(ctx context.Context, u user, p *preview, c *clusterv1.Cluster, opts ...client.ListOption) ([]clusterv1.Machine, *previewRefusal) {
 	var list clusterv1.MachineList
 	opts = append(opts, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name})
@@ -207,7 +202,6 @@ func (s *Server) previewMachines(ctx context.Context, u user, p *preview, c *clu
 	return list.Items, nil
 }
 
-// lastWorker tells whether losing m leaves the cluster no worker.
 func lastWorker(c *clusterv1.Cluster, m *clusterv1.Machine) bool {
 	if _, cp := m.Labels[clusterv1.MachineControlPlaneLabel]; cp {
 		return false
@@ -316,7 +310,6 @@ func (s *Server) previewDeleteCluster(ctx context.Context, u user, key client.Ob
 	s.previewVolumes(ctx, u, p, c)
 	s.previewClusterBackups(ctx, u, p, c)
 	settings, _ := provisioner.EtcdSnapshotsOf(c)
-	// The deletion empties the cluster's folder on the backup volume, whatever the settings say now.
 	if req.DeleteEtcdSnapshots {
 		s.previewSnapshots(ctx, u, p, c, provisioner.VolumeTarget, p.lose)
 	}
@@ -326,10 +319,8 @@ func (s *Server) previewDeleteCluster(ctx context.Context, u user, key client.Ob
 	return p.done()
 }
 
-// previewSnapshots lists one target's snapshots and gives each its fate.
 func (s *Server) previewSnapshots(ctx context.Context, u user, p *preview, c *clusterv1.Cluster, target string, fate func(kind, name string)) {
 	snapshots, err := s.listSnapshots(ctx, u, c, target)
-	// The keys are made with the first snapshot.
 	if err != nil && !errors.Is(err, provisioner.ErrNoBackupKeys) {
 		p.note(warnUnread, "Etcd snapshots not read")
 	}

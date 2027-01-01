@@ -33,8 +33,6 @@ func fileText(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// A self-signed certificate is made again for the new name, without the old one, and the address
-// and Headlamp's callback at it outlive a restart.
 func TestTheAddressMovesASelfSignedCertificateWithIt(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -74,7 +72,6 @@ func TestTheAddressMovesASelfSignedCertificateWithIt(t *testing.T) {
 	}
 }
 
-// A certificate of the appliance's CA is signed again for the new name, by a CA that permits it.
 func TestTheAddressMovesTheAppliancesCACertificateWithIt(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -86,13 +83,11 @@ func TestTheAddressMovesTheAppliancesCACertificateWithIt(t *testing.T) {
 	if _, err := c.served().pair.Leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: movedHost, CurrentTime: h.clock}); err != nil || v.Source != certificateApplianceCA {
 		t.Errorf("%s from %s: %v", movedHost, v.Source, err)
 	}
-	// Browsers have to trust the CA, which the page names.
 	if v.TrustedBy != ca.Subject.String() || v.SelfSigned {
 		t.Errorf("trusted by %q, want %q", v.TrustedBy, ca.Subject.String())
 	}
 }
 
-// With ACME set, the new name gets a certificate ordered for it.
 func TestTheAddressHasACMEOrderForIt(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -106,8 +101,6 @@ func TestTheAddressHasACMEOrderForIt(t *testing.T) {
 	})
 }
 
-// A certificate the appliance cannot make again stays, and the page says it does not cover the new
-// name. One for the new name is then taken.
 func TestTheAddressLeavesAnUploadedCertificate(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -120,8 +113,6 @@ func TestTheAddressLeavesAnUploadedCertificate(t *testing.T) {
 	expect(t, a.upload(filePart("moved.pem", moved.CertPEM), filePart("moved.key", moved.KeyPEM)), http.StatusOK)
 }
 
-// An address keeps the port of the one before, IPv6 in brackets, and anything that is no DNS name
-// or address is refused with nothing changed.
 func TestTheAddressTakesNamesAndAddressesOnly(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -153,7 +144,6 @@ func TestTheAddressTakesNamesAndAddressesOnly(t *testing.T) {
 	}
 }
 
-// With ACME set, a name without a dot is refused, and a name in other letters is told to use punycode.
 func TestTheAddressOfACMEHasADotAndIsASCII(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -166,7 +156,6 @@ func TestTheAddressOfACMEHasADotAndIsASCII(t *testing.T) {
 	}
 }
 
-// ACME is refused for a name without a dot that was set before it.
 func TestACMERefusesAnAddressWithoutADot(t *testing.T) {
 	t.Parallel()
 	r := administeredWithACME(t)
@@ -174,7 +163,6 @@ func TestACMERefusesAnAddressWithoutADot(t *testing.T) {
 	refusal(t, r.a.do("PUT", "/api/appliance/certificate/acme", stagingRequest), http.StatusConflict, acme.CodeNoPublicName)
 }
 
-// A certificate that cannot be kept leaves the address as it was.
 func TestTheAddressStaysWhenItsCertificateCannotBeKept(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -193,8 +181,6 @@ func TestTheAddressStaysWhenItsCertificateCannotBeKept(t *testing.T) {
 	}
 }
 
-// A certificate the appliance makes after the address moved covers the new address, and the names
-// the one served covered.
 func TestACertificateMadeLaterCoversThePublicAddress(t *testing.T) {
 	t.Parallel()
 	for _, path := range []string{"/api/appliance/certificate/self-signed", "/api/appliance/certificate/appliance-ca"} {
@@ -209,8 +195,6 @@ func TestACertificateMadeLaterCoversThePublicAddress(t *testing.T) {
 	}
 }
 
-// A change whose address file cannot be written leaves Headlamp's callback, and a CA the new name
-// needed made anew, as they were before.
 func TestAFailedAddressChangeLeavesHeadlampAndTheCA(t *testing.T) {
 	t.Parallel()
 	h, a, c := administered(t)
@@ -232,7 +216,6 @@ func TestAFailedAddressChangeLeavesHeadlampAndTheCA(t *testing.T) {
 	}
 }
 
-// renameFails fails putting one file in place.
 type renameFails struct{ name string }
 
 func (renameFails) CreateTemp(dir, pattern string) (certificateFile, error) { //nolint:ireturn // the interface's own seam

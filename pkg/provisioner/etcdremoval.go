@@ -17,23 +17,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-// DeleteEtcdSnapshotsAnnotation on a Cluster, "true", has its etcd snapshots on the backup volume
-// deleted with it. Without it they stay, with the cluster's backup keys, until deleted in the
-// Backups view or with `kubehenge cluster removed-etcd-snapshots delete`, both through the
-// interface's route that asks for the cluster's name. Once the Cluster is gone, kubectl has no
-// object to act on. PruneRemovedClusters still takes all but the newest after a month.
 const DeleteEtcdSnapshotsAnnotation = "kubehenge.dev/delete-etcd-snapshots"
 
-// EtcdSnapshotsFinalizer holds a cluster's deletion until the snapshotter has done what
-// DeleteEtcdSnapshotsAnnotation asks. Finalizers cannot be added to a cluster being deleted, so
-// every cluster carries it.
 const EtcdSnapshotsFinalizer = "kubehenge.dev/etcd-snapshots"
 
-// EtcdSnapshotsNotDeletedReason is the reason of the snapshot condition, and of the event, while a
-// deleted cluster's snapshots on the backup volume cannot be deleted.
 const EtcdSnapshotsNotDeletedReason = "EtcdSnapshotsNotDeleted"
 
-// validateDeleteSnapshots holds the annotation to the one value it takes.
 func validateDeleteSnapshots(c *clusterv1.Cluster) field.ErrorList {
 	v, ok := c.Annotations[DeleteEtcdSnapshotsAnnotation]
 	if !ok || v == "true" {
@@ -43,8 +32,6 @@ func validateDeleteSnapshots(c *clusterv1.Cluster) field.ErrorList {
 	return field.ErrorList{field.Invalid(path, v, `set it to "true" to delete the cluster's etcd snapshots on the backup volume with it, or leave it out to keep them`)}
 }
 
-// removed does what a cluster being deleted asks of its snapshots on the volume, then lets the
-// deletion go on.
 func (s *EtcdSnapshotter) removed(ctx context.Context, cluster *clusterv1.Cluster) (ctrl.Result, error) {
 	if !controllerutil.ContainsFinalizer(cluster, EtcdSnapshotsFinalizer) {
 		return ctrl.Result{}, nil
@@ -56,7 +43,6 @@ func (s *EtcdSnapshotter) removed(ctx context.Context, cluster *clusterv1.Cluste
 		}
 		if err != nil {
 			s.eventf(cluster, corev1.EventTypeWarning, EtcdSnapshotsNotDeletedReason, "deleting the etcd snapshots on the backup volume: %v", err)
-			// The deletion's status quotes it, so that the stall says what holds the deletion.
 			cerr := s.condition(ctx, cluster, &metav1.Condition{
 				Type: EtcdSnapshotCondition, Status: metav1.ConditionFalse, Reason: EtcdSnapshotsNotDeletedReason, Message: err.Error(),
 			})
@@ -70,7 +56,6 @@ func (s *EtcdSnapshotter) removed(ctx context.Context, cluster *clusterv1.Cluste
 	return ctrl.Result{}, nil
 }
 
-// holdDeletion puts EtcdSnapshotsFinalizer on the cluster.
 func (s *EtcdSnapshotter) holdDeletion(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if controllerutil.ContainsFinalizer(cluster, EtcdSnapshotsFinalizer) {
 		return nil
@@ -83,13 +68,10 @@ func (s *EtcdSnapshotter) holdDeletion(ctx context.Context, cluster *clusterv1.C
 	return nil
 }
 
-// VolumeFolder is the folder of a cluster's snapshots on the backup volume.
 func VolumeFolder(namespace, cluster string) string {
 	return EtcdSnapshotPrefix(volumeFolderPrefix, namespace, cluster)
 }
 
-// DeleteVolumeSnapshots deletes every object in a cluster's folder on the backup volume, and tells
-// how many snapshots went. It takes the volume's request away again.
 func DeleteVolumeSnapshots(ctx context.Context, volume BackupVolume, namespace, cluster string) (int, error) {
 	if volume == nil {
 		return 0, errors.New("the backup volume is not reached here")
@@ -118,17 +100,10 @@ func DeleteVolumeSnapshots(ctx context.Context, volume BackupVolume, namespace, 
 }
 
 const (
-	// removedMarker is the object in a removed cluster's snapshot folder that holds when the
-	// controller first saw the cluster gone, which survives a restart.
 	removedMarker = "removed"
-	// removedGrace is how long a removed cluster keeps all its snapshots.
-	removedGrace = 30 * 24 * time.Hour
+	removedGrace  = 30 * 24 * time.Hour
 )
 
-// PruneRemovedClusters deletes, from every removed cluster on the backup volume, all snapshots but
-// the newest once removedGrace has passed since it was first seen gone, and tells how many went.
-// A cluster that exists is left alone, and its marker is taken away, so that one made again under
-// the same name starts afresh when it is deleted.
 func PruneRemovedClusters(ctx context.Context, kube client.Reader, store ObjectStore, now time.Time) (int, error) {
 	objects, err := store.List(ctx, volumeFolderPrefix+"/")
 	if err != nil {
@@ -206,7 +181,6 @@ func pruneRemoved(ctx context.Context, kube client.Reader, store ObjectStore, no
 	return removed, errors.Join(errs...)
 }
 
-// markedBefore tells whether the marker holds a time before cutoff.
 func markedBefore(ctx context.Context, store ObjectStore, marker string, cutoff time.Time) bool {
 	r, err := store.Get(ctx, marker)
 	if err != nil {
@@ -219,17 +193,13 @@ func markedBefore(ctx context.Context, store ObjectStore, marker string, cutoff 
 	return err == nil && at.Before(cutoff)
 }
 
-// RemovedCluster is a removed cluster whose snapshots the backup volume still holds.
 type RemovedCluster struct {
 	Namespace string         `json:"namespace"`
 	Name      string         `json:"name"`
 	Snapshots []EtcdSnapshot `json:"snapshots"`
-	// Keys is set while the cluster's backup keys, which the snapshots open with, are kept.
-	Keys bool `json:"keys"`
+	Keys      bool           `json:"keys"`
 }
 
-// RemovedClusters lists the folders on the backup volume of clusters in namespace that no longer
-// exist.
 func RemovedClusters(ctx context.Context, kube client.Reader, store ObjectStore, namespace string) ([]RemovedCluster, error) {
 	objects, err := store.List(ctx, volumeFolderPrefix+"/"+namespace+".")
 	if err != nil {

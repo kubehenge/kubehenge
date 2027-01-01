@@ -15,8 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// RKE2's control planes configure the charts of RKE2's own that leave a container without a CPU
-// request: canal's flannel and the snapshot controller.
 func TestIntegrationRKE2RequestsForItsCharts(t *testing.T) {
 	t.Parallel()
 	want := map[string][]any{"rke2-canal": {"flannel"}, "rke2-snapshot-controller": {controllerKey}}
@@ -74,8 +72,6 @@ func TestIntegrationRKE2RequestsForItsCharts(t *testing.T) {
 	}
 }
 
-// The kube-vip that holds the cluster's API address on each control plane requests CPU, in every
-// class that runs it.
 func TestIntegrationControlPlaneKubeVipRequestsCPU(t *testing.T) {
 	t.Parallel()
 	found := map[string]bool{}

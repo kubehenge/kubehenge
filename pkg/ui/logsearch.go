@@ -14,7 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/redact"
 )
 
-// logSearch is what of a whole log is asked for: the lines holding text, written since then.
 type logSearch struct {
 	text  string
 	since time.Time
@@ -34,7 +33,6 @@ func logSearchOf(query url.Values) (logSearch, error) {
 
 func (q logSearch) asked() bool { return q.text != "" || !q.since.IsZero() }
 
-// The time of a line as Velero writes it.
 var lineTime = regexp.MustCompile(`\btime="([^"]+)"`)
 
 func (q logSearch) keeps(line string) bool {
@@ -44,7 +42,6 @@ func (q logSearch) keeps(line string) bool {
 		}
 	}
 	line = strings.ToLower(line)
-	// a|b finds either, as a search is no pattern.
 	asked := false
 	for word := range strings.SplitSeq(q.text, "|") {
 		if word != "" {
@@ -57,10 +54,8 @@ func (q logSearch) keeps(line string) bool {
 	return !asked
 }
 
-// lineCut ends a line that was too long to read whole.
 const lineCut = " [line cut]"
 
-// eachLine gives each line of a log, a longer one than most cut there.
 func eachLine(r io.Reader, most int, take func(string)) error {
 	br := bufio.NewReader(r)
 	var line []byte
@@ -86,12 +81,8 @@ func eachLine(r io.Reader, most int, take func(string)) error {
 	}
 }
 
-// takeBackReach is how many redacted lines a later one can still change.
 const takeBackReach = 256
 
-// lines is the last n lines of a log that the search keeps, or how many it searched where it kept
-// none. They are redacted before they are searched, so that no search finds a secret or a part of
-// a key.
 func (q logSearch) lines(r io.Reader, n int) (veleroLogView, error) {
 	found, more, searched := []string{}, false, 0
 	var redacted redact.Lines

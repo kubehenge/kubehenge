@@ -14,16 +14,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-// BackupTargetLabel names the backup target whose key a credential holds.
 const BackupTargetLabel = "kubehenge.dev/backup-target"
 
-// TargetKeySecretName is the Secret, in the interface's namespace, with a backup target's key.
 func TargetKeySecretName(target string) string { return "kubehenge-backup-target-" + target }
 
-// TargetKeyHandedAnnotation on a Cluster is the version of the target's key last put into it.
 const TargetKeyHandedAnnotation = "kubehenge.dev/target-key-handed"
 
-// credentialVersion is where a read credential carries its Secret's version, which no key is named.
 const credentialVersion = "resourceVersion"
 
 func (r *Reconciler) noteTargetKey(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, creds map[string][]byte) error {
@@ -39,8 +35,6 @@ func (r *Reconciler) noteTargetKey(ctx context.Context, cluster *clusterv1.Clust
 	return nil
 }
 
-// HandedTargetKey tells whether a cluster has a target's key put into it, for Velero or for the
-// servers' own etcd upload.
 func HandedTargetKey(c *clusterv1.Cluster, target string) bool {
 	b, _, err := optionalVariable[Backups](c, backupsVariable)
 	if err != nil || !b.SharedCredential {
@@ -51,7 +45,6 @@ func HandedTargetKey(c *clusterv1.Cluster, target string) bool {
 		err == nil && s.Enabled && s.DistributionUpload && s.Target == target
 }
 
-// NewTargetKeys are the backup targets whose key a change of a cluster newly has put into it.
 func NewTargetKeys(old, c *clusterv1.Cluster) ([]string, error) {
 	taken := func(c *clusterv1.Cluster) ([]string, error) {
 		b, _, err := optionalVariable[Backups](c, backupsVariable)
@@ -71,10 +64,7 @@ func NewTargetKeys(old, c *clusterv1.Cluster) ([]string, error) {
 	return slices.DeleteFunc(now, func(t string) bool { return slices.Contains(was, t) }), nil
 }
 
-// validateTargetKeyRight holds putting a target's key into a cluster to those who may read the
-// Secret with it. The interface and the controller have checked or made the change themselves.
 func (v *ClusterValidator) validateTargetKeyRight(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {
-	// A variable that cannot be read is reported by checkBackups.
 	targets, err := NewTargetKeys(old, c)
 	if err != nil || len(targets) == 0 {
 		return nil

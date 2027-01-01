@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// kubeadmPatchTargets are the targets kubeadm accepts in a patch file's name
-// (cmd/kubeadm/app/util/patches/patches.go, knownTargets) at the oldest and newest minor version
-// of each set. Cluster API's kubeadm bootstrap writes v1beta3 for Kubernetes below 1.31 and v1beta4
-// from 1.31 (bootstrap/kubeadm/pkg/types/utils.go). Both carry patches.directory unchanged.
 var kubeadmPatchTargets = map[int][]string{
 	33: {"etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubeletconfiguration", "corednsdeployment"},
 	34: {"etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubeletconfiguration", "corednsdeployment"},
@@ -20,9 +16,6 @@ var kubeadmPatchTargets = map[int][]string{
 	37: {"etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler", "kubeletconfiguration", "corednsdeployment", "kubeproxydaemonset"},
 }
 
-// TestKubeadmPatchFilesAreAcceptedByEveryOfferedVersion checks every file the kubeadm class puts in
-// kubeadm's patches directory against the targets and name form each offered Kubernetes minor
-// version's kubeadm takes: target, optional suffix, optional +type, then .json or .yaml.
 func TestKubeadmPatchFilesAreAcceptedByEveryOfferedVersion(t *testing.T) {
 	t.Parallel()
 	class := renderClass(t, "kubeadm.yaml")

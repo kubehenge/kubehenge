@@ -144,8 +144,6 @@ func TestABlockedNetworkIsNotExplainedWhenTheFailureIsAnother(t *testing.T) {
 	}
 }
 
-// TestTheProbeSeesALoopbackListenerAndARefusedPort uses the real dialer on 127.0.0.1.
-// Not parallel: a parallel test's listener can take the port between its close and the second dial.
 func TestTheProbeSeesALoopbackListenerAndARefusedPort(t *testing.T) { //nolint:paralleltest // see above
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -159,7 +157,6 @@ func TestTheProbeSeesALoopbackListenerAndARefusedPort(t *testing.T) { //nolint:p
 	_ = conn.Close()
 	_ = l.Close()
 	_, err = a.dialNode(t.Context(), l.Addr().String())
-	// Windows words a refusal as its own errno, and the appliance runs on Linux.
 	if err == nil || runtime.GOOS == "linux" && classifyDial(err) != reachedRefused {
 		t.Errorf("closed port: %v", err)
 	}

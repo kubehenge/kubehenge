@@ -15,7 +15,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// mcpServer serves h over TLS on 127.0.0.1, whose address is then the public one.
 func mcpServer(t *testing.T, h *harness) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewTLSServer(h.server.Handler())
@@ -69,7 +68,6 @@ func toolText(t *testing.T, s *sdk.ClientSession, name string, args map[string]a
 	return text.Text, res.IsError
 }
 
-// keyed is a second assistant of the administrator's, with a key.
 func (a *asking) keyed(t *testing.T) (assist.Grant, string) {
 	t.Helper()
 	g, key, err := a.server.grants.Add(t.Context(), &assist.NewGrant{
@@ -145,7 +143,6 @@ func TestAnAssistantReadsAndAsks(t *testing.T) {
 			t.Errorf("no %s in %s", want, lines)
 		}
 	}
-	// Neither the key nor what was answered is kept.
 	for _, never := range []string{key, "assistant=secret", "v1.36"} {
 		if strings.Contains(string(lines), never) {
 			t.Errorf("%s in %s", never, lines)
@@ -191,7 +188,6 @@ func TestAnEndedGrantIsRefusedAtTheNextCall(t *testing.T) {
 	if _, err := a.server.grants.End(t.Context(), g.ID); err != nil {
 		t.Fatal(err)
 	}
-	// A call, as a client may answer a list from its cache.
 	if _, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "list_clusters"}); err == nil {
 		t.Fatal("an ended grant calls a tool")
 	}
@@ -237,7 +233,6 @@ func TestTheEndpointRefuses(t *testing.T) {
 		t.Fatalf("with the key: %s", res.Status)
 	}
 
-	// No token: the challenge leads to the metadata OAuth discovery reads.
 	res := ping(t, srv, func(*http.Request) {})
 	challenge := res.Header.Get("WWW-Authenticate")
 	_, after, found := strings.Cut(challenge, `resource_metadata="`)
@@ -275,7 +270,6 @@ func TestTheEndpointRefuses(t *testing.T) {
 			t.Errorf("a foreign %s: %s", name, foreign.Status)
 		}
 	}
-	// The grants' tokens work nowhere but the endpoint.
 	res = ping(t, srv, func(r *http.Request) {
 		keyed(r)
 		r.Method, r.URL.Path, r.Body, r.ContentLength = http.MethodGet, "/api/clusters", http.NoBody, 0

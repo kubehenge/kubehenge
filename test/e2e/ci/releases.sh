@@ -1,17 +1,4 @@
 #!/bin/sh
-# The RKE2 and k3s releases the guests of an end-to-end lane install, downloaded once on the runner
-# and served to them as their release mirror (pkg/provisioner/release.sh), so that no guest
-# downloads from GitHub. A lane with a github-releases test is left without one, so that the
-# nightly run proves the download from GitHub as well. The Actions cache keeps them under a key of
-# their pins:
-#
-#   test/e2e/ci/releases.sh key <lane>           # key=<cache key>, nothing for a lane that needs none
-#   test/e2e/ci/releases.sh fetch <dir> <lane>   # what <dir> lacks, from GitHub, then checks it all
-#
-# <lane> is a test or tests as test/e2e/ci/run.sh takes them. A lane takes the files of every
-# distribution its tests run: a release of each pinned version they start on, upgrade to or block,
-# for RKE2 with the images of each CNI the lane's tests choose. <dir> holds them on GitHub's paths,
-# as a mirror serves them.
 set -eu
 
 usage="usage: $0 key <lane> | fetch <dir> <lane>"
@@ -27,7 +14,6 @@ pins=${repo}/pkg/provisioner/releasepins.txt
 . "${here}/change-mix-draw.sh"
 kubernetes_versions "${repo}"
 
-# pinned <rke2|k3s> <version>: the newest release of the version's minor that the controller pins.
 pinned() {
     awk -v minor="${2%.*}." -v build="+$1" 'index($1, minor) == 1 && index($1, build) { print $1 }' "${pins}" |
         sort -V | tail -n 1 | grep . || {
@@ -36,8 +22,6 @@ pinned() {
         }
 }
 
-# groups <lane>: the distributions the lane's tests install, one a line, RKE2's with its CNI. None
-# when one test takes github-releases, since every test in a lane shares its management cluster's mirror.
 groups() {
     for lane_test in $(printf '%s' "$1" | tr , ' '); do
         case $(variant "${lane_test}") in
@@ -68,7 +52,6 @@ groups() {
     done | sort -u
 }
 
-# needs <lane>: "<repository> <version> <file>..." for each release the lane installs.
 needs() {
     for group in $(groups "$1"); do
         case "${group}" in
@@ -80,8 +63,6 @@ needs() {
                 done
                 ;;
             k3s)
-                # control-plane-ha and two-nodes start on the from release itself, the others on
-                # the newest of its minor.
                 first=$(pinned k3s "${from}")
                 last=$(pinned k3s "${to}")
                 for version in $(printf '%s\n' "${first}" "${last}" "${from}+k3s1" | sort -u); do
@@ -93,7 +74,6 @@ needs() {
     done
 }
 
-# pin_of <version>: the line of releasepins.txt that pins it.
 pin_of() {
     awk -v v="$1" '$1 == v { print; found = 1 } END { exit !found }' "${pins}" || {
         echo "${pins} pins no ${1}" >&2
@@ -128,8 +108,6 @@ case "${mode}" in
             done
             [ -s "${raw}/install.sh" ] ||
                 "${repo}/scripts/fetch.sh" "https://raw.githubusercontent.com/${repository}/${version}/install.sh" "${raw}/install.sh"
-            # The guests check the same, but a file a cache kept wrong is better found here.
-            # A pin is "<version> <checksum file's SHA-256> <install script's SHA-256>".
             pin=$(pin_of "${version}")
             sums_sum=${pin#* }
             sums_sum=${sums_sum%% *}
@@ -148,7 +126,6 @@ case "${mode}" in
             }
             echo "release ${repository} ${version}: ${files}"
         done
-        # What the workflow keeps in the cache, and only once all of it is here and checked.
         : > "${dir}/.complete"
         ;;
     *)

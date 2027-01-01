@@ -29,7 +29,6 @@ const web: Cluster = {
   workers: { desired: 2, ready: 2, available: 2, upToDate: 2 },
   workerPools: [fixedPool],
   variables: {
-    // Eight node addresses: one control plane and one for a rollout leave six for the workers.
     network: { addresses: ["10.0.0.21-10.0.0.28"], prefix: 24, gateway: "10.0.0.1" },
     workerMachine: { cores: 2, memoryMiB: 8192, diskGiB: 40 },
   },
@@ -48,7 +47,6 @@ const k3s = (annotations: Record<string, string>): ClusterClass => ({
   variables: [],
 });
 
-// mostRaised is a change of c's autoscaled pool to max workers at most, as the Scale dialog makes it.
 const mostRaised = (c: Cluster, max: string): { before: Cluster; after: Cluster } => ({
   before: c,
   after: scaledCluster(c, 1, { "md-0": { ...poolEntry(scaledPool), max } }),
@@ -108,7 +106,6 @@ describe("the Scale dialog", () => {
     const workers = dialog.getByLabelText("Workers");
     await user.clear(workers);
     await user.type(workers, "4");
-    // Eight addresses, a control plane and four workers leave three. Two more workers of 8 GiB need 16 GiB of 4 free.
     await expect(dialog.findByText("3 spare")).resolves.toHaveClass("status-ok");
     expect(dialog.getByText(/^Needs 16\.0 GiB/u)).toHaveClass("status-error");
   });
@@ -119,7 +116,6 @@ describe("the Scale dialog", () => {
       ...signedIn,
       "GET /api/clusters/default/web": { body: web },
       "GET /api/proxmox/nodes": { body: [{ node: "pve1", online: true }] },
-      // The plan is the cluster as the change leaves it.
       "PATCH /api/clusters/default/web": { body: { ...web, workerPools: [{ ...fixedPool, replicas: 0 }] } },
     });
     const user = userEvent.setup({ delay: null });
@@ -152,7 +148,6 @@ describe("the Scale dialog", () => {
     await user.click(await screen.findByRole("button", { name: "Scale" }));
     const dialog = screen.getByRole("dialog", { name: "Scale web" });
     await user.selectOptions(within(dialog).getByLabelText("Scaling"), "autoscaled");
-    // Two more workers of 8 GiB, and the node has 4 GiB free.
     await expect(
       within(dialog).findByText(/^2 more workers need 16\.0 GiB, the nodes have/u),
     ).resolves.toBeInTheDocument();
@@ -248,7 +243,6 @@ describe("the pools' checks", () => {
     expect(roomWarning(mostRaised(autoscaled, "5"), "md-0", roomy)).toBeUndefined();
     expect(roomWarning(mostRaised(autoscaled, "5"), "md-0", tight)).toBeUndefined();
     const kept: Cluster = { ...autoscaled, variables: { ...autoscaled.variables, allowedNodes: ["pve1"] } };
-    // The most goes from 4 to 5 and to 6: one and two more workers of 8 GiB, on 4 GiB free.
     expect(roomWarning(mostRaised(kept, "5"), "md-0", tight)).toMatch(/^1 more worker needs 8\.0 GiB/u);
     expect(roomWarning(mostRaised(kept, "6"), "md-0", tight)).toMatch(/^2 more workers need 16\.0 GiB/u);
     expect(roomWarning(mostRaised(kept, "4"), "md-0", tight)).toBeUndefined();
@@ -270,7 +264,6 @@ describe("the autoscaler's options", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit autoscaler" });
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("GET /api/classes"));
     expect(within(dialog).queryByRole("option", { name: "Cluster's control planes" })).not.toBeInTheDocument();
-    // One place to run it is no choice to show.
     expect(within(dialog).queryByLabelText("Runs")).not.toBeInTheDocument();
   });
 

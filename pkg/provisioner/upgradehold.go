@@ -10,46 +10,31 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// UpgradeHeldCondition on a Cluster says that BeforeClusterUpgrade holds back the Kubernetes
-// upgrade its topology asks for. Its reason says why and its message says what to do. Cluster
-// API's TopologyReconciled condition carries the hook's message too, but only inside its own prose.
 const UpgradeHeldCondition = "UpgradeHeld"
 
-// The reasons of UpgradeHeldCondition.
 const (
-	// UpgradeHeldRancherKubernetes: the Rancher release Kubehenge installs does not run on the version.
 	UpgradeHeldRancherKubernetes = "RancherKubernetes"
-	// UpgradeHeldRancherElsewhere: the cluster asks for Rancher, which another cluster runs already.
-	UpgradeHeldRancherElsewhere = "RancherElsewhere"
-	// UpgradeHeldTalosUpgrade: a node is moving to another Talos release.
-	UpgradeHeldTalosUpgrade = "TalosUpgrade"
+	UpgradeHeldRancherElsewhere  = "RancherElsewhere"
+	UpgradeHeldTalosUpgrade      = "TalosUpgrade"
 )
 
-// How long Cluster API waits before it asks again, in seconds. A newer Rancher comes only with a
-// Kubehenge release, and a Talos node upgrade takes minutes.
 const (
 	rancherHoldRetry = 300
 	talosHoldRetry   = 30
 )
 
-// upgradeHoldRetry is how long Cluster API waits before it asks again, by reason.
 var upgradeHoldRetry = map[string]int32{
 	UpgradeHeldRancherKubernetes: rancherHoldRetry,
 	UpgradeHeldRancherElsewhere:  rancherHoldRetry,
 	UpgradeHeldTalosUpgrade:      talosHoldRetry,
 }
 
-// upgradeHolds decides what holds a cluster's Kubernetes upgrade back. The hook holds the upgrade
-// for it and the controller clears what no longer holds, so both share it.
 type upgradeHolds struct {
 	reader         client.Reader
 	classNamespace string
-	// rancher is what the Rancher release Kubehenge installs runs on. Unset allows any.
-	rancher KubernetesMinors
+	rancher        KubernetesMinors
 }
 
-// hold is why the cluster's upgrade to version waits, as a true UpgradeHeld condition, and
-// whether anything holds it.
 func (u upgradeHolds) hold(ctx context.Context, cluster *clusterv1.Cluster, version string) (metav1.Condition, bool, error) {
 	reason, message, err := u.rancher.hold(ctx, u.reader, u.classNamespace, cluster, version)
 	if err != nil {
@@ -64,9 +49,6 @@ func (u upgradeHolds) hold(ctx context.Context, cluster *clusterv1.Cluster, vers
 	return cond, reason != "", nil
 }
 
-// hold is why Rancher refuses the cluster at version: it does not run there, or another cluster
-// runs it already, since every cluster registers with the one. The reason is empty where Rancher
-// takes it.
 func (m KubernetesMinors) hold(ctx context.Context, reader client.Reader, classNamespace string, cluster *clusterv1.Cluster, version string) (string, string, error) {
 	v, err := rancherOf(cluster)
 	if err != nil || !v.Install {
@@ -91,13 +73,10 @@ func (m KubernetesMinors) hold(ctx context.Context, reader client.Reader, classN
 	return "", "", nil
 }
 
-// refusal says which versions to choose instead of one outside the range.
 func (m KubernetesMinors) refusal(version string) string {
 	return fmt.Sprintf("for Rancher, choose Kubernetes 1.%d to 1.%d, not %s", m.Min, m.Max, version)
 }
 
-// markUpgradeHeld sets the cluster's UpgradeHeld condition to cond, or removes it where cond is
-// nil. It writes only what changes, since the hook is asked again and again while it holds.
 func markUpgradeHeld(ctx context.Context, c client.Client, live client.Reader, cluster *clusterv1.Cluster, cond *metav1.Condition) error {
 	found := meta.FindStatusCondition(cluster.Status.Conditions, UpgradeHeldCondition)
 	switch {
@@ -110,9 +89,6 @@ func markUpgradeHeld(ctx context.Context, c client.Client, live client.Reader, c
 	return err
 }
 
-// clearUpgradeHeld removes a cluster's UpgradeHeld condition once nothing holds its upgrade any
-// more. The hook is no longer asked once the Cluster names the version it runs again, so without
-// this a hold would outlast the upgrade it held.
 func (r *Reconciler) clearUpgradeHeld(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if meta.FindStatusCondition(cluster.Status.Conditions, UpgradeHeldCondition) == nil {
 		return nil

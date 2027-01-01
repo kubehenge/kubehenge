@@ -17,14 +17,11 @@ const (
 	deleteClusterAction = "delete_cluster"
 
 	brakeEvery = 15 * time.Second
-	// brakeLate is how far past its moment a delayed change may still run: one act before it can
-	// hold the loop for actTimeout.
-	brakeLate = actTimeout + time.Minute
+	brakeLate  = actTimeout + time.Minute
 )
 
 var errStopUnsaved = errors.New("stopped, but not saved: a restart undoes it")
 
-// delay starts what a new delayed request was to do first, or leaves it waiting for approval.
 func (s *Server) delay(ctx context.Context, store *assist.Store, q *assist.Request, u user) (assist.Request, error) {
 	ctx = context.WithValue(context.WithoutCancel(ctx), askedKey{}, q)
 	if answersOf(q)[assist.AnswerBackup] == assist.BackupTakeFirst && s.demo == nil {
@@ -40,7 +37,6 @@ func (s *Server) delay(ctx context.Context, store *assist.Store, q *assist.Reque
 	return closed(store.Request(ctx, q.ID))
 }
 
-// backUpFirst takes the backup a delayed change waits for, or answers why there is none.
 func (s *Server) backUpFirst(ctx context.Context, store *assist.Store, q *assist.Request, u user) string {
 	rep, err := replayOfRequest(q)
 	if err != nil {
@@ -74,7 +70,6 @@ func (s *Server) brakeLoop(ctx context.Context) {
 	}
 }
 
-// brake runs the delayed changes whose moment has come, and the approved ones that waited.
 func (s *Server) brake(ctx context.Context) {
 	store := s.grants
 	restarted, err := store.Restarted(ctx)
@@ -106,7 +101,6 @@ func (s *Server) brake(ctx context.Context) {
 	}
 }
 
-// runApproved runs an approved change that a busy cluster held back, as who approved it.
 func (s *Server) runApproved(ctx context.Context, store *assist.Store, q *assist.Request) error {
 	if s.upgrading() {
 		return nil
@@ -134,8 +128,6 @@ func (s *Server) runApproved(ctx context.Context, store *assist.Store, q *assist
 	return err
 }
 
-// approverOf is who an approved change runs as, or why it has to be approved again. After a restart
-// it goes on with a session of the approver or the assistant's token, whichever has the rights.
 func (s *Server) approverOf(ctx context.Context, store *assist.Store, q *assist.Request) (user, string, error) {
 	const restarted = "the interface restarted: approve again"
 	kept, _ := s.approvers.Load(q.ID)
@@ -209,7 +201,6 @@ func (s *Server) runDelayed(ctx context.Context, store *assist.Store, q *assist.
 	return err
 }
 
-// stillDue is who a delayed change runs as, or why it waits for approval instead.
 func (s *Server) stillDue(ctx context.Context, store *assist.Store, q *assist.Request, now time.Time) (user, string) {
 	switch {
 	case q.Held == "" && now.Sub(q.RunsAt) > brakeLate:
@@ -228,12 +219,10 @@ func (s *Server) stillDue(ctx context.Context, store *assist.Store, q *assist.Re
 	return u, ""
 }
 
-// stopAssistants stops every grant of the person, and ends with them what waits or is delayed.
 func (s *Server) stopAssistants(w http.ResponseWriter, r *http.Request, u user) {
 	s.stop(w, r, u, func(ctx context.Context) ([]string, error) { return s.grants.StopAll(ctx, person(u)) })
 }
 
-// stopAllAssistants does the same for everybody.
 func (s *Server) stopAllAssistants(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.require(w, r, u, "/", setupPrivileges...) {
 		return

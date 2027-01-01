@@ -7,8 +7,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// CheckNodeVersions refuses a cluster with an online node below the supported Proxmox VE major
-// version, naming the node. An offline node, and one whose version cannot be read, are not judged.
 func (n *Node) CheckNodeVersions(ctx context.Context) error {
 	out, err := n.run(ctx, "pvesh", "get", "/nodes", "--output-format", "json")
 	if err != nil {

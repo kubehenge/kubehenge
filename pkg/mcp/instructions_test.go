@@ -15,7 +15,6 @@ func TestInstructionsFit(t *testing.T) {
 	if n := utf8.RuneCountInString(Instructions); n >= 4096 {
 		t.Errorf("%d characters", n)
 	}
-	// A client may keep only the start, so the first part ends within it.
 	if end := strings.Index(Instructions, "\n## "); end < 0 || end > 512 {
 		t.Errorf("the first part ends at %d", end)
 	}

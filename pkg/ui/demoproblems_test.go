@@ -10,8 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// ciShort is ci with its VMs gone and no node with the memory for them, while the Proxmox VE nodes
-// run two major versions.
 func ciShort(d *demoCluster) {
 	d.AvoidSkewedNode = false
 	d.LackingMemory = "No Proxmox VE node this cluster may use has 16 GiB of free memory for its largest machine. The best, pve2, has 11 GiB"
@@ -21,14 +19,11 @@ func ciShort(d *demoCluster) {
 	d.HARulesPending = "The Proxmox VE nodes run different major versions. The cluster's HA rules are written once they run one."
 }
 
-// dataQuorumLost is data with two of its three control-plane VMs stopped.
 func dataQuorumLost(d *demoCluster) {
 	d.AvoidSkewedNode = false
 	d.QuorumLost = true
 }
 
-// platformDrainHeld is platform with a Talos upgrade a disruption budget holds, a machine's
-// replacement waiting for a node in maintenance and a worker whose clock is not synced.
 func platformDrainHeld(d *demoCluster) {
 	d.AvoidSkewedNode = false
 	d.Held = true
@@ -36,7 +31,6 @@ func platformDrainHeld(d *demoCluster) {
 	d.TalosHold = &demoTalosHold{To: "v1.14.5", SinceMinutes: 25, Pod: "data/orders-db-0", Budget: "orders-db"}
 }
 
-// demoProblems are the demo as it ships and with each problem it can show, by name.
 var demoProblems = map[string]map[string]func(*demoCluster){
 	"as shipped":         nil,
 	"ci short":           {"ci": ciShort},
@@ -45,7 +39,6 @@ var demoProblems = map[string]map[string]func(*demoCluster){
 	"all three together": {"ci": ciShort, "data": dataQuorumLost, "platform": platformDrainHeld},
 }
 
-// demoFleetEdited is demo-fleet.json with the clusters named changed as edits say.
 func demoFleetEdited(t *testing.T, edits map[string]func(*demoCluster)) []byte {
 	t.Helper()
 	var data demoData
@@ -71,7 +64,6 @@ func demoFleetEdited(t *testing.T, edits map[string]func(*demoCluster)) []byte {
 	return raw
 }
 
-// newDemoWith is newDemo over the demo's fleet with the clusters named changed as edits say.
 func newDemoWith(t *testing.T, edits map[string]func(*demoCluster)) *demoBrowser {
 	t.Helper()
 	s := &Server{Assets: fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>Kubehenge</title>")}}}
@@ -83,8 +75,6 @@ func newDemoWith(t *testing.T, edits map[string]func(*demoCluster)) *demoBrowser
 	return &demoBrowser{t: t, handler: s.Handler()}
 }
 
-// demoVerdicts are the fleet's verdicts by cluster. No cluster lists an offline node, as none of
-// the demo's is: the node that fails forwarded calls is online in Proxmox VE and runs its VMs.
 func demoVerdicts(t *testing.T, b *demoBrowser) map[string]string {
 	t.Helper()
 	var health []fleetHealthView
@@ -102,8 +92,6 @@ func demoVerdicts(t *testing.T, b *demoBrowser) map[string]string {
 	return verdicts
 }
 
-// The fleet edited is the shipped one where no problem is set, and each problem the demo can show
-// still takes its cluster out of healthy.
 func TestDemoShowsEachProblemOnItsCluster(t *testing.T) {
 	t.Parallel()
 	for name, edits := range demoProblems {

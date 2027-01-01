@@ -40,7 +40,6 @@ var errStopped = errors.New("nothing changed: they said stop")
 
 func option(value, means string) assist.Option { return assist.Option{Value: value, Means: means} }
 
-// answered asks for a consequence until the call holds one of the answers that fit now.
 func mustAnswer(a *assist.Args, name, question string, options ...assist.Option) error {
 	if slices.ContainsFunc(options, func(o assist.Option) bool { return o.Value == a.Answers[name] }) {
 		return nil
@@ -58,7 +57,6 @@ func acceptOrStop(a *assist.Args, name, question string) error {
 	return nil
 }
 
-// picked keeps value when it is one of the options, fills it in when there is only one, and asks otherwise.
 func picked(value *string, argument, question string, options []assist.Option) error {
 	switch {
 	case slices.ContainsFunc(options, func(o assist.Option) bool { return o.Value == *value }):
@@ -70,7 +68,6 @@ func picked(value *string, argument, question string, options []assist.Option) e
 	return &assist.Question{Argument: argument, Question: question, Options: options}
 }
 
-// theCluster is the call's cluster, nil when it names none that can be read. The preview says why.
 func theCluster(ctx context.Context, u user, a *assist.Args) *clusterv1.Cluster {
 	c := &clusterv1.Cluster{}
 	if u.kube == nil || a.Cluster == "" || u.kube.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: a.Cluster}, c) != nil {
@@ -79,14 +76,12 @@ func theCluster(ctx context.Context, u user, a *assist.Args) *clusterv1.Cluster 
 	return c
 }
 
-// settle fills in what has only one value and asks for what the call still lacks to be a request.
 func (s *Server) settle(ctx context.Context, u user, action string, a *assist.Args) error {
 	body := map[string]any{}
 	if len(a.Body) > 0 && json.Unmarshal(a.Body, &body) != nil {
 		return nil //nolint:nilerr // the replay says what is wrong with it
 	}
 	if action == createClusterAction {
-		// A spec holds every setting of its cluster.
 		if body["spec"] != nil {
 			return nil
 		}
@@ -156,7 +151,6 @@ func settleMachine(ctx context.Context, u user, c *clusterv1.Cluster, a *assist.
 	return picked(&a.Machine, "machine", "Which machine of "+c.Name+"?", options)
 }
 
-// textOf and objectOf are a setting of the wanted kind, empty otherwise.
 func textOf(body map[string]any, key string) string {
 	if text, ok := body[key].(string); ok {
 		return text
@@ -171,7 +165,6 @@ func objectOf(body map[string]any, key string) map[string]any {
 	return nil
 }
 
-// settlePools turns a pool and its count into the change's workers, and asks for what is missing.
 func settlePools(c *clusterv1.Cluster, a *assist.Args, body map[string]any) error {
 	workers := objectOf(body, "workerPools")
 	pools := provisioner.TopologyPools(c)
@@ -208,7 +201,6 @@ func settlePools(c *clusterv1.Cluster, a *assist.Args, body map[string]any) erro
 	return nil
 }
 
-// turnOffAutoscaling asks before it sets the workers of an autoscaled pool.
 func turnOffAutoscaling(c *clusterv1.Cluster, a *assist.Args, body map[string]any, pool string) error {
 	autoscaling := objectOf(body, "autoscaling")
 	if _, set := autoscaling[pool]; set || !isAutoscaled(c, pool) {
@@ -230,7 +222,6 @@ func turnOffAutoscaling(c *clusterv1.Cluster, a *assist.Args, body map[string]an
 	return nil
 }
 
-// publishedFor are the releases a cluster of the class may run.
 func (s *Server) publishedFor(ctx context.Context, class string, nodeOS templates.NodeOS) []string {
 	d, _ := distribution(class)
 	if d == string(templates.Kubeadm) {
@@ -278,7 +269,6 @@ func settleUpgradeStep(c *clusterv1.Cluster, a *assist.Args) error {
 	return nil
 }
 
-// backupList are the cluster's completed backups, newest first.
 func (s *Server) backupList(ctx context.Context, u user, c *clusterv1.Cluster) ([]backupView, error) {
 	ctx, cancel := context.WithTimeout(ctx, veleroTimeout)
 	defer cancel()
@@ -384,7 +374,6 @@ func (s *Server) settleCreate(ctx context.Context, u user, a *assist.Args, body 
 	return nil
 }
 
-// createChoices are the values one of a new cluster's own fields may take, none for its name.
 func (s *Server) createChoices(ctx context.Context, field, class string, classes []clusterv1.ClusterClass) []assist.Option {
 	var options []assist.Option
 	switch field {
@@ -406,7 +395,6 @@ func (s *Server) createChoices(ctx context.Context, field, class string, classes
 	return options
 }
 
-// askTemplate asks whether to build the node template a kubeadm cluster still lacks.
 func (s *Server) askTemplate(ctx context.Context, a *assist.Args, body map[string]any) error {
 	class, version := textOf(body, "class"), textOf(body, settingVersion)
 	if d, _ := distribution(class); d != string(templates.Kubeadm) || objectOf(body, "variables")[provisioner.NodeOSVariable] != nil ||
@@ -421,7 +409,6 @@ func (s *Server) askTemplate(ctx context.Context, a *assist.Args, body map[strin
 	return errors.New("nothing changed: call build_template for " + version + ", then create_cluster again")
 }
 
-// settleTies fills each setting of the class that has one possible value and asks for one with several.
 func (s *Server) settleTies(ctx context.Context, u user, class *clusterv1.ClusterClass, body map[string]any) error {
 	variables := objectOf(body, "variables")
 	if variables == nil {
@@ -476,7 +463,6 @@ func (s *Server) settleSetting(ctx context.Context, u user, v *clusterv1.Cluster
 	return false, nil
 }
 
-// tie sets in[key] to its only value, or asks which of several.
 func tie(in map[string]any, key, argument, question string, values []string) (bool, error) {
 	if len(values) == 0 {
 		return false, nil
@@ -504,7 +490,6 @@ func enumOf(values []apiextensionsv1.JSON) []string {
 	return out
 }
 
-// storageChoices are the storages a new cluster's disks may go on.
 func (s *Server) storageChoices(ctx context.Context, u user, allowed []string) []string {
 	views, err := s.userStorages(ctx, u)
 	if err != nil {
@@ -520,7 +505,6 @@ func (s *Server) storageChoices(ctx context.Context, u user, allowed []string) [
 	return out
 }
 
-// bridgeChoices are the bridges a new cluster's machines may go on.
 func (s *Server) bridgeChoices(ctx context.Context, u user, allowed []string) []string {
 	nodes, err := s.Accounts.Nodes(ctx, u.ticket)
 	if err != nil {
@@ -554,7 +538,6 @@ func (s *Server) bridgeChoices(ctx context.Context, u user, allowed []string) []
 	return out
 }
 
-// instead answers a backup asked of a cluster that has nowhere to put one.
 func instead(ctx context.Context, u user, action string, a *assist.Args) error {
 	c := theCluster(ctx, u, a)
 	if action != "back_up_cluster" || c == nil || backupsOf(c).Enabled {
@@ -571,7 +554,6 @@ func instead(ctx context.Context, u user, action string, a *assist.Args) error {
 	return errors.New("nothing changed: call take_etcd_snapshot")
 }
 
-// consequences asks what the person may know and Kubehenge does not, after the preview.
 func (s *Server) consequences(ctx context.Context, u user, action string, a *assist.Args, p *preview) error {
 	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Code == warnFindings }); i >= 0 {
 		return acceptOrStop(a, "findings", "The upgrade checks found this: "+p.Warnings[i].Text+" Go on?")
@@ -637,7 +619,6 @@ func askSnapshots(c *clusterv1.Cluster, a *assist.Args, p *preview) error {
 	}
 }
 
-// allowQuestion offers to change the rights that refuse a call.
 func allowQuestion(action string, d assist.Decision) error {
 	why := d.Reason
 	if d.Reason == "Switched off" {
@@ -649,7 +630,6 @@ func allowQuestion(action string, d assist.Decision) error {
 	}
 }
 
-// notTaken turns a request the store does not take into what to ask.
 func notTaken(ctx context.Context, store *assist.Store, n *assist.Request, err error) error {
 	refused, full := errors.Is(err, assist.ErrRefusedBefore), errors.Is(err, assist.ErrTooManyWaiting)
 	if !refused && !full {
@@ -680,7 +660,6 @@ func notTaken(ctx context.Context, store *assist.Store, n *assist.Request, err e
 	}
 }
 
-// accessPreview shows what a change of access would change.
 func (s *Server) accessPreview(ctx context.Context, u user, rep *assist.Replay) (*preview, *previewRefusal) {
 	p := &preview{}
 	var body struct {

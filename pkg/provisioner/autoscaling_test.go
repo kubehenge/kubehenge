@@ -11,7 +11,6 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
-// autoscaledPoolOf is pool md-0, which the autoscaler scales from least to most workers.
 func autoscaledPoolOf(least, most string) clusterv1.MachineDeploymentTopology {
 	return clusterv1.MachineDeploymentTopology{
 		Class: "worker", Name: "md-0",
@@ -19,7 +18,6 @@ func autoscaledPoolOf(least, most string) clusterv1.MachineDeploymentTopology {
 	}
 }
 
-// withAddresses gives a networkCluster's nodes these addresses.
 func withAddresses(c *clusterv1.Cluster, addresses string) *clusterv1.Cluster {
 	for i := range c.Spec.Topology.Variables {
 		if v := &c.Spec.Topology.Variables[i]; v.Name == "network" {
@@ -39,7 +37,6 @@ func TestWorkerRange(t *testing.T) {
 		{"replicas unset", clusterv1.MachineDeploymentTopology{}, 1, 1},
 		{"three replicas", clusterv1.MachineDeploymentTopology{Replicas: new(int32(3))}, 3, 3},
 		{"autoscaled", autoscaledPoolOf("0", "5"), 0, 5},
-		// The validator refuses it. Until then it counts as Cluster API runs it.
 		{"bounds that do not read", autoscaledPoolOf("none", "5"), 1, 1},
 	} {
 		if got := workerRange(&tc.pool); got.least != tc.least || got.most != tc.top {
@@ -103,7 +100,6 @@ func TestAutoscaledPoolsNeedAddressesAtTheirMost(t *testing.T) {
 		}
 		return c
 	}
-	// Three control planes, four workers at most, two fixed and one for a rollout.
 	if err := checkNodeAddresses(nil, autoscaledOn(`["192.168.1.10-192.168.1.19"]`, "4")); err != nil {
 		t.Errorf("ten addresses for ten machines: %v", err)
 	}
@@ -111,7 +107,6 @@ func TestAutoscaledPoolsNeedAddressesAtTheirMost(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "may run 11 machines at once but has 10 node addresses") {
 		t.Errorf("ten addresses for eleven machines: %v", err)
 	}
-	// Pools of fixed size need the same room: a rollout waits for ever for an address otherwise.
 	fixed := func(addresses string) *clusterv1.Cluster {
 		c := withAddresses(networkCluster("192.168.1.1", 24), addresses)
 		c.Spec.Topology.ControlPlane.Replicas = new(int32(3))
@@ -149,8 +144,6 @@ func TestAutoscaledPoolsCountTheirLeastForAddonsAndTheirMostForControlPlanes(t *
 	if err = checkAddonRoom(nil, c, class); err != nil {
 		t.Errorf("add-ons on the least of two workers: %v", err)
 	}
-	// Without add-ons only Rancher's agent counts, and it holds no worker up: a pool from none keeps
-	// the control planes tainted, so nothing runs there, and the agent's pod brings a worker up.
 	bare := sized("")
 	bare.Spec.Topology.Workers.MachineDeployments = []clusterv1.MachineDeploymentTopology{autoscaledPoolOf("0", "3")}
 	room, err := addonRoomOf(addonMemory, bare, class)

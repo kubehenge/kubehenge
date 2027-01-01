@@ -26,62 +26,36 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// EtcdLatencyCondition is true on a Cluster while the disk under a control-plane machine's etcd is
-// too slow for it.
 const EtcdLatencyCondition = "EtcdDiskSlow"
 
-// EtcdLatencySlow is the reason of EtcdLatencyCondition.
 const EtcdLatencySlow = "SlowWALSync"
 
 const (
-	// EtcdFsyncLimit is the 99th percentile of the time etcd's write-ahead log takes to reach its
-	// disk, above which etcd's own guide says its disk is too slow. The leader's heartbeats and
-	// elections ride on it.
-	EtcdFsyncLimit = 25 * time.Millisecond
-	// etcdFsyncSamples is how many syncs a member must have made before its figure counts, so that
-	// a member just started, whose few syncs include its first and slowest, raises no alarm.
-	etcdFsyncSamples = 100
-	// etcdMetricsMax bounds what is read of a member's metrics.
-	etcdMetricsMax = 16 << 20
-	// etcdMetricsLine and etcdMetricsLineMax are the scanner's first and largest line buffers.
-	etcdMetricsLine    = 64 << 10
-	etcdMetricsLineMax = 1 << 20
-	// fsyncQuantileRank is the quantile that is watched.
-	fsyncQuantileRank = 0.99
-	// etcdMetricsTimeout bounds one member's reading.
-	etcdMetricsTimeout = 20 * time.Second
-	// etcdLatencyDeadline bounds a cluster's whole look: its members are read at once, so one
-	// member's time plus what the cluster's own reads take.
+	EtcdFsyncLimit      = 25 * time.Millisecond
+	etcdFsyncSamples    = 100
+	etcdMetricsMax      = 16 << 20
+	etcdMetricsLine     = 64 << 10
+	etcdMetricsLineMax  = 1 << 20
+	fsyncQuantileRank   = 0.99
+	etcdMetricsTimeout  = 20 * time.Second
 	etcdLatencyDeadline = etcdMetricsTimeout + 5*time.Second
-	// etcdLatencySuffix ends the condition's message: why it matters and what to do.
-	etcdLatencySuffix = " etcd needs local SSD or NVMe storage. Ceph and NFS add latency to every write. Move the control-plane disks (storage variable), or the machines to faster storage."
+	etcdLatencySuffix   = " etcd needs local SSD or NVMe storage. Ceph and NFS add latency to every write. Move the control-plane disks (storage variable), or the machines to faster storage."
 )
 
-// walFsyncBucket is the metric of how long etcd's write-ahead log takes to be synced to disk.
 const walFsyncBucket = "etcd_disk_wal_fsync_duration_seconds_bucket"
 
-// MemberFsync is how long one etcd member's write-ahead log syncs take, over the syncs it made since
-// its last judged reading.
 type MemberFsync struct {
-	// Member is the pod the figure was read through.
 	Member string
-	// P99 is the 99th percentile of the syncs.
-	P99 time.Duration
-	// Syncs is how many it made in that window. Fewer than etcdFsyncSamples means it is not judged.
-	Syncs uint64
+	P99    time.Duration
+	Syncs  uint64
 }
 
-// EtcdMetrics reads etcd's metrics for a workload cluster.
 type EtcdMetrics interface {
-	// WALFsync is the 99th percentile of the syncs of each member's write-ahead log.
 	WALFsync(ctx context.Context, cluster *clusterv1.Cluster) ([]MemberFsync, error)
 }
 
 var _ EtcdMetrics = &EtcdDialer{}
 
-// WALFsync reads each running member's /metrics through the same port-forward and client
-// certificate a snapshot uses. A Talos member runs as a service, not a pod, so it is read at its
-// node's address instead.
 func (d *EtcdDialer) WALFsync(ctx context.Context, cluster *clusterv1.Cluster) ([]MemberFsync, error) {
 	var (
 		ca  *etcdCAPair
@@ -128,14 +102,11 @@ func (d *EtcdDialer) WALFsync(ctx context.Context, cluster *clusterv1.Cluster) (
 	return d.readMembers(ctx, cluster.UID, reads, tlsConfig)
 }
 
-// memberRead is one member to read: its name and how to reach it.
 type memberRead struct {
 	name string
 	dial func(context.Context) (net.Conn, error)
 }
 
-// readMembers reads the members at once, each within etcdMetricsTimeout of its own, so that slow
-// members do not use up the time of the others. It returns those read, with what failed.
 func (d *EtcdDialer) readMembers(ctx context.Context, uid types.UID, reads []memberRead, tlsConfig *tls.Config) ([]MemberFsync, error) {
 	buckets := make([][]fsyncBucket, len(reads))
 	failed := make([]error, len(reads))
@@ -159,15 +130,12 @@ func (d *EtcdDialer) readMembers(ctx context.Context, uid types.UID, reads []mem
 	return out, errors.Join(errs...)
 }
 
-// memberFsync reads one member's metrics over dial, from the client port that serves them beside
-// etcd's API.
 func memberFsync(ctx context.Context, dial func(context.Context) (net.Conn, error), tlsConfig *tls.Config) ([]fsyncBucket, error) {
 	ctx, cancel := context.WithTimeout(ctx, etcdMetricsTimeout)
 	defer cancel()
 	transport := &http.Transport{
-		DialContext:     func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
-		TLSClientConfig: tlsConfig,
-		// One request per connection: a port-forward is one streaming connection per dial.
+		DialContext:       func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) },
+		TLSClientConfig:   tlsConfig,
 		DisableKeepAlives: true,
 	}
 	defer transport.CloseIdleConnections()
@@ -186,9 +154,6 @@ func memberFsync(ctx context.Context, dial func(context.Context) (net.Conn, erro
 	return fsyncBuckets(io.LimitReader(resp.Body, etcdMetricsMax))
 }
 
-// quantileOf is the 99th percentile of etcd's write-ahead log syncs, read from the cumulative
-// buckets of its histogram as Prometheus's histogram_quantile does: linearly within the bucket the
-// quantile falls in. Values past the last finite bucket give that bucket's bound.
 func quantileOf(buckets []fsyncBucket) (time.Duration, uint64) {
 	total := buckets[len(buckets)-1].count
 	if total == 0 {
@@ -212,13 +177,11 @@ func quantileOf(buckets []fsyncBucket) (time.Duration, uint64) {
 	return seconds(lower), uint64(total)
 }
 
-// fsyncBucket is one cumulative bucket of the histogram: the syncs that took at most le seconds.
 type fsyncBucket struct {
 	le    float64
 	count float64
 }
 
-// fsyncBuckets reads the write-ahead log sync histogram from a member's metrics, sorted by bound.
 func fsyncBuckets(metrics io.Reader) ([]fsyncBucket, error) {
 	var buckets []fsyncBucket
 	scanner := bufio.NewScanner(metrics)
@@ -254,7 +217,6 @@ func fsyncBuckets(metrics io.Reader) ([]fsyncBucket, error) {
 
 func seconds(s float64) time.Duration { return time.Duration(s * float64(time.Second)) }
 
-// leOf reads the le label of a histogram bucket.
 func leOf(labels string) (float64, bool) {
 	for label := range strings.SplitSeq(labels, ",") {
 		if v, ok := strings.CutPrefix(strings.TrimSpace(label), `le="`); ok {
@@ -265,12 +227,8 @@ func leOf(labels string) (float64, bool) {
 	return 0, false
 }
 
-// EtcdLatencyWatch reads how long each control plane's etcd members take to sync their
-// write-ahead log, and says on the Cluster when that is above EtcdFsyncLimit: EtcdLatencyCondition,
-// with an event when it starts and ends.
 type EtcdLatencyWatch struct {
-	Client client.Client
-	// Reader reads a cluster past the cache, after a write to it conflicted.
+	Client         client.Client
 	Reader         client.Reader
 	ClassNamespace string
 	Etcd           EtcdMetrics
@@ -278,17 +236,14 @@ type EtcdLatencyWatch struct {
 	Interval       time.Duration
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*EtcdLatencyWatch) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (w *EtcdLatencyWatch) Start(ctx context.Context) error {
 	return every(ctx, w.Interval, func(ctx context.Context) {
 		eachClusterBounded(ctx, w.Client, w.ClassNamespace, "etcd-latency-watch", roundWorkers, etcdLatencyDeadline, w.watch)
 	})
 }
 
-// watch reads one cluster's members. A cluster whose etcd cannot be read keeps the condition it has.
 func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) error {
 	if !c.DeletionTimestamp.IsZero() || RestoreInProgress(c) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneInitializedCondition) {
@@ -311,7 +266,6 @@ func (w *EtcdLatencyWatch) watch(ctx context.Context, c *clusterv1.Cluster) erro
 	return errors.Join(err, w.mark(ctx, c, cond))
 }
 
-// EtcdLatencyConditionOf is the condition for the members read, nil when none is too slow.
 func EtcdLatencyConditionOf(members []MemberFsync) *metav1.Condition {
 	var slow []string
 	var lowest, highest int64
@@ -344,11 +298,8 @@ func EtcdLatencyConditionOf(members []MemberFsync) *metav1.Condition {
 	}
 }
 
-// etcdLatencyFix is the one step the Health page gives beside the fault.
 const etcdLatencyFix = " Move the control-plane disks to local SSD or NVMe storage."
 
-// EtcdLatencySummary is the condition's message with the one step to take, and without the longer
-// advice kubectl readers get.
 func EtcdLatencySummary(message string) string {
 	summary, _, _ := strings.Cut(message, etcdLatencySuffix)
 	return summary + etcdLatencyFix

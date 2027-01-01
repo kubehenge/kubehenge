@@ -50,7 +50,6 @@ function open(requests: AssistantRequest[], routes: Record<string, Route> = {}, 
   return { calls, user: userEvent.setup({ delay: null }) };
 }
 
-// Answers as a server whose list shows what a decision made of the request.
 function deciding(key: string, after: AssistantRequest, before = waiting): Record<string, Route> {
   let now = before;
   return {

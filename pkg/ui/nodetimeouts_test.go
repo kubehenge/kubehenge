@@ -67,7 +67,6 @@ func TestChangeSetsAndClearsTimeouts(t *testing.T) {
 		t.Errorf("stored pool drain = %v", d)
 	}
 
-	// An empty object takes the class's timeouts again.
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"controlPlaneTimeouts":{},"pools":{"md-0":{"timeouts":{}}}}`), http.StatusOK)
 	c = storedCluster(t, h, "one")
 	if provisioner.NodeTimeoutsOf(&c.Spec.Topology.ControlPlane.Deletion) != (provisioner.NodeTimeouts{}) ||

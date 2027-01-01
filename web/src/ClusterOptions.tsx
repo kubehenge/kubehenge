@@ -97,7 +97,6 @@ import {
 import { flag, record, text, texts } from "./values";
 import { VMIDRangeDialog, vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
 
-/** What the Options view changes, each through a dialog of its own. */
 export type OptionAction =
   | "nodeOS"
   | "placement"
@@ -125,50 +124,30 @@ export type OptionAction =
   | "nodeCustomisation"
   | "oidc";
 
-/** A setting the Options view lists, and the action of the dialog that changes it. */
 export interface OptionRow<A extends string = OptionAction> {
   label: string;
-  /** What the setting is, in a few words under its label. */
   help?: string;
   value: string;
-  /** The part of the Options view the setting is listed in. */
   group: OptionGroup;
   action?: A;
   button?: string;
-  /** How the row's button names what it changes, for those who hear it out of the grid. */
   name?: string;
-  /** What the setting does or why it has no Edit, in a few words under its value. */
   note?: string;
-  /** Why the row's button is off, shown beside it, such as no newer release to move to. */
   off?: string;
-  /** A setting that is on or off, turned on or off from its row. With an action too, the action edits its other fields once it is on. */
   toggle?: Toggle;
-  /** The read the row waits on: shown, loading or failed with a retry, in place of its value. */
   read?: Once<unknown>;
-  /**
-   * A setting that is on or off and needs input when on: its switch opens the dialog's form under
-   * the row. lock is why the switch cannot be flipped from where it stands. edit is false where
-   * nothing is left to edit once it is on.
-   */
   form?: { on: boolean; lock?: string | undefined; edit?: boolean; off?: ChangeRequest; offNote?: string };
 }
 
-/** The parts of the Options view, in their order. */
 export const optionGroups = ["Nodes", "Network", "Add-ons", "Security", "Maintenance"] as const;
 export type OptionGroup = (typeof optionGroups)[number];
 
-/** Toggle is a setting turned on or off from its row: it stages the change, as a dialog's Save does. */
 export interface Toggle {
   on: (c: Cluster) => boolean;
-  /** The change that switches it, from the cluster as staged so far. */
   request: (c: Cluster, on: boolean) => ChangeRequest;
-  /** What keeps it from being switched on, when it is off. */
   problem?: string | undefined;
-  /** What keeps it from being switched off, when it is on. */
   holds?: (c: Cluster) => string | undefined;
-  /** What switching it on brings, shown while that is staged. */
   consequence?: string;
-  /** Set where a staged off differs from the cluster's own setting even when it reads as false. */
   exact?: boolean;
 }
 
@@ -220,7 +199,6 @@ interface HostedValue {
   enabled?: boolean | undefined;
   hostname?: string | undefined;
   tlsSecret?: string | undefined;
-  /** Headlamp's access: token, or view for everyone through its own account. */
   access?: string | undefined;
 }
 
@@ -245,9 +223,7 @@ function rancherValue(v: unknown): RancherValue {
   return { install: flag(r["install"]), hostname: text(r["hostname"]), register: flag(r["register"]) };
 }
 
-/** rancherToggle registers the cluster with the Rancher another Kubehenge cluster runs, or stops. */
 const rancherToggle: Toggle = {
-  // Register is on when left out, so a staged false is never the same as the cluster's own setting.
   exact: true,
   on: (c) => rancherValue(c.variables["rancher"]).register !== false,
   request: (c, on) => ({ variables: { rancher: { ...record(c.variables["rancher"]), register: on } } }),
@@ -260,7 +236,6 @@ function rancherText(r: RancherValue): string {
   return r.register === false ? "Not registered" : registeredWithRancher;
 }
 
-// nodeOSRows is the node OS's row, for every cluster but a Talos one, whose nodes run Talos.
 const nodeOSRows = (c: Cluster, offered: Offered): OptionRow[] =>
   c.nodeOS
     ? [
@@ -275,35 +250,24 @@ const nodeOSRows = (c: Cluster, offered: Offered): OptionRow[] =>
       ]
     : [];
 
-/** Which of the settings that a class or the user's rights offer only at times a cluster offers. */
 export interface Offered {
   ha: boolean;
   snapshots: boolean;
   haGroups: boolean;
-  /** The level the class gives a cluster that names none. */
   admissionUnset?: AdmissionLevel | undefined;
-  /** What keeps volume snapshots from being switched on. */
   snapshotsProblem?: string | undefined;
-  /** Whether the cluster's class has a management proxy to offer, undefined while unknown. */
   managementProxy?: boolean | undefined;
-  /** The management cluster's release mirror, empty for GitHub, undefined while unknown. */
   releaseMirror?: string | undefined;
-  /** The zone an upgrade window naming none runs in, UTC while unknown. */
   zone?: string | undefined;
-  /** Whether the cluster's class has another node OS to move to, undefined while unknown. */
   nodeOSChoice?: boolean | undefined;
-  /** The reads a row waits on while they have not answered, so that it shows them instead of dropping. */
   haRead?: Once<unknown> | undefined;
   snapshotsRead?: Once<unknown> | undefined;
 }
 
-/** everything offers every setting, for a list that has to show whatever a change sets. */
 export const everything: Offered = { ha: true, snapshots: true, haGroups: true };
 
-// takesReleaseMirror holds for the distributions whose classes offer a release mirror of their own.
 const takesReleaseMirror = (c: Cluster): boolean => c.distribution === "rke2" || c.distribution === "k3s";
 
-/** useOffered reads which of the settings offered only at times a cluster offers. */
 export function useOffered(c: Cluster): Offered {
   const ha = useHAOffered(c.class, text(c.variables["storage"]));
   const snapshots = useSnapshotsOffer(c);
@@ -361,7 +325,6 @@ const snapshotsToggle = (problem: string | undefined): Toggle => ({
   consequence: "Copies stay on their volume's node",
 });
 
-// offeredRows are the rows of the settings a class or the user's rights offer only at times.
 function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
   const rows: OptionRow[] = [];
   if (offered.ha || offered.haRead) {
@@ -397,10 +360,6 @@ function offeredRows(c: Cluster, offered: Offered): OptionRow[] {
 const hostKeyNote = (c: Cluster): { note?: string } =>
   (c.gitops?.newHostKeys ?? []).length > 0 ? { note: "Host key changed" } : {};
 
-/**
- * optionRows are what can be set on a cluster after it was created. more are the rows of settings
- * whose dialogs live elsewhere, with views of their own or the Scale dialog's, after logs.
- */
 export function optionRows<A extends string = never>(
   c: Cluster,
   offered: Offered,
@@ -510,7 +469,6 @@ export function optionRows<A extends string = never>(
         offNote: logsOf(c.variables["logs"]).enabled
           ? "Logs switch off too. The volumes of Loki, Prometheus and Alertmanager stay."
           : "The volumes of Prometheus and Alertmanager stay.",
-        // Logs are read in monitoring's Grafana, so they go with it.
         off: {
           variables: {
             monitoring: { enabled: false },
@@ -589,7 +547,6 @@ export function optionRows<A extends string = never>(
       value: rancherText(rancher),
       group: "Add-ons",
       toggle: rancherToggle,
-      // Installed by the wizard, it can only be uninstalled.
       ...(rancher.install === true ? { action: "rancher" as const, button: "Uninstall", name: "Rancher" } : {}),
     },
     {
@@ -677,7 +634,6 @@ export function optionRows<A extends string = never>(
   return rows;
 }
 
-/** backupsRows is the Options view's row of a cluster's backups, where its class offers them. */
 export function backupsRows(c: Cluster, offered: boolean, inEffect = "UTC"): OptionRow<"backups">[] {
   const b = backupsOf(c.variables["backups"]);
   if (!b.enabled && !offered) {
@@ -699,19 +655,12 @@ export function backupsRows(c: Cluster, offered: boolean, inEffect = "UTC"): Opt
   ];
 }
 
-/**
- * Options lists what can be set on a cluster after it was created: a section list and a filter
- * beside the settings, each with its switch or its Edit button, and what a staged change sets it to.
- * more makes the rows of the settings whose dialogs live elsewhere, for the cluster as it is and as
- * staged.
- */
 export function Options<A extends string = never>({
   cluster: c,
   staged,
   can,
   onEdit,
   more,
-  // OptionDialog takes the options only, which is all a view without extra rows ever opens.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   Form = OptionDialog as ComponentType<{ cluster: Cluster; action: OptionAction | A; onClose: () => void }>,
 }: {
@@ -720,7 +669,6 @@ export function Options<A extends string = never>({
   can: boolean;
   onEdit: (a: OptionAction | A) => void;
   more?: (c: Cluster) => OptionRow<A>[];
-  /** The dialog of an action of an on or off setting. */
   Form?: ComponentType<{ cluster: Cluster; action: OptionAction | A; onClose: () => void }>;
 }): JSX.Element {
   const [active, setActive] = useState<string>();
@@ -823,22 +771,18 @@ export function Options<A extends string = never>({
 const afterOf = (r: OptionRow<string> | undefined): After | undefined =>
   r === undefined ? undefined : { value: r.value, on: r.form?.on, lock: r.form?.lock, off: r.form?.off };
 
-// Where an option's row is shown: the cluster as it is and as staged, and whether the user may change it.
 interface RowAt<A extends string> {
   cluster: Cluster;
   staged: Cluster | undefined;
   can: boolean;
   onEdit: (a: A) => void;
-  /** Opens the dialog of an on or off setting, set to on or off. */
   switchTo: (a: A, on: boolean) => void;
 }
 
-// RowRead is a row's read while it has not answered: its loading look, or its error with a retry.
 function RowRead({ read }: { read: Once<unknown> }): JSX.Element {
   return read.error === undefined ? <Skeleton rows={1} /> : <ReadError read={read} />;
 }
 
-// stateOf splits the On or Off a value starts with from what follows it.
 function stateOf(value: string): { word: "On" | "Off" | undefined; rest: string } {
   const m = /^(?<word>On|Off)(?:,\s*(?<rest>.*))?$/u.exec(value);
   if (m?.groups?.["word"] === undefined) {
@@ -852,7 +796,6 @@ const stay = (): void => {
   // A toggle has no dialog to close: its row shows what it staged.
 };
 
-// switchNote is what keeps a setting from being turned on, or what turning it on brings.
 function switchNote(toggle: Toggle, on: boolean, was: boolean): string | undefined {
   if (toggle.problem !== undefined && !on) {
     return toggle.problem;
@@ -860,11 +803,7 @@ function switchNote(toggle: Toggle, on: boolean, was: boolean): string | undefin
   return on && !was ? toggle.consequence : undefined;
 }
 
-// sameSwitches tells whether a switch setting stands as the cluster has it. A switch left out is off,
-// so a key set to false and a key left out are the same.
 function sameSwitches(a: unknown, b: unknown): boolean {
-  // A bare false can mean off or the default on, so only the keys inside a setting count as switches.
-  // A setting never set has no switches on, as one that is an empty object.
   const [left, right] = [a ?? (typeof b === "object" ? {} : a), b ?? (typeof a === "object" ? {} : b)];
   if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
     return left === right;
@@ -886,8 +825,6 @@ function sameSwitches(a: unknown, b: unknown): boolean {
   return JSON.stringify(lit(left)) === JSON.stringify(lit(right));
 }
 
-// useFormSwitch is the switch of a setting that needs input when on. Switched off, it stages the
-// change at once. A change staged from the row's own state undoes by switching back.
 function useFormSwitch<A extends string>(
   { form, action }: OptionRow<A>,
   after: After | undefined,
@@ -900,9 +837,7 @@ function useFormSwitch<A extends string>(
     void (async () => {
       try {
         await Promise.all(names.map(async (name) => staging?.remove(name)));
-      } catch {
-        // The bar shows its own error.
-      }
+      } catch {}
     })();
   };
   const flip = (stagedOn: boolean): void => {
@@ -925,8 +860,6 @@ function useFormSwitch<A extends string>(
   return { flip, undo: names.length > 0 ? undo : undefined };
 }
 
-// useSwitch stages a toggle's change with the page's other changes. Switched back to what the
-// cluster runs, the setting leaves the plan.
 function useSwitch<A extends string>(
   toggle: Toggle | undefined,
   { cluster: c, staged }: RowAt<A>,
@@ -949,9 +882,7 @@ function useSwitch<A extends string>(
       void (async () => {
         try {
           await staging.remove(name);
-        } catch {
-          // The bar shows its own error.
-        }
+        } catch {}
       })();
       return;
     }
@@ -963,7 +894,6 @@ function useSwitch<A extends string>(
 const onDetail = (shown: { word: unknown; rest: string }, whole: string): string =>
   shown.word === undefined ? whole : shown.rest;
 
-// optionShown is what a row's state and value cells say: the On or Off, and what stands after it.
 function optionShown(
   { toggle, form }: Pick<OptionRow, "toggle" | "form">,
   { value, after }: { value: string; after: After | undefined },
@@ -987,7 +917,6 @@ function optionShown(
 
 type Switch = ReturnType<typeof useSwitch>;
 
-/** A row as staged: what it reads, whether it is on, and the change that would switch it off. */
 interface After {
   value: string;
   on: boolean | undefined;
@@ -1004,7 +933,6 @@ function OptionLine<A extends string>({
   row: OptionRow<A>;
   after: After | undefined;
   at: RowAt<A>;
-  /** The row's dialog is open to switch it on. */
   opening: boolean;
 }): JSX.Element {
   const { label, help, value, toggle, read } = row;
@@ -1013,7 +941,6 @@ function OptionLine<A extends string>({
   const { stagedValue, word, detail } = optionShown(row, { value, after }, sw.on);
   return (
     <tr>
-      {/* The help button is not part of the row's name: a reader hears the label alone. */}
       <th scope="row" aria-label={label}>
         {label}
         {help !== undefined && <Info about={label}>{help}</Info>}
@@ -1099,7 +1026,6 @@ function OptionSwitch<A extends string>({
   );
 }
 
-// OptionEdit is a row's Edit button: off with its reason beside it when the setting is fixed or blocked.
 function OptionEdit<A extends string>({
   row: { label, note, off, action, button = "Edit", name = label, toggle, form },
   at,
@@ -1146,7 +1072,6 @@ function OptionBody<A extends string>({
   detail: string;
   stagedValue: boolean;
   undoForm: (() => void) | undefined;
-  /** Why the planned change cannot be taken back by itself. */
   undoLock: string | undefined;
   offNote: string | undefined;
 }): JSX.Element {
@@ -1172,23 +1097,19 @@ function OptionBody<A extends string>({
   );
 }
 
-// fipsOutOfReach says a node OS in FIPS mode needs a pod network the cluster, fixed at creation, does not run.
 const fipsOutOfReach = (o: NodeOSChoice, c: Cluster): boolean => {
   const { cni } = c.variables;
   return o.fips === true && typeof cni === "string" && cni !== fipsCNI;
 };
 
-// movableOSes tells whether a node OS other than the running one can be moved to.
 const movableOSes = (oses: NodeOSChoice[], c: Cluster): boolean => {
   const running = c.nodeOS === undefined ? "" : nodeOSKey(c.nodeOS);
   return oses.some((o) => nodeOSKey(o) !== running && movable(o, c));
 };
 
-// A node OS the cluster can move to: released, with a template of it built, and in FIPS mode only on Canal.
 const movable = (o: NodeOSChoice, c: Cluster): boolean =>
   choosable(o) && !filled(o.noTemplate) && !fipsOutOfReach(o, c);
 
-// nodeOSNote says why a node OS cannot be moved to, or else what it asks of the nodes' CPUs.
 function nodeOSNote(o: NodeOSChoice, oses: NodeOSChoice[], c: Cluster): string | undefined {
   if (filled(o.unreleased)) {
     return sentence(o.unreleased);
@@ -1279,8 +1200,6 @@ function NodeOSForm({
   );
 }
 
-// providers are the cluster's own, every one: one with a broken issuer stays, for the dialog to
-// flag, so that saving never drops one unseen.
 const providers = (c: Cluster): OIDCProvider[] => oidcProviders(c.variables["oidc"]);
 
 function OIDCDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
@@ -1315,7 +1234,6 @@ function OIDCDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => 
 
 const shownPods = 10;
 
-// usePodSecurityCheck reads which running pods the restricted level would refuse. Undefined while it reads.
 function usePodSecurityCheck(c: Cluster, wanted: boolean): { check?: PodSecurityCheck; error?: string } {
   const [result, setResult] = useState<{ check?: PodSecurityCheck; error?: string }>({});
   useEffect(() => {
@@ -1375,7 +1293,6 @@ function PodSecurityCheckResult({ check }: { check: PodSecurityCheck }): JSX.Ele
 
 const cisOffText = "Rebuilds every machine, one at a time. The cluster gets weaker.";
 
-// What switching CIS hardening on does, with the pods it would refuse, in the one bar above the buttons.
 function cisConsequence(check: PodSecurityCheck | undefined): string {
   const does = "Replaces every node, one at a time, and enforces the restricted level.";
   const n = check?.refused.length ?? 0;
@@ -1459,7 +1376,6 @@ function PodSecurityDialog({ cluster: c, onClose }: { cluster: Cluster; onClose:
   );
 }
 
-/** The add-ons switched on and off by an enabled flag, and served at a host name when one is set. */
 const hostedAddons = {
   headlamp: {
     title: "Edit Headlamp",
@@ -1486,8 +1402,6 @@ interface HostedState {
   alerting: AlertingForm;
 }
 
-// hostedChange is the add-on's variable the dialog saves, and whether it differs from the held one.
-// Settings of an add-on that is off go with it.
 function hostedChange(
   addon: HostedAddon,
   current: HostedValue & { alerting: AlertingForm },
@@ -1518,8 +1432,6 @@ function hostedChange(
   return { value, changed };
 }
 
-// MonitoringExtras are the monitoring dialog's alerting settings while it is on. Switched off, it
-// says what stays.
 function MonitoringExtras({
   cluster: c,
   switchedOff,
@@ -1587,7 +1499,6 @@ function HostedAddonDialog({
   const hostProblem = enabled ? hostnameProblem(hostname) : undefined;
   const invalid =
     hostProblem !== undefined || (enabled && addon === "monitoring" && alertingProblem(alerting) !== undefined);
-  // Logs are read in monitoring's Grafana, so they go with it.
   const heldLogs = record(c.variables["logs"]);
   const logsGo = addon === "monitoring" && !enabled && logsOf(heldLogs).enabled;
   return (
@@ -1653,7 +1564,6 @@ function HostedAddonDialog({
 }
 
 function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element | null {
-  // Changed as a whole, with whatever else the variable holds kept as it is.
   const held = record(c.variables["rancher"]);
   const current = rancherValue(held);
   const [typed, setTyped] = useState("");

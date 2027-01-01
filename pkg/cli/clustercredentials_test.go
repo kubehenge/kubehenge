@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// credentialAPI answers the credential routes of cluster web and records the changes.
 type credentialAPI struct {
 	mu   sync.Mutex
 	sent []string
@@ -35,8 +34,6 @@ func (c *credentialAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// credential set reads each value from a file or standard input, sends them to the route the
-// interface has, and shows what the interface refuses.
 func TestClusterCredentialSet(t *testing.T) {
 	t.Parallel()
 	api := &credentialAPI{}

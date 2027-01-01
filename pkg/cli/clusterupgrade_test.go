@@ -37,7 +37,6 @@ func (f *fakeClusterAPI) patches() []string {
 	return out
 }
 
-// accept-upgrade posts the version, prints what was accepted and upgrades nothing.
 func TestClusterAcceptUpgrade(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{}
@@ -59,7 +58,6 @@ func TestClusterAcceptUpgrade(t *testing.T) {
 	}
 }
 
-// With nothing in the way the upgrade goes ahead without a question.
 func TestClusterUpgradeWithNothingInTheWay(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{}
@@ -72,7 +70,6 @@ func TestClusterUpgradeWithNothingInTheWay(t *testing.T) {
 	}
 }
 
-// The removed APIs and webhooks print before the question, and only a yes upgrades.
 func TestClusterUpgradeListsWhatItMeetsBeforeAsking(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -105,7 +102,6 @@ func TestClusterUpgradeListsWhatItMeetsBeforeAsking(t *testing.T) {
 	}
 }
 
-// The list and the question go to standard error, so a script's standard output holds only the result.
 func TestClusterUpgradeKeepsTheQuestionOffStandardOutput(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(&fakeClusterAPI{})
@@ -124,7 +120,6 @@ func TestClusterUpgradeKeepsTheQuestionOffStandardOutput(t *testing.T) {
 	}
 }
 
-// With a standard input that is no terminal the question is not asked: it would hang a CI job.
 func TestConfirmedRefusesAtOnceWithoutATerminal(t *testing.T) {
 	t.Parallel()
 	r, w, err := os.Pipe()
@@ -138,7 +133,6 @@ func TestConfirmedRefusesAtOnceWithoutATerminal(t *testing.T) {
 	}
 }
 
-// Running an upgrade again, or to the version the cluster is set to, is done already and no failure.
 func TestClusterUpgradeToTheVersionItRunsSaysSoAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{version: "v1.34.9"}
@@ -148,7 +142,6 @@ func TestClusterUpgradeToTheVersionItRunsSaysSoAndChangesNothing(t *testing.T) {
 	}
 }
 
-// A version that is no version is an error, never a risk to accept.
 func TestClusterUpgradeRefusesAMalformedVersion(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{}
@@ -166,7 +159,6 @@ func TestClusterUpgradeNeedsAVersion(t *testing.T) {
 	}
 }
 
-// A paused cluster is told so, as in the interface, and the upgrade is still asked for.
 func TestClusterUpgradeSaysTheClusterIsPaused(t *testing.T) {
 	t.Parallel()
 	fake := &fakeClusterAPI{paused: true}

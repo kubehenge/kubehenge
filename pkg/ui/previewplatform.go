@@ -18,7 +18,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
-// previewAllClusters adds every cluster of Kubehenge's classes, for an action on what runs them.
 func (s *Server) previewAllClusters(ctx context.Context, u user, p *preview) *previewRefusal {
 	if u.kube = s.currentKube(); u.kube == nil {
 		return nil
@@ -103,7 +102,6 @@ func (s *Server) previewUpgradeSettings(ctx context.Context, u user, req Upgrade
 	if no != nil {
 		return nil, no
 	}
-	// Settings that cannot be read leave automatic upgrades off.
 	was, err := s.Upgrades.settings()
 	if err != nil {
 		was.Policy = release.PolicyOff
@@ -132,7 +130,6 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 		if findings, placed, ok = s.setupChecks(w, r, u, settings, nil); !ok {
 			return false
 		}
-		// What applying checks before it starts.
 		a := s.Appliance
 		was = a.SavedSettings()
 		if err := a.Idle(); err != nil {
@@ -183,7 +180,6 @@ func (s *Server) previewManagementChange(ctx context.Context, u user, settings *
 	return p.done()
 }
 
-// noteProxyRoll says how many clusters replace their nodes for another proxy address, user or password.
 func (s *Server) noteProxyRoll(ctx context.Context, p *preview, was, is *appliance.Proxy) *previewRefusal {
 	login := func(proxy *appliance.Proxy) appliance.Proxy {
 		if proxy == nil {
@@ -194,7 +190,6 @@ func (s *Server) noteProxyRoll(ctx context.Context, p *preview, was, is *applian
 	old, next := login(was), login(is)
 	kube := s.currentKube()
 	same := old.URL == next.URL && old.User == next.User && old.Password == next.Password
-	// A user with no saved password may get the first one on the card, after this preview.
 	first := same && next.User != "" && next.Password == ""
 	if kube == nil || same && !first {
 		return nil
@@ -241,7 +236,6 @@ func weakerGuards(p *preview, was, is *appliance.Settings) {
 	}
 }
 
-// settingsChanges adds each setting that differs, without the secrets the settings hold.
 func settingsChanges(p *preview, was, is *appliance.Settings) error {
 	fields := func(s *appliance.Settings) (map[string]json.RawMessage, error) {
 		out := map[string]json.RawMessage{}
@@ -376,7 +370,6 @@ func (s *Server) previewApplianceBackup(ctx context.Context, u user) (*preview, 
 	return p.done()
 }
 
-// previewPins reads the added pins, which a ConfigMap holds once there is one.
 func (s *Server) previewPins(ctx context.Context, store *provisioner.PinStore, p *preview) *previewRefusal {
 	cm := &corev1.ConfigMap{}
 	err := store.Reader.Get(ctx, client.ObjectKey{Namespace: store.Namespace, Name: provisioner.ReleasePinsName}, cm)

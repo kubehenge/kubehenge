@@ -20,23 +20,17 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// addonsGroup is the API group of the Add-on Provider for Helm and of Cluster API's ClusterResourceSet.
 const addonsGroup = "addons.cluster.x-k8s.io"
 
-// helmReleaseProxyList is the Add-on Provider for Helm's record of each add-on's release in a cluster.
 var helmReleaseProxyList = schema.GroupVersionKind{Group: addonsGroup, Version: "v1alpha1", Kind: "HelmReleaseProxyList"}
 
-// clusterResourceSetKind is the ClusterResourceSet that applies a cluster's first resources.
 var clusterResourceSetKind = schema.GroupVersionKind{Group: addonsGroup, Version: "v1beta2", Kind: "ClusterResourceSet"}
 
-// How long an add-on release or the cluster's first resources may stay unfinished before a warning.
 const (
 	addonStuckAfter     = 15 * time.Minute
 	resourcesStuckAfter = 5 * time.Minute
 )
 
-// managementRead is what the management cluster holds about a cluster, read with the interface's
-// own account.
 type managementRead struct {
 	machines        []clusterv1.Machine
 	machinesErr     error
@@ -48,16 +42,13 @@ type managementRead struct {
 	controlPlaneErr error
 	releases        []unstructured.Unstructured
 	releasesErr     error
-	// resourceSet is the cluster's ClusterResourceSet, nil while it has none.
-	resourceSet    *unstructured.Unstructured
-	resourceSetErr error
-	events         []corev1.Event
-	eventsErr      error
-	// autoscalerDown says why the autoscaler of the cluster's autoscaled pools does not run.
-	autoscalerDown string
+	resourceSet     *unstructured.Unstructured
+	resourceSetErr  error
+	events          []corev1.Event
+	eventsErr       error
+	autoscalerDown  string
 }
 
-// failures are the reads that failed, by what they read.
 func (m *managementRead) failures() map[string]error {
 	out := map[string]error{}
 	for what, err := range map[string]error{
@@ -71,8 +62,6 @@ func (m *managementRead) failures() map[string]error {
 	return out
 }
 
-// readManagement reads the cluster's Cluster API objects, add-on releases and events, each
-// within healthDeadline.
 func readManagement(ctx context.Context, kube client.Client, c *clusterv1.Cluster) managementRead {
 	var m managementRead
 	in := client.InNamespace(c.Namespace)
@@ -106,7 +95,6 @@ func readManagement(ctx context.Context, kube client.Client, c *clusterv1.Cluste
 		return client.IgnoreNotFound(err)
 	})
 	read(&m.controlPlaneErr, func(ctx context.Context) error {
-		// Until the topology has made it, there is none to read.
 		if c.Spec.ControlPlaneRef.Name == "" {
 			return nil
 		}
@@ -119,12 +107,10 @@ func readManagement(ctx context.Context, kube client.Client, c *clusterv1.Cluste
 	return m
 }
 
-// readControlPlane reads the cluster's control-plane object, of whichever provider.
 func readControlPlane(ctx context.Context, kube client.Client, c *clusterv1.Cluster) (*unstructured.Unstructured, error) {
 	ref := c.Spec.ControlPlaneRef
 	mapping, err := kube.RESTMapper().RESTMapping(schema.GroupKind{Group: ref.APIGroup, Kind: ref.Kind})
 	if meta.IsNoMatchError(err) {
-		// A provider that is not installed (yet) serves no such object, so there is none to read.
 		return nil, nil //nolint:nilnil // no object is an answer, not a failure
 	}
 	if err != nil {
@@ -140,8 +126,6 @@ func readControlPlane(ctx context.Context, kube client.Client, c *clusterv1.Clus
 
 const rollingOutType = "RollingOut"
 
-// rolloutReason drops Cluster API's first line, "Rolling out N not up-to-date replicas", a second
-// count beside the replaced one.
 func rolloutReason(message string) string {
 	if !strings.HasPrefix(message, "Rolling out ") {
 		return message
@@ -150,13 +134,11 @@ func rolloutReason(message string) string {
 	return strings.TrimPrefix(reasons, "* ")
 }
 
-// Cluster API conditions that are normal when False. While True, something is under way.
 var negativePolarity = map[string]string{
 	"Paused": "paused", machineDeleting: "being deleted", rollingOutType: "rolling out", "Remediating": "replacing a machine",
 	"ScalingUp": "scaling up", "ScalingDown": "scaling down",
 }
 
-// abnormal tells whether a condition is worth a look.
 func abnormal(cond *conditionView) bool {
 	if _, negative := negativePolarity[cond.Type]; negative {
 		return cond.Status == string(metav1.ConditionTrue)
@@ -164,7 +146,6 @@ func abnormal(cond *conditionView) bool {
 	return cond.Status != string(metav1.ConditionTrue)
 }
 
-// unstructuredConditions reads an object's conditions, of Cluster API's v1beta1 or v1beta2 kind.
 func unstructuredConditions(u *unstructured.Unstructured) []conditionView {
 	raw, _, _ := unstructured.NestedSlice(u.Object, "status", "conditions")
 	out := []conditionView{}
@@ -209,7 +190,6 @@ func deref(p *int32) int32 {
 	return *p
 }
 
-// roleWord is how a node's role reads at the start of a sentence.
 func roleWord(role string) string {
 	if role == controlPlaneRole {
 		return "Control plane"
@@ -224,7 +204,6 @@ func machineRole(m *clusterv1.Machine) string {
 	return workerRole
 }
 
-// nodesSection lists the cluster's machines with their nodes, and the nodes of no machine.
 func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now time.Time, a *attention) section[nodeView] {
 	s := section[nodeView]{Items: []nodeView{}}
 	if m.machinesErr != nil {
@@ -256,7 +235,6 @@ func nodesSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now
 			seen[n.Name] = true
 			leaving[n.Name] = !mc.DeletionTimestamp.IsZero()
 		}
-		// A rollout's own item says which machines come and go.
 		fold := cpRolling
 		if machineRole(mc) == workerRole {
 			fold = rollingPools[mc.Labels[clusterv1.MachineDeploymentNameLabel]]
@@ -312,8 +290,6 @@ func roleOrder(role string) int {
 	return 1
 }
 
-// machineAttention says what holds a machine up. Once its node is read, the node says it is not
-// ready, with the kubelet's own words. A young machine whose cluster gives no answer is still joining.
 func machineAttention(a *attention, m *clusterv1.Machine, nodeRead, fold, young bool, now time.Time) {
 	ready := meta.FindStatusCondition(m.Status.Conditions, clusterv1.MachineReadyCondition)
 	if ready != nil && ready.Status == metav1.ConditionTrue {
@@ -343,7 +319,6 @@ func machineAttention(a *attention, m *clusterv1.Machine, nodeRead, fold, young 
 	}
 }
 
-// pressure is a node condition that reports a shortage, and how it reads.
 type pressure struct {
 	condition corev1.NodeConditionType
 	word      string
@@ -356,7 +331,6 @@ var pressures = []pressure{
 	{corev1.NodeNetworkUnavailable, "no network"},
 }
 
-// pressureWord is how a node condition reporting a shortage reads, or false for any other.
 func pressureWord(condition corev1.NodeConditionType) (string, bool) {
 	i := slices.IndexFunc(pressures, func(p pressure) bool { return p.condition == condition })
 	if i < 0 {
@@ -365,8 +339,6 @@ func pressureWord(condition corev1.NodeConditionType) (string, bool) {
 	return pressures[i].word, true
 }
 
-// controlPlaneTaint is the taint every distribution keeps control-plane nodes apart with, which
-// is normal and not worth listing.
 const controlPlaneTaint = "node-role.kubernetes.io/control-plane"
 
 func fillNode(v *nodeView, n *corev1.Node, sums podSums, memoryUsed map[string]int64) {
@@ -387,7 +359,6 @@ func fillNode(v *nodeView, n *corev1.Node, sums podSums, memoryUsed map[string]i
 		}
 	}
 	for _, t := range n.Spec.Taints {
-		// The scheduler's own taints mirror the conditions and the cordon shown beside them.
 		if t.Key == controlPlaneTaint || strings.HasPrefix(t.Key, "node.kubernetes.io/") {
 			continue
 		}
@@ -428,7 +399,6 @@ func nodeAttention(a *attention, v *nodeView, now time.Time) {
 	}
 }
 
-// podSums are the requests of the pods on one node.
 type podSums struct {
 	cpu, memory int64
 	pods        int
@@ -453,7 +423,6 @@ func podRequests(pods []corev1.Pod) map[string]podSums {
 	return sums
 }
 
-// addonsSection lists the cluster's add-on releases as the Add-on Provider for Helm records them.
 func addonsSection(c *clusterv1.Cluster, m *managementRead, now time.Time, a *attention) section[addonView] {
 	resourcesAttention(m.resourceSet, now, a)
 	s := section[addonView]{Items: []addonView{}}
@@ -491,8 +460,6 @@ func addonsSection(c *clusterv1.Cluster, m *managementRead, now time.Time, a *at
 	return s
 }
 
-// releaseAttention adds what a release needs a look for. The provider retries a release by itself,
-// so a warning says where to read why it does not finish.
 func releaseAttention(u *unstructured.Unstructured, v *addonView, now time.Time, a *attention) {
 	removing := u.GetDeletionTimestamp()
 	hint := "Retries by itself. Run kubectl describe helmreleaseproxy " + u.GetName() + "."
@@ -521,8 +488,6 @@ func releaseAttention(u *unstructured.Unstructured, v *addonView, now time.Time,
 	}
 }
 
-// resourcesAttention warns once the ClusterResourceSet has not applied the cluster's resources for
-// resourcesStuckAfter, with the reason it records.
 func resourcesAttention(set *unstructured.Unstructured, now time.Time, a *attention) {
 	if set == nil {
 		return
@@ -534,8 +499,6 @@ func resourcesAttention(set *unstructured.Unstructured, now time.Time, a *attent
 	a.add(severityWarning, sectionAddons, "Cluster resources not applied", applied.Message, applied.Since)
 }
 
-// withCertManagerCause leads Helm's refusal of a cert-manager kind with what it means: the cluster
-// serves none of cert-manager's kinds, which an install of cert-manager brings.
 func withCertManagerCause(message string) string {
 	if strings.Contains(message, "no matches for kind") && strings.Contains(message, "cert-manager.io") {
 		return "The cluster lacks cert-manager's custom resource definitions. Helm: " + message
@@ -543,7 +506,6 @@ func withCertManagerCause(message string) string {
 	return message
 }
 
-// addonName is the add-on a release is of: its HelmChartProxy's name without the cluster's.
 func addonName(c *clusterv1.Cluster, u *unstructured.Unstructured) string {
 	for _, o := range u.GetOwnerReferences() {
 		if o.Kind == "HelmChartProxy" {
@@ -554,13 +516,11 @@ func addonName(c *clusterv1.Cluster, u *unstructured.Unstructured) string {
 	return cmp.Or(release, u.GetName())
 }
 
-// poolRollingOut tells whether a pool is replacing its machines.
 func poolRollingOut(md *clusterv1.MachineDeployment) bool {
 	rolling := meta.FindStatusCondition(md.Status.Conditions, clusterv1.MachineDeploymentRollingOutCondition)
 	return rolling != nil && rolling.Status == metav1.ConditionTrue || deref(md.Status.UpToDateReplicas) < deref(md.Spec.Replicas)
 }
 
-// poolsSection lists the cluster's worker pools, as their MachineDeployments stand.
 func poolsSection(m *managementRead, now time.Time, a *attention) section[poolView] {
 	s := section[poolView]{Items: []poolView{}}
 	if m.deploymentsErr != nil {
@@ -617,17 +577,13 @@ func poolsSection(m *managementRead, now time.Time, a *attention) section[poolVi
 	return s
 }
 
-// poolGrowing tells whether machines coming or going are all a pool lacks to be available. Cluster API
-// counts a pool as scaled once its machines exist, minutes before their nodes are ready.
 func poolGrowing(m *managementRead, md *clusterv1.MachineDeployment, now time.Time) bool {
 	c := comingAndGoingOf(m, now, func(mc *clusterv1.Machine) bool { return mc.Labels[clusterv1.MachineDeploymentNameLabel] == md.Name })
 	return c.othersReady && (c.joined || len(c.joining)+len(c.draining) > 0)
 }
 
-// Control-plane conditions that sum up the machines, whose own entries say more.
 var machineSummaries = map[string]bool{"Ready": true, "MachinesReady": true, "MachinesUpToDate": true, "Paused": true, "Deleting": true}
 
-// unstructuredConditionsOf is the conditions of a control plane, none for one not read.
 func unstructuredConditionsOf(u *unstructured.Unstructured) []conditionView {
 	if u == nil {
 		return nil
@@ -635,8 +591,6 @@ func unstructuredConditionsOf(u *unstructured.Unstructured) []conditionView {
 	return unstructuredConditions(u)
 }
 
-// controlPlaneChange tells from a control plane's conditions whether it is replacing its machines,
-// and whether it is replacing, scaling or remediating at all.
 func controlPlaneChange(conds []conditionView) (bool, bool) {
 	rolling, changing := false, false
 	for i := range conds {
@@ -682,8 +636,6 @@ func blamesOnlyGoneMachines(message string, m *managementRead) bool {
 	})
 }
 
-// blamedMachines are the machines a control plane's message puts its whole failure on, none when it
-// blames anything else too.
 func blamedMachines(message string) []string {
 	if _, blamed, ok := strings.Cut(message, "Following machines are reporting "); ok {
 		_, names, named := strings.Cut(blamed, ": ")
@@ -708,12 +660,8 @@ func blamedMachines(message string) []string {
 	return out
 }
 
-// changeConditions are the control-plane conditions that say machines are being replaced, added or removed.
 var changeConditions = map[string]bool{rollingOutType: true, "ScalingUp": true, "ScalingDown": true, "Remediating": true}
 
-// comingAndGoing are the control plane's or a pool's machines being deleted and those still joining, whether one
-// joined less than settling ago, and whether every other one is ready, so that these are all there is
-// to blame for a condition.
 type comingAndGoing struct {
 	draining, joining []string
 	joined            bool
@@ -732,7 +680,6 @@ func comingAndGoingOf(m *managementRead, now time.Time, counts func(*clusterv1.M
 			continue
 		}
 		_, unwell := isFalse(mc.Status.Conditions, clusterv1.MachineHealthCheckSucceededCondition)
-		// Joining as machineAttention words it: no node yet, or not ready for less than settling.
 		ready := meta.FindStatusCondition(mc.Status.Conditions, clusterv1.MachineReadyCondition)
 		since := mc.CreationTimestamp.Time
 		if ready != nil {
@@ -752,9 +699,6 @@ func comingAndGoingOf(m *managementRead, now time.Time, counts func(*clusterv1.M
 	return out
 }
 
-// explainedByChange tells whether a control-plane condition that is not True is what a change under
-// way leaves behind: components not read on a new machine, or etcd and the agents missing a machine
-// being deleted, with every other machine ready.
 func explainedByChange(status string, changing bool, c comingAndGoing) bool {
 	moving := len(c.draining)+len(c.joining) > 0
 	switch status {
@@ -766,15 +710,11 @@ func explainedByChange(status string, changing bool, c comingAndGoing) bool {
 	return false
 }
 
-// rolloutMachines are the Cluster's conditions on its machines being ready and current, which a
-// change under way leaves False.
 var rolloutMachines = map[string]bool{
 	"ControlPlaneMachinesReady": true, "WorkerMachinesReady": true,
 	"ControlPlaneMachinesUpToDate": true, "WorkerMachinesUpToDate": true,
 }
 
-// clusterConditions are the Cluster's own, with those that only its change under way explains marked
-// expected.
 func clusterConditions(c *clusterv1.Cluster, m *managementRead, now time.Time) []conditionView {
 	out := make([]conditionView, 0, len(c.Status.Conditions))
 	for _, cond := range c.Status.Conditions {
@@ -817,7 +757,6 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 		}
 		if doing, expected, ok := underWay(cond); ok {
 			cond.Expected = expected
-			// One rollout is one item, whatever it is made of.
 			if rolling && !rollingOut(cond) && cond.Expected {
 				continue
 			}
@@ -841,8 +780,6 @@ func controlPlaneSection(c *clusterv1.Cluster, m *managementRead, now time.Time,
 	return v
 }
 
-// rolloutMessage says how far a control plane's rollout is and which machines come and go, or
-// falls back to the provider's own words.
 func rolloutMessage(c *clusterv1.Cluster, machines []clusterv1.Machine, coming comingAndGoing, fallback string) string {
 	cp := c.Status.ControlPlane
 	if cp == nil || cp.DesiredReplicas == nil {
@@ -895,9 +832,6 @@ func healthChecksSection(c *clusterv1.Cluster, m *managementRead, a *attention) 
 	return s
 }
 
-// clusterObjects are the names of the management cluster's objects of a cluster, which its events
-// there are about: the Cluster, its machines with their VMs and bootstrap configurations, pools,
-// health checks, control plane and add-on releases.
 func clusterObjects(c *clusterv1.Cluster, m *managementRead) (map[string]bool, []string) {
 	prefixes := make([]string, 0, len(m.deployments))
 	names := map[string]bool{c.Name: true, c.Spec.ControlPlaneRef.Name: true, c.Spec.InfrastructureRef.Name: true}
@@ -907,7 +841,6 @@ func clusterObjects(c *clusterv1.Cluster, m *managementRead) (map[string]bool, [
 	}
 	for i := range m.deployments {
 		names[m.deployments[i].Name] = true
-		// A pool's MachineSets are named after it.
 		prefixes = append(prefixes, m.deployments[i].Name+"-")
 	}
 	for i := range m.checks {
@@ -923,8 +856,6 @@ func clusterObjects(c *clusterv1.Cluster, m *managementRead) (map[string]bool, [
 	return names, prefixes
 }
 
-// clusterObject tells whether an event is about one of the cluster's objects in the management
-// cluster.
 func clusterObject(c *clusterv1.Cluster, m *managementRead) func(corev1.ObjectReference) bool {
 	names, prefixes := clusterObjects(c, m)
 	return func(o corev1.ObjectReference) bool {
@@ -932,10 +863,8 @@ func clusterObject(c *clusterv1.Cluster, m *managementRead) func(corev1.ObjectRe
 	}
 }
 
-// eventMerge counts an event repeated, by its source, type, object, reason and message, once.
 type eventMerge map[string]*eventView
 
-// add counts in an event that last happened at from or later.
 func (em eventMerge) add(source string, e *corev1.Event, from time.Time) {
 	last := eventTime(e)
 	if last.Before(from) {
@@ -965,8 +894,6 @@ func (em eventMerge) add(source string, e *corev1.Event, from time.Time) {
 	em[key] = &eventView{Source: source, Type: e.Type, Reason: e.Reason, Message: e.Message, Object: object, Count: count, First: first, Last: last, Action: e.Action}
 }
 
-// eventsSection merges the events of the last hour: the management cluster's about the cluster's
-// objects, and the workload cluster's warnings, repeats counted once.
 func eventsSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now time.Time) section[eventView] {
 	s := section[eventView]{Items: []eventView{}}
 	var problems []string
@@ -1020,8 +947,6 @@ func eventsSection(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, no
 	return s
 }
 
-// eventTime is when an event last happened, by whichever of its times its reporter set.
-// eventFirst is when an event was first seen, which is its last time where nothing says earlier.
 func eventFirst(e *corev1.Event, last time.Time) time.Time {
 	switch {
 	case !e.FirstTimestamp.IsZero():

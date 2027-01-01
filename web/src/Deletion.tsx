@@ -4,10 +4,8 @@ import { api } from "./api";
 import type { Cluster } from "./types";
 import { Dialog, ErrorBox, Field, age, errorMessage, filled } from "./ui";
 
-/** The condition Kubehenge's controller sets on a cluster whose deletion waited too long. */
 export const deletionStalledCondition = "DeletionStalled";
 
-/** Deleting says what a cluster's deletion waits on, and offers to abandon it. */
 export function Deleting({
   cluster: c,
   onAbandoned,

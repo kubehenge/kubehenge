@@ -10,7 +10,6 @@ import (
 	"github.com/luthermonson/go-proxmox"
 )
 
-// poolServer answers /pools with one pool of the comment and guests, and the datacenter options.
 func poolServer(t *testing.T, comment string, guests int, options map[string]any) *Proxmox {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

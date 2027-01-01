@@ -18,7 +18,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// rollMachine is a control-plane machine of web made at made, whose Ready condition has status.
 func rollMachine(name string, made time.Time, status metav1.ConditionStatus) *clusterv1.Machine {
 	m, _ := controlPlane(name, 100, "pve1")
 	m.CreationTimestamp = metav1.NewTime(made)
@@ -95,8 +94,6 @@ func TestRollWatch(t *testing.T) {
 				t.Error("no event")
 			}
 
-			// Looked at again, nothing new is said. Once the cluster is paused for a recovery, the
-			// condition goes.
 			if err := w.watch(context.Background(), f.cluster()); err != nil {
 				t.Fatal(err)
 			}
@@ -117,8 +114,6 @@ func TestRollWatch(t *testing.T) {
 	}
 }
 
-// The health check replaces a successor in 20 minutes, so a roll it keeps replacing is timed from
-// the control plane's RollingOut condition. The watch reads it afresh, so a restart keeps the bound.
 func TestRollWatchReplacedSuccessors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -149,7 +144,6 @@ func TestRollWatchReplacedSuccessors(t *testing.T) {
 			look := func() (*metav1.Condition, []string) {
 				t.Helper()
 				recorder := events.NewFakeRecorder(10)
-				// A new watch each time, as after a restart of the controller.
 				w := &RollWatch{Client: kube, ClassNamespace: "kubehenge-system", APIs: &fakeAPIs{}, Events: recorder, Now: func() time.Time { return etcdNow }}
 				got := &clusterv1.Cluster{}
 				if err := kube.Get(context.Background(), client.ObjectKeyFromObject(c), got); err != nil {
@@ -184,7 +178,6 @@ func TestRollWatchReplacedSuccessors(t *testing.T) {
 			if cond, said := look(); cond == nil || len(said) != 0 {
 				t.Errorf("after a restart: condition %+v, events %q", cond, said)
 			}
-			// The roll ends once the old machine is gone.
 			if err := kube.Delete(context.Background(), kept); err != nil {
 				t.Fatal(err)
 			}
@@ -195,8 +188,6 @@ func TestRollWatchReplacedSuccessors(t *testing.T) {
 	}
 }
 
-// k3s's and Talos's control planes have no RollingOut condition, so the watch records on the kept
-// machine when it first saw the roll, once, and times the roll from that.
 func TestRollWatchRollSeen(t *testing.T) {
 	t.Parallel()
 	hourAgo := etcdNow.Add(-time.Hour).UTC().Format(time.RFC3339)
@@ -272,7 +263,6 @@ func TestRollWatchRollSeen(t *testing.T) {
 			if tc.want && !strings.Contains(cond.Message, "has not become ready in 1h0m0s") {
 				t.Errorf("message %s", cond.Message)
 			}
-			// A second look writes nothing new.
 			if _, again := look(); again != seen {
 				t.Errorf("seen %q on a second look, was %q", again, seen)
 			}
@@ -280,8 +270,6 @@ func TestRollWatchRollSeen(t *testing.T) {
 	}
 }
 
-// A mark left on a machine whose roll is over goes, so a later roll on it is timed afresh. It stays
-// while the control plane is not up to date, as between a replaced successor and the next.
 func TestRollWatchForgetsRoll(t *testing.T) {
 	t.Parallel()
 	hourAgo := etcdNow.Add(-time.Hour).UTC().Format(time.RFC3339)
@@ -332,7 +320,6 @@ func TestRollWatchForgetsRoll(t *testing.T) {
 			if tc.wantSeen != "" {
 				return
 			}
-			// A later roll is timed from when it was first seen, not from the old mark.
 			if err := kube.Create(context.Background(), rollMachine("web-cp-new", etcdNow.Add(-5*time.Minute), metav1.ConditionFalse)); err != nil {
 				t.Fatal(err)
 			}

@@ -1,29 +1,4 @@
 #!/bin/sh
-# End-to-end test of a user's upgrade path on a Proxmox VE node: install the latest published release
-# of the appliance with the installer it was published with, set the management cluster up from that
-# release's interface, upgrade the appliance to the build under test with install.sh --upgrade, apply
-# the management cluster's upgrade from the interface, and check that no management cluster VM was
-# replaced and no network card re-created. Then export the appliance's state, remove the appliance,
-# install it again, import the export and apply once, and check that nothing running was replaced.
-# Last, remove the management cluster from the interface and the appliance, and check that Proxmox VE
-# is left as it was.
-#
-#   test/e2e/appliance-upgrade.sh <published install.sh> <published release> <release> <settings>
-#
-# Runs as root on the node and needs jq. <published release> is the archive of the latest published
-# release, whose sum the lane checked against the release's SHA256SUMS, and <published install.sh>
-# the installer published beside it. <release> is the archive `make dist` built from the tree under
-# test with a version above the published one. <settings> is a JSON file of the management cluster's
-# settings as the published release's interface accepts them (pkg/appliance/settings.go of that
-# release, whose interface refuses a field it does not know). KUBEHENGE_E2E_CONTROLLER_IMAGE is the
-# controller image of the tree under test, which the upgrade's apply names because no release
-# publishes it. The appliance is container KUBEHENGE_E2E_APPLIANCE_ID at
-# KUBEHENGE_E2E_APPLIANCE_ADDRESS (with its prefix length) on KUBEHENGE_E2E_BRIDGE (default vmbr0),
-# with the gateway KUBEHENGE_E2E_GATEWAY and the name servers KUBEHENGE_E2E_DNS. Its disk goes on
-# KUBEHENGE_E2E_STORAGE when that is set.
-#
-# A failed run leaves the appliance and whatever it set up, to look at; remove them as
-# docs/uninstalling.md says before running it again.
 set -eu
 
 usage="usage: $0 <published install.sh> <published release> <release> <settings>"
@@ -41,15 +16,12 @@ checks_fetch() { checks_fetch_appliance "$@"; }
 ctid=${KUBEHENGE_E2E_APPLIANCE_ID:?} address=${KUBEHENGE_E2E_APPLIANCE_ADDRESS:?}
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}"
 controller_image=${KUBEHENGE_E2E_CONTROLLER_IMAGE:?}
-# The cluster a user has running across the upgrade, on the network the lanes' clusters use.
 : "${KUBEHENGE_E2E_NODE:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_PREFIX:?}"
 cluster_name=e2e-upgrade
-# The RKE2 class takes RKE2's own form of the version.
 cluster_version=${KUBEHENGE_E2E_FROM:-v1.36.5}+rke2r1
 install=${here}/../../appliance/install.sh
 ip=${address%/*}
 ui=https://${ip}
-# The appliance's certificate is signed by the cluster's CA for its address.
 ca=/etc/pve/pve-root-ca.pem
 admin=kubehenge-e2e-admin@pve
 password=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
@@ -70,16 +42,11 @@ finish() {
 }
 trap finish EXIT
 
-# management_vms: a line for each VM the management cluster made, which is each QEMU guest the node
-# did not hold before the test: its ID, SMBIOS UUID and network cards' MAC addresses. Proxmox VE
-# keeps the UUID and the MACs of a VM for its life, so a replaced VM or a re-created card shows.
-# The backup volume's VM, which a release may add, is checked on its own.
 management_vms() {
     list '.[] | select(.type == "qemu" and ((.tags // "" | split(";")) | index("backups") | not)) | "\(.node) \(.vmid)"' \
         /cluster/resources --type vm > "${work}/guests"
     : > "${work}/vms"
     while read -r vm_node vmid; do
-        # Only the management cluster's own, which the cluster of the lane's later steps is not.
         if [ -s "${work}/management-ids" ] && ! grep -qx "${vmid}" "${work}/management-ids"; then
             continue
         fi
@@ -90,19 +57,15 @@ management_vms() {
                 "/nodes/${vm_node}/qemu/${vmid}/config" >> "${work}/vms"
         fi
     done < "${work}/guests"
-    # Through a file, so that a query that fails stops the test, as list does.
     sort "${work}/vms"
 }
 
-# nodes_ready: whether every node of the management cluster is Ready.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
 nodes_ready() {
     management_get /api/v1/nodes > "${work}/nodes.json" &&
         jq -e '.items | length > 0 and all(.[]; any(.status.conditions[]?; .type == "Ready" and .status == "True"))' "${work}/nodes.json" > /dev/null
 }
 
-# providers_ready: whether every Cluster API provider of the management cluster runs the version its
-# spec names and is Ready, as lib.sh's providers_ready checks it through kubectl.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
 providers_ready() {
     : > "${work}/providers.json"
@@ -113,32 +76,26 @@ providers_ready() {
         any(.status.conditions[]?; .type == "Ready" and .status == "True"))' "${work}/providers.json" > /dev/null
 }
 
-# templates_built: whether the template job has ended, its answer in $work/body.
 templates_built() {
     expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
     jq -e '(.job.state // "") != "running" and (.job.state // "") != ""' "${work}/body" > /dev/null
 }
 
-# template_offered: whether the interface offers the RKE2 class to new clusters, which it does as soon
-# as the build has succeeded.
 template_offered() {
     expect 200 "the classes" request "${work}/admin.jar" "${ui}/api/classes"
     jq -e 'any(.[]; .name == "kubehenge-rke2" and (.noTemplate // "") == "")' "${work}/body" > /dev/null
 }
 
-# workers_ready <n>: whether the cluster has n workers ready and available.
 workers_ready() {
     expect 200 "the cluster" request "${work}/admin.jar" "${ui}${cluster_path}"
     jq -e --argjson n "$1" '.available and .workers.desired == $n and .workers.ready == $n and .workers.available == $n' "${work}/body" > /dev/null
 }
 
-# cluster_gone: whether the interface no longer lists the cluster.
 cluster_gone() {
     expect 200 "the clusters" request "${work}/admin.jar" "${ui}/api/clusters"
     jq -e 'length == 0' "${work}/body" > /dev/null
 }
 
-# attention_clear: whether the fleet's Needs-attention list is empty, with what it holds in seen.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
 attention_clear() {
     checks_fetch /api/fleet/health > "${work}/attention.json" || return 1
@@ -146,8 +103,6 @@ attention_clear() {
     [ -z "${seen}" ]
 }
 
-# settled <status>: whether the status has been 0 at every poll for 120 seconds without a break, since a
-# roll may start some seconds after the apply ended. held_since is empty after any other status.
 settled() {
     if [ "$1" -ne 0 ]; then
         held_since=
@@ -159,10 +114,6 @@ settled() {
     [ $((now - held_since)) -ge 120 ]
 }
 
-# cp_settled: whether the workload cluster's control plane has been settled for long enough: its
-# replicas equal to the ready and the up to date ones, every control plane Machine up to date and none
-# deleting, and the Cluster's topology reconciled. The reads go to the management cluster. What it
-# finds is in seen, which the timeout's failure carries.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
 cp_settled() {
     roll_ns=${cluster_path#/api/clusters/}
@@ -185,18 +136,14 @@ cp_settled() {
     settled "${status}"
 }
 
-# worker_md: the pool's MachineDeployment on the management cluster, found by the labels the topology puts on it.
 worker_md() {
     management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machinedeployments?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},topology.cluster.x-k8s.io%2Fdeployment-name%3D${pool_name}" |
         jq -er '.items | select(length == 1) | .[0]'
 }
-# worker_roll_in_place: whether that MachineDeployment replaces a worker in place, with no extra machine.
 worker_roll_in_place() {
     worker_md | jq -e '.spec.rollout.strategy.rollingUpdate | .maxSurge == 0 and .maxUnavailable == 1' > /dev/null
 }
 
-# pool_pause <true|false>: sets or clears the paused annotation on the pool's MachineDeployment.
-# A paused one keeps its MachineSet while the topology controller still updates its spec.
 pool_pause() {
     if [ "$1" = true ]; then value='"true"'; else value=null; fi
     curl -sS --fail-with-body --cacert "${work}/management-ca.crt" --cert "${work}/management.crt" --key "${work}/management.key" -o /dev/null \
@@ -204,8 +151,6 @@ pool_pause() {
         "${management_api}/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machinedeployments/${pool_md}"
 }
 
-# workers_settled: whether the pool has been settled for long enough, as cp_settled asks of the
-# control plane, without the topology.
 # shellcheck disable=SC2310 # a failed read is the poll's answer
 workers_settled() {
     if ! { worker_md > "${work}/roll-md.json" &&
@@ -224,8 +169,6 @@ workers_settled() {
     settled "${status}"
 }
 
-# replaced_or_kept <what> <names before> <machines>: says whether the upgrade replaced the machines or
-# kept them, and fails on a mix.
 replaced_or_kept() {
     outcome=$(jq -r --rawfile old "$2" '($old | split("\n")) as $before |
         [.items[].metadata.name as $n | $before | index($n) != null] | if all then "kept" elif any then "mixed" else "replaced" end' "$3")
@@ -233,14 +176,11 @@ replaced_or_kept() {
     echo "the $1 machines were ${outcome}"
 }
 
-# template_gone <vmid>: whether the template is no longer listed.
 template_gone() {
     expect 200 "the templates" request "${work}/admin.jar" "${ui}/api/templates"
     jq -e --argjson v "$1" 'all(.templates[]; .vmid != $v)' "${work}/body" > /dev/null
 }
 
-# what_runs: the management cluster's VMs, both clusters' nodes with their boot and the cluster's
-# Machines. A line that changes was replaced or restarted.
 what_runs() {
     management_vms
     management_get /api/v1/nodes > "${work}/nodes.json"
@@ -251,13 +191,10 @@ what_runs() {
     sort "${work}/running"
 }
 
-# remove_appliance: lifts the protection an apply sets on the appliance and destroys it.
 remove_appliance() {
     pct config "${ctid}" | grep -qx 'protection: 1' || fail "the apply left the appliance unprotected"
     pct stop "${ctid}"
     pct set "${ctid}" --protection 0
-    # Once a destroy found the protection on again, with nothing in the API or the tasks to set it.
-    # These tell a lift that never took from one undone afterwards.
     if ! pct config "${ctid}" | grep -qx 'protection: 0'; then
         pct pending "${ctid}" >&2 || true
         fail "pct set left the protection on"
@@ -304,21 +241,13 @@ cat "${work}/vms-before"
 awk '{print $2}' "${work}/vms-before" > "${work}/management-ids"
 
 step "a ${cluster_name} cluster of the published release's template, built through its interface"
-# The user's steps: a template of the line, then a cluster of it. The upgrade changes the template
-# tags of a line, and this cluster must still be able to grow after it. An RKE2 build runs offline and
-# takes no network. The workers get the class's least memory (rke2.yaml of the published release,
-# 4096 MiB, as the control plane's default is), since the default 6144 MiB workers beside the
-# rolling control plane do not fit the runner. The appliance has no kubectl to read the class from.
 body=$(jq -n --arg n "${KUBEHENGE_E2E_NODE}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     '{distribution: "rke2", node: $n, storage: $s, importStorage: $s, cpuType: "host"}')
 expect 202 "building the RKE2 template" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/templates" "${body}"
 until_true 3600 "the template build to end" templates_built
 body_is '.job.state == "succeeded" and (.templates | length) > 0' "the template build did not succeed"
 until_true 60 "the interface to offer the RKE2 template to new clusters" template_offered
-# The form fills in the appliance's registry mirrors, as the request does here. The run's own image,
-# which the cluster's CSI proxy runs after the upgrade, is only on the run's registry.
 mirrors=$(jq -c '.registryMirrors // {} | to_entries | map({registry: .key, endpoints: .value})' "${settings}")
-# Cluster API wrote csi.datastoreAllocate into 0.7.0 clusters, so the upgrade must leave such a cluster changeable.
 body=$(jq -n --argjson m "${mirrors}" --arg n "${cluster_name}" --arg v "${cluster_version}" --arg e "${KUBEHENGE_E2E_ENDPOINT}" --arg a "${KUBEHENGE_E2E_ADDRESSES}" \
     --arg p "${KUBEHENGE_E2E_PREFIX}" --arg g "${KUBEHENGE_E2E_GATEWAY}" --arg d "${KUBEHENGE_E2E_DNS}" --arg s "${KUBEHENGE_E2E_STORAGE:-local}" \
     --arg b "${KUBEHENGE_E2E_BRIDGE:-vmbr0}" '{name: $n, class: "kubehenge-rke2", version: $v, controlPlaneReplicas: 1, workerReplicas: 1,
@@ -331,8 +260,7 @@ pool_name=$(jq -r '.workerPools[0].name // "md-0"' "${work}/body")
 until_true 1800 "the cluster to run its machines" workers_ready 1
 export KUBEHENGE_E2E_ACTIVITY=created
 # The published release's interface still lists a pod the kubelet turned away at admission, which
-# its Job replaced: preempted for a critical pod, or a critical pod with nothing to preempt. Only
-# those two cases are allowed, and only here, since the new release no longer lists them.
+# its Job replaced: preempted for a critical pod, or a critical pod with nothing to preempt.
 KUBEHENGE_E2E_ATTENTION_OK='Preempting Preempted in order to admit critical pod|UnexpectedAdmissionError Pod was rejected: Unexpected error while attempting to recover from admission failure: preemption: ' interface_checks
 
 step "upgrade the appliance to ${new} with install.sh --upgrade, under the running management cluster"
@@ -352,7 +280,6 @@ body_has "the interface does not say the management cluster runs what ${old} app
     --arg old "${old}" --arg new "${new}" '.upgrade.behind and .upgrade.applied == $old and .upgrade.carried == $new'
 
 step "a personal API token is made, answers and is deleted"
-# token_refused: whether the interface refuses the token in $header.
 token_refused() {
     request "${work}/token.jar" -H "${header}" "${ui}/api/session"
     seen=$(cat "${work}/status")
@@ -369,7 +296,6 @@ for privsep in true false; do
     body_has "the new token is not listed" --arg n "${name}" 'any(.tokens[]; .name == $n)'
     expect 200 "a call with the token" request "${work}/token.jar" -H "${header}" "${ui}/api/session"
     if [ "${privsep}" = true ]; then
-        # With privilege separation and no rights of its own it may not use what its user may.
         expect 403 "the activity for a token without rights" request "${work}/token.jar" -H "${header}" "${ui}/api/activity"
         pvesh delete "/access/users/${admin}/token/${token_id#*!}"
         until_true 75 "the interface to refuse a token deleted in Proxmox VE" token_refused
@@ -380,22 +306,16 @@ for privsep in true false; do
 done
 
 step "the running cluster grows by a worker after the appliance upgrade"
-# The tags of a template line changed between releases once, and the cluster could neither scale nor
-# replace a machine after it: the interface showed it red as not available.
 body='{"workerPools": {"'"${pool_name}"'": 2}}'
 expect 200 "scaling the workers to 2" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
 until_true 1800 "the second worker ready" workers_ready 2
 export KUBEHENGE_E2E_ACTIVITY=created
 interface_checks
-# Back to one worker before the upgrade, which may roll the control plane: with two, the roll's extra node
-# took the runner's guests past its memory.
 body='{"workerPools": {"'"${pool_name}"'": 1}}'
 expect 200 "scaling the workers back to 1" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "${body}" "${ui}${cluster_path}"
 until_true 1800 "the cluster back to one worker" workers_ready 1
 
 step "the cluster's worker pool replaces its machine in place during a roll"
-# The default surge puts a fifth guest beside the rolling control plane, which does not fit the runner.
-# It is set on the Cluster's topology, which the topology controller turns into the MachineDeployment's.
 management_credentials
 roll_ns=${cluster_path#/api/clusters/}
 roll_ns=${roll_ns%/*}
@@ -414,8 +334,6 @@ management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?la
 management_get "/apis/cluster.x-k8s.io/v1beta2/namespaces/${roll_ns}/machines?labelSelector=cluster.x-k8s.io%2Fcluster-name%3D${cluster_name},!cluster.x-k8s.io%2Fcontrol-plane" |
     jq -r '.items[].metadata.name' > "${work}/wk-before"
 [ -s "${work}/wk-before" ] || fail "the cluster has no worker Machine"
-# The new worker booting beside the rolling control plane is the memory peak, so the pool
-# waits until the control plane has settled.
 # shellcheck disable=SC2310 # a failed read fails the test
 pool_md=$(worker_md | jq -r '.metadata.name') || fail "the pool's MachineDeployment is not there"
 pool_paused=1
@@ -423,8 +341,6 @@ pool_paused=1
 pool_pause true || fail "pausing the worker pool failed"
 
 step "upgrade the management cluster to what ${new} carries"
-# The tree under test's controller image is in no release, so the apply names it, as a release
-# would carry its own. The steps since the last read replaced the response the settings come from.
 setup_status
 body=$(jq -c --arg p "${passphrase}" --arg image "${controller_image}" '{passphrase: $p, settings: (.settings + {controllerImage: $image})}' "${work}/body")
 expect 202 "upgrading the management cluster" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup" "${body}"
@@ -446,9 +362,6 @@ backups_vm_ok=$(list '.protection == 1 and ([keys[] | select(test("^net[0-9]+$")
     "/nodes/${backups_vm% *}/qemu/${backups_vm#* }/config")
 [ "${backups_vm_ok}" = true ] || fail "the backup volume's VM is unprotected or has a network card"
 management_credentials
-# A release that changes the control plane's machine template rolls it, which ends with its old node
-# going away, and the logs of that departure are not findings. A roll took about 6 minutes on a loaded
-# runner, longer than the interface checks wait for every cluster to be healthy, so it ends first.
 step "the cluster's control plane has settled, its machines replaced or kept"
 held_since=
 until_true 900 "the control plane of ${cluster_name} to settle" cp_settled
@@ -462,8 +375,6 @@ pool_paused=
 held_since=
 until_true 900 "the worker pool of ${cluster_name} to settle" workers_settled
 replaced_or_kept worker "${work}/wk-before" "${work}/roll-workers.json"
-# A replaced node's pods outlive it until the garbage collector removes them, and show as not ready or
-# Failed meanwhile, so the checks start once the Needs-attention list has emptied.
 step "the Needs-attention list is empty"
 until_true 300 "the Needs-attention list to empty" attention_clear
 interface_checks
@@ -477,12 +388,9 @@ jq -e 'any(.spec.topology.variables[]; .name == "csi" and .value.datastoreAlloca
 for paused in true false; do
     expect 200 "setting paused to ${paused}" request "${work}/admin.jar" -X PATCH -H 'Content-Type: application/json' -H "X-Kubehenge-CSRF: ${admin_csrf}" -d "{\"paused\": ${paused}}" "${ui}${cluster_path}"
 done
-# Before anything is torn down, so a lane that passes is scanned as fully as one that fails.
 scan_cluster management scan_get_admin
-# The cluster's own pods, through the kubeconfig the interface gives a user for it.
 curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" -o "${work}/cluster.kubeconfig" "${ui}${cluster_path}/kubeconfig" ||
     fail "the interface gave no kubeconfig for the cluster: $(head -c 300 "${work}/cluster.kubeconfig" || true)"
-# The appliance has no kubectl, so the cluster's API is read with curl and the kubeconfig's own keys.
 kubeconfig_field certificate-authority-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster-ca.crt"
 kubeconfig_field client-certificate-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster.crt"
 kubeconfig_field client-key-data "${work}/cluster.kubeconfig" | base64 -d > "${work}/cluster.key"
@@ -532,7 +440,6 @@ for vmid in $(jq -r '.templates[].vmid' "${work}/body"); do
 done
 
 step "remove the management cluster from the interface"
-# The backup volume goes with it, so that "Proxmox VE as it was" below finds it if it stays.
 body=$(jq -n --arg p "${passphrase}" '{passphrase: $p, confirm: "remove", removeBackups: true}')
 expect 202 "the removal" post "${work}/admin.jar" "${admin_csrf}" "${ui}/api/setup/remove" "${body}"
 until_true 3600 "the removal to end" job_ended

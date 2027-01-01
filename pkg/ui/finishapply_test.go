@@ -13,7 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// finished waits for what a request starts in the background to meet cond.
 func finished(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
@@ -35,8 +34,6 @@ func releasedCount(h *harness) int {
 	return len(h.accounts.released)
 }
 
-// An apply the interface restarted after leaves the clusters in HA with no token to remove them.
-// The next request of someone who may remove them finishes it, once, and only then drops the marker.
 func TestARequestFinishesTheHAReleaseAnApplyLeft(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -83,8 +80,6 @@ func TestARequestFinishesTheHAReleaseAnApplyLeft(t *testing.T) {
 	}
 }
 
-// An apply the interface restarted after never switched automatic upgrades on. The next request of
-// someone who may set up does, or says why not when a passphrase is needed.
 func TestARequestFinishesTheAutomaticUpgradesAnApplyLeft(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

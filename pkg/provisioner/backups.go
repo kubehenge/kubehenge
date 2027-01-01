@@ -28,51 +28,27 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-// BackupTargetsAnnotation on a ClusterClass lists, as JSON, the S3 targets an administrator set for
-// backups (the chart's backupTargets), which a cluster's backups variable names one of.
 const BackupTargetsAnnotation = "kubehenge.dev/backup-targets"
 
 const (
-	backupsVariable = "backups"
-	// VeleroNamespace holds Velero in a workload cluster, with its keys and the interface's
-	// identities.
-	VeleroNamespace = "velero"
-	veleroRelease   = "velero"
-	// nodeAgentConfig is the node agents' configuration, which the chart's ConfigMap of that name
-	// carries.
-	nodeAgentConfig = veleroRelease + "-node-agent-config"
-	backupKeysWhat  = "the cluster's backup keys"
-	// VeleroSchedule is the Schedule the chart makes of the cluster's backups variable. A backup
-	// made at once copies its template.
-	VeleroSchedule = "velero-scheduled"
-	// veleroLocation is the one BackupStorageLocation, the cluster's prefix in its target.
-	veleroLocation = "default"
-	// backupCredentialPurpose is the user credential with a cluster's keys for its target.
+	backupsVariable         = "backups"
+	VeleroNamespace         = "velero"
+	veleroRelease           = "velero"
+	nodeAgentConfig         = veleroRelease + "-node-agent-config"
+	backupKeysWhat          = "the cluster's backup keys"
+	VeleroSchedule          = "velero-scheduled"
+	veleroLocation          = "default"
 	backupCredentialPurpose = "backup"
 
-	// BackupKeysKeyRepository is the key of a cluster's backup keys Secret with the password of
-	// Velero's Kopia repository, which encrypts the volumes' data.
-	BackupKeysKeyRepository = "repository-password"
-	// BackupKeysKeySSEC is the key of a cluster's backup keys Secret with the 32 bytes the store
-	// encrypts every object Velero writes with (SSE-C).
-	BackupKeysKeySSEC = "sse-c-key"
-	// BackupKeysKeyEtcd is the key of a cluster's backup keys Secret with the age identity its etcd
-	// snapshots are encrypted to.
-	BackupKeysKeyEtcd = "etcd-snapshot-identity"
-	// backupsInstalledAnnotation on the keys Secret records that Velero was put into the cluster,
-	// so that switching backups off removes it, and nothing is looked for in clusters that never had
-	// it.
+	BackupKeysKeyRepository    = "repository-password"
+	BackupKeysKeySSEC          = "sse-c-key"
+	BackupKeysKeyEtcd          = "etcd-snapshot-identity"
 	backupsInstalledAnnotation = "kubehenge.dev/backups-installed"
 
-	// backupKeysMadeAnnotation on a Cluster records that its backup keys were made, so that a
-	// Secret that went is held for and never made again.
 	backupKeysMadeAnnotation = "kubehenge.dev/backup-keys-made"
 
-	// BackupKeysGoneCondition on a Cluster is true while its backup keys Secret is gone.
 	BackupKeysGoneCondition = "BackupKeysGone"
 
-	// The Secrets in the velero namespace: Velero's own name for its repository password, the SSE-C
-	// key the S3 plugin reads, and the store's keys as an AWS credentials file.
 	veleroRepoSecret        = "velero-repo-credentials" //nolint:gosec // a Secret's name, not a credential
 	veleroRepoKey           = "repository-password"
 	veleroSSECSecret        = "velero-sse-c" //nolint:gosec // a Secret's name, not a credential
@@ -80,53 +56,36 @@ const (
 	veleroCredentialsSecret = "cloud-credentials" //nolint:gosec // a Secret's name, not a credential
 	veleroCredentialsKey    = "cloud"
 
-	// The keys of a backup credential, as the interface stores them.
 	backupAccessKeyID     = "accessKeyID"
 	backupSecretAccessKey = "secretAccessKey"
 
-	// sseCKeyBytes is the length of an SSE-C key, AES-256's.
 	sseCKeyBytes = 32
-	// hoursPerDay turns the retention in days into the hours Velero's TTL counts in.
-	hoursPerDay = 24
-	// veleroUser and veleroGroup are the cnb user Velero's image runs as, by number, so that
-	// runAsNonRoot can be checked.
-	veleroUser  = 1002
-	veleroGroup = 1000
+	hoursPerDay  = 24
+	veleroUser   = 1002
+	veleroGroup  = 1000
 )
 
-// Defaults of the backups variable, as the chart's schema has them.
 const (
-	defaultBackupSchedule = "0 2 * * *"
-	// DefaultTimeZone is the time zone of a schedule that names none, until the site sets one.
+	defaultBackupSchedule  = "0 2 * * *"
 	DefaultTimeZone        = "UTC"
 	defaultBackupRetention = 7
 	backupVolumesAll       = "all"
 	backupVolumesAnnotated = "annotated"
-	// defaultBackupRegion is what the AWS SDK is given for a store that does not care, as most
-	// S3-compatible ones do not.
-	defaultBackupRegion = "us-east-1"
+	defaultBackupRegion    = "us-east-1"
 )
 
-// Backups is a cluster's backups variable.
 type Backups struct {
-	Enabled       bool   `json:"enabled"`
-	Target        string `json:"target,omitempty"`
-	Schedule      string `json:"schedule,omitempty"`
-	TimeZone      string `json:"timeZone,omitempty"`
-	RetentionDays int    `json:"retentionDays,omitempty"`
-	Volumes       string `json:"volumes,omitempty"`
-	// ExistingSecret is a Secret the cluster's owner keeps in its velero namespace, with the store's
-	// keys as Velero's own credentials file, which never passes through the management cluster.
-	ExistingSecret string `json:"existingSecret,omitempty"`
-	// SharedCredential puts the target's key into the cluster instead of one of its own.
-	SharedCredential bool `json:"sharedCredential,omitempty"`
-	// ReadFrom names clusters of the same namespace whose backups in the same target this one may
-	// restore.
-	ReadFrom []string `json:"readFrom,omitempty"`
+	Enabled          bool     `json:"enabled"`
+	Target           string   `json:"target,omitempty"`
+	Schedule         string   `json:"schedule,omitempty"`
+	TimeZone         string   `json:"timeZone,omitempty"`
+	RetentionDays    int      `json:"retentionDays,omitempty"`
+	Volumes          string   `json:"volumes,omitempty"`
+	ExistingSecret   string   `json:"existingSecret,omitempty"`
+	SharedCredential bool     `json:"sharedCredential,omitempty"`
+	ReadFrom         []string `json:"readFrom,omitempty"`
 }
 
-// withDefaults fills in what the cluster left to the chart's schema. The controller reads only what
-// the Cluster itself holds.
 func (b *Backups) withDefaults() {
 	if b.Schedule == "" {
 		b.Schedule = defaultBackupSchedule
@@ -142,18 +101,14 @@ func (b *Backups) withDefaults() {
 	}
 }
 
-// cron is the schedule as Velero reads it, in its time zone.
 func (b *Backups) cron() string {
 	return zonedCron(b.Schedule, b.TimeZone)
 }
 
-// zonedCron is a schedule in its time zone, as robfig/cron reads it and Velero with it.
 func zonedCron(schedule, timeZone string) string {
 	return "CRON_TZ=" + timeZone + " " + schedule
 }
 
-// parseSchedule reads a variable's cron schedule in its IANA time zone, which the variable names
-// on its own.
 func parseSchedule(what, schedule, timeZone string) (cron.Schedule, error) { //nolint:ireturn // robfig/cron parses to its Schedule interface alone
 	if _, err := time.LoadLocation(timeZone); err != nil || timeZone == "Local" {
 		return nil, fmt.Errorf("%s: time zone %q is not an IANA time zone", what, timeZone)
@@ -168,30 +123,22 @@ func parseSchedule(what, schedule, timeZone string) (cron.Schedule, error) { //n
 	return s, nil
 }
 
-// BackupTarget is one of the S3 stores in BackupTargetsAnnotation.
 type BackupTarget struct {
-	Name     string `json:"name"`
-	Endpoint string `json:"endpoint,omitempty"`
-	Bucket   string `json:"bucket"`
-	Region   string `json:"region,omitempty"`
-	Prefix   string `json:"prefix,omitempty"`
-	// CACertificate is the PEM CA of the store's certificate, when the system's do not cover it.
+	Name          string `json:"name"`
+	Endpoint      string `json:"endpoint,omitempty"`
+	Bucket        string `json:"bucket"`
+	Region        string `json:"region,omitempty"`
+	Prefix        string `json:"prefix,omitempty"`
 	CACertificate string `json:"caCertificate,omitempty"`
-	// Checksums false keeps the AWS SDK from sending checksums, which some stores refuse.
-	Checksums *bool `json:"checksums,omitempty"`
-	// NoSSEC writes Velero's backups without an SSE-C key, for a store that cannot encrypt with one.
-	NoSSEC bool `json:"noSSEC,omitempty"`
-	// AllowHTTP takes an http:// endpoint.
-	AllowHTTP bool `json:"allowHTTP,omitempty"`
+	Checksums     *bool  `json:"checksums,omitempty"`
+	NoSSEC        bool   `json:"noSSEC,omitempty"`
+	AllowHTTP     bool   `json:"allowHTTP,omitempty"`
 }
 
-// SSEC tells whether Velero's backups are written with the cluster's SSE-C key. S3 takes none over
-// http.
 func (t *BackupTarget) SSEC() bool { return !t.NoSSEC && !t.unencrypted() }
 
 func (t *BackupTarget) unencrypted() bool { return strings.HasPrefix(t.Endpoint, "http://") }
 
-// endpointURL is the target's own endpoint: https://, or http:// where the target allows it.
 func (t *BackupTarget) endpointURL() (*url.URL, error) {
 	u, err := url.Parse(t.Endpoint)
 	if err != nil || u.Host == "" || u.Scheme != schemeHTTPS && (u.Scheme != schemeHTTP || !t.AllowHTTP) {
@@ -204,18 +151,14 @@ func (t *BackupTarget) badEndpoint() error {
 	return fmt.Errorf("target %s: endpoint %q is not an https:// address without a path, or an http:// one the target allows", t.Name, t.Endpoint)
 }
 
-// The backup keys of a cluster record which kinds of location its Velero has written to, so that
-// backups stay readable after its target changes between them.
 const (
 	backupModesAnnotation = "kubehenge.dev/backup-modes"
 	modeSSEC              = "sse-c"
 	modePlain             = "plain"
 )
 
-// A cluster's own backup location without SSE-C, in a folder of its own.
 const veleroPlainLocation = "plain"
 
-// OwnBackupLocation tells whether a location, or none named, holds the cluster's own backups.
 func OwnBackupLocation(name string) bool {
 	return name == "" || name == veleroLocation || name == veleroPlainLocation
 }
@@ -224,8 +167,6 @@ func plainBackupPrefix(prefix, namespace, cluster string) string {
 	return targetFolder(prefix, namespace, cluster, "velero-plain")
 }
 
-// usedModes are the modes recorded on a cluster's backup keys. Keys without the record have
-// written with SSE-C.
 func usedModes(keys *corev1.Secret) []string {
 	if keys == nil {
 		return nil
@@ -244,9 +185,6 @@ func modeOf(t *BackupTarget) string {
 	return modePlain
 }
 
-// ownLocations are the cluster's own backup locations: the one of the target's mode, where its
-// backups go, and the other where it has written there before. SSE-C locations cannot be read over
-// http.
 func ownLocations(t *BackupTarget, cluster *clusterv1.Cluster, used []string) []any {
 	var out []any
 	add := func(name, prefix, sseC string) {
@@ -263,7 +201,6 @@ func ownLocations(t *BackupTarget, cluster *clusterv1.Cluster, used []string) []
 	return out
 }
 
-// BackupTargets reads a class's targets.
 func BackupTargets(class *clusterv1.ClusterClass) ([]BackupTarget, error) {
 	raw, ok := class.Annotations[BackupTargetsAnnotation]
 	if !ok || raw == "" {
@@ -276,7 +213,6 @@ func BackupTargets(class *clusterv1.ClusterClass) ([]BackupTarget, error) {
 	return targets, nil
 }
 
-// BackupTargetsInUse are the targets a cluster backs up to, with Velero or its etcd snapshots.
 func BackupTargetsInUse(c *clusterv1.Cluster) ([]string, error) {
 	b, _, err := optionalVariable[Backups](c, backupsVariable)
 	if err != nil {
@@ -296,14 +232,10 @@ func BackupTargetsInUse(c *clusterv1.Cluster) ([]string, error) {
 	return names, nil
 }
 
-// BackupPrefix is where a cluster's backups go in its target: under the target's prefix, a folder
-// of the cluster's own, named for its namespace and name as its Proxmox VE pool is.
 func BackupPrefix(prefix, namespace, cluster string) string {
 	return targetFolder(prefix, namespace, cluster, "velero")
 }
 
-// targetFolder is a folder of the cluster's own in a target, for its Velero backups or its etcd
-// snapshots.
 func targetFolder(prefix, namespace, cluster, folder string) string {
 	own := namespace + "." + cluster + "/" + folder
 	if prefix == "" {
@@ -312,10 +244,6 @@ func targetFolder(prefix, namespace, cluster, folder string) string {
 	return prefix + "/" + own
 }
 
-// checkBackups holds a cluster's backups variable to what Velero takes: a target of the class, a
-// schedule cron reads and a time zone that exists. A target that is gone stays allowed for a
-// cluster that already names it, so that an administrator taking one away holds no unrelated edit
-// back. The controller then neither installs nor removes Velero.
 func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	b, _, err := optionalVariable[Backups](c, backupsVariable)
 	if err != nil || !b.Enabled {
@@ -337,8 +265,6 @@ func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 	return targetOffered(class, b.Target, "backups")
 }
 
-// targetOffered tells whether the class offers the target a cluster's backups or etcd snapshots
-// name.
 func targetOffered(class *clusterv1.ClusterClass, name, what string) error {
 	targets, err := BackupTargets(class)
 	if err != nil {
@@ -353,7 +279,6 @@ func targetOffered(class *clusterv1.ClusterClass, name, what string) error {
 	return nil
 }
 
-// valid checks the schedule and time zone, which reach Velero inside its chart's values.
 func (b *Backups) valid() error {
 	if _, err := parseSchedule(backupsVariable, b.Schedule, b.TimeZone); err != nil {
 		return err
@@ -368,19 +293,12 @@ func (b *Backups) valid() error {
 	return nil
 }
 
-// veleroProxy names the cluster's Velero proxy.
 func veleroProxy(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-" + veleroRelease
 }
 
-// BackupKeysSecretName is the Secret beside a Cluster with its backups' keys. The Cluster does not
-// own it, so that a cluster made again under the same name, backing up to the same target, reads
-// the backups of the one before. Deleting it leaves those backups unreadable for good.
 func BackupKeysSecretName(cluster string) string { return cluster + "-backup-keys" }
 
-// backupsExcluded are the namespaces left out of every backup: Kubernetes' own, kube-system above
-// all, which holds the cluster's Proxmox VE token, Velero's, and those of the add-ons, which
-// Kubehenge installs again itself and whose restored copies would fight the releases that own them.
 func backupsExcluded(exempt []string) []any {
 	names := []string{
 		metav1.NamespaceSystem, metav1.NamespacePublic, corev1.NamespaceNodeLease, VeleroNamespace,
@@ -399,8 +317,6 @@ func backupsExcluded(exempt []string) []any {
 	return out
 }
 
-// backupsExcludedResources are what no restore should bring back: what each node and the API server
-// keep of themselves, and the CNIs' state of addresses and identities, which the running ones own.
 var backupsExcludedResources = []any{
 	"nodes", "events", "events.events.k8s.io", "csinodes.storage.k8s.io", "volumeattachments.storage.k8s.io",
 	"certificatesigningrequests.certificates.k8s.io", "leases.coordination.k8s.io",
@@ -408,8 +324,6 @@ var backupsExcludedResources = []any{
 	"ipamblocks.crd.projectcalico.org", "blockaffinities.crd.projectcalico.org", "ipamhandles.crd.projectcalico.org",
 }
 
-// veleroPolicy is the resource policy every backup follows: emptyDir volumes hold nothing a pod
-// started again would miss.
 const veleroPolicy = `version: v1
 volumePolicies:
   - conditions:
@@ -418,14 +332,6 @@ volumePolicies:
       type: skip
 `
 
-// veleroValues install Velero with its plugin for S3 and its node agents, Kopia backing volumes up
-// file by file, and the cluster's prefix in its target as its backup location, the store encrypting
-// every object with the cluster's SSE-C key, which the plugin reads from the velero-sse-c Secret,
-// unless the target takes none.
-// The Secrets themselves are put into the cluster beforehand (backupsWait), never into values. The
-// server runs without root or capabilities. The node agents read every pod's volumes as root. The
-// schedule's backups outlive it, so that switching backups off leaves them in the target. Each
-// cluster it reads the backups of gets a read-only location of its own beside it.
 func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv1.Cluster, sources []backupSource, used []string) map[string]any {
 	locations := ownLocations(t, cluster, used)
 	for _, s := range sources {
@@ -464,15 +370,13 @@ func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv
 			requestsKey: map[string]any{cpuKey: "50m", memoryKey: "128Mi"},
 			"limits":    map[string]any{memoryKey: "1Gi"},
 		},
-		tolerationsKey: tolerations,
-		// Its metrics are served without authentication.
+		tolerationsKey:     tolerations,
 		"metrics":          map[string]any{"enabled": false},
 		"snapshotsEnabled": false,
 		"deployNodeAgent":  true,
 		"nodeAgent": map[string]any{
 			"resources":    map[string]any{requestsKey: map[string]any{cpuKey: "20m", memoryKey: memory64Mi}},
 			tolerationsKey: tolerations,
-			// It finds each pod's volumes on the node, each with SELinux categories of its own.
 			podSecurityKey: map[string]any{seLinuxKey: hostSELinux()},
 			extraArgsKey:   []any{"--node-agent-configmap=" + nodeAgentConfig},
 		},
@@ -498,11 +402,8 @@ func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv
 		},
 		"configMaps": map[string]any{
 			strings.TrimPrefix(policyName, veleroRelease+"-"): map[string]any{"data": map[string]any{"policy.yaml": veleroPolicy}},
-			// Each pod's volumes are backed up by a pod of their own on its node, reading them
-			// through the host, which SELinux allows only a privileged one, as Velero offers.
+			// SELinux allows reading volumes through the host only to a privileged pod, as Velero offers.
 			strings.TrimPrefix(nodeAgentConfig, veleroRelease+"-"): map[string]any{"data": map[string]any{"config.json": `{"privilegedFsBackup":true}`}},
-			// The init container that holds a restored pod until its volumes are back, pinned and
-			// fit for a namespace held to Pod Security's restricted level.
 			"restore-helper": map[string]any{
 				"labels": map[string]any{"velero.io/plugin-config": "", "velero.io/pod-volume-restore": "RestoreItemAction"},
 				"data": map[string]any{
@@ -522,8 +423,6 @@ func currentLocation(t *BackupTarget) string {
 	return veleroPlainLocation
 }
 
-// veleroLocationValues are a backup location of the chart's under prefix in the target, the store
-// encrypting every object with the SSE-C key in Secret sseC, which the plugin reads, or none.
 func veleroLocationValues(t *BackupTarget, prefix, sseC string) map[string]any {
 	config := map[string]any{regionKey: t.Region}
 	if sseC != "" {
@@ -546,14 +445,10 @@ func veleroLocationValues(t *BackupTarget, prefix, sseC string) map[string]any {
 	return location
 }
 
-// backupTarget finds the target a cluster's backups name in its class, or false when the class has
-// none of that name.
 func (r *Reconciler) backupTarget(ctx context.Context, cluster *clusterv1.Cluster, name string) (BackupTarget, bool, error) {
 	return classTarget(ctx, r.Client, r.ClassNamespace, cluster, name)
 }
 
-// classTarget finds a target by name in the cluster's class, or false when the class has none of
-// that name.
 func classTarget(ctx context.Context, c client.Reader, classNamespace string, cluster *clusterv1.Cluster, name string) (BackupTarget, bool, error) {
 	class := &clusterv1.ClusterClass{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: cluster.Spec.Topology.ClassRef.Name}, class); err != nil {
@@ -570,7 +465,6 @@ func classTarget(ctx context.Context, c client.Reader, classNamespace string, cl
 	return targets[i], true, nil
 }
 
-// holdBackups reports on the cluster why its backups are neither installed nor removed.
 func (r *Reconciler) holdBackups(ctx context.Context, cluster *clusterv1.Cluster, reason, message string) {
 	ctrl.LoggerFrom(ctx).V(1).Info("holding backups: " + message)
 	if r.Events != nil {
@@ -578,9 +472,6 @@ func (r *Reconciler) holdBackups(ctx context.Context, cluster *clusterv1.Cluster
 	}
 }
 
-// backupKeys reads the cluster's backup keys, making them first when create is set and there are
-// none.
-// A Secret that went after the keys were made holds the cluster instead, and none is returned.
 func (r *Reconciler) backupKeys(ctx context.Context, cluster *clusterv1.Cluster, create bool) (*corev1.Secret, error) {
 	keys, err := clusterKeys(ctx, r.Client, cluster, create)
 	var gone *KeysGoneError
@@ -595,13 +486,9 @@ func (r *Reconciler) backupKeys(ctx context.Context, cluster *clusterv1.Cluster,
 	return keys, err
 }
 
-// KeysGoneError says that a Secret with keys made once is gone, and that a new one would replace
-// what it unlocks.
 type KeysGoneError struct {
 	Secret, What, Loss string
-	// Unreadable says that the Secret is there without what it should hold, so nothing restores it
-	// until it is deleted.
-	Unreadable bool
+	Unreadable         bool
 }
 
 func (e *KeysGoneError) Error() string {
@@ -611,8 +498,6 @@ func (e *KeysGoneError) Error() string {
 	return fmt.Sprintf("Secret %s with %s is gone. Restore it. %s", e.Secret, e.What, e.Loss)
 }
 
-// holdKeys sets the condition for a Secret that is gone or unreadable, with a Warning event when it is
-// new. The next reconcile that can read the Secret clears it.
 func (r *Reconciler) holdKeys(ctx context.Context, cluster *clusterv1.Cluster, condType string, gone *KeysGoneError) error {
 	cond := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "SecretGone", Message: gone.Error()}
 	if gone.Unreadable {
@@ -634,15 +519,8 @@ func backupKeysIntact(s *corev1.Secret) bool {
 	return len(s.Data[BackupKeysKeyRepository]) > 0 && len(s.Data[BackupKeysKeySSEC]) == sseCKeyBytes && len(s.Data[BackupKeysKeyEtcd]) > 0
 }
 
-// UnreadableSecretAnnotation marks a key Secret found unreadable, which the interface may then
-// replace from the cluster's spec.
 const UnreadableSecretAnnotation = "kubehenge.dev/unreadable" //nolint:gosec // an annotation's name
 
-// clusterKeys reads the cluster's backup keys, making them first when create is set and there are
-// none: a random Kopia password and SSE-C key for Velero, and the age identity etcd snapshots are
-// encrypted to, made once and never changed, since what was stored with them can be read with
-// nothing else. A cluster that reads another's backups from the start takes that one's Kopia
-// password instead, since Velero reads every repository with the one password it has.
 func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluster, create bool) (*corev1.Secret, error) {
 	s := &corev1.Secret{}
 	err := c.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: BackupKeysSecretName(cluster.Name)}, s)
@@ -687,8 +565,7 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	}
 	s = &corev1.Secret{
 		Namespace: cluster.Namespace, Name: BackupKeysSecretName(cluster.Name),
-		Labels: map[string]string{clusterv1.ClusterNameLabel: cluster.Name},
-		// Present from the start, as usedModes reads its absence as SSE-C.
+		Labels:      map[string]string{clusterv1.ClusterNameLabel: cluster.Name},
 		Annotations: map[string]string{backupModesAnnotation: ""},
 		Type:        corev1.SecretTypeOpaque,
 		Data: map[string][]byte{
@@ -703,12 +580,10 @@ func clusterKeys(ctx context.Context, c client.Client, cluster *clusterv1.Cluste
 	return s, markKeysMade(ctx, c, cluster)
 }
 
-// markKeysMade records on the Cluster, by a patch of its metadata alone, that its keys were made.
 func markKeysMade(ctx context.Context, c client.Client, cluster *clusterv1.Cluster) error {
 	if cluster.Annotations[backupKeysMadeAnnotation] != "" {
 		return nil
 	}
-	// The patch reads the stored Cluster back into its object, which the caller's must not become.
 	marked := cluster.DeepCopy()
 	if marked.Annotations == nil {
 		marked.Annotations = map[string]string{}
@@ -724,14 +599,10 @@ func markKeysMade(ctx context.Context, c client.Client, cluster *clusterv1.Clust
 	return nil
 }
 
-// ClusterBackupCredentialName is the credential typed into the interface for a cluster.
 func ClusterBackupCredentialName(cluster string) string {
 	return CredentialName(cluster, backupCredentialPurpose)
 }
 
-// backupCredential finds the store's keys the controller itself writes a target with: the cluster's
-// own, else or with sharedCredential the target's, from the interface's namespace keys. The message says what is missing, or
-// is empty.
 func backupCredential(ctx context.Context, c client.Reader, keys string, cluster *clusterv1.Cluster, target string) (map[string][]byte, string, error) {
 	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
 	if err != nil {
@@ -752,8 +623,6 @@ func backupCredential(ctx context.Context, c client.Reader, keys string, cluster
 	return creds, missing, err
 }
 
-// handedCredential finds the store's keys that go into the cluster: its own, or with
-// sharedCredential the target's. The message says what is missing, or is empty.
 func (r *Reconciler) handedCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, target string) (map[string][]byte, string, error) {
 	namespace, name, none := cluster.Namespace, ClusterBackupCredentialName(cluster.Name), noClusterBackupCredential
 	if b.SharedCredential {
@@ -766,7 +635,6 @@ func (r *Reconciler) handedCredential(ctx context.Context, cluster *clusterv1.Cl
 	return creds, missing, err
 }
 
-// readBackupCredential reads the named credential, nothing when there is none.
 func readBackupCredential(ctx context.Context, c client.Reader, namespace, name string) (map[string][]byte, string, error) {
 	s := &corev1.Secret{}
 	err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, s)
@@ -789,12 +657,6 @@ const (
 	noClusterBackupCredential = "no access key of the cluster's own for the backup target: type one in for it, or set backups.sharedCredential to take the target's"
 )
 
-// backupsWait puts what Velero needs into the workload cluster before its chart: the namespace, the
-// repository password, the SSE-C key and, unless the cluster's owner keeps them in a Secret of
-// their own there, the store's keys. Velero would make a repository password of its own, the same
-// for every installation, were it to start without one. It says what the chart waits for: the
-// cluster's API or a credential. The SSE-C keys of the clusters it reads the backups of
-// go beside its own, and what is left of those it no longer reads is taken away.
 func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, t *BackupTarget, sources []backupSource) (string, error) {
 	keys, err := r.backupKeys(ctx, cluster, true)
 	switch {
@@ -824,9 +686,6 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 	return "", r.noteTargetKey(ctx, cluster, b, creds)
 }
 
-// veleroCredential finds the store's keys Kubehenge puts into the cluster for Velero, or none when
-// the cluster's owner keeps them in a Secret of their own there. It reports, with an event, whether
-// Velero has to wait for one.
 func (r *Reconciler) veleroCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups) (map[string][]byte, bool, error) {
 	if b.ExistingSecret != "" {
 		return nil, false, nil
@@ -836,7 +695,6 @@ func (r *Reconciler) veleroCredential(ctx context.Context, cluster *clusterv1.Cl
 		return nil, false, err
 	}
 	if missing == noClusterBackupCredential {
-		// Velero alone can also take a Secret of the owner's own in the workload cluster.
 		missing += ", or name a Secret of the cluster's velero namespace in existingSecret"
 	}
 	if missing != "" {
@@ -846,8 +704,6 @@ func (r *Reconciler) veleroCredential(ctx context.Context, cluster *clusterv1.Cl
 	return creds, false, nil
 }
 
-// markBackupsInstalled marks the cluster's backup keys as handed to its Velero, which writes in
-// mode.
 func (r *Reconciler) markBackupsInstalled(ctx context.Context, keys *corev1.Secret, mode string) error {
 	used := usedModes(keys)
 	if !slices.Contains(used, mode) {
@@ -867,9 +723,6 @@ func (r *Reconciler) markBackupsInstalled(ctx context.Context, keys *corev1.Secr
 	return nil
 }
 
-// veleroSecrets are the Secrets Velero's namespace holds, by name: the repository password, the
-// SSE-C keys of the cluster and of those it reads the backups of, and the store's keys when
-// Kubehenge hands them over.
 func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backupSource) map[string]map[string][]byte {
 	secrets := map[string]map[string][]byte{
 		veleroRepoSecret: {veleroRepoKey: keys.Data[BackupKeysKeyRepository]},
@@ -888,9 +741,6 @@ func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backu
 	return secrets
 }
 
-// fillVeleroNamespace puts the Secrets into Velero's namespace and takes out what no longer belongs
-// there: what is left of clusters no longer read, and store's keys put there before the owner named
-// a Secret of their own, which would outlive their use.
 func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte, sources []backupSource) error {
 	if err := putSecrets(ctx, workload, VeleroNamespace, secrets); err != nil {
 		return err
@@ -908,7 +758,6 @@ func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets ma
 	return nil
 }
 
-// putSecrets creates the namespace and puts the Secrets into it as given.
 func putSecrets(ctx context.Context, workload client.Client, namespace string, secrets map[string]map[string][]byte) error {
 	ns := &corev1.Namespace{Name: namespace}
 	if err := workload.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -934,9 +783,6 @@ func putSecrets(ctx context.Context, workload client.Client, namespace string, s
 	return nil
 }
 
-// removeBackups takes Velero out of a cluster that switched backups off: its release, then what the
-// release leaves, Velero's resources and their definitions and the velero namespace with its keys.
-// The backups stay in the target, and the keys beside the Cluster. It reports whether it waits.
 func (r *Reconciler) removeBackups(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
 	keys, err := r.backupKeys(ctx, cluster, false)
 	if err != nil || keys == nil || keys.Annotations[backupsInstalledAnnotation] != strconv.FormatBool(true) {
@@ -973,18 +819,12 @@ func (r *Reconciler) removeBackups(ctx context.Context, cluster *clusterv1.Clust
 	return false, nil
 }
 
-// veleroAPIGroup is the API group of Velero's resources.
 const (
 	veleroAPIGroup       = "velero.io"
 	veleroDeleteRequests = "deletebackuprequests"
 )
 
-// removeVelero deletes Velero's resource definitions, with their resources once their finalizers
-// are taken off, which nothing would take off with Velero gone, and the velero namespace. It
-// reports whether all of it is gone.
 func removeVelero(ctx context.Context, workload client.Client) (bool, error) {
-	// Their names only: every definition in full, schemas and all, is megabytes the API server would
-	// build on each pass until Velero is gone. A definition's name is its plural and its group.
 	defs := &metav1.PartialObjectMetadataList{}
 	defs.SetGroupVersionKind(crdGVK.GroupVersion().WithKind(crdGVK.Kind + "List"))
 	if err := workload.List(ctx, defs); err != nil {
@@ -1031,7 +871,6 @@ func removeVelero(ctx context.Context, workload client.Client) (bool, error) {
 	return false, nil
 }
 
-// unfinalize takes the finalizers off every resource of a definition.
 func unfinalize(ctx context.Context, workload client.Client, crd *unstructured.Unstructured) error {
 	kind, _, _ := unstructured.NestedString(crd.Object, "spec", "names", "kind")
 	versions, _, _ := unstructured.NestedSlice(crd.Object, "spec", "versions")

@@ -29,7 +29,7 @@ const menu = (over: Over = {}): ReturnType<typeof render> =>
       onDone={
         over.onDone ??
         ((): void => {
-          /* nothing follows */
+          // Nothing follows.
         })
       }
     />,

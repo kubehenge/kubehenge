@@ -29,7 +29,6 @@ var (
 	nodeTime = time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 )
 
-// rke2Build is the tags of a build of the default cluster's template line.
 func rke2Build(t *testing.T, at time.Time) []string {
 	t.Helper()
 	line, err := MachineLine("rke2", cluster().Spec.Topology.Version, templates.DefaultNodeOS)
@@ -39,7 +38,6 @@ func rke2Build(t *testing.T, at time.Time) []string {
 	return templates.NormaliseTags(append(line, templates.BuildTag(at)))
 }
 
-// classWithDown is the RKE2 class with the builds recorded and the templates down.
 func classWithDown(t *testing.T, builds []time.Time, down ...DownTemplate) *clusterv1.ClusterClass {
 	t.Helper()
 	line, err := MachineLine("rke2", cluster().Spec.Topology.Version, templates.DefaultNodeOS)
@@ -78,7 +76,6 @@ func TestCheckTemplateNodeJudgesTheTemplateTheClusterClonesFrom(t *testing.T) {
 		refused string
 	}{
 		{"nothing down", []time.Time{buildOld, buildNew}, nil, ""},
-		// The newest build is picked, and the older one on a down node is not cloned from.
 		{"an older build on a down node, another up", []time.Time{buildOld, buildNew}, []DownTemplate{older}, ""},
 		{"the picked build on a down node", []time.Time{buildOld, buildNew}, []DownTemplate{newer}, "Template rke2-new is on node pve2, which is down."},
 		{"every build on a down node", []time.Time{buildOld, buildNew}, []DownTemplate{older, newer}, "Template rke2-new is on node pve2, which is down."},
@@ -143,7 +140,6 @@ func TestBeforeClusterCreateRefusesATalosTemplateOnADownNode(t *testing.T) {
 	if resp.Status != runtimehooksv1.ResponseStatusFailure || !strings.Contains(resp.Message, "Template kubehenge-talos-v1.14.4 is on node pve3, which is down.") {
 		t.Errorf("response %+v; want the Talos cluster refused for its template on a down node", resp)
 	}
-	// Another release's template being down is none of this cluster's business.
 	other, err := TalosLine("v1.13.12")
 	if err != nil {
 		t.Fatal(err)
@@ -157,13 +153,10 @@ func TestBeforeClusterCreateRefusesATalosTemplateOnADownNode(t *testing.T) {
 	}
 }
 
-// resourceView serves the cluster's resources and configurations from templates, each on a node
-// that is up or down, and lets a test change which.
 type resourceView struct {
-	mu   sync.Mutex
-	vms  []map[string]any
-	down map[int]bool
-	// unreadable makes the resources fail.
+	mu         sync.Mutex
+	vms        []map[string]any
+	down       map[int]bool
 	unreadable bool
 }
 
@@ -233,7 +226,6 @@ func TestTemplateNodeDownIsAConditionOnTheClusterAndClearsWhenTheNodeIsBack(t *t
 		return meta.FindStatusCondition(got.Status.Conditions, TemplateNodeDownCondition)
 	}
 
-	// The template an older build is on is down: the cluster is cloned from the newer one.
 	view.setDown(9001, true)
 	if err := p.publish(ctx); err != nil {
 		t.Fatalf("publishing failed over a template on a down node: %v", err)
@@ -242,7 +234,6 @@ func TestTemplateNodeDownIsAConditionOnTheClusterAndClearsWhenTheNodeIsBack(t *t
 		t.Errorf("condition %+v for a template the cluster does not clone from", got)
 	}
 
-	// The template it clones from is on a down node as well.
 	view.setDown(9002, true)
 	if err := p.publish(ctx); err != nil {
 		t.Fatalf("publishing failed over templates on down nodes: %v", err)
@@ -258,12 +249,10 @@ func TestTemplateNodeDownIsAConditionOnTheClusterAndClearsWhenTheNodeIsBack(t *t
 	if list, err := ClassTemplatesDown(recorded); err != nil || len(list) != 2 {
 		t.Errorf("the class records %v, %v as down; want both templates", list, err)
 	}
-	// The builds stay recorded, so that no cluster's pick moves to another build.
 	if builds, err := recordedBuilds(recorded); err != nil || len(builds[templates.LineKey(rke2Build(t, buildNew))]) != 2 {
 		t.Errorf("the class records builds %v, %v; want both kept", builds, err)
 	}
 
-	// The templates cannot be listed: the condition stays, since clones are still refused.
 	view.setUnreadable(true)
 	if err := p.publish(ctx); err == nil {
 		t.Fatal("publishing succeeded without the templates")
@@ -273,7 +262,6 @@ func TestTemplateNodeDownIsAConditionOnTheClusterAndClearsWhenTheNodeIsBack(t *t
 	}
 	view.setUnreadable(false)
 
-	// The node is back.
 	view.setDown(9001, false)
 	view.setDown(9002, false)
 	if err := p.publish(ctx); err != nil {

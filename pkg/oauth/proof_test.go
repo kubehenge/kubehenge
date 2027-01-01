@@ -13,7 +13,6 @@ import (
 
 var proofNonce = sha256.Sum256([]byte("nonce"))
 
-// proofRig serves the certificate *served, behind a proxy where *proxied is set.
 func proofRig(t *testing.T) (*rig, *[]byte, *bool) {
 	t.Helper()
 	r := newRig(t)

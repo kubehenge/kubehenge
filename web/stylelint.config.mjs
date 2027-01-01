@@ -1,6 +1,3 @@
-// The interface's and the website's CSS: the standard config, a strict order for every rule's
-// contents and properties, and logical properties throughout, as the pages are laid out for any
-// writing direction.
 /** @type {import("stylelint").Config} */
 const config = {
   extends: ["stylelint-config-standard", "stylelint-config-clean-order/error"],

@@ -15,7 +15,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// activityEntry is one thing a user did through the interface, as it answers it.
 type activityEntry struct {
 	At        time.Time         `json:"at"`
 	User      string            `json:"user"`
@@ -114,7 +113,6 @@ func activityTime(at time.Time) string {
 	return at.Local().Format("2 Jan, 15:04") //nolint:gosmopolitan // a person reads the time in their own zone
 }
 
-// printChanges writes the long values below the table, which holds one line for each entry.
 func printChanges(cmd *cobra.Command, entries []activityEntry) error {
 	for i := range entries {
 		e := &entries[i]
@@ -141,7 +139,6 @@ func printChanges(cmd *cobra.Command, entries []activityEntry) error {
 	return nil
 }
 
-// printable is a text with no control character that a terminal obeys, on one line.
 func printable(text string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
@@ -154,7 +151,6 @@ func printable(text string) string {
 	}, text)
 }
 
-// indented sets a value off from the lines around it, its lines cleaned one by one.
 func indented(value string) string {
 	lines := strings.Split(value, "\n")
 	for i := range lines {

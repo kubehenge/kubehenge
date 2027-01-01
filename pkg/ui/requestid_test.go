@@ -11,7 +11,6 @@ import (
 	"testing"
 )
 
-// syncBuffer collects log lines that handlers may write from more than one goroutine.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

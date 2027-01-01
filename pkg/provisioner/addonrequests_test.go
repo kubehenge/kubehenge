@@ -10,9 +10,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// checkRequestsCPU fails for each path into values whose resources ask for no CPU. A container
-// without a request gets the least CPU weight a node gives, and on a node every add-on starting at
-// once keeps busy, its liveness probe times out and the kubelet restarts it.
 func checkRequestsCPU(t *testing.T, what string, values map[string]any, paths ...[]any) {
 	t.Helper()
 	for _, path := range paths {
@@ -65,8 +62,6 @@ func TestArgoCDRequestsWhatItRuns(t *testing.T) {
 	}
 }
 
-// checkCalicoRequests fails for each of the operator's pods in spec, by its key there, whose
-// container is not named as the operator takes it or asks for no CPU.
 func checkCalicoRequests(t *testing.T, what string, spec map[string]any, containers map[string]string) {
 	t.Helper()
 	for key, name := range containers {

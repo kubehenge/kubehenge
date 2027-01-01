@@ -22,62 +22,38 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// Limits on what the proxy setting may hold, so that it stays a setting and not a file store.
 const (
 	kibibyte         = 1024
 	maxProxyCABundle = 256 * kibibyte
 	maxNoProxy       = 200
 )
 
-// The schemes a proxy address and a registry mirror may have.
 const (
 	schemeHTTP  = "http"
 	schemeHTTPS = "https"
 )
 
-// alwaysNoProxy never goes through a proxy: the machine itself and the management cluster's
-// in-cluster names.
 var alwaysNoProxy = []string{"localhost", "127.0.0.1", ".svc", ".cluster.local"}
 
-// noProxyEntry is a host name, domain suffix, address or network, optionally with a port.
 var noProxyEntry = regexp.MustCompile(`^[A-Za-z0-9*._:/\[\]-]+$`)
 
-// proxyHost is the host the node templates carry (management-cluster/proxy.tf): a name that starts
-// and ends with a letter or digit, or an IPv6 address.
 var proxyHost = regexp.MustCompile(`^([A-Za-z0-9]([-A-Za-z0-9.]*[A-Za-z0-9])?|[0-9A-Fa-f:]+)$`)
 
-// Proxy is the HTTP(S) proxy every download from the management side goes through, for a site
-// without direct internet access.
 type Proxy struct {
-	// URL is the proxy's address, without credentials.
-	URL string `json:"url,omitempty"`
-	// User and Password sign in to a proxy that asks. The password is never sent to the interface:
-	// PasswordSet says that one is saved.
-	User     string `json:"user,omitempty"`
-	Password string `json:"password,omitempty"`
-	// PasswordSet is set on the copy the interface gets, and ignored on one it sends.
-	PasswordSet bool `json:"passwordSet,omitempty"`
-	// ClearPassword removes the saved password, where an empty Password keeps it.
-	ClearPassword bool `json:"clearPassword,omitempty"`
-	// NoProxy lists more hosts, domains, addresses and networks that bypass the proxy. The
-	// addresses the appliance and the clusters need are added on top.
-	NoProxy []string `json:"noProxy,omitempty"`
-	// CABundle is the PEM certificate authority that signs the certificates of a proxy that
-	// re-signs TLS.
-	CABundle string `json:"caBundle,omitempty"`
-	// Bundle is derived from CABundle as Settings.SiteBundle is from the Site CA, and connections
-	// through the proxy trust it in its place. Empty when CABundle alone does.
-	Bundle string `json:"bundle,omitempty"`
+	URL           string   `json:"url,omitempty"`
+	User          string   `json:"user,omitempty"`
+	Password      string   `json:"password,omitempty"`
+	PasswordSet   bool     `json:"passwordSet,omitempty"`
+	ClearPassword bool     `json:"clearPassword,omitempty"`
+	NoProxy       []string `json:"noProxy,omitempty"`
+	CABundle      string   `json:"caBundle,omitempty"`
+	Bundle        string   `json:"bundle,omitempty"`
 }
 
-// Enabled tells whether there is a proxy to go through.
 func (p *Proxy) Enabled() bool { return p != nil && p.URL != "" }
 
-// redactedPassword is what stands for a proxy password wherever a log would show it.
 const redactedPassword = "xxxxx"
 
-// FullURL is the address with the credentials in it, for the components that take a proxy as one
-// URL. It is never shown or logged: see Secrets.
 func (p *Proxy) FullURL() string {
 	if p == nil || p.User == "" {
 		if p == nil {
@@ -97,7 +73,6 @@ func (p *Proxy) FullURL() string {
 	return u.String()
 }
 
-// Redacted is the setting as the interface may show it back.
 func (p *Proxy) Redacted() *Proxy {
 	if p == nil {
 		return nil
@@ -109,8 +84,6 @@ func (p *Proxy) Redacted() *Proxy {
 	return &out
 }
 
-// KeepsSecret fills in the saved password where the setting comes back without one for the same
-// user, since the interface never had the password to send again. ClearPassword drops it.
 func (p *Proxy) KeepsSecret(saved *Proxy) {
 	if p == nil {
 		return
@@ -122,8 +95,6 @@ func (p *Proxy) KeepsSecret(saved *Proxy) {
 	p.PasswordSet = false
 }
 
-// Secrets are the strings a log must never carry: the password and the credential as a URL
-// carries it, both as written and as a URL escapes them.
 func (p *Proxy) Secrets() []string {
 	if p == nil || p.Password == "" {
 		return nil
@@ -133,16 +104,12 @@ func (p *Proxy) Secrets() []string {
 		userinfo, p.User + ":" + p.Password,
 		url.QueryEscape(p.Password), url.PathEscape(p.Password), p.Password,
 	}
-	// The password as a URL's userinfo escapes it.
 	if _, escaped, found := strings.Cut(userinfo, ":"); found {
 		secrets = append(secrets, escaped)
 	}
 	return secrets
 }
 
-// check adds what is wrong with the proxy, in the words of the setup page's fields. No message
-// carries the address, which may hold a password. An authority that passes is rewritten as its
-// certificates alone.
 func checkProxySetting(p *Proxy, pr *problems) {
 	if p == nil {
 		return
@@ -194,10 +161,6 @@ func checkProxyExceptions(p *Proxy, pr *problems) {
 	}
 }
 
-// NoProxyList is everything that bypasses the proxy: the machine and the cluster's own names, the
-// Proxmox VE API hosts, the management nodes' network, the management
-// cluster's pod and service ranges, and then the administrator's own entries. Workload clusters'
-// node networks are not known here, so the administrator lists those.
 func (s *Settings) NoProxyList(proxmoxURLs ...string) []string {
 	if !s.Proxy.Enabled() {
 		return nil
@@ -226,8 +189,6 @@ func (s *Settings) NoProxyList(proxmoxURLs ...string) []string {
 	})
 }
 
-// EgressWarnings are what the proxy settings cost the clusters, one line each: mirrors that look
-// internal are not among the exceptions.
 func (s *Settings) EgressWarnings() []string {
 	if !s.Proxy.Enabled() {
 		return nil
@@ -246,8 +207,6 @@ func (s *Settings) EgressWarnings() []string {
 	return out
 }
 
-// Env is the proxy as the standard environment variables, in both spellings, for programs that
-// read them. noProxy is the finished list from NoProxyList.
 func (p *Proxy) Env(noProxy []string) []string {
 	if !p.Enabled() {
 		return nil
@@ -260,8 +219,6 @@ func (p *Proxy) Env(noProxy []string) []string {
 	}
 }
 
-// Transport is a copy of the default transport that goes through the proxy except for the hosts
-// the list names, and trusts the proxy's certificate authority beside the system's.
 func (p *Proxy) Transport(noProxy []string) (*http.Transport, error) {
 	base, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
@@ -287,8 +244,6 @@ func (p *Proxy) Transport(noProxy []string) (*http.Transport, error) {
 	return t, nil
 }
 
-// trust is the authority connections through the proxy trust: the derived bundle when there is one,
-// else the CA as pasted.
 func (p *Proxy) trust() string {
 	if p.Bundle != "" {
 		return p.Bundle
@@ -296,17 +251,10 @@ func (p *Proxy) trust() string {
 	return p.CABundle
 }
 
-// SavedTransport sends requests the way the settings saved in an appliance directory say, read
-// again whenever the file changes, so that a setting saved while the interface runs reaches the
-// downloads it makes without a restart. Without a proxy it behaves as the default transport.
 type SavedTransport struct {
-	// Dir is the appliance's state directory.
-	Dir string
-	// ProxmoxURL is added to the exceptions, since the proxy must never stand between the appliance
-	// and Proxmox VE.
+	Dir        string
 	ProxmoxURL string
-	// ExtraCA is a PEM authority trusted beside the saved ones, for a destination with its own.
-	ExtraCA string
+	ExtraCA    string
 
 	mu    sync.Mutex
 	stamp time.Time
@@ -314,7 +262,6 @@ type SavedTransport struct {
 	rt    http.RoundTripper
 }
 
-// RoundTrip implements http.RoundTripper.
 func (t *SavedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	rt, err := t.current()
 	if err != nil {
@@ -323,8 +270,6 @@ func (t *SavedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rt.RoundTrip(r) //nolint:wrapcheck // the transport's own errors
 }
 
-// Clone is a copy of the transport the saved settings call for, for a caller that sets its own
-// timeouts and trust on top of it.
 func (t *SavedTransport) Clone() (*http.Transport, error) {
 	rt, err := t.current()
 	if err != nil {
@@ -356,7 +301,6 @@ func (t *SavedTransport) current() (http.RoundTripper, error) {
 		return nil, fmt.Errorf("the saved proxy setting: %w", err)
 	}
 	if !p.Enabled() {
-		// The environment still applies where the appliance's service sets it.
 		transport.Proxy = http.ProxyFromEnvironment
 	}
 	if saved != nil {

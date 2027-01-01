@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// A VLAN-aware bridge with no address of its own, whose node address sits on a VLAN device
-// (vmbr1.20), is listed with that device's subnet.
 func TestBridgeListShowsTheVLANDevicesSubnet(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, opts{})

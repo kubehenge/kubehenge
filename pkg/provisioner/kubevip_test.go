@@ -17,13 +17,11 @@ import (
 
 const bgpTestSecret = "s3cret-pass"
 
-// signedBGP is a loadBalancer variable in BGP mode whose sessions carry a password.
 func signedBGP() string {
 	return `{"enabled":true,"mode":"bgp","addresses":["198.51.100.0/28"],"bgp":{"asn":65001,"authenticated":true,"peers":[` +
 		peerOf("10.0.0.1", "64512") + `,` + peerOf("10.0.1.1", "64513") + `]}}`
 }
 
-// bgpCredential is the web cluster's bgp credential holding this password.
 func bgpCredential(password string) *corev1.Secret {
 	return &corev1.Secret{
 		Namespace: "team-a", Name: CredentialName("web", bgpPurpose),
@@ -148,7 +146,6 @@ func TestReconcileKeepsTheBGPPasswordOutOfTheClass(t *testing.T) {
 		t.Errorf("manifest:\n%s", manifest)
 	}
 
-	// Authentication switched off takes the Secret, and the password with it.
 	unsigned := lb
 	unsigned.BGP = &BGP{ASN: lb.BGP.ASN, Peers: lb.BGP.Peers}
 	if held, err := r.reconcileKubeVip(ctx, c, unsigned); err != nil || held {
@@ -226,7 +223,6 @@ func TestMetalLBPeersNameTheSharedPassword(t *testing.T) {
 			t.Errorf("peer %s: passwordSecret %v", o.GetName(), got)
 		}
 	}
-	// The password itself is in no object MetalLB or the chart is given.
 	for _, o := range metalLBPool(spans, lb) {
 		if strings.Contains(string(mustJSON(t, o.Object)), bgpTestSecret) {
 			t.Errorf("%s holds the password", o.GetName())
@@ -236,7 +232,6 @@ func TestMetalLBPeersNameTheSharedPassword(t *testing.T) {
 		t.Error("MetalLB's chart values hold the password")
 	}
 
-	// Authentication off: the peers name no Secret and it is deleted.
 	lb.BGP.Authenticated = false
 	if waiting, err := r.applyMetalLB(ctx, c, workload, spans, lb); err != nil || waiting {
 		t.Fatalf("waiting %v, %v", waiting, err)
@@ -251,8 +246,6 @@ func TestMetalLBPeersNameTheSharedPassword(t *testing.T) {
 	}
 }
 
-// Unticking "Use a BGP password" takes the password out of both Secrets and the peers, through a
-// whole reconcile of the cluster.
 func TestReconcileRemovesTheBGPPasswordWhenTheTickGoes(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

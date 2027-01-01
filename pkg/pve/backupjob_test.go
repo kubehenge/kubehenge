@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// The interface adds the job the installer adds: to Proxmox Backup Server before a shared and a
-// local storage, once, and only where no job includes the guest.
 func TestAddApplianceBackup(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -62,7 +60,6 @@ func TestAddApplianceBackup(t *testing.T) {
 	}
 }
 
-// The interface's job goes to a storage on every node before a larger one limited to some nodes.
 func TestAddApplianceBackupPrefersAStorageOnEveryNode(t *testing.T) {
 	t.Parallel()
 	var added url.Values

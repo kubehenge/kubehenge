@@ -74,7 +74,6 @@ func TestProposalWithOneChoiceOfEachIsAcceptedByCreate(t *testing.T) {
 	expect(t, b.do("POST", "/api/clusters", string(request)), http.StatusCreated)
 }
 
-// offeringBackups is a harness whose RKE2 class proposes a cluster with backups to "store".
 func offeringBackups(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
@@ -157,7 +156,6 @@ func TestAnOrdinaryProposalIsClassedAsCreationAlone(t *testing.T) {
 	if got := assist.Classify(nil, made, class, site); len(got) != 1 || got[0].Action != "create_cluster" {
 		t.Errorf("classed as %+v", got)
 	}
-	// The preview of an asked change knows the appliance's mirrors too.
 	store, err := assist.NewStore(t.TempDir(), &memoryCounter{})
 	if err != nil {
 		t.Fatal(err)

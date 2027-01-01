@@ -19,7 +19,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// bundleFiles lists the names in a support bundle.
 func bundleFiles(t *testing.T, path string) []string {
 	t.Helper()
 	f, err := os.Open(path) //nolint:gosec // the test's own file
@@ -45,9 +44,6 @@ func bundleFiles(t *testing.T, path string) []string {
 	}
 }
 
-// TestIntegrationDiagnoseWritesANewBundle runs diagnose against an API server through --kubeconfig:
-// it writes the cluster's bundle to the file named and prints its name, refuses a file that is
-// there already and leaves it as it was, and leaves no file behind for a cluster that is not there.
 func TestIntegrationDiagnoseWritesANewBundle(t *testing.T) { //nolint:paralleltest // sets KUBECONFIG
 	api := integration.Start(t, &integration.Options{Namespaces: []string{"team-a", integration.ClassNamespace}})
 	c := &clusterv1.Cluster{Spec: clusterv1.ClusterSpec{Paused: new(true)}}

@@ -81,8 +81,6 @@ func TestFIPSNodeOS(t *testing.T) {
 	}
 }
 
-// The ClusterClasses validate the nodeOS variable against the chart's own list, which has to say
-// what the families here do.
 func TestTheChartListsTheNodeOSes(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("../../charts/kubehenge/files/node-oses.json")

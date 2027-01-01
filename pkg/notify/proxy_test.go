@@ -31,7 +31,6 @@ func TestTargetsSendThroughTheClientGiven(t *testing.T) {
 		t.Fatalf("Targets gave %d targets and %v", len(targets), errs)
 	}
 	n := notice
-	// The proxy refuses the tunnel, which is enough to show where the request went.
 	_ = targets[0].Send(t.Context(), &n)
 	if asked != "hook.example.test:443" {
 		t.Errorf("the proxy was asked for %q, want hook.example.test:443", asked)

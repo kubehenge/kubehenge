@@ -31,7 +31,6 @@ const optionLabels = (): string[] =>
     .getAllByRole("option")
     .map((o) => o.textContent ?? "");
 
-/** A form that applies what setLoadBalancer sets, as the wizard's state does. */
 function typing(form: Form): { form: Form; patch: (p: Partial<LoadBalancerValue>) => void } {
   const state = { form };
   return {

@@ -19,14 +19,12 @@ func TestChangeTakesTheDefaultPoolsLabel(t *testing.T) {
 	if pool := storedPool(t, h, "one"); pool.Replicas == nil || *pool.Replicas != 4 {
 		t.Fatalf("pool = %+v, want the default pool at 4 workers", pool)
 	}
-	// kubectl users know the pool by its own name, which keeps working.
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"workerPools":{"md-0":5}}`), http.StatusOK)
 	if pool := storedPool(t, h, "one"); pool.Replicas == nil || *pool.Replicas != 5 {
 		t.Fatalf("pool = %+v, want the default pool at 5 workers", pool)
 	}
 }
 
-// poolsByName are the stored pools of cluster one by name.
 func poolsByName(t *testing.T, h *harness) map[string]clusterv1.MachineDeploymentTopology {
 	t.Helper()
 	pools := map[string]clusterv1.MachineDeploymentTopology{}
@@ -37,7 +35,6 @@ func poolsByName(t *testing.T, h *harness) map[string]clusterv1.MachineDeploymen
 	return pools
 }
 
-// What the CLI's pool, timeouts and autoscale commands send all reach the default pool by its label.
 func TestEveryPoolOfAChangeTakesTheDefaultPoolsLabel(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -83,8 +80,6 @@ func TestAPoolNamedWorkersKeepsItsName(t *testing.T) {
 	}
 }
 
-// One change giving the default pool two values, under its name and its label, has no value that
-// was surely meant.
 func TestAChangeNamingTheDefaultPoolTwiceIsRefused(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -105,8 +100,6 @@ func TestAChangeNamingTheDefaultPoolTwiceIsRefused(t *testing.T) {
 	}
 }
 
-// The Add pool dialog's change: a pool added under the default pool's label would change the
-// default pool instead.
 func TestAPoolAddedUnderTheDefaultPoolsLabelIsRefused(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"))
@@ -126,7 +119,6 @@ func TestAPoolAddedUnderTheDefaultPoolsLabelIsRefused(t *testing.T) {
 	if md := pools[workerPool]; len(pools) != 1 || md.Replicas == nil || *md.Replicas != 2 || len(md.Variables.Overrides) != 0 {
 		t.Errorf("pools %+v, want md-0 alone and as it was", pools)
 	}
-	// Any other name is added as before.
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"pools":{"gpu":{"add":true,`+size+`}}}`), http.StatusOK)
 	if pools = poolsByName(t, h); len(pools) != 2 {
 		t.Errorf("pools %+v, want md-0 and gpu", pools)

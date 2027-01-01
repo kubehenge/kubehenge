@@ -20,8 +20,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// refreshView is the template refresh as the Administration page shows it: its schedule, whether a
-// run was asked for, and how the last one went.
 type refreshView struct {
 	Weekday       string     `json:"weekday"`
 	Time          string     `json:"time"`
@@ -29,9 +27,8 @@ type refreshView struct {
 	SoakHours     int        `json:"soakHours"`
 	CreatorBuilds bool       `json:"creatorBuilds"`
 	Next          *time.Time `json:"next,omitempty"`
-	// Requested are the builds asked for that have not started: "refresh", or a missing line.
-	Requested []string  `json:"requested"`
-	Last      *lastView `json:"last,omitempty"`
+	Requested     []string   `json:"requested"`
+	Last          *lastView  `json:"last,omitempty"`
 }
 
 type lastView struct {
@@ -44,15 +41,12 @@ type lastView struct {
 	Log      []string   `json:"log"`
 }
 
-// refreshState is what the refresh's ConfigMaps hold, or nil schedule when the refresh is off.
 type refreshState struct {
 	schedule  *provisioner.RefreshSchedule
 	status    map[string]string
 	requested []string
 }
 
-// soak is how long a build waits before clusters move to it, the controller's default while the
-// refresh is off.
 func (r *refreshState) soak() time.Duration {
 	if r.schedule == nil {
 		return provisioner.DefaultNodeImageSoak
@@ -66,7 +60,6 @@ func (s *Server) refreshState(ctx context.Context, kube client.Client) (*refresh
 	err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.TemplateRefreshName}, cm)
 	switch {
 	case apierrors.IsNotFound(err) || apierrors.IsForbidden(err):
-		// The chart grants the read only with the refresh on.
 		return state, nil
 	case err != nil:
 		return nil, fmt.Errorf("reading the template refresh: %w", err)
@@ -124,8 +117,6 @@ func splitList(s, sep string) []string {
 	return strings.Split(s, sep)
 }
 
-// requestBuild asks the controller for a run of the refresh: key is provisioner.RefreshRequest, or
-// a missing line.
 func (s *Server) requestBuild(ctx context.Context, kube client.Client, key, by string) error {
 	raw, err := json.Marshal(provisioner.TemplateRequest{By: by, At: time.Now().UTC().Truncate(time.Second)})
 	if err != nil {
@@ -142,7 +133,6 @@ func (s *Server) requestBuild(ctx context.Context, kube client.Client, key, by s
 	return nil
 }
 
-// refreshNow has the refresh build every line clusters run now, as the schedule would.
 func (s *Server) refreshNow(w http.ResponseWriter, r *http.Request, u user) {
 	if !s.templatesReady(w, r, u) {
 		return
@@ -166,15 +156,10 @@ func (s *Server) refreshNow(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusAccepted, state.view(time.Now()))
 }
 
-// templateBuildsView tells the create wizard whether its user may have a missing template built,
-// and which builds are under way or asked for.
 type templateBuildsView struct {
-	Allowed bool `json:"allowed"`
-	// Requested are the request keys not started yet, such as kubeadm-v1.37.1-almalinux-10 or
-	// rke2-almalinux-10.
+	Allowed   bool     `json:"allowed"`
 	Requested []string `json:"requested"`
-	// Building are the templates the run under way builds.
-	Building []string `json:"building"`
+	Building  []string `json:"building"`
 }
 
 func (s *Server) templateBuilds(w http.ResponseWriter, r *http.Request, u user) {
@@ -199,19 +184,12 @@ func (s *Server) templateBuilds(w http.ResponseWriter, r *http.Request, u user) 
 }
 
 type templateBuildRequest struct {
-	// Distribution is rke2, k3s, kubeadm or talos.
 	Distribution      string `json:"distribution"`
 	KubernetesVersion string `json:"kubernetesVersion,omitempty"`
-	// NodeOS is the node OS as one word, such as almalinux-10. Empty means the default. Talos is
-	// its own OS and takes none.
-	NodeOS       string `json:"nodeOS,omitempty"`
-	TalosVersion string `json:"talosVersion,omitempty"`
+	NodeOS            string `json:"nodeOS,omitempty"`
+	TalosVersion      string `json:"talosVersion,omitempty"`
 }
 
-// requestTemplateBuild has a missing template built for one who may create clusters. The build
-// runs in the management cluster with the builder's token, from images whose addresses and
-// checksums Kubehenge fixes. The request names only the distribution, version and node OS, or for
-// Talos the release.
 func (s *Server) requestTemplateBuild(w http.ResponseWriter, r *http.Request, u user) {
 	var req templateBuildRequest
 	if !readJSON(w, r, &req) {
@@ -277,18 +255,13 @@ func (s *Server) requestTemplateBuild(w http.ResponseWriter, r *http.Request, u 
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// nodeImageView is which template builds a cluster's nodes are cloned from, and when they move to
-// a newer one.
 type nodeImageView struct {
-	// Refreshes says the nodes move to new builds inside the window.
-	Refreshes bool `json:"refreshes"`
-	// Since is the cluster's node image time: its nodes run the newest builds offered by then.
-	Since  time.Time        `json:"since"`
-	Builds []nodeBuildView  `json:"builds"`
-	Last   string           `json:"last,omitempty"`
-	Next   *nodeRefreshView `json:"next,omitempty"`
-	// Skipped is a newer build the nodes leave out, as its kernel is older than the previous one's.
-	Skipped string `json:"skipped,omitempty"`
+	Refreshes bool             `json:"refreshes"`
+	Since     time.Time        `json:"since"`
+	Builds    []nodeBuildView  `json:"builds"`
+	Last      string           `json:"last,omitempty"`
+	Next      *nodeRefreshView `json:"next,omitempty"`
+	Skipped   string           `json:"skipped,omitempty"`
 }
 
 type nodeBuildView struct {
@@ -297,14 +270,11 @@ type nodeBuildView struct {
 	Built    time.Time `json:"built"`
 }
 
-// nodeRefreshView is the coming refresh: the build it takes, or none while it is not built yet,
-// and when it can start at the earliest.
 type nodeRefreshView struct {
 	Build string    `json:"build,omitempty"`
 	Due   time.Time `json:"due"`
 }
 
-// nodeImage describes the node images of a cluster whose nodes are refreshed.
 func (s *Server) nodeImage(ctx context.Context, kube client.Client, c *clusterv1.Cluster, now time.Time) (*nodeImageView, error) {
 	builds, err := provisioner.ClassBuilds(ctx, kube, c)
 	if err != nil {
@@ -351,7 +321,6 @@ func (s *Server) nodeImage(ctx context.Context, kube client.Client, c *clusterv1
 	}
 	v.Next = due
 	if held, ok := heldRefresh(c.Annotations[provisioner.NodeImageHeldAnnotation]); ok && v.Refreshes {
-		// The upgrader's own decision, which outranks working the move out again here.
 		v.Next = held
 	}
 	if v.Skipped, err = skippedBuild(ctx, kube, c, v, seen); err != nil {
@@ -360,8 +329,6 @@ func (s *Server) nodeImage(ctx context.Context, kube client.Client, c *clusterv1
 	return v, nil
 }
 
-// skippedBuild is the newest build left out for an older kernel, made after what the cluster's
-// nodes run or move to. lines are those of the cluster's templates, by name.
 func skippedBuild(ctx context.Context, kube client.Client, c *clusterv1.Cluster, v *nodeImageView, lines map[string][]string) (string, error) {
 	if !v.Refreshes {
 		return "", nil
@@ -388,7 +355,6 @@ func skippedBuild(ctx context.Context, kube client.Client, c *clusterv1.Cluster,
 	return newest, nil
 }
 
-// heldRefresh reads provisioner.NodeImageHeldAnnotation: "<build> at <time the window opens>".
 func heldRefresh(s string) (*nodeRefreshView, bool) {
 	build, at, ok := strings.Cut(s, " at ")
 	if !ok {
@@ -401,7 +367,6 @@ func heldRefresh(s string) (*nodeRefreshView, bool) {
 	return &nodeRefreshView{Build: build, Due: due}, true
 }
 
-// statusVersions are a cluster's Kubernetes version and those its status says parts of it run.
 func statusVersions(c *clusterv1.Cluster) []string {
 	versions := []string{c.Spec.Topology.Version}
 	if cp := c.Status.ControlPlane; cp != nil {
@@ -417,8 +382,6 @@ func statusVersions(c *clusterv1.Cluster) []string {
 	return versions
 }
 
-// nextRefresh is when the nodes of one line move on: to a newer build, inside the first window
-// after it is offered, or else to the one the next scheduled run makes.
 func nextRefresh(builds provisioner.NodeImageBuilds, state *refreshState, window *provisioner.Window, line []string, current, now time.Time, soak time.Duration) *nodeRefreshView {
 	var offered time.Time
 	named := false
@@ -437,8 +400,6 @@ func nextRefresh(builds provisioner.NodeImageBuilds, state *refreshState, window
 	if err != nil {
 		return nil
 	}
-	// The move takes the newest build offered when the window opens, which can be a later one than
-	// the first made after the current build.
 	build := ""
 	if at, ok := builds.Pick(line, due, soak); named && ok {
 		build = templates.BuildTag(at)
@@ -453,7 +414,6 @@ func maxTime(a, b time.Time) time.Time {
 	return b
 }
 
-// clusterUpgradePolicy reads the cluster's upgrades variable. Unset, it takes the class's defaults.
 func clusterUpgradePolicy(c *clusterv1.Cluster) (provisioner.UpgradePolicy, bool, error) {
 	var p provisioner.UpgradePolicy
 	for _, cv := range c.Spec.Topology.Variables {

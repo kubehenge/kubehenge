@@ -11,7 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
-// proxmoxMachineWithVM is a ProxmoxMachine of cluster "one" with the guest ID capmox recorded.
 func proxmoxMachineWithVM(name string, vmid int64) *unstructured.Unstructured {
 	pm := &unstructured.Unstructured{}
 	pm.SetAPIVersion("infrastructure.cluster.x-k8s.io/v1alpha2")
@@ -39,8 +38,6 @@ func joinedMachine(name, infra, node string) *clusterv1.Machine {
 	return m
 }
 
-// A VM that Proxmox VE lists without a name is found by the guest ID on its machine's
-// ProxmoxMachine. Two of them stay two VMs, and a machine nothing matches shows as not reporting.
 func TestNamelessVMsAreFoundByTheirGuestID(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"),
@@ -75,7 +72,6 @@ func TestNamelessVMsAreFoundByTheirGuestID(t *testing.T) {
 	if a := byName["one-md-a"]; a.ProxmoxNode != "pve1" || a.NotReporting {
 		t.Errorf("first worker = %+v", a)
 	}
-	// Its VM is not in the pool at all, and its node joined: nothing matches it.
 	if m := byName["one-md-b"]; m.ProxmoxNode != "" || m.NotReporting || m.Reboot {
 		t.Errorf("worker with no VM listed = %+v", m)
 	}
@@ -88,8 +84,6 @@ func TestNamelessVMsAreFoundByTheirGuestID(t *testing.T) {
 	}
 }
 
-// A listed VM that no machine claims means a machine with nothing to match is the one that does not
-// report.
 func TestMachineWithNothingToMatchIsNotReporting(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"),
@@ -121,7 +115,6 @@ func TestMachineWithNothingToMatchIsNotReporting(t *testing.T) {
 	}
 }
 
-// A machine's VM is the one with the guest ID capmox recorded, not a VM of its name.
 func TestMachineVMIsFoundByItsGuestID(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, cluster("default", "one"),
@@ -145,7 +138,6 @@ func TestMachineVMIsFoundByItsGuestID(t *testing.T) {
 	}
 }
 
-// The health page gives a node the VM with its machine's guest ID, not a VM of its name.
 func TestHealthFindsTheVMByItsGuestID(t *testing.T) {
 	t.Parallel()
 	h, _ := healthHarness(t, proxmoxMachineWithVM("one-cp-a-vm", 201), proxmoxMachineWithVM("one-md-0-a-vm", 202))
@@ -165,8 +157,6 @@ func TestHealthFindsTheVMByItsGuestID(t *testing.T) {
 	}
 }
 
-// The health page gives a node the VM found by its guest ID, with its status as Proxmox VE says it:
-// unknown, not stopped.
 func TestHealthFindsNamelessVMs(t *testing.T) {
 	t.Parallel()
 	h, _ := healthHarness(t, proxmoxMachineWithVM("one-cp-a-vm", 201), proxmoxMachineWithVM("one-md-0-a-vm", 202))

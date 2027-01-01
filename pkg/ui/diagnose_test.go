@@ -111,7 +111,6 @@ func TestBootLogIsAskedForAndRead(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || !v.Asked || v.Log != nil {
 		t.Fatalf("asked: %s", rec.Body)
 	}
-	// Asked again, the machine is named once.
 	expect(t, dev.do("POST", "/api/clusters/default/one/machines/one-cp-a/boot-log", ""), http.StatusAccepted)
 	c := &clusterv1.Cluster{}
 	if err := h.kube.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "one"}, c); err != nil {
@@ -121,7 +120,6 @@ func TestBootLogIsAskedForAndRead(t *testing.T) {
 		t.Errorf("request = %q", got)
 	}
 
-	// The controller answers.
 	delete(c.Annotations, provisioner.BootLogRequestAnnotation)
 	if err := h.kube.Update(context.Background(), c); err != nil {
 		t.Fatal(err)

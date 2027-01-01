@@ -21,7 +21,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-// fakeProxmox answers each path with the JSON it holds.
 type fakeProxmox map[string]string
 
 func (f fakeProxmox) Get(_ context.Context, path string, v any) error {
@@ -32,8 +31,6 @@ func (f fakeProxmox) Get(_ context.Context, path string, v any) error {
 	return json.Unmarshal([]byte(raw), v)
 }
 
-// editingProxmox is fakeProxmox that takes VM configuration changes: a "name" renames the VM in the
-// resource list, unless putErr is set.
 type editingProxmox struct {
 	fakeProxmox
 
@@ -62,25 +59,20 @@ func (e *editingProxmox) Put(_ context.Context, path string, params, _ any) erro
 }
 
 type vmFixture struct {
-	t      *testing.T
-	pve    fakeProxmox
-	edit   *editingProxmox
-	kube   client.Client
-	events *events.FakeRecorder
-	watch  *VMWatch
-	now    time.Time
-	states map[int64]string
-	// started is when each running VM started, for its uptime in the resource list, which is 0
-	// for a VM not in it.
+	t       *testing.T
+	pve     fakeProxmox
+	edit    *editingProxmox
+	kube    client.Client
+	events  *events.FakeRecorder
+	watch   *VMWatch
+	now     time.Time
+	states  map[int64]string
 	started map[int64]time.Time
-	// names, pools and vmNodes are what the resource list says of each VM.
 	names   map[int64]string
 	pools   map[int64]string
 	vmNodes map[int64]string
 }
 
-// newVMFixture is web on local-lvm with three joined control planes, VMs 101 to 103 on pve1 to
-// pve3, and a worker whose node has not joined, VM 104, all running.
 func newVMFixture(t *testing.T) *vmFixture {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -126,13 +118,10 @@ func newVMFixture(t *testing.T) *vmFixture {
 	return f
 }
 
-// uuidOf is the SMBIOS UUID of a fixture's VM, and providerIDOf its machine's provider ID.
 func uuidOf(vmid int64) string { return fmt.Sprintf("0000-%d", vmid) }
 
 func providerIDOf(vmid int64) string { return "proxmox://" + uuidOf(vmid) }
 
-// nodes sets which of pve1 to pve4 are offline in the resource list and which the HA manager has in
-// maintenance. No VM of web runs on pve4.
 func (f *vmFixture) nodes(offline []string, maintenance ...string) {
 	names := []string{"pve1", "pve2", "pve3", "pve4"}
 	listed, states := make([]string, 0, len(names)), make([]string, 0, len(names))
@@ -151,7 +140,6 @@ func (f *vmFixture) nodes(offline []string, maintenance ...string) {
 	f.pve["/cluster/ha/status/manager_status"] = `{"manager_status":{"node_status":{` + strings.Join(states, ",") + `}}}`
 }
 
-// machine reads one of web's machines.
 func (f *vmFixture) machine(name string) *clusterv1.Machine {
 	f.t.Helper()
 	m := &clusterv1.Machine{}
@@ -161,7 +149,6 @@ func (f *vmFixture) machine(name string) *clusterv1.Machine {
 	return m
 }
 
-// nodeReady has the Kubernetes node of one of web's machines Ready, and nodeNotReady not.
 func (f *vmFixture) nodeReady(name string) { f.t.Helper(); f.setNodeReady(name, metav1.ConditionTrue) }
 
 func (f *vmFixture) nodeNotReady() {
@@ -178,8 +165,6 @@ func (f *vmFixture) setNodeReady(name string, status metav1.ConditionStatus) {
 	}
 }
 
-// held tells whether Cluster API is kept from replacing the machine, with Kubehenge's own record
-// of it.
 func (f *vmFixture) held(name string) bool {
 	f.t.Helper()
 	a := f.machine(name).Annotations
@@ -191,8 +176,6 @@ func (f *vmFixture) held(name string) bool {
 	return skip
 }
 
-// vms sets each VM's status in the resource list, which for a started VM is QEMU's state
-// ("running", "paused", "io-error"), with an optional lock after a colon.
 func (f *vmFixture) vms(states map[int64]string) {
 	f.states = states
 	f.render()
@@ -215,7 +198,6 @@ func (f *vmFixture) render() {
 
 func (f *vmFixture) storages(raw string) { f.pve["/cluster/resources?type=storage"] = raw }
 
-// look has the watch look once, after, and returns the cluster's condition of that type.
 func (f *vmFixture) look(after time.Duration, condType string) *metav1.Condition {
 	f.t.Helper()
 	f.now = f.now.Add(after)
@@ -293,8 +275,6 @@ func TestVMWatchSaysWhichVMsDoNotRun(t *testing.T) {
 	}
 }
 
-// Looked at every 15 seconds, a paused VM is reported at the first look past its grace, counted from
-// the look that first found it paused, and the report clears at the first look after it runs.
 func TestVMWatchReportsOnTheLookItsGraceEnds(t *testing.T) {
 	t.Parallel()
 	const every = 15 * time.Second
@@ -314,7 +294,6 @@ func TestVMWatchReportsOnTheLookItsGraceEnds(t *testing.T) {
 	}
 }
 
-// What Proxmox VE does on purpose, and a moment's pause, is not reported.
 func TestVMWatchLetsPassingStatesBe(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)
@@ -420,7 +399,6 @@ func TestStorageNearlyFullNamesAStorageOnce(t *testing.T) {
 	}
 }
 
-// A cluster being restored has its VMs stopped on purpose.
 func TestVMWatchLeavesARestore(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)

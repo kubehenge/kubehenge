@@ -6,7 +6,6 @@ import { App } from "./App";
 import { fakeServer } from "./fake-server";
 import { readTheme, setTheme } from "./theme";
 
-// serve starts each test from the system's theme, whatever the one before it picked.
 function serve(): void {
   setTheme("system");
   window.history.replaceState(null, "", "/");

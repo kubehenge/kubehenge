@@ -51,8 +51,6 @@ func TestControllerSiteCAReachesTheReleaseMirrorAndTheNodes(t *testing.T) {
 	if err := o.parseReleaseMirror(); err != nil {
 		t.Fatal(err)
 	}
-	// The mirror's authority is read per cluster, from the site CA each was given, so the configured
-	// mirror stays without one and a new site CA reaches the nodes through the paced rollout alone.
 	if o.releaseMirror.CABundle != "" || o.r.SiteCA != strings.TrimSpace(site) {
 		t.Errorf("a mirror without an authority: %q, site CA %q, want none and the site CA", o.releaseMirror.CABundle, o.r.SiteCA)
 	}
@@ -72,7 +70,6 @@ func TestControllerSiteCAReachesTheReleaseMirrorAndTheNodes(t *testing.T) {
 		t.Errorf("no site CA: %v, %q, %q", err, o.releaseMirror.CABundle, o.r.SiteCA)
 	}
 
-	// The controller's own reads of the mirror are verified with the site CA.
 	o = &controllerOptions{siteCAFile: sitePath}
 	o.releaseMirror.URL = "https://mirror.example.org"
 	if err := o.parseReleaseMirror(); err != nil {
@@ -127,8 +124,6 @@ func TestControllerReportsABadSiteCAAndTimeZoneAndRefusesAMissingFile(t *testing
 	if err := os.WriteFile(bad, []byte("not a certificate"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A file without a certificate stops no controller. It is reported on each cluster and reaches
-	// no node.
 	o := &controllerOptions{siteCAFile: bad}
 	if err := o.parseReleaseMirror(); err != nil || o.r.SiteCA != "" || !strings.Contains(o.r.SiteCAProblem, "--site-ca") ||
 		!strings.Contains(o.r.SiteCAProblem, "holds no PEM certificate") {
@@ -138,14 +133,11 @@ func TestControllerReportsABadSiteCAAndTimeZoneAndRefusesAMissingFile(t *testing
 	if err := o.parseReleaseMirror(); err == nil || !strings.Contains(err.Error(), "--site-ca") {
 		t.Errorf("a missing file gave %v", err)
 	}
-	// A hand-kept bundle, as a ConfigMap edited by hand holds it, is given as certificates alone,
-	// which the classes' schemas take.
 	o = &controllerOptions{siteCAFile: filepath.Join("..", "provisioner", "testdata", "curl-cacert.txt")}
 	if err := o.parseReleaseMirror(); err != nil || o.r.SiteCAProblem != "" || strings.Contains(o.r.SiteCA, "#") ||
 		!strings.HasPrefix(o.r.SiteCA, "-----BEGIN CERTIFICATE-----\n") || !strings.HasSuffix(o.r.SiteCA, "\n-----END CERTIFICATE-----") {
 		t.Errorf("a hand-kept bundle gave %v, problem %q, site CA %q", err, o.r.SiteCAProblem, o.r.SiteCA)
 	}
-	// A zone that is none stops no controller. It is reported on each cluster instead.
 	o = &controllerOptions{timeZone: "Mars/Olympus"}
 	if err := o.parseReleaseMirror(); err != nil || !strings.Contains(o.r.SiteTimeZoneProblem, "--time-zone") {
 		t.Errorf("a time zone that is none gave %v with the problem %q", err, o.r.SiteTimeZoneProblem)

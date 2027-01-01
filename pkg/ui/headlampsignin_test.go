@@ -24,12 +24,9 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// tokenMinter stands in for a workload cluster's TokenRequest API, as the issuer reaches it.
 type tokenMinter struct {
-	mu sync.Mutex
-	// asked are the lifetimes asked for, in seconds, one per token made.
-	asked []int64
-	// accounts are the accounts tokens were made for.
+	mu       sync.Mutex
+	asked    []int64
 	accounts []string
 	now      func() time.Time
 }
@@ -61,7 +58,6 @@ func (m *tokenMinter) made() ([]int64, []string) {
 	return append([]int64(nil), m.asked...), append([]string(nil), m.accounts...)
 }
 
-// issuerSecret is the issuer's token as Kubehenge's controller keeps it beside cluster one.
 func issuerSecret(expires time.Time) *corev1.Secret {
 	return &corev1.Secret{
 		Namespace: "default", Name: provisioner.IdentitySecretName("one", provisioner.IdentityHeadlampIssuer),
@@ -112,7 +108,6 @@ func TestHeadlampSignsInThoseWhoMayDownloadTheKubeconfig(t *testing.T) {
 		t.Errorf("the next request got %q, want the same token", again)
 	}
 	asked, accounts := minter.made()
-	// The session has 30 minutes, so the token gets no more.
 	if len(asked) != 1 || asked[0] != 1800 || accounts[0] != provisioner.HeadlampAccount {
 		t.Fatalf("tokens made: %v for %v, want one of 1800 s for %s", asked, accounts, provisioner.HeadlampAccount)
 	}
@@ -123,7 +118,6 @@ func TestHeadlampSignsInThoseWhoMayDownloadTheKubeconfig(t *testing.T) {
 		t.Errorf("the sign-in is not logged with its user and the token's ID: %s", logged.String())
 	}
 
-	// Nearly run out, the token is made again, for no longer than the session but the API's least.
 	h.clock = h.clock.Add(26 * time.Minute)
 	if renewed := upstream(dev); renewed == got || renewed == "" {
 		t.Errorf("with 4 minutes left: %q", renewed)
@@ -132,7 +126,6 @@ func TestHeadlampSignsInThoseWhoMayDownloadTheKubeconfig(t *testing.T) {
 		t.Errorf("tokens made: %v, want a second of 600 s", asked)
 	}
 
-	// A token of one's own stays one's own, as does a credential the browser sends.
 	if own := upstream(dev, "headlamp-auth-defaultone.0=own-token"); own != "" {
 		t.Errorf("with a token of the user's own, Headlamp got %q from the gate", own)
 	}
@@ -171,7 +164,6 @@ func TestHeadlampSignsNobodyInWithoutTheIssuer(t *testing.T) {
 		t.Error("reached the cluster without an issuer's token")
 	}
 
-	// Once the controller keeps one, the next look after a while signs the user in.
 	if err := h.kube.Create(t.Context(), issuerSecret(h.clock.Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}
@@ -182,8 +174,6 @@ func TestHeadlampSignsNobodyInWithoutTheIssuer(t *testing.T) {
 	}
 }
 
-// Headlamp's log out of a cluster, as its frontend sends it, signs the session out of the cluster
-// until the session opens the cluster from the interface again. Other sessions stay signed in.
 func TestHeadlampLogOutSignsTheSessionOut(t *testing.T) {
 	t.Parallel()
 	one := cluster("default", "one")
@@ -204,7 +194,6 @@ func TestHeadlampLogOutSignsTheSessionOut(t *testing.T) {
 		}
 		return (*seen)[0].authorisation
 	}
-	// Headlamp names the cluster in its log out's path in unpadded URL-safe base64.
 	logOut := "/encoded-clusters/" + base64.RawURLEncoding.EncodeToString([]byte("default.one")) + "/clear-token"
 
 	dev, other := h.browser(), h.browser()
@@ -230,7 +219,6 @@ func TestHeadlampLogOutSignsTheSessionOut(t *testing.T) {
 		t.Error("another session of the same user was signed out too")
 	}
 
-	// Opening the cluster from the interface signs the session in again, with a token of its own.
 	rec := dev.headlamp("GET", headlampOpenPath+"default.one/pods")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/c/default.one/pods" {
 		t.Fatalf("opening the cluster: %d to %q", rec.Code, rec.Header().Get("Location"))

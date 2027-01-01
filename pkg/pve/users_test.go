@@ -15,18 +15,14 @@ import (
 	"testing"
 )
 
-// fakeUsersAPI is Proxmox VE's user, role, ACL and token API, recording every call as "METHOD path
-// form". acl is what it lists. failToken has it refuse to make tokens.
 type fakeUsersAPI struct {
-	mu        sync.Mutex
-	users     map[string]bool
-	comments  map[string]string
-	acl       []map[string]any
-	changes   []string
-	failToken bool
-	// failSignIn has a token's calls refused.
-	failSignIn bool
-	// refuseUsers has the caller lack the right on the users there.
+	mu          sync.Mutex
+	users       map[string]bool
+	comments    map[string]string
+	acl         []map[string]any
+	changes     []string
+	failToken   bool
+	failSignIn  bool
 	refuseUsers bool
 }
 
@@ -103,8 +99,6 @@ func (f *fakeUsersAPI) accounts(t *testing.T) *Accounts {
 	return newAccountsFor(t, srv)
 }
 
-// refused answers the reads Proxmox VE refuses the caller: the tokens of a user that is not there,
-// but for root, and any read of a user without the right.
 func (f *fakeUsersAPI) refused(w http.ResponseWriter, r *http.Request, user string) bool {
 	if r.Method != http.MethodGet {
 		return false
@@ -118,8 +112,6 @@ func (f *fakeUsersAPI) refused(w http.ResponseWriter, r *http.Request, user stri
 	return false
 }
 
-// listOrAccept answers the calls that only list or are accepted as they are: a token deleting
-// itself, the roles with one of the upgrader's there from before, the ACL, role and group changes.
 func (f *fakeUsersAPI) listOrAccept(method, path string, token bool) (any, bool) {
 	switch {
 	case method == http.MethodDelete && strings.Contains(path, "/token/"):
@@ -174,7 +166,6 @@ func TestCreateUpgrader(t *testing.T) {
 		t.Fatalf("changes:\n%s\nwant:\n%s", strings.Join(f.changes, "\n"), strings.Join(want, "\n"))
 	}
 
-	// Made again, the user left from before stays, with its other tokens.
 	f.changes = nil
 	if _, err := a.CreateUpgrader(t.Context(), alice, testUpgrader); err != nil {
 		t.Fatal(err)
@@ -191,7 +182,6 @@ func TestCreateUpgrader(t *testing.T) {
 	}
 }
 
-// A user of that ID that Kubehenge did not make is refused and left, one it made is kept.
 func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, comments: map[string]string{"upgrader@pve": "someone's"}}
@@ -213,7 +203,6 @@ func TestCreateUpgraderRefusesAForeignUser(t *testing.T) {
 	}
 }
 
-// Only the roles there are deleted.
 func TestDeleteRoles(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{}}
@@ -226,8 +215,6 @@ func TestDeleteRoles(t *testing.T) {
 	}
 }
 
-// An upgrader made with Administrator on / holds the upgrader's grants alone afterwards, losing
-// Administrator last. A grant it holds already is left as it is.
 func TestGrantUpgraderTakesAdministratorAway(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}, acl: []map[string]any{
@@ -256,7 +243,6 @@ func TestGrantUpgraderTakesAdministratorAway(t *testing.T) {
 	}
 }
 
-// A token revokes itself, signed in as itself.
 func TestRevokeToken(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{}}
@@ -269,8 +255,6 @@ func TestRevokeToken(t *testing.T) {
 	}
 }
 
-// A token that is gone is refused as unauthenticated, which counts as revoked. A refusal of
-// privileges does not.
 func TestRevokeTokenAlreadyGone(t *testing.T) {
 	t.Parallel()
 	for status, wantErr := range map[int]bool{http.StatusUnauthorized: false, http.StatusForbidden: true} {
@@ -285,8 +269,6 @@ func TestRevokeTokenAlreadyGone(t *testing.T) {
 	}
 }
 
-// A user creates its own token with the ticket its password gets. A node that refuses that ticket
-// at once runs a clock apart from the node that issued it.
 func TestCreateOwnToken(t *testing.T) {
 	t.Parallel()
 	var refuse atomic.Bool
@@ -324,8 +306,6 @@ func TestCreateOwnToken(t *testing.T) {
 	}
 }
 
-// A replacement token is made beside the others and checked by signing in with it. One that does not
-// sign in is deleted again.
 func TestReplaceUpgraderToken(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{"upgrader@pve": true}}
@@ -351,7 +331,6 @@ func TestReplaceUpgraderToken(t *testing.T) {
 	}
 }
 
-// A user whose token Proxmox VE refused is not left behind without one.
 func TestCreateUpgraderLeavesNoUserWhenItFails(t *testing.T) {
 	t.Parallel()
 	f := &fakeUsersAPI{users: map[string]bool{}, failToken: true}

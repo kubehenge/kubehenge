@@ -17,7 +17,6 @@ import {
 type Kind = "label" | "taint";
 type Part = keyof RowProblem;
 
-// The fields of a row carry their names as labels, and a heading line above the rows shows them.
 export function Head({ parts, shape }: { parts: string[]; shape?: string }): JSX.Element {
   return (
     <div className={`node-row node-head ${shape ?? (parts.length > 2 ? "taint-row" : "")}`} aria-hidden="true">
@@ -29,7 +28,6 @@ export function Head({ parts, shape }: { parts: string[]; shape?: string }): JSX
   );
 }
 
-// TextPart is a key or value. Its problem shows once it was touched.
 function TextPart({
   label,
   value,
@@ -63,8 +61,6 @@ function TextPart({
   );
 }
 
-// Field holds a control with its name. The name shows only where the rows stack and the heading line
-// above them is gone.
 export function Field({ label, children }: { label: string; children: JSX.Element }): JSX.Element {
   return (
     <div className="node-field">
@@ -76,10 +72,6 @@ export function Field({ label, children }: { label: string; children: JSX.Elemen
   );
 }
 
-/**
- * NodeSettingsFields edits the labels and taints of a set of nodes. A row's problem shows once the
- * row's field was touched, or all of them with showAll.
- */
 export function NodeSettingsFields({
   value,
   onChange,
@@ -90,9 +82,7 @@ export function NodeSettingsFields({
   value: NodeSettings;
   onChange: (v: NodeSettings) => void;
   showAll?: boolean;
-  /** The settings are the cluster's workers' as a whole, which the legends say. */
   workers?: boolean;
-  /** What the nodes take from the cluster while none are set here. */
   inherited?: NodeSettings;
 }): JSX.Element {
   const base = useId();
@@ -108,7 +98,6 @@ export function NodeSettingsFields({
   };
   const error = (kind: Kind, i: number, part: Part): string | undefined =>
     showAll || touched.has(`${kind}.${i}.${part}`) ? problems[kind][i]?.[part] : undefined;
-  // One message a row, the first of its fields' that shows.
   const rowError = (kind: Kind, i: number): { id: string; message: string } | undefined => {
     const message = error(kind, i, "key") ?? error(kind, i, "value") ?? error(kind, i, "effect");
     return message === undefined ? undefined : { id: `${base}-${kind}-${i}`, message };
@@ -123,7 +112,6 @@ export function NodeSettingsFields({
       ...value,
       taints: value.taints.map((t, j) => (j === i ? { ...t, ...patch } : t)),
     });
-  // Rows are edited in place and have no identity, so removing one clears what was touched.
   const removeLabel = (i: number): void => {
     setTouched(new Set());
     onChange({ ...value, labels: value.labels.filter((_, j) => j !== i) });

@@ -22,15 +22,10 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// interfaceNamespace is the chart's interface.namespace.
 const interfaceNamespace = "clusters"
 
-// startInterface starts an API server with Cluster API's webhooks and ClusterClass controller and
-// Kubehenge's cluster admission, installs the charts, and points the interface at it as the
-// interface's own account, which the chart's RBAC holds to what the appliance's holds to.
 func startInterface(t *testing.T) (*harness, client.Client) {
 	t.Helper()
-	// The package's one integration test starts no process before this one.
 	if err := integration.OwnChildren(); err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +54,6 @@ func startInterface(t *testing.T) (*harness, client.Client) {
 	return h, api.Client
 }
 
-// checkReleasePins lists, checks, adds and removes a release pin as the interface's account, which
-// only the chart's rule for the pins' ConfigMap lets it do.
 func checkReleasePins(t *testing.T, h *harness, b *browser) {
 	t.Helper()
 	srv := releaseServer(t)
@@ -76,8 +69,6 @@ func checkReleasePins(t *testing.T, h *harness, b *browser) {
 	expect(t, b.do("DELETE", "/api/release-pins/"+strings.ReplaceAll(pinnedK3s, "+", "%2B"), ""), http.StatusNoContent)
 }
 
-// createRequest is the body the interface's create form sends for a cluster of class on a network
-// of its own, 10.1.<net>.0/24, with variables on top as JSON members.
 func createRequestBody(name, class, version string, net int, variables string) string {
 	vars := fmt.Sprintf(`"controlPlaneEndpoint":"10.1.%d.5","storage":"local-lvm",`+
 		`"network":{"bridge":"vmbr0","addresses":["10.1.%d.10-10.1.%d.30"],"prefix":24,"gateway":"10.1.%d.1","dnsServers":["10.1.%d.1"]}`,
@@ -92,8 +83,6 @@ func rangesOf(c *clusterv1.Cluster) string {
 	return strings.Join(c.Spec.ClusterNetwork.Pods.CIDRBlocks, ",") + " " + strings.Join(c.Spec.ClusterNetwork.Services.CIDRBlocks, ",")
 }
 
-// expectRefused checks that the interface answers a request with the management cluster's own
-// reason, never as a management cluster that did not answer.
 func expectRefused(t *testing.T, rec *httptest.ResponseRecorder, want string) {
 	t.Helper()
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), want) {
@@ -101,9 +90,6 @@ func expectRefused(t *testing.T, rec *httptest.ResponseRecorder, want string) {
 	}
 }
 
-// checkHandKeptBundles creates a cluster as the create form sends it whose trustedCAs, registry
-// mirror and release mirror hold a bundle laid out as curl's cacert.pem, which the form accepts as
-// the server does. Each is stored as its certificates alone, as from kubectl.
 func checkHandKeptBundles(t *testing.T, b *browser, admin client.Client) {
 	t.Helper()
 	ctx := context.Background()
@@ -145,9 +131,6 @@ func checkHandKeptBundles(t *testing.T, b *browser, admin client.Client) {
 	}
 }
 
-// checkSecretPolicy checks what the chart's admission policy lets the interface's account do with a
-// Secret: a user's own type only with its cluster's label, and a key replaced only where it lacks a
-// value.
 func checkSecretPolicy(t *testing.T, h *harness, admin client.Client) {
 	t.Helper()
 	ctx := context.Background()
@@ -166,7 +149,6 @@ func checkSecretPolicy(t *testing.T, h *harness, admin client.Client) {
 		provisioner.MarkRestored(s, "web")
 		return s
 	}
-	// The API server takes a moment to enforce a policy it has just stored.
 	var err error
 	for range 150 {
 		if err = kube.Create(ctx, login(nil), client.DryRunAll); err != nil {
@@ -201,8 +183,6 @@ func checkSecretPolicy(t *testing.T, h *harness, admin client.Client) {
 	}
 }
 
-// checkTargetKeys stores a backup target's key, which the session then names to the interface's
-// account, one that may read a Secret but not list them.
 func checkTargetKeys(t *testing.T, b *browser, admin client.Client) {
 	t.Helper()
 	key := &corev1.Secret{Namespace: interfaceNamespace, Name: provisioner.TargetKeySecretName("store"), Labels: map[string]string{
@@ -216,12 +196,6 @@ func checkTargetKeys(t *testing.T, b *browser, admin client.Client) {
 	}
 }
 
-// TestIntegrationInterfaceRequests sends the interface's requests to a real API server as the
-// interface's own account, with Cluster API's admission and Kubehenge's beside it: a cluster of
-// every class is created as the create form sends it and stored with Cluster API's defaults, and
-// what the management cluster refuses (a class's CEL rule, its schema, Kubehenge's own checks, a
-// rule on changes) reaches the user as the reason, in a change and its dry-run plan alike, from the
-// first cluster of a class on.
 func TestIntegrationInterfaceRequests(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	h, admin := startInterface(t)
 	ctx := context.Background()
@@ -230,7 +204,6 @@ func TestIntegrationInterfaceRequests(t *testing.T) { //nolint:paralleltest // s
 	checkSecretPolicy(t, h, admin)
 	checkTargetKeys(t, b, admin)
 
-	// The first cluster of a class comes before Cluster API has passed the class.
 	expectRefused(t, b.do("POST", "/api/clusters", createRequestBody("first", "kubehenge-k3s", "v1.36.5+k3s1", 1,
 		`"gitops":{"enabled":true,"auth":"deployKey","repository":{"url":"https://git.example.org/team/cluster.git"}}`)),
 		"A deploy key reads the repository over ssh://.")
@@ -240,7 +213,6 @@ func TestIntegrationInterfaceRequests(t *testing.T) { //nolint:paralleltest // s
 		integration.WaitReconciled(t, admin, integration.ClassNamespace, class)
 	}
 
-	// The controller's admission gives each its distribution's own ranges, as it does kubectl's.
 	for i, tc := range []struct{ class, version, vars, ranges string }{
 		{"kubehenge-kubeadm", "v1.36.5", `"cni":"cilium"`, "10.244.0.0/16 10.96.0.0/12"},
 		{"kubehenge-rke2", "v1.36.5+rke2r1", "", "10.42.0.0/16 10.43.0.0/16"},
@@ -282,7 +254,6 @@ func TestIntegrationInterfaceRequests(t *testing.T) { //nolint:paralleltest // s
 	if err := admin.Get(ctx, client.ObjectKey{Namespace: interfaceNamespace, Name: "everything"}, everything); err != nil {
 		t.Fatal(err)
 	}
-	// A Cilium cluster keeps its pods clear of the four before's pods and services.
 	if got := rangesOf(everything); got != "172.21.0.0/16 10.43.0.0/16" {
 		t.Errorf("a Cilium cluster beside the others got ranges %s", got)
 	}

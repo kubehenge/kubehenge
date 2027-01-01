@@ -36,7 +36,6 @@ function SignInTimes({ idle, max }: { idle: number | undefined; max: number }): 
   );
 }
 
-// ApplianceExport is the appliance's own backup: its state, saved in one file.
 function ApplianceExport(): JSX.Element | null {
   const read = usePoll(api.managementBackups, pollIdle);
   if (read.data?.settings === undefined && read.data?.volume === undefined) {
@@ -59,7 +58,6 @@ function ApplianceExport(): JSX.Element | null {
   );
 }
 
-/** AppliancePage is Administration's page of the appliance itself: its release and its export. */
 export function AppliancePage({ status }: { status: SetupStatus }): JSX.Element {
   return (
     <section className="panel appliance-grid">

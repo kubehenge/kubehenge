@@ -11,7 +11,6 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
-// Reconnect is offered for as long as a read is refused, whatever the token's own dates say.
 func TestSetupTellsThatTheTokenIsRefused(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

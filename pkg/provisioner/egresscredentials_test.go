@@ -12,7 +12,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// The password p@ss:word, as the appliance writes it into the address.
 const credentialedProxy = "http://user:p%40ss%3Aword@proxy.example.org:3128" //nolint:gosec // a fake address
 
 func TestAddOnsTakeAProxyWithCredentialsFromASecret(t *testing.T) {

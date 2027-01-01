@@ -122,12 +122,11 @@ func TestAChangeOfNodesIsExplainedBeforeItRuns(t *testing.T) {
 }
 
 type fakeReads struct {
-	members []string
-	vms     []pve.Member
-	disks   []string
-	stores  []pve.Storage
-	nodes   []pve.Node
-	// noMigrate withholds VM.Migrate from the user.
+	members   []string
+	vms       []pve.Member
+	disks     []string
+	stores    []pve.Storage
+	nodes     []pve.Node
 	noMigrate bool
 	err       error
 	// detachedAfter, where set, is how many reads of a VM's disks list a volume's before only its own.
@@ -162,7 +161,6 @@ func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string
 	return f.disks, nil
 }
 
-// stateOn writes the state a management cluster of three members on a, b and gone leaves.
 func stateOn(t *testing.T, a *Appliance) {
 	t.Helper()
 	instance := func(index int, node string, id int) map[string]any {

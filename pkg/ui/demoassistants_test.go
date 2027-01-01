@@ -189,7 +189,6 @@ func TestDemoTakesATestAssistant(t *testing.T) {
 	}
 }
 
-// The demo's clock stands still in the past, and its assistant still works over loopback.
 func TestDemoServesItsTestAssistantOnLoopback(t *testing.T) {
 	t.Parallel()
 	s, _ := demoAssistantsBrowser(t)

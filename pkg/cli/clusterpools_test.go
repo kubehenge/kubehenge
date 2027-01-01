@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// poolAPI answers a cluster that runs v1.37.1 with the default pool and one of its own, and keeps
-// what it is sent.
 type poolAPI struct {
 	mu   sync.Mutex
 	sent []string

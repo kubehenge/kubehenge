@@ -15,29 +15,16 @@ import (
 )
 
 const (
-	// ManagedNamespacesName is the ConfigMap the interface asks for a new namespace for clusters in,
-	// and where the controller answers. A request is the key NamespaceRequestPrefix + namespace. The
-	// answer is the key namespace, whose value is NamespaceReady, or why the namespace was refused.
-	ManagedNamespacesName = "kubehenge-namespaces"
-	// NamespaceRequestPrefix starts the key of a request for a namespace.
-	NamespaceRequestPrefix = "request."
-	// NamespaceReady is the answer to a request that the controller carried out.
-	NamespaceReady = "ready"
-	// NamespaceRefusedPrefix starts the answer to a request that the controller refused.
-	NamespaceRefusedPrefix = "refused: "
-	// NamespaceErrorPrefix starts the answer to a request that kept failing.
-	NamespaceErrorPrefix = "error: "
-	// InterfaceName names the interface's account.
-	InterfaceName = "kubehenge-interface"
-	// InterfaceClusterRole is the role the chart gives the interface in every namespace it manages,
-	// and the name of each RoleBinding that grants it.
-	InterfaceClusterRole = InterfaceName + "-clusters"
-	// InterfaceNamespaceLabel marks a namespace the controller made for the interface's clusters.
+	ManagedNamespacesName   = "kubehenge-namespaces"
+	NamespaceRequestPrefix  = "request."
+	NamespaceReady          = "ready"
+	NamespaceRefusedPrefix  = "refused: "
+	NamespaceErrorPrefix    = "error: "
+	InterfaceName           = "kubehenge-interface"
+	InterfaceClusterRole    = InterfaceName + "-clusters"
 	InterfaceNamespaceLabel = "kubehenge.dev/interface-namespace"
 )
 
-// ValidNewNamespace tells whether the interface may have a namespace made for its clusters: any
-// that ValidExtraNamespace allows, but the controller's own.
 func ValidNewNamespace(namespace, controllerNamespace string) error {
 	if namespace == controllerNamespace {
 		return fmt.Errorf("%s holds Kubernetes', the providers' or Kubehenge's own objects", namespace)
@@ -45,10 +32,6 @@ func ValidNewNamespace(namespace, controllerNamespace string) error {
 	return ValidExtraNamespace(namespace)
 }
 
-// NewNamespaceRefusal says why a namespace may not be made for the interface's clusters, or "" where
-// it may: a name ValidNewNamespace refuses, or a namespace that exists and was not made this way, since
-// asking would otherwise give the interface rights in any. The controller answers by it, and the
-// interface checks a name by it before asking.
 func NewNamespaceRefusal(ctx context.Context, reader client.Reader, namespace, controllerNamespace string) (string, error) {
 	if err := ValidNewNamespace(namespace, controllerNamespace); err != nil {
 		return err.Error(), nil //nolint:nilerr // a name that is refused is an answer, not a failure
@@ -66,27 +49,19 @@ func NewNamespaceRefusal(ctx context.Context, reader client.Reader, namespace, c
 	return "", nil
 }
 
-// NamespaceRequests makes the namespaces the interface asks for in ManagedNamespacesName, each with
-// the interface's role binding (InterfaceClusterRole, which the chart defines), so that the
-// interface needs no right to make namespaces or to grant roles.
 type NamespaceRequests struct {
-	Client client.Client
-	// Reader reads past any cache: nothing else here watches these ConfigMaps.
+	Client    client.Client
 	Reader    client.Reader
 	Namespace string
 	Interval  time.Duration
 
-	// failures counts the tries that failed for each request, so that one that keeps failing is answered.
 	failures map[string]int
 }
 
-// namespaceTries is how often a request may fail before it is answered with the error.
 const namespaceTries = 3
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*NamespaceRequests) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (n *NamespaceRequests) Start(ctx context.Context) error {
 	tick := time.NewTicker(n.Interval)
 	defer tick.Stop()
@@ -102,7 +77,6 @@ func (n *NamespaceRequests) Start(ctx context.Context) error {
 	}
 }
 
-// Reconcile answers every request there is.
 func (n *NamespaceRequests) Reconcile(ctx context.Context) error {
 	cm := &corev1.ConfigMap{}
 	err := n.Reader.Get(ctx, client.ObjectKey{Namespace: n.Namespace, Name: ManagedNamespacesName}, cm)
@@ -130,7 +104,6 @@ func (n *NamespaceRequests) Reconcile(ctx context.Context) error {
 			case isRefusal(err):
 				answer = NamespaceRefusedPrefix + err.Error()
 			case n.failures[namespace]+1 < namespaceTries:
-				// One failing request holds up none of the others. It is tried again.
 				n.failures[namespace]++
 				log.Error(err, "making a requested namespace", "namespace", namespace)
 				continue
@@ -153,8 +126,6 @@ func (n *NamespaceRequests) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-// refusal is why a namespace is not made, as the interface shows it, against an error that a later
-// try may get past.
 type refusal string
 
 func (r refusal) Error() string { return string(r) }
@@ -164,8 +135,6 @@ func isRefusal(err error) bool {
 	return errors.As(err, &r)
 }
 
-// provide makes the namespace and the interface's role binding in it. A namespace that exists and was
-// not made this way stays as it is (NewNamespaceRefusal).
 func (n *NamespaceRequests) provide(ctx context.Context, namespace string) error {
 	why, err := NewNamespaceRefusal(ctx, n.Reader, namespace, n.Namespace)
 	if err != nil {

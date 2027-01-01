@@ -13,7 +13,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/mcpbridge"
 )
 
-// newMCPCommand is the bundle's mcp command, and what only the signed-in command line can do.
 func newMCPCommand() *cobra.Command {
 	cmd := mcpbridge.NewCommand()
 	cmd.AddCommand(newMCPRemoveCommand())

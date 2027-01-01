@@ -99,39 +99,30 @@ import { AdvancedGroup, WizardGroup } from "./WizardGroup.tsx";
 
 const kubeadmVersion = /^v1\.\d+\.\d+$/u;
 
-// The template a distribution asks for: one per Kubernetes version and node OS for kubeadm, one per
-// Talos release for Talos, which is its own OS, and RKE2's or k3s's own on each node OS.
 type TemplateKind = "kubeadm" | "talos" | "distribution";
 
 const templateKind = (distribution: string): TemplateKind =>
   distribution === "kubeadm" || distribution === "talos" ? distribution : "distribution";
 
-// The version a missing template is asked for by: chosen from the releases missing one, or typed
-// in when none could be read.
 interface VersionToBuild {
   label: string;
   pattern: RegExp;
   example: string;
   missing: string[];
-  /** The release templates are made of by default, which the list marks. */
   preferred?: string;
 }
 
-// What a class's missing template is asked for with.
 interface Asking {
   kind: TemplateKind;
   distribution: string;
   field?: VersionToBuild;
 }
 
-// The node OS chosen, but for Talos, and why it has no template, if it has none.
 interface ChosenNodeOS {
   os: NodeOSChoice | undefined;
   missing: string | undefined;
 }
 
-// templateBuildRequest is the request for a missing template: the distribution's on the node OS,
-// kubeadm's of a version on it, or Talos's of a release.
 function templateBuildRequest(
   { kind, distribution }: Asking,
   version: string,
@@ -147,13 +138,9 @@ function templateBuildRequest(
   };
 }
 
-// requestKey is how the server lists a request: the template line's name without its kubehenge- prefix.
 const requestKey = (req: TemplateBuildRequest): string =>
   [req.distribution, req.kubernetesVersion ?? req.talosVersion ?? "", req.nodeOS ?? ""].filter(Boolean).join("-");
 
-// askFor is what a class's missing template is asked for with, or undefined when there is nothing
-// to ask for: on a node OS that can be chosen, the distribution's template while it is missing or
-// any kubeadm version, or a Talos release without a template.
 function askFor(
   cls: ClusterClass | undefined,
   talos: TalosReleases | undefined,
@@ -235,11 +222,6 @@ function askText(kind: TemplateKind, os: NodeOSChoice | undefined): string {
   return words[kind];
 }
 
-/**
- * requestName is how a template build request's key reads: talos-v1.14.4 as Talos v1.14.4,
- * kubeadm-v1.37.1-almalinux-10 as kubeadm v1.37.1 on AlmaLinux 10, rke2-rocky-10 as RKE2 on Rocky
- * Linux 10, with the node OS's title where oses has it.
- */
 export function requestName(key: string, oses?: NodeOSChoice[]): string {
   if (key === "refresh") {
     return "the weekly build";
@@ -252,7 +234,6 @@ export function requestName(key: string, oses?: NodeOSChoice[]): string {
   if (dist === "talos") {
     return `${name} ${rest}`;
   }
-  // A Kubernetes version has no dash, so the first one ends it.
   const parts: Partial<Record<"version" | "os", string>> =
     (dist === "kubeadm" ? /^(?<version>[^-]+)-(?<os>.+)$/u.exec(rest)?.groups : { os: rest }) ?? {};
   const { version, os } = parts;
@@ -263,9 +244,6 @@ export function requestName(key: string, oses?: NodeOSChoice[]): string {
   return version === undefined ? `${name} on ${title}` : `${name} ${version} on ${title}`;
 }
 
-// TemplateAsk lets one who may create clusters have a missing template built, when the
-// administrators allow it: the distribution's template on the node OS chosen, a kubeadm version's on
-// it, or a Talos release's.
 function TemplateAsk({
   cls,
   talos,
@@ -277,7 +255,6 @@ function TemplateAsk({
   talos: TalosReleases | undefined;
   os: NodeOSChoice | undefined;
   missing: string | undefined;
-  /** Every class's node OSes, to name those of the requests others made. */
   oses: NodeOSChoice[];
 }): JSX.Element | null {
   const [builds, setBuilds] = useState<TemplateBuilds>();
@@ -292,9 +269,7 @@ function TemplateAsk({
         if (current) {
           setBuilds(b);
         }
-      } catch {
-        // Without the answer there is nothing to offer. The class's own message stays.
-      }
+      } catch {}
     }
     void load();
     return () => {
@@ -311,8 +286,6 @@ function TemplateAsk({
   const valid = field === undefined || field.pattern.test(chosen);
   const req = templateBuildRequest(asking, chosen, os);
   const key = requestKey(req);
-  // The run under way lists the templates it builds by their line's name, the key with kubehenge-
-  // before it, not by the keys they were asked for by.
   const asked = builds.requested.includes(key) || builds.building.includes(`kubehenge-${key}`);
   const ask = async (): Promise<void> => {
     setBusy(true);
@@ -351,13 +324,11 @@ function TemplateAsk({
   );
 }
 
-/** nodeOSInfo says what a node OS holds, and for FIPS mode that the OS is not a validated module of its own. */
 export function nodeOSInfo(os: NodeOSChoice, oses: NodeOSChoice[]): string {
   const from = `Minimal, from ${baseTitle(os, oses)}'s signed packages, with ${macName(os.mac)} enforcing`;
   return os.fips === true ? `${from} and FIPS mode on. The OS itself is not CMVP validated.` : `${from}.`;
 }
 
-// useCanBuildTemplates tells whether the administrators let this user have a missing template built.
 function useCanBuildTemplates(): boolean {
   const [allowed, setAllowed] = useState(false);
   useEffect(() => {
@@ -368,9 +339,7 @@ function useCanBuildTemplates(): boolean {
         if (current) {
           setAllowed(b.allowed);
         }
-      } catch {
-        // Without the answer a node OS without a template is not offered.
-      }
+      } catch {}
     }
     void load();
     return () => {
@@ -380,9 +349,7 @@ function useCanBuildTemplates(): boolean {
   return allowed;
 }
 
-// NodeOSField chooses what the nodes run, for every distribution but Talos, whose nodes run Talos.
 function NodeOSField({ form, set, shown, cls }: StepProps & { cls: ClusterClass | undefined }): JSX.Element | null {
-  // A node OS without its template is chosen only by one who may have the template built, here.
   const canBuild = useCanBuildTemplates();
   const oses = cls?.nodeOSes ?? [];
   const os = chosenNodeOS(form, cls);
@@ -409,18 +376,11 @@ function NodeOSField({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
   );
 }
 
-/** useClassTalos reads the Talos releases for a class whose clusters name one. */
 export const useClassTalos = (cls: ClusterClass | undefined): TalosReleases | undefined =>
   useTalosReleases(variable(cls, "talosVersion") !== undefined);
 
-// How long after the network settings last change the wizard probes them.
 export const probeAfter = 500;
 
-/**
- * ProbeOn is where addresses are probed: the bridge of a node that reports its network, the VLAN
- * tag typed, and the address families asked for. The gateway and prefix length of a family give
- * the network searched, else the bridge's is.
- */
 export interface ProbeOn {
   node: string | undefined;
   bridge: string;
@@ -432,11 +392,6 @@ export interface ProbeOn {
   prefix6: number;
 }
 
-/**
- * useFreeAddresses asks, a moment after its inputs last change, for free addresses on the nodes'
- * network: a run for the API and the nodes where nodes is above 0, and which of check a host
- * answers on. It is advice, so where the question fails there is none.
- */
 export function useFreeAddresses(on: ProbeOn, nodes: number, check: string[]): FreeAddresses | undefined {
   const { node, bridge, gateway, prefix, gateway6, prefix6 } = on;
   const vlan = filled(on.vlan) ? Number(on.vlan) : 0;
@@ -459,9 +414,7 @@ export function useFreeAddresses(on: ProbeOn, nodes: number, check: string[]): F
         if (current) {
           setFound({ key, free });
         }
-      } catch {
-        // The fields stay as they are.
-      }
+      } catch {}
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (node !== undefined && bridge !== "" && Number.isInteger(vlan) && (nodes > 0 || checked !== "")) {
@@ -477,7 +430,6 @@ export function useFreeAddresses(on: ProbeOn, nodes: number, check: string[]): F
   return found?.key === key ? found.free : undefined;
 }
 
-// At most this many addresses a host answers on are named. The rest are counted.
 const inUseNamed = 3;
 
 function inUse(addresses: string[]): JSX.Element | undefined {
@@ -493,12 +445,9 @@ function inUse(addresses: string[]): JSX.Element | undefined {
   );
 }
 
-// A version is typed in only when none could be listed: the hint gives its format, and why the list
-// is missing sits behind the field's info.
 const typedVersion = (cls: ClusterClass | undefined, offered: Versions | undefined): boolean =>
   cls !== undefined && (offered === undefined || offered.versions.length === 0);
 
-// The version is chosen from those offered, typed in when none can be, and waits for the distribution.
 function VersionInput({
   id,
   value,
@@ -552,15 +501,12 @@ function VersionInput({
   );
 }
 
-// The props every step of the wizard takes: the form, how to change one field, and the problem a
-// field shows, if any.
 export interface StepProps {
   form: Form;
   set: <K extends keyof Form>(k: K, v: Form[K]) => void;
   shown: (k: FieldKey) => string | undefined;
 }
 
-// StartFromField chooses the cluster a new one starts as, or none for the class's defaults.
 function StartFromField({
   from,
   starts,
@@ -613,16 +559,13 @@ export function GeneralStep({
   classes: ClusterClass[];
   cls: ClusterClass | undefined;
   offered: Versions | undefined;
-  /** The Talos releases, for a Talos class. Undefined while they load. */
   talos?: TalosReleases | undefined;
   onChooseClass: (name: string) => void;
   namespaces: string[];
   onChooseNamespace: (namespace: string) => void;
   onTypeNamespace: (namespace: string) => void;
-  /** The clusters a new one may start from, the newest first. */
   starts: Cluster[];
   onChooseFrom: (key: string) => void;
-  /** Thick storage too small for the autoscaled pool at its most, said on the most workers. */
   growthWarning?: string | undefined;
 }): JSX.Element {
   const runs = forRelease(offered, talos, form.talosVersion);
@@ -766,21 +709,16 @@ export function GeneralStep({
   );
 }
 
-// Talos brings Flannel itself. Kubehenge installs the other pod networks its class offers.
 const ownNetworks: Record<string, string> = { talos: "flannel" };
 
-// Where in the bridge's network the examples of the API and node addresses lie.
 const exampleFirst = 21;
 const exampleLast = 29;
 const exampleRangeFirst = 100;
 const exampleRangeLast = 120;
 
-// The ranges the controller takes for an IPv6 family when none is asked for.
 const defaultPodsIPv6 = "fd5e:4b1c:9a20::/56";
 const defaultServicesIPv6 = "fd5e:4b1c:9a21::/112";
 
-// FamilyFields are the node addresses, prefix length and gateway of one address family. Their
-// labels name the family where both families show.
 function FamilyFields({
   family,
   shownFamilies,
@@ -795,7 +733,6 @@ function FamilyFields({
   family: Family;
   shownFamilies: number;
   inUse: JSX.Element | undefined;
-  /** The network searched, where it has no free addresses for the cluster. */
   full: string | undefined;
   first: string;
   last: string;
@@ -837,14 +774,12 @@ function FamilyFields({
   );
 }
 
-// optionalRange is an optional number's unit, with the range its schema gives where it has one.
 function optionalRange(unit: string, s: Schema | undefined): string {
   return s?.minimum !== undefined && s.maximum !== undefined
     ? `Optional. ${unit}, ${s.minimum} to ${s.maximum}`
     : `Optional. ${unit}`;
 }
 
-/** VlanField is the VLAN the nodes' interface is tagged with. */
 function VlanField({ form, set, shown }: StepProps): JSX.Element {
   return (
     <Field
@@ -865,7 +800,6 @@ function VlanField({ form, set, shown }: StepProps): JSX.Element {
   );
 }
 
-/** InterfaceFields are the options of the nodes' interface the class offers, apart from the VLAN. */
 function InterfaceFields({
   form,
   set,
@@ -984,15 +918,10 @@ export function NetworkStep({
 }: StepProps & {
   cls: ClusterClass | undefined;
   bridgeOptions: Bridge[];
-  /** The bridge's network, like 192.0.2.0/24, where a node reports it. The examples are taken from it where the gateway gives none. */
   network?: string | undefined;
-  /** The same for IPv6, like 2001:db8::/64. */
   network6?: string | undefined;
-  /** The free addresses found for the cluster. */
   free?: FreeAddresses | undefined;
-  /** What probing the addresses typed found. */
   checked?: FreeAddresses | undefined;
-  /** Whether Proxmox VE's datacenter firewall is on, where it was read. */
   datacenter?: DatacenterFirewallState | undefined;
 }): JSX.Element {
   const fullIn = (family: Family): string | undefined => {
@@ -1157,8 +1086,6 @@ export function NetworkStep({
   );
 }
 
-// exampleNetworks are the networks the examples of each family are taken from: the gateway's, the
-// one the free addresses come from, else the bridge's where a node reports it.
 const exampleNetworks = (
   form: Form,
   bridge: Record<Family, string | undefined>,
@@ -1167,23 +1094,19 @@ const exampleNetworks = (
   IPv6: gatewayNetwork(form.gateway6, form.prefix6, "IPv6") ?? bridge.IPv6,
 });
 
-// exampleAddress is the address that many into the example network, else in a documentation network.
 function exampleAddress(family: Family, offset: number, network: string | undefined): string {
   const fallback = family === "IPv4" ? `10.0.0.${offset}` : `2001:db8::${offset}`;
   return (network === undefined ? undefined : addressIn(network, offset)) ?? fallback;
 }
 
-// RangeFields are the pod and service ranges, one per family when the cluster has both.
 function RangeFields({ form, set, shown, cls }: StepProps & { cls: ClusterClass | undefined }): JSX.Element {
   const families = familiesOf(form.families);
   const dual = families.length > 1;
-  // The ranges the class would choose, one per family in order, for the fields to show as examples.
   const defaultRanges = (annotation: string, v6: string): string | undefined =>
     families
       .map((f) => (f === "IPv4" ? cls?.annotations?.[annotation] : v6))
       .filter((r) => r !== undefined)
       .join(", ") || undefined;
-  // Cilium's ranges also keep clear of the other clusters', so the cluster can join a Cluster Mesh.
   const rangeHint =
     form.cni === "cilium" ? "Leave empty to choose one clear of other clusters" : "Leave empty to choose a free one";
   return (
@@ -1215,9 +1138,7 @@ function RangeFields({ form, set, shown, cls }: StepProps & { cls: ClusterClass 
 const machineAdvancedKeys: FieldKey[] = ["storageClasses", "timeouts", "hostOutageGrace", "vmIDRange", "etcdQuotaGiB"];
 
 type MachinesProps = StepProps & {
-  /** Next was pressed on the step: every row's problem shows. */
   attempted?: boolean;
-  /** The server's refusal of the node customisation, shown with it. */
   refusal?: string | undefined;
   cls: ClusterClass | undefined;
   usableStorages: Storage[];
@@ -1229,7 +1150,6 @@ type MachinesProps = StepProps & {
   rules: HARulesRead;
 };
 
-// MachinesAdvanced holds what few clusters change on the machines step.
 function CreateTimeouts({
   form,
   set,

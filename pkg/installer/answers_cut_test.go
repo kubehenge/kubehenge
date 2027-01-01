@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// A write cut off leaves a partial file beside the answers, never in their place.
 func TestSaveAnswersKeepsTheOldFileWhenCutOff(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "answers.json")

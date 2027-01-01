@@ -24,7 +24,6 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// interfaceAccount is the identity the interface acts with in the management cluster.
 func interfaceAccount(cfg *rest.Config) *rest.Config {
 	as := rest.CopyConfig(cfg)
 	as.Impersonate = rest.ImpersonationConfig{
@@ -34,10 +33,6 @@ func interfaceAccount(cfg *rest.Config) *rest.Config {
 	return as
 }
 
-// TestIntegrationInterfaceMoreNamespaces gives the interface the namespaces of
-// testdata/more-namespaces-values.yaml beside its own: in each it may create, change and delete
-// clusters, read their kubeconfigs and store credentials, held to them by the same policy, and in
-// no other.
 func TestIntegrationInterfaceMoreNamespaces(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	cfg, admin := startAPIConfig(t, "testdata/more-namespaces-values.yaml")
 	ctx := context.Background()
@@ -126,8 +121,6 @@ func TestIntegrationInterfaceMoreNamespaces(t *testing.T) { //nolint:paralleltes
 	}
 }
 
-// waitForCredentialPolicy waits until the API server holds the interface to the credentials policy
-// in namespace, which it takes up from its own watch a moment after the chart is applied.
 func waitForCredentialPolicy(t *testing.T, ui, admin client.Client, namespace string) {
 	t.Helper()
 	ctx := context.Background()
@@ -150,8 +143,6 @@ func waitForCredentialPolicy(t *testing.T, ui, admin client.Client, namespace st
 	}
 }
 
-// TestIntegrationChartInterfaceNamespaces renders the chart without more namespaces, with some,
-// and with those it refuses.
 func TestIntegrationChartInterfaceNamespaces(t *testing.T) {
 	t.Parallel()
 	roles := func(values ...string) (map[string]bool, []string, map[string]bool) {

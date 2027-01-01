@@ -11,7 +11,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// deleting has cluster one deleted, held by a finalizer, with what the controller recorded it waits on.
 func (h *etcdHarness) deleting() {
 	h.t.Helper()
 	c := h.cluster()

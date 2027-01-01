@@ -21,7 +21,6 @@ import {
 } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
-/** The engines a cluster chooses from, by their names in its gitops variable; "" is none. */
 export const engines = ["", "argocd", "flux"] as const;
 export type Engine = (typeof engines)[number];
 export const repoAuths = ["none", "deployKey", "token", "existingSecret"] as const;
@@ -29,7 +28,6 @@ export type RepoAuth = (typeof repoAuths)[number];
 export const clientSecrets = ["none", "stored", "existingSecret"] as const;
 export type ClientSecret = (typeof clientSecrets)[number];
 
-/** A cluster's gitops variable as the interface edits it. */
 export interface GitOpsChoice {
   engine: Engine;
   url: string;
@@ -38,7 +36,6 @@ export interface GitOpsChoice {
   auth: RepoAuth;
   existingSecret: string;
   knownHosts: string;
-  // PEM, for an https:// repository whose certificate the usual authorities do not sign.
   caBundle: string;
   hostname: string;
   admins: string;
@@ -63,7 +60,6 @@ export const newGitOps = (): GitOpsChoice => ({
   ui: false,
 });
 
-// engineOf is the engine a switched-on variable names, Argo CD unless it is Flux, as the schema's default.
 const engineOf = (e: string | undefined): Engine => (e === "flux" ? "flux" : "argocd");
 
 export function gitOpsOf(v: unknown): GitOpsChoice {
@@ -90,10 +86,6 @@ export function gitOpsOf(v: unknown): GitOpsChoice {
   };
 }
 
-/**
- * gitOpsVariable is the variable a choice sets: undefined for none, or with held, what the cluster
- * had, switched off and kept for switching on again.
- */
 export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>): Record<string, unknown> | undefined {
   if (g.engine === "") {
     return held === undefined ? undefined : { ...held, enabled: false };
@@ -136,7 +128,6 @@ export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>):
 
 const engineName = (e: Engine): string => (e === "flux" ? "Flux" : "Argo CD");
 
-/** gitOpsText says in a line which engine syncs the cluster, from where. */
 export function gitOpsText(g: GitOpsChoice): string {
   if (g.engine === "") {
     return "Off";
@@ -146,7 +137,6 @@ export function gitOpsText(g: GitOpsChoice): string {
   return `${engineName(g.engine)} from ${g.url} (${g.revision}${at})${web}`;
 }
 
-/** The fields of a GitOps choice a problem belongs to. */
 export const gitOpsFields = [
   "url",
   "revision",
@@ -160,15 +150,12 @@ export const gitOpsFields = [
 ] as const;
 export type GitOpsField = (typeof gitOpsFields)[number];
 
-// The schema's limit on the repository's caBundle, in characters, with its closing newline.
 const maxCABundle = 65_536;
 
-// git check-ref-format's rules for a branch or tag name, as the chart holds the variable to them.
 const revisionPattern = /^[^\p{Cc} ~^:?*[\\]+$/u;
 const revisionRefused = /(?:^|\/)\.|\.lock(?:\/|$)|\.\.|\/\/|@\{|^\/|[/.]$|^@$/u;
 const pathPattern = /^\P{Cc}+$/u;
 
-// urlProblem says what is wrong with the repository's URL, for the way it is read.
 function urlProblem(g: GitOpsChoice): string | undefined {
   const url = g.url.trim();
   if (!/^(?:https|ssh):\/\/\S+$/u.test(url)) {
@@ -186,7 +173,6 @@ function urlProblem(g: GitOpsChoice): string | undefined {
   return undefined;
 }
 
-// caBundleProblem says what is wrong with the certificate authority of an https:// repository.
 function caBundleProblem(g: GitOpsChoice): string | undefined {
   const ca = g.caBundle.trim();
   if (!g.url.trim().startsWith("https://") || !filled(ca)) {
@@ -209,7 +195,6 @@ function caBundleProblem(g: GitOpsChoice): string | undefined {
 const goodRevision = (s: string): boolean => revisionPattern.test(s) && !revisionRefused.test(s);
 const goodPath = (s: string): boolean => pathPattern.test(s) && !/(?:^|\/)\.\.(?:\/|$)/u.test(s);
 
-/** gitOpsProblems says, by field, what is wrong with a choice. The server checks the same. */
 export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, string>> {
   const p: Partial<Record<GitOpsField, string>> = {};
   if (g.engine === "") {
@@ -269,7 +254,6 @@ const clientSecretOptions: { value: ClientSecret; label: string }[] = [
 const gitOpsInfo =
   "Syncs the cluster with a directory of a Git repository. Switching off leaves deployed workloads running.";
 
-/** gitOpsTrustHint names the privilege that choosing a repository needs, and why. */
 export const gitOpsTrustHint = "Choosing a repository needs Sys.Modify: its contents run cluster-wide";
 
 const authInfo: Partial<Record<RepoAuth, string>> = {
@@ -284,7 +268,6 @@ const secretInfo = (engine: Engine): string =>
 
 const noProblems: Partial<Record<GitOpsField, string>> = {};
 
-/** GitOpsFields chooses the engine, the repository and how the web interface signs in. */
 export function GitOpsFields({
   value: g,
   onChange,
@@ -294,7 +277,6 @@ export function GitOpsFields({
   value: GitOpsChoice;
   onChange: (g: GitOpsChoice) => void;
   problems?: Partial<Record<GitOpsField, string | undefined>>;
-  /** Only switching off is open, without the right to choose a repository. */
   locked?: boolean;
 }): JSX.Element {
   const set = <K extends keyof GitOpsChoice>(k: K, v: GitOpsChoice[K]): void => onChange({ ...g, [k]: v });
@@ -422,8 +404,6 @@ export function GitOpsFields({
                   type="checkbox"
                   checked={g.ui}
                   onChange={(e) => {
-                    // Flux's web interface signs in only with a client secret, so a public client
-                    // gives way to the stored one.
                     const ui = e.target.checked;
                     onChange({ ...g, ui, clientSecret: ui && g.clientSecret === "none" ? "stored" : g.clientSecret });
                   }}
@@ -502,7 +482,6 @@ export function GitOpsFields({
   );
 }
 
-/** DeployKey shows what the controller made for the cluster: the key to add and the host keys it trusts. */
 function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; url: string }): JSX.Element {
   const keys = cluster.gitops;
   const deployKey = keys?.deployKeyUrl === url ? keys.deployKey : undefined;
@@ -532,7 +511,6 @@ function DeployKey({ cluster, auth, url }: { cluster: Cluster; auth: RepoAuth; u
   );
 }
 
-/** NewHostKeys shows the keys the repository's host presents in place of the trusted ones. */
 function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
   const [busy, setBusy] = useState(false);
   const [trusted, setTrusted] = useState<string>();
@@ -592,7 +570,6 @@ function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
 const keyStates = { accepted: "Accepted", waiting: "Waiting for the forge", unknown: "Unknown" } as const;
 const keyWaitPoll = 5000;
 
-/** DeployKeyPanel shows the deploy key with whether the repository takes it, and replaces it. */
 function DeployKeyPanel({ cluster: c }: { cluster: Cluster }): JSX.Element {
   const read = usePoll(
     async () => api.deployKeyState(c.namespace, c.name),
@@ -706,17 +683,14 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
   const current = gitOpsOf(held);
   const switched = useSwitched();
   const off = switched !== null && !switched.on;
-  // Switched on, the form starts with a tool chosen, not with "Off".
   const start = switched?.on === true && current.engine === "" ? { ...current, engine: "argocd" as const } : current;
   const [value, setValue] = useState(off ? gitOpsOf(undefined) : start);
-  // Fields are marked once the user has changed one. Until then the footer gives the first problem.
   const [edited, setEdited] = useState(false);
   const { busy, error, send } = useChange(c, onClose);
   const problems = gitOpsProblems(value);
   const [firstProblem] = Object.values(problems);
   const next = gitOpsVariable(value, held);
   const changed = JSON.stringify(next) !== JSON.stringify(gitOpsVariable(current, held));
-  // Without the right to choose a repository, GitOps can still be switched off.
   const locked = !c.allowed.kubeconfig;
   const ref = { namespace: c.namespace, name: c.name };
   return (

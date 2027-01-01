@@ -6,7 +6,6 @@ import { CredentialField } from "./CredentialField";
 import type { NotificationSent } from "./types";
 import { Field, ErrorBox, ReadError, Status, age, errorMessage, filled, pollIdle, usePoll } from "./ui";
 
-/** SentLine is a target's last sending: how it went, when, and what it was. */
 function SentLine({ sent }: { sent: NotificationSent | undefined }): JSX.Element | null {
   if (sent?.at === undefined) {
     return null;
@@ -27,7 +26,6 @@ const kindNames: Readonly<Record<string, string>> = {
   "notify-email": "Email",
 };
 
-/** AddTarget is the one list of target types not yet in use, with the button that adds one. */
 function AddTarget({
   options,
   locked,
@@ -69,20 +67,14 @@ function AddTarget({
   );
 }
 
-// The credentials that hold the notification targets.
 const targets = ["notify-webhook", "notify-ntfy", "notify-email"];
 
-/**
- * Notifications sets where the appliance sends cluster problems, failed runs and waiting requests, shows each
- * target's last sending and sends a test.
- */
 export function Notifications(): JSX.Element {
   const read = usePoll(api.notifications, pollIdle);
   const { data, put } = read;
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string>();
   const sent = Object.fromEntries((data ?? []).map((s) => [s.kind, s]));
-  // What each target's stored settings came to: not read, not set or set. A test needs one set.
   const [states, setStates] = useState<Readonly<Record<string, "unread" | "unset" | "set">>>({});
   const [handleWebhookRead, handleNtfyRead, handleEmailRead] = useMemo(
     () =>
@@ -95,7 +87,6 @@ export function Notifications(): JSX.Element {
       }),
     [],
   );
-  // Whether each type may be changed, read once so that only the targets in use are listed.
   const [canChange, setCanChange] = useState<Readonly<Record<string, boolean>>>({});
   useEffect(() => {
     const probe = async (purpose: string): Promise<void> => {
@@ -111,7 +102,6 @@ export function Notifications(): JSX.Element {
       void probe(purpose);
     }
   }, []);
-  // Types being added, which have no stored settings yet.
   const [adding, setAdding] = useState<readonly string[]>([]);
   const [pick, setPick] = useState("");
   const listed = (purpose: string): boolean => states[purpose] === "set" || adding.includes(purpose);

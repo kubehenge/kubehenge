@@ -163,7 +163,6 @@ describe("a cluster's monitoring options", () => {
     await user.click(within(dialog).getByLabelText("Slack"));
     expect(within(dialog).getByRole("button", { name: "Add to plan" })).toBeEnabled();
     await user.type(within(dialog).getByLabelText("Channel"), "#ops");
-    // The secret goes to the credential store at once, never into the variable.
     await user.click(await within(dialog).findByRole("button", { name: "Set" }));
     await user.type(within(dialog).getByLabelText("Webhook URL"), "https://hooks.slack.example/T0/B0/secret");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));

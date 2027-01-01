@@ -1,8 +1,4 @@
 #!/bin/sh
-# Unit test of appliance/mcpb/launch.sh, which starts the bundle's command line for the system it
-# runs on, and of the names `make client` gives the binaries in the bundle.
-#
-#   test/unit/mcpb.sh
 set -eu
 
 here=$(dirname "$0")

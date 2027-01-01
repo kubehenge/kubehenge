@@ -5,8 +5,6 @@ import { GateButton } from "./blocked";
 import type { ReleasePin } from "./types";
 import { dateOnly, Dialog, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
 
-// ReleasePins lists the RKE2 and k3s releases pinned on first use or by an administrator. Pinning
-// checks the release's digests first and shows them.
 export function ReleasePins(): JSX.Element {
   const read = usePoll(api.releasePins, () => pollIdle);
   const { data, reload } = read;
@@ -76,7 +74,6 @@ export function ReleasePins(): JSX.Element {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              // The digests are checked first, and shown once the release is pinned.
               const checked = await api.checkReleasePin(version.trim());
               await api.addReleasePin(checked);
               setShown(checked);

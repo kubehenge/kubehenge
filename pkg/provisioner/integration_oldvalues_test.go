@@ -19,15 +19,12 @@ import (
 	"github.com/kubehenge/kubehenge/test/integration"
 )
 
-// TestIntegrationStoredValuesLetLaterWritesThrough holds that a value the API server already holds,
-// which today's rules refuse, does not refuse a later write of something else.
 func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	c := startDeletionAPI(t)
 	ctx := context.Background()
 	integration.ApplyClassTemplates(t, c, classNamespace, "kubehenge-k3s", templatesKey)
 	integration.WaitReconciled(t, c, classNamespace, "kubehenge-k3s")
 
-	// What an earlier release stored is written while nothing checks it.
 	var configurations admissionregistrationv1.ValidatingWebhookConfigurationList
 	if err := c.List(ctx, &configurations); err != nil {
 		t.Fatal(err)
@@ -87,8 +84,6 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 	}
 	checked(true)
 
-	// Only the spec's changes and the listed annotations reach the webhook, so this one is stored as
-	// written.
 	annotated := clusterOf("kubehenge-k3s", "snapshots", 3, nil)
 	annotated.Annotations = map[string]string{}
 	if err := c.Create(ctx, annotated); err != nil {
@@ -108,7 +103,6 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 			t.Errorf("a later write to %s: %v", name, err)
 		}
 	}
-	// A stored Secret name hides no fault that comes beside it.
 	admins := clusterOf("kubehenge-k3s", "secret", 1, map[string]string{
 		gitopsVariable: `{"enabled":true,"admins":["ops"],"auth":"existingSecret","existingSecret":"kubehenge-repository",` + repository + `}`,
 	})
@@ -119,7 +113,6 @@ func TestIntegrationStoredValuesLetLaterWritesThrough(t *testing.T) { //nolint:p
 	if err = c.Patch(ctx, admins, client.RawPatch(types.MergePatchType, raw)); err == nil || !strings.Contains(err.Error(), "need an OIDC provider") {
 		t.Errorf("administrators without a provider: %v, want them refused", err)
 	}
-	// A value that comes now is still refused.
 	err = c.Patch(ctx, clusterOf("kubehenge-k3s", "domain", 1, nil), client.RawPatch(types.MergePatchType,
 		[]byte(`{"metadata":{"annotations":{"`+DeleteEtcdSnapshotsAnnotation+`":"no"}},"spec":{"topology":{"controlPlane":{"replicas":5}}}}`)))
 	if err == nil || !strings.Contains(err.Error(), DeleteEtcdSnapshotsAnnotation) {

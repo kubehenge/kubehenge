@@ -16,7 +16,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// RKE2UnitsAnnotation on a Machine says its node starts RKE2 again after a reboot.
 const RKE2UnitsAnnotation = "kubehenge.dev/rke2-units"
 
 const (
@@ -29,7 +28,6 @@ const (
 //go:embed rke2units.sh
 var rke2UnitsScript string
 
-// RKE2Units repairs, once per machine, the RKE2 nodes that do not start RKE2 after a reboot.
 type RKE2Units struct {
 	Client         client.Client
 	Reader         client.Reader
@@ -45,10 +43,8 @@ type rke2UnitsWait struct {
 	wait  time.Duration
 }
 
-// NeedLeaderElection implements manager.LeaderElectionRunnable.
 func (*RKE2Units) NeedLeaderElection() bool { return true }
 
-// Start implements manager.Runnable.
 func (r *RKE2Units) Start(ctx context.Context) error {
 	return every(ctx, rke2UnitsEvery, r.look)
 }
@@ -91,14 +87,12 @@ func (r *RKE2Units) look(ctx context.Context) {
 	}
 }
 
-// leftAlone tells whether nothing may be run on the cluster's machines for now.
 func leftAlone(c *clusterv1.Cluster) bool {
 	return !c.DeletionTimestamp.IsZero() || paused(c) || RestoreInProgress(c)
 }
 
 func (r *RKE2Units) machine(ctx context.Context, cluster client.ObjectKey, m *clusterv1.Machine) error {
 	_, annotated := m.Annotations[clusterv1.PausedAnnotation]
-	// Without a node the machine is still being set up, which masks one of the two units.
 	if m.Annotations[RKE2UnitsAnnotation] != "" || annotated || m.Status.NodeRef.Name == "" || r.now().Before(r.waits[m.UID].until) {
 		return nil
 	}
@@ -115,7 +109,6 @@ func (r *RKE2Units) machine(ctx context.Context, cluster client.ObjectKey, m *cl
 		r.later(m.UID)
 		return fmt.Errorf("VM %d: %w", vmid, err)
 	}
-	// Read again: the machines before this one may have taken minutes.
 	var c clusterv1.Cluster
 	if err := r.Reader.Get(ctx, cluster, &c); err != nil {
 		return client.IgnoreNotFound(err) //nolint:wrapcheck // the API server's own error
@@ -136,7 +129,6 @@ func (r *RKE2Units) machine(ctx context.Context, cluster client.ObjectKey, m *cl
 	return client.IgnoreNotFound(r.Client.Patch(ctx, m, before)) //nolint:wrapcheck // the API server's own error
 }
 
-// later has the machine wait, twice as long each time.
 func (r *RKE2Units) later(uid types.UID) {
 	wait := min(max(rke2UnitsBackoff*r.waits[uid].wait, rke2UnitsFirstWait), rke2UnitsMaxWait)
 	if r.waits == nil {

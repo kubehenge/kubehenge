@@ -24,8 +24,6 @@ type overcommitGroup struct{ Rules []map[string]any }
 
 type overcommitSpec struct{ Groups []overcommitGroup }
 
-// overcommitAlerts renders the pinned kube-prometheus-stack with values and returns its overcommit
-// alerts by name.
 func overcommitAlerts(t *testing.T, chart string, values map[string]any) map[string]map[string]any {
 	t.Helper()
 	raw, err := yaml.Marshal(values)
@@ -60,7 +58,6 @@ func overcommitAlerts(t *testing.T, chart string, values map[string]any) map[str
 		if err = decoder.Decode(&doc); errors.Is(err, io.EOF) {
 			return found
 		} else if err != nil {
-			// Other kinds have specs of other shapes.
 			continue
 		}
 		if doc.Kind != "PrometheusRule" {
@@ -96,7 +93,6 @@ func TestMonitoringOvercommitAlertsReplaceTheCharts(t *testing.T) {
 	var own map[string]any
 	read("../../charts/kubehenge/values.yaml", &own)
 	pinned := lookup[map[string]any](t, own, "addons", "monitoring")
-	// helm takes a digest only in place of the version.
 	_, digest, _ := strings.Cut(lookup[string](t, pinned, "version"), "@")
 	chart := lookup[string](t, pinned, "repository") + "/" + lookup[string](t, pinned, "chart") + "@" + digest
 

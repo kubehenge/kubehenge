@@ -1,9 +1,4 @@
 #!/bin/sh
-# Unit test of how `kubehenge install --upgrade` puts a release in place in the container and,
-# when its interface does not serve, the old release back: the script it runs there, on a root of
-# its own, with stand-ins for systemd and for the two releases' binaries. Needs no Proxmox VE.
-#
-#   test/unit/install-rollback.sh
 set -eu
 
 here=$(dirname "$0")
@@ -12,7 +7,6 @@ work=$(mktemp -d)
 trap 'rm -rf "${work}"' EXIT
 
 passes=0 failures=0
-# check <what> <command>...: whether the command succeeds.
 check() {
     what=$1
     shift
@@ -27,9 +21,6 @@ check() {
 upgrade_script=$(cat "${installer}")
 units='kubehenge.service kubehenge-update.service kubehenge-update.path kubehenge-headlamp.service kubehenge-headlamp.socket kubehenge-headlamp-proxy.service kubehenge-headlamp-env.path kubehenge-headlamp-env.service'
 
-# Stand-ins for what the container has: systemd, which records what it is asked; install, which
-# owns nothing outside a container; the container's address; the trust store's update; and a
-# sleep that does not.
 bin=${work}/bin
 mkdir -p "${bin}"
 cat > "${bin}/systemctl" << EOF
@@ -47,9 +38,6 @@ printf '#!/bin/sh\n' > "${bin}/sleep"
 chmod +x "${bin}"/*
 PATH=${bin}:${PATH}
 
-# release <root> <version> <health>: an installed release of that version in <root>, and the next
-# one staged beside it as stage_software leaves it, whose binary's health check exits <health>.
-# The old release has a unit the new one drops, and the new one a unit the old one lacks.
 release() {
     r=$1
     rm -rf "${r}" "${work}/systemctl.log"
@@ -71,8 +59,6 @@ release() {
     done
 }
 
-# upgrade <root> [<API URL> [<trusted proxies>]]: the upgrade as install.sh runs it in the
-# container; its output in $said and its exit status in $status.
 upgrade() {
     status=0
     said=$(sh -c "${upgrade_script}" sh "$1" 900 '' "${units}" "${2:-}" "${3:-}") || status=$?
@@ -80,7 +66,6 @@ upgrade() {
 
 root=${work}/root
 
-# The new release serves: it stays, and nothing is kept aside.
 release "${root}" 0.1.0 0
 upgrade "${root}"
 check "a release that serves is installed (status ${status}: ${said})" [ "${status}" -eq 0 ]
@@ -93,7 +78,6 @@ check "pct exec's PATH finds the binary" [ "${linked}" = /usr/local/bin/kubeheng
 check "the appliance's settings gained its ID" grep -qx KUBEHENGE_APPLIANCE_VMID=900 "${root}/etc/kubehenge/appliance.env"
 check "the interface was restarted" grep -qx 'restart kubehenge.service' "${work}/systemctl.log"
 
-# --trusted-proxy replaces the list the appliance has, and without it the list stays.
 release "${root}" 0.1.0 0
 echo KUBEHENGE_TRUSTED_PROXIES=203.0.113.1 >> "${root}/etc/kubehenge/appliance.env"
 upgrade "${root}"
@@ -110,7 +94,6 @@ lists=$(grep -c '^KUBEHENGE_TRUSTED_PROXIES=' "${root}/etc/kubehenge/appliance.e
 check "--no-trusted-proxy removes the list" [ "${lists}" -eq 0 ]
 check "the other settings stay" grep -qx KUBEHENGE_PROXMOX_URL=https://pve.example:8006 "${root}/etc/kubehenge/appliance.env"
 
-# The new release does not serve: the old one is put back, the reason told.
 release "${root}" 0.1.0 1
 upgrade "${root}"
 check "a release that does not serve is rolled back (status ${status})" [ "${status}" -eq 76 ]
@@ -126,7 +109,6 @@ check "nothing is left aside" [ ! -e "${root}/usr/local/share/.kubehenge-rollbac
 restarts=$(grep -c 'restart kubehenge.service' "${work}/systemctl.log")
 check "the old interface was restarted" [ "${restarts}" -eq 2 ]
 
-# --proxmox-url replaces the API's address, and a rollback puts the old one back.
 release "${root}" 0.1.0 0
 upgrade "${root}" https://pve2.example:8006
 check "a new API address is installed (status ${status}: ${said})" [ "${status}" -eq 0 ]
@@ -137,15 +119,11 @@ release "${root}" 0.1.0 1
 upgrade "${root}" https://pve2.example:8006
 check "a rolled-back release keeps the old API address" grep -qx KUBEHENGE_PROXMOX_URL=https://pve.example:8006 "${root}/etc/kubehenge/appliance.env"
 
-# A unit only the new release has goes with it.
 release "${root}" 0.1.0 1
 rm "${root}/etc/systemd/system/kubehenge-headlamp-proxy.service"
 upgrade "${root}"
 check "a unit the old release lacks is removed again" [ ! -e "${root}/etc/systemd/system/kubehenge-headlamp-proxy.service" ]
 
-# An upgrade of its own cut off in the middle, with the old release all in the aside directory and
-# half of the new one in place: it is put back before anything is set aside again. The new release
-# then fails, so the rollback shows what was set aside the second time.
 release "${root}" 0.1.0 1
 aside=${root}/usr/local/share/.kubehenge-rollback
 mkdir -p "${aside}/units"
@@ -164,7 +142,6 @@ check "the appliance's network stays" grep -qx "net0: name=eth0,bridge=vmbr1,tag
 check "to the old binary, not the half-upgraded one" grep -qx 'echo old' "${root}/usr/local/bin/kubehenge"
 check "and the old share directory" grep -qx 0.1.0 "${root}/usr/local/share/kubehenge/VERSION"
 
-# One the appliance's own updater left is refused, changing nothing.
 release "${root}" 0.1.0 0
 mkdir -p "${aside}"
 echo '{"from":"0.1.0","to":"0.2.0"}' > "${aside}/pending.json"
@@ -175,7 +152,6 @@ check "what it set aside is kept" [ -e "${aside}/pending.json" ]
 check "and the installed binary too" grep -qx 'echo old' "${root}/usr/local/bin/kubehenge"
 rm -rf "${aside}"
 
-# Putting the old release back fails: told apart.
 release "${root}" 0.1.0 1
 cat > "${bin}/systemctl" << EOF
 #!/bin/sh

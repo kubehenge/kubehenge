@@ -61,9 +61,6 @@ func TestParseVerifiesTheSignature(t *testing.T) {
 	}
 }
 
-// A rotation has the index signed with the old key and the new one, one line each, and builds
-// trust both until the old one goes: either key's line is enough, and a line that does not verify
-// is passed over.
 func TestParseTakesASignatureOfAnyTrustedKey(t *testing.T) {
 	t.Parallel()
 	oldPub, oldKey := newKey(t)
@@ -107,12 +104,9 @@ func TestAnOldIndexIsTakenAndWarnedAbout(t *testing.T) {
 	if w, want := ix.Warning(testNow.Add(Validity)), "from "+testNow.UTC().Format(time.DateOnly); !strings.Contains(w, want) {
 		t.Errorf("at its expiry: %q, want %q", w, want)
 	}
-	// Signing it again takes it whatever its expiry.
 	if _, err := Verify(raw, sig, keys); err != nil {
 		t.Fatalf("verifying an expired index: %v", err)
 	}
-	// An index signed before indexes carried an expiry: an appliance refuses it, signing it again
-	// takes it.
 	pub, priv := newKey(t)
 	unbounded := []byte(`{"releases":[]}`)
 	if _, err := Parse(unbounded, Sign(unbounded, priv), []ed25519.PublicKey{pub}); !errors.Is(err, ErrUndated) {
@@ -128,8 +122,6 @@ func TestAnOldIndexIsTakenAndWarnedAbout(t *testing.T) {
 	}
 }
 
-// Every line of release.pub is linked into the builds as a key. One that is not would leave it out
-// unseen.
 func TestReleasePubHoldsOnlyKeys(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("release.pub")
@@ -234,7 +226,6 @@ func TestNewestKeepingMachines(t *testing.T) {
 	}
 	for _, c := range []struct{ current, installs, held string }{
 		{"0.1.0", "0.1.2", "0.1.4"},
-		// Skipping over the release that rebuilds machines counts as rebuilding them.
 		{"0.1.2", "", "0.1.4"},
 		{"0.1.3", "0.1.4", ""},
 		{"0.1.4", "", ""},
@@ -287,8 +278,6 @@ func FuzzParseVersion(f *testing.F) {
 	})
 }
 
-// The index is signed before it is read, so this reads what a release key could sign: whatever
-// Parse accepts holds only valid releases, survives a round trip, and the upgrade choices take it.
 func FuzzParse(f *testing.F) {
 	pub, priv := newKey(f)
 	keys := []ed25519.PublicKey{pub}

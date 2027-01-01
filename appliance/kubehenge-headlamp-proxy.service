@@ -5,10 +5,6 @@ Requires=kubehenge-headlamp.service kubehenge-headlamp.socket
 After=kubehenge-headlamp.service kubehenge-headlamp.socket
 PartOf=kubehenge.service
 
-# Headlamp holds well over 100 MB of the appliance's memory, for whoever has it open. This exits once
-# no connection has been open for a quarter of an hour, and Headlamp, needed by nothing else then,
-# stops with it. An open Headlamp page keeps connections open, and the interface closes its idle
-# ones after 90 s.
 [Service]
 ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=15min 127.0.0.1:4467
 DynamicUser=yes

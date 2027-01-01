@@ -18,8 +18,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
-// meshRig is cluster a of team-a with Cluster Mesh on, listing b, which lists it back, and c,
-// which lists only b. The workload cluster of a is reached through Remotes.
 type meshRig struct {
 	r        *Reconciler
 	kube     client.WithWatch
@@ -28,7 +26,6 @@ type meshRig struct {
 	a        *clusterv1.Cluster
 }
 
-// watching is a client of the fake API server, which the interceptor wraps.
 func watching(t *testing.T, c client.Client) client.WithWatch {
 	t.Helper()
 	w, ok := c.(client.WithWatch)
@@ -38,8 +35,6 @@ func watching(t *testing.T, c client.Client) client.WithWatch {
 	return w
 }
 
-// newMeshRig makes the rig, with funcs, if any, standing between the reconciler and the
-// management cluster.
 func newMeshRig(t *testing.T, a *clusterv1.Cluster, funcs *interceptor.Funcs, extra ...client.Object) *meshRig {
 	t.Helper()
 	b := meshCluster("b", 2, "10.0.0.11", "10.2.0.0/16", `{"enabled":true,"peers":["a"]}`)
@@ -64,7 +59,6 @@ func meshedA() *clusterv1.Cluster {
 
 var meshOn = &Addons{ClusterMesh: ClusterMesh{Enabled: true, Peers: []string{"b", "c"}}}
 
-// current reads cluster a as the management cluster has it now.
 func (m *meshRig) current(t *testing.T) *clusterv1.Cluster {
 	t.Helper()
 	c := &clusterv1.Cluster{}
@@ -92,9 +86,6 @@ func (m *meshRig) caSecret(t *testing.T) *corev1.Secret {
 	return s
 }
 
-// A cluster switching Cluster Mesh on is marked before anything is written into it, gets the
-// namespace's CA, made once and kept, and links only with the peers that list it back. Each it
-// lists that does not is reported on it.
 func TestMeshClusterLinksWhatBothSidesListWithTheNamespacesCA(t *testing.T) {
 	t.Parallel()
 	m := newMeshRig(t, meshedA(), nil)
@@ -141,8 +132,6 @@ func TestMeshClusterLinksWhatBothSidesListWithTheNamespacesCA(t *testing.T) {
 	}
 }
 
-// Switched off, the mesh's objects come out of the cluster and the mark goes. With nothing marked,
-// the workload cluster is not even reached.
 func TestMeshClusterSwitchedOffTakesOutWhatItWrote(t *testing.T) {
 	t.Parallel()
 	m := newMeshRig(t, meshedA(), nil)
@@ -164,8 +153,6 @@ func TestMeshClusterSwitchedOffTakesOutWhatItWrote(t *testing.T) {
 	}
 }
 
-// A cluster whose kubeconfig Cluster API has not written yet waits, unmarked and without a CA. One
-// switched off before its kubeconfig came back keeps the mark until it can be cleaned.
 func TestMeshClusterWaitsForTheKubeconfig(t *testing.T) {
 	t.Parallel()
 	m := newMeshRig(t, meshedA(), nil)
@@ -192,8 +179,6 @@ func TestMeshClusterWaitsForTheKubeconfig(t *testing.T) {
 	}
 }
 
-// RKE2's CIS profile lets only kube-system's own pods reach kube-system. The mesh's peers are let
-// through to the clustermesh-apiserver, and only while the profile is on.
 func TestMeshClusterOpensTheAPIServerUnderRKE2sCISProfile(t *testing.T) {
 	t.Parallel()
 	a := meshedA()

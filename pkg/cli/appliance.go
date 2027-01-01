@@ -25,40 +25,26 @@ import (
 )
 
 const (
-	// mib is the bytes of a MiB, the unit sizes are shown in.
-	mib = 1 << 20
-	// appliancePoll is how often a command that waits asks again.
-	appliancePoll = 2 * time.Second
-	// pollTries and pollRetryPause bound how a failed poll is asked again.
-	pollTries      = 3
-	pollRetryPause = 500 * time.Millisecond
-	// pollOutage is how long a wait on a run rides out failed polls before it gives up.
-	pollOutage = 5 * time.Minute
-	// snapshotWait and restoreWait bound how long take and restore wait for the result.
-	snapshotWait = 15 * time.Minute
-	restoreWait  = time.Hour
-	// applianceUpgradeWait bounds how long upgrade waits for the result, restart included. The
-	// updater ends a stalled download itself, and a slow one may take hours.
+	mib                  = 1 << 20
+	appliancePoll        = 2 * time.Second
+	pollTries            = 3
+	pollRetryPause       = 500 * time.Millisecond
+	pollOutage           = 5 * time.Minute
+	snapshotWait         = 15 * time.Minute
+	restoreWait          = time.Hour
 	applianceUpgradeWait = 24 * time.Hour
-	// tabWidth and columnGap lay the tables out as kubectl's are.
-	tabWidth  = 4
-	columnGap = 2
+	tabWidth             = 4
+	columnGap            = 2
 )
 
-// applianceOptions are the flags of the appliance commands, which sign in to the appliance's
-// interface and ask it what its pages ask, so that its checks and refusals hold for both.
 type applianceOptions struct {
-	check appliance.ServiceCheck
-	// output is --output: json or yaml for what the interface answers, empty for the table.
+	check  appliance.ServiceCheck
 	output string
-	// quiet is health's --quiet.
-	quiet bool
+	quiet  bool
 }
 
-// applianceSession is the client the commands reach the interface with, as the login's user.
 type applianceSession = interfaceClient
 
-// errSkipPrint ends a command whose answer was printed as JSON.
 var errSkipPrint = errors.New("printed")
 
 func newApplianceCommand() *cobra.Command {
@@ -80,7 +66,6 @@ Sign in first, in the appliance with
 	return cmd
 }
 
-// errNotReadyForReboot ends ready-for-reboot with a blocker, so that the exit status is not 0.
 var errNotReadyForReboot = errors.New("not ready for a node reboot")
 
 func (o *applianceOptions) readyForRebootCommand() *cobra.Command {
@@ -121,8 +106,6 @@ Patch the nodes one at a time. Run it, reboot one node, wait for it to pass agai
 	return cmd
 }
 
-// printRebootNodes lists each node and what it waits for, and fails while any node, or the clusters'
-// etcd, must wait.
 func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, fleet provisioner.RebootAnswer) error {
 	var waiting []string
 	if len(nodes) > 0 {
@@ -133,7 +116,6 @@ func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, flee
 			if !n.Ready {
 				state, detail = "Wait", n.Blocker
 				if n.Unknown {
-					// Nothing is known of a node that does not answer, which the interface says too.
 					state = "Unknown"
 				}
 				waiting = append(waiting, n.Node)
@@ -155,7 +137,6 @@ func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, flee
 	return nil
 }
 
-// outputFlag adds --output to a command that prints what the interface answers.
 func (o *applianceOptions) outputFlag(cmd *cobra.Command) {
 	outputFlag(cmd.Flags(), &o.output, "print the interface's answer as json or yaml")
 }
@@ -179,8 +160,6 @@ func (o *applianceOptions) healthCommand() *cobra.Command {
 	return cmd
 }
 
-// managementUpgrade is the part of the upgrades reply that says why the management cluster's own
-// upgrade failed.
 type managementUpgrade struct {
 	Failed string `json:"failed"`
 }
@@ -240,7 +219,6 @@ func (o *applianceOptions) upgradesCommand() *cobra.Command {
 	return cmd
 }
 
-// rebuildsNote says why the release waits, or is empty when none does.
 func rebuildsNote(version string) string {
 	if version == "" {
 		return ""
@@ -248,7 +226,6 @@ func rebuildsNote(version string) string {
 	return "Upgrading to " + version + " may rebuild cluster machines, so it waits. Upgrade by hand."
 }
 
-// upgradeLines says how the updater's last upgrade went.
 func upgradeLines(st *appliance.UpdateStatus) [][2]string {
 	if st == nil {
 		return nil
@@ -309,8 +286,6 @@ signs everyone out ends a password login, so only one made with an API token see
 	return cmd
 }
 
-// untilUpgraded follows the updater's upgrade to version, started after before, until it ends, one
-// line per step.
 func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, before *appliance.UpdateStatus, version string, timeout time.Duration) error {
 	var step string
 	say := func(now string) {
@@ -324,12 +299,10 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 			Status *appliance.UpdateStatus `json:"status"`
 		}
 		if _, err := s.call(ctx, http.MethodGet, "/api/appliance/upgrades", nil, &v); err != nil {
-			// An older release's upgrade ends every session, so a password login cannot see its end. That is no failure.
 			if errors.Is(err, errLoginEnded) && !errors.As(err, new(tokenRefusedError)) {
 				_, _ = fmt.Fprintln(out, "upgrade: the upgrade ended this sign-in. Run kubehenge login again, then kubehenge appliance upgrades")
 				return true, nil
 			}
-			// The interface refuses sessions while it upgrades, and tells anyone how far it is.
 			var now struct {
 				State string `json:"state"`
 				Step  string `json:"step"`
@@ -341,8 +314,6 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 			return false, nil
 		}
 		st := v.Status
-		// A status that is not newer than the one from before the request is an older upgrade's.
-		// Another release's end is an earlier run's, with this one still waiting.
 		if st == nil || (before != nil && !st.Time.After(before.Time)) || endOfAnother(st, version) {
 			return false, nil
 		}
@@ -357,12 +328,10 @@ func (s *applianceSession) untilUpgraded(ctx context.Context, out io.Writer, bef
 	})
 }
 
-// endOfAnother tells whether st is how an upgrade to a release other than version ended.
 func endOfAnother(st *appliance.UpdateStatus, version string) bool {
 	return st.State != appliance.StateUpdating && st.To != "" && st.To != strings.TrimPrefix(version, "v")
 }
 
-// upgradeFailure says how an upgrade that did not succeed ended.
 func upgradeFailure(st *appliance.UpdateStatus) error {
 	how := fmt.Sprintf("the upgrade to %s ended as %s", orNone(st.To), st.State)
 	switch {
@@ -374,7 +343,6 @@ func upgradeFailure(st *appliance.UpdateStatus) error {
 	return fmt.Errorf("%s: %s", how, cmp.Or(st.Error, "no reason given"))
 }
 
-// waitFlags adds the flags of a command that waits for the appliance's run to end.
 func waitFlags(f *pflag.FlagSet, noWait *bool, timeout *time.Duration, def time.Duration) {
 	f.BoolVar(noWait, "no-wait", false, "ask for it and return, without waiting for the run to end")
 	f.DurationVar(timeout, "timeout", def, "how long to wait before stopping, while the run goes on in the appliance")
@@ -430,7 +398,6 @@ it again. Export the appliance's state afterwards: older exports carry the old k
 	return cmd
 }
 
-// printBackupPlaces writes where the backups are and what the backup volume holds.
 func printBackupPlaces(t *tabwriter.Writer, v *appliance.EtcdBackupStatus) {
 	if v.Where != nil {
 		row(t, "Backups in", strings.Join(v.Where.Where, ", "))
@@ -507,15 +474,14 @@ func printBackups(cmd *cobra.Command, v *appliance.EtcdBackupStatus) error {
 
 func (o *applianceOptions) setUpBackupsCommand() *cobra.Command {
 	var req struct {
-		Target          string `json:"target"`
-		EveryHours      int    `json:"everyHours"`
-		Keep            int    `json:"keep"`
-		AccessKeyID     string `json:"accessKeyID,omitempty"`
-		SecretAccessKey string `json:"secretAccessKey,omitempty"`
-		UseTargetKey    bool   `json:"useTargetKey,omitempty"`
-		Passphrase      string `json:"passphrase"`
-		// SpecRecipients replace the stored ones, so that a run without any removes them.
-		SpecRecipients []string `json:"specRecipients,omitempty"`
+		Target          string   `json:"target"`
+		EveryHours      int      `json:"everyHours"`
+		Keep            int      `json:"keep"`
+		AccessKeyID     string   `json:"accessKeyID,omitempty"`
+		SecretAccessKey string   `json:"secretAccessKey,omitempty"`
+		UseTargetKey    bool     `json:"useTargetKey,omitempty"`
+		Passphrase      string   `json:"passphrase"`
+		SpecRecipients  []string `json:"specRecipients,omitempty"`
 	}
 	var secretFile, passphraseFile string
 	cmd := &cobra.Command{
@@ -650,7 +616,6 @@ func (o *applianceOptions) takeSnapshotCommand() *cobra.Command {
 	return cmd
 }
 
-// untilTaken waits for the snapshot asked for after before, and returns its name.
 func (s *applianceSession) untilTaken(ctx context.Context, before *appliance.EtcdBackupStatus, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -883,8 +848,6 @@ func callThenSay(ctx context.Context, cmd *cobra.Command, s *applianceSession, m
 	return say(cmd, done)
 }
 
-// untilJobEnds follows the appliance's run until it ends, for at most timeout. It prints its log as
-// it grows, and asks again for as long as pollOutage after polls fail, as a restarting service does.
 func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer, timeout time.Duration) error {
 	job, err := s.untilJobEnded(ctx, out, timeout)
 	if err != nil {
@@ -896,7 +859,6 @@ func (s *applianceSession) untilJobEnds(ctx context.Context, out io.Writer, time
 	return nil
 }
 
-// untilJobEnded is untilJobEnds without a verdict on how the run ended: it returns the run.
 func (s *applianceSession) untilJobEnded(ctx context.Context, out io.Writer, timeout time.Duration) (*appliance.JobView, error) {
 	var ended *appliance.JobView
 	printed := 0
@@ -920,8 +882,6 @@ func (s *applianceSession) untilJobEnded(ctx context.Context, out io.Writer, tim
 	return ended, err
 }
 
-// printLog prints the lines of the run's log after the first printed, and returns how many there
-// are. The view holds only the last lines of a long log.
 func printLog(out io.Writer, job *appliance.JobView, printed int) int {
 	total := max(job.Lines, len(job.Log))
 	first := len(job.Log) - (total - printed)
@@ -931,7 +891,6 @@ func printLog(out io.Writer, job *appliance.JobView, printed int) int {
 	return total
 }
 
-// signedIn does what the command asks as the login's user.
 func (*applianceOptions) signedIn(cmd *cobra.Command, do func(context.Context, *applianceSession) error) error {
 	s, err := openAppliance(cmd.Context())
 	if err != nil {
@@ -943,7 +902,6 @@ func (*applianceOptions) signedIn(cmd *cobra.Command, do func(context.Context, *
 	return err
 }
 
-// get reads path into v, or prints the answer as it is with --output and returns errSkipPrint.
 func (o *applianceOptions) get(ctx context.Context, cmd *cobra.Command, s *applianceSession, path string, v any) error {
 	raw, err := s.call(ctx, http.MethodGet, path, nil, v)
 	if err != nil {
@@ -958,8 +916,6 @@ func (o *applianceOptions) get(ctx context.Context, cmd *cobra.Command, s *appli
 	return nil
 }
 
-// retryPoll asks again after a failed poll, as a restarting interface or a proxy's 502 fails one.
-// It returns the last failure, at once when ctx has ended.
 func retryPoll(ctx context.Context, poll func() error) error {
 	var err error
 	for try := range pollTries {
@@ -1001,7 +957,6 @@ func flush(t *tabwriter.Writer) error {
 	return nil
 }
 
-// printAnswer writes the interface's JSON answer as it is, or as YAML for --output yaml.
 func printAnswer(cmd *cobra.Command, raw []byte, format string) error {
 	out := append(bytes.TrimSpace(raw), '\n')
 	if format == outputYAML {
@@ -1016,7 +971,6 @@ func printAnswer(cmd *cobra.Command, raw []byte, format string) error {
 	return nil
 }
 
-// none is what a setting that is not set shows as.
 const none = "None"
 
 func orNone(s string) string {

@@ -11,8 +11,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The columns of the screens: two spaces, a label of this width, then the value. A summary too
-// tall for the screen gives its notes the narrower label column.
 const (
 	summaryLabelWidth = 18
 	noteLabelWidth    = 6
@@ -20,7 +18,6 @@ const (
 	minValueWidth     = 20
 )
 
-// neutralWords says a flag in the words of a screen, where the user is not typing flags.
 var neutralWords = strings.NewReplacer(
 	"--ip <address>/<prefix> --gateway <address>", "a static IPv4 address and gateway",
 	"--ip6 and --gateway6", "a static IPv6 address and gateway",
@@ -50,7 +47,6 @@ var neutralWords = strings.NewReplacer(
 
 func neutral(text string) string { return neutralWords.Replace(text) }
 
-// fingerprintLines splits a SHA-256 fingerprint in two halves, so that it is never cut mid-byte.
 func fingerprintLines(fp string) string {
 	const half = 47
 	if len(fp) <= half+1 {
@@ -59,17 +55,14 @@ func fingerprintLines(fp string) string {
 	return fp[:half] + "\n" + fp[half+1:]
 }
 
-// wrap breaks text to the width.
 func wrap(text string, width int) []string {
 	return strings.Split(ansi.Wrap(text, max(width, minValueWidth), ""), "\n")
 }
 
-// row renders a label and a value in two columns, wrapping the value under itself.
 func (m *Model) row(label, value string) string {
 	return m.rowIn(summaryLabelWidth, label, value)
 }
 
-// rowIn is row with a label column of the width given.
 func (m *Model) rowIn(labelWidth int, label, value string) string {
 	lines := wrap(value, m.width-labelWidth-summaryMargin-1)
 	var b strings.Builder
@@ -150,10 +143,8 @@ func indent(s, pad string) string {
 	return strings.Join(lines, "\n")
 }
 
-// The trilithon, three lines, beside the name and the crumbs.
 var logo = []string{" ▄▄▄▄▄▄▄▄▄ ", " ▀██▀▀▀██▀ ", "  ██   ██  "}
 
-// crumbLine is the crumbs with the stage the installer is at lit.
 func (m *Model) crumbLine() string {
 	here := m.crumb()
 	crumbs := make([]string, 0, len(crumbNames))
@@ -179,12 +170,10 @@ func (m *Model) header() string {
 	return b.String()
 }
 
-// compactHeader is the header in one line: the name and the crumbs.
 func (m *Model) compactHeader() string {
 	return "  " + bold.Render("Kubehenge") + "  " + m.crumbLine() + "\n"
 }
 
-// foundView shows what the detection found, and that earlier answers came back.
 func (m *Model) foundView() string {
 	c, f := &m.S.Cfg, m.S.Facts
 	var b strings.Builder
@@ -198,7 +187,6 @@ func (m *Model) foundView() string {
 		b.WriteString(m.row("API CA", caText(m.S.CA, c)))
 	}
 	for _, n := range m.S.Notices {
-		// The Storage row says what the storage notices say.
 		if !strings.HasPrefix(n, "storage ") {
 			b.WriteString(m.row("Note", n))
 		}
@@ -222,7 +210,6 @@ func (m *Model) foundView() string {
 	return b.String()
 }
 
-// storageText says which storages take container disks.
 func storageText(list []Storage) string {
 	if len(list) == 1 {
 		return list[0].Name + ", the only one for container disks"
@@ -230,9 +217,6 @@ func storageText(list []Storage) string {
 	return fmt.Sprintf("%d take container disks", len(list))
 }
 
-// summaryScreen draws the summary with the form under it. A screen too short for it loses first
-// the logo and the blank lines, then the width of the cautions' label column. Each caution stays
-// whole.
 func (m *Model) summaryScreen() string {
 	const lastLevel = 2
 	var out string
@@ -267,7 +251,6 @@ func (m *Model) summaryAt(level int) string {
 	return b.String()
 }
 
-// causeThenFix starts a caution's fix, its text after the first sentence, on a line of its own.
 func causeThenFix(text string) string {
 	if cause, fix, ok := strings.Cut(text, ". "); ok {
 		return cause + ".\n" + fix
@@ -334,7 +317,6 @@ func (m *Model) runView() string {
 	stop := "  ctrl+c quit and remove"
 	switch {
 	case m.state["remove"] == StepRunning:
-		// The removal runs to its end whatever the key, and the installer closes after it.
 		stop = "  removing container " + m.S.Cfg.CTID + ", ctrl+c waits for it"
 	case m.keeps():
 		stop = "  ctrl+c quit and keep"
@@ -345,12 +327,8 @@ func (m *Model) runView() string {
 	return b.String()
 }
 
-// endLeanLevel is the last way the end screen is thinned for a short terminal.
 const endLeanLevel = 2
 
-// endScreen draws the end screen. One too tall for the screen loses first the logo and the blank
-// lines, then the rows that only repeat what the log holds, so the address and how to sign in stay
-// in view.
 func (m *Model) endScreen() string {
 	var out string
 	for level := 0; level <= endLeanLevel; level++ {
@@ -429,7 +407,6 @@ func (m *Model) failView() string {
 	if u.Fix != "" {
 		fix := u.Fix
 		if m.runner != nil && m.runner.LogPath != "" {
-			// The Log row below gives the path, so the action only names the log.
 			fix = strings.ReplaceAll(fix, "See "+m.runner.LogPath, "Read the log")
 		}
 		b.WriteString(m.row("Fix", neutral(fix)))

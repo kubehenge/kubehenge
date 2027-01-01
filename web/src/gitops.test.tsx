@@ -55,7 +55,6 @@ describe("the GitOps settings", () => {
       signIn: { clientSecret: "none" },
     });
     expect(gitOpsOf(v)).toStrictEqual({ ...g, admins: "platform\nPlatform Admins, EU" });
-    // Switched off, what the cluster had stays, for switching on again.
     expect(gitOpsVariable({ ...g, engine: "" }, { enabled: true, repository: { url: repo } })).toStrictEqual({
       enabled: false,
       repository: { url: repo },
@@ -126,7 +125,6 @@ describe("the GitOps settings", () => {
       caBundle: "Flux reads ca.crt from your Secret. Add the certificate there",
     });
     expect(gitOpsProblems(choice({ engine: "argocd", ...secret }))).toStrictEqual({});
-    // An ssh:// repository has no use for it, so a leftover is not a problem.
     const ssh = choice({ url: "ssh://git@git.example.org/a.git", auth: "deployKey", knownHosts: "h k", caBundle: "x" });
     expect(gitOpsProblems(ssh)).toStrictEqual({});
   });
@@ -421,7 +419,6 @@ describe("a cluster's GitOps options", () => {
     const dialog = screen.getByRole("dialog", { name: "Edit GitOps" });
     expect(within(dialog).getByLabelText("URL")).toBeDisabled();
     expect(within(dialog).getByRole("option", { name: "Argo CD (recommended)" })).toBeDisabled();
-    // Nothing is marked before anything is changed.
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/needs Sys.Modify/u)).toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText("GitOps"), "");

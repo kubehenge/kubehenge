@@ -16,8 +16,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
-// deleted takes web's snapshots onto the volume, then deletes it with kubectl, with
-// DeleteEtcdSnapshotsAnnotation set to answer unless that is empty.
 func deleted(t *testing.T, answer string) (*etcdFixture, *fakeVolume, *events.FakeRecorder) {
 	t.Helper()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true}`)))
@@ -50,8 +48,6 @@ func clusterGone(t *testing.T, f *etcdFixture) bool {
 	return client.IgnoreNotFound(err) == nil && err != nil
 }
 
-// A cluster deleted without the annotation keeps its snapshots on the volume and its backup keys,
-// and they show as a removed cluster's.
 func TestADeletedClusterKeepsItsSnapshots(t *testing.T) {
 	t.Parallel()
 	f, vol, _ := deleted(t, "")
@@ -71,7 +67,6 @@ func TestADeletedClusterKeepsItsSnapshots(t *testing.T) {
 	}
 }
 
-// With the annotation, as kubectl or GitOps set it, the snapshots go with the cluster.
 func TestADeletedClusterTakesItsSnapshotsWhenAsked(t *testing.T) {
 	t.Parallel()
 	f, vol, recorder := deleted(t, "true")
@@ -94,7 +89,6 @@ func TestADeletedClusterTakesItsSnapshotsWhenAsked(t *testing.T) {
 	}
 }
 
-// A sleeping volume holds the deletion until it is awake.
 func TestADeletionWaitsForTheVolume(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true}`)))
@@ -121,8 +115,6 @@ func TestADeletionWaitsForTheVolume(t *testing.T) {
 	}
 }
 
-// A removal that fails holds the deletion and says why on the snapshot condition, which the
-// deletion's status quotes.
 func TestAFailedSnapshotRemovalIsRecorded(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, withRequest(etcdCluster(`{"enabled":true}`)))
@@ -147,7 +139,6 @@ func TestAFailedSnapshotRemovalIsRecorded(t *testing.T) {
 	}
 }
 
-// The annotation takes "true" alone, checked by the cluster webhook.
 func TestValidateDeleteSnapshots(t *testing.T) {
 	t.Parallel()
 	for value, ok := range map[string]bool{"true": true, "yes": false, "": false} {
@@ -162,7 +153,6 @@ func TestValidateDeleteSnapshots(t *testing.T) {
 	}
 }
 
-// kubectl meets the same check through the cluster webhook.
 func TestTheWebhookRefusesADeleteSnapshotsTypo(t *testing.T) {
 	t.Parallel()
 	hooks, _ := hooksFor(t)
@@ -175,8 +165,6 @@ func TestTheWebhookRefusesADeleteSnapshotsTypo(t *testing.T) {
 	}
 }
 
-// A removed cluster's snapshots go a month after it was first seen gone, all but its newest. A
-// cluster that exists, or exists again, loses none, and a restart loses nothing of the clock.
 func TestRemovedClustersKeepOnlyTheirNewestAfterAMonth(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t, etcdCluster(`{"enabled":true}`))
@@ -212,7 +200,6 @@ func TestRemovedClustersKeepOnlyTheirNewestAfterAMonth(t *testing.T) {
 	}
 }
 
-// A cluster made again under a removed one's name starts its month afresh when it is deleted.
 func TestAClusterMadeAgainLosesNoSnapshots(t *testing.T) {
 	t.Parallel()
 	f := newEtcdFixture(t)

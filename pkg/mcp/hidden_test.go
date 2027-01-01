@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-// The command is put together so that no scanner takes a test value for a real one.
 const hiddenCluster = `{"variables":{
 	"monitoring":{"enabled":true,"remoteWrite":{"url":"https://m.example/w?token=planted1"},
 		"externalAlertmanagers":{"urls":["https://am.example/?api_key=planted2","https://b.example"]}},

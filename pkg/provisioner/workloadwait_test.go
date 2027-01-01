@@ -13,9 +13,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// apiDownCluster is a cluster whose kubeconfig names an address nothing listens on, as a new
-// cluster's does while its first control-plane VM boots. kube-vip once ran in it, so the reconcile
-// looks for the Services kube-vip handled.
 func apiDownCluster(t *testing.T, c *clusterv1.Cluster) (*Reconciler, *clusterv1.Cluster) {
 	t.Helper()
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -36,8 +33,6 @@ func apiDownCluster(t *testing.T, c *clusterv1.Cluster) (*Reconciler, *clusterv1
 	return r, c
 }
 
-// Cluster API writes the kubeconfig before the first API server answers. Until the control plane is
-// initialised the cluster is coming up, not failing, and its deletion waits on nothing in it.
 func TestWorkloadReadsWaitForTheControlPlane(t *testing.T) {
 	t.Parallel()
 	r, c := apiDownCluster(t, storageCluster())
@@ -52,12 +47,9 @@ func TestWorkloadReadsWaitForTheControlPlane(t *testing.T) {
 	}
 }
 
-// Once the control plane is initialised, an API that does not answer is a fault, said in the
-// user's words.
 func TestAnInitialisedClusterWhoseAPIDoesNotAnswer(t *testing.T) {
 	t.Parallel()
 	r, c := apiDownCluster(t, initialised(storageCluster()))
-	// The controller looks again later, quietly, and the condition below tells the user.
 	if res, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)}); err == nil && res.RequeueAfter == 0 {
 		t.Fatal("neither an error nor a later look while the cluster's API does not answer")
 	}

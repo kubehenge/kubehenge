@@ -8,7 +8,6 @@ import (
 	"strings"
 )
 
-// ActionChangeAccess changes what assistants may do. A person approves every call.
 const ActionChangeAccess = "change_access"
 
 const (
@@ -23,29 +22,24 @@ var accessRoutes = []string{
 	http.MethodPost + " " + tokensPattern, http.MethodDelete + " " + tokenPattern,
 }
 
-// Access is what a change of access asks for, exactly one of them.
 type Access struct {
 	Right    *Right      `json:"right,omitempty"`
 	ReadOnly *bool       `json:"read_only,omitempty"`
 	APIToken *TokenOrder `json:"api_token,omitempty"`
 }
 
-// Right is the new state of an action or of a category, and when a loss runs.
 type Right struct {
 	Name  string `json:"name"`
 	State State  `json:"state,omitempty"`
 	Loss  Loss   `json:"loss,omitempty"`
 }
 
-// TokenOrder creates or deletes the API token of that name.
 type TokenOrder struct {
-	Create string `json:"create,omitempty"`
-	Delete string `json:"delete,omitempty"`
-	// Privsep makes a token without its person's rights.
-	Privsep bool `json:"privsep,omitempty"`
+	Create  string `json:"create,omitempty"`
+	Delete  string `json:"delete,omitempty"`
+	Privsep bool   `json:"privsep,omitempty"`
 }
 
-// AccessOf reads what the call asks for.
 func AccessOf(a *Args) (Access, error) {
 	var out Access
 	if len(a.Body) > 0 {
@@ -65,7 +59,6 @@ func AccessOf(a *Args) (Access, error) {
 	return out, nil
 }
 
-// Switches are the switches the right names, empty when it names no action and no category.
 func (r *Right) Switches() map[string]State {
 	out := map[string]State{}
 	for i := range Actions {
@@ -77,7 +70,6 @@ func (r *Right) Switches() map[string]State {
 	return out
 }
 
-// AllowOption is the answer that allows a refused action, with the call that does it.
 func AllowOption(action string, code Code) Option {
 	call := "read_only false for the cluster"
 	if code != CodeReadOnly {

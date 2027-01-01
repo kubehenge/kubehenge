@@ -20,7 +20,6 @@ export type State = "off" | "on" | "approval" | "allowed";
 
 export type Switches = Record<string, State>;
 
-/** Loss is what an allowed change that loses something does. */
 export type Loss = "now" | "wait" | "ask";
 
 export interface AssistantActions {
@@ -53,7 +52,6 @@ export interface Assistants {
   why?: string;
   address: string;
   version: string;
-  /** fingerprint is of the certificate served, absent behind a proxy. */
   fingerprint?: string;
   privateCA: boolean;
   administrator: boolean;
@@ -92,7 +90,6 @@ const base = "/api/assistants";
 const grantPath = (id: string): string => `${base}/${encodeURIComponent(id)}`;
 const consentPath = (id: string): string => `${base}/consent/${encodeURIComponent(id)}`;
 
-// done makes a call whose answer is not read and may have no body, which request cannot parse.
 async function done(method: string, path: string, body?: unknown): Promise<void> {
   try {
     await request(method, path, body);

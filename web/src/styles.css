@@ -1,8 +1,3 @@
-/* Kubehenge's console: a tool read for long stretches by the people who run the clusters. Dense
-   but calm, flat hairlines instead of boxes and shadows, names and versions in a monospace face,
-   colour kept for state. Dark and light follow the system unless someone picks one: each colour
-   is light-dark(), so the choice only sets color-scheme. */
-
 :root {
   --bg: light-dark(#f3f4f3, #101211);
   --surface: light-dark(#fff, #161918);
@@ -10,8 +5,6 @@
   --line: light-dark(#dde1df, #262b29);
   --line-strong: light-dark(#c3c9c6, #353c39);
   --text: light-dark(#161a18, #e3e8e5);
-
-  /* Text colours are at least 4.5:1 against what they sit on (WCAG AA for body text). */
   --dim: light-dark(#56605c, #98a29d);
   --accent: light-dark(#0d7468, #45c2b1);
   --accent-fill: light-dark(#0d7468, #3fb5a5);
@@ -30,17 +23,9 @@
   --rail: 264px;
   --runs: 320px;
   --top: 48px;
-
-  /* A form reads down one column this wide, however wide the page: no control runs on for a
-     whole screen. */
   --form-width: 820px;
   --wide-form-width: 1240px;
-
-  /* One content width for every page: the page is centred in what the rail leaves and grows with
-     the window up to this, so tables keep their cells on one line. Forms keep --form-width. */
   --page-width: 140rem;
-
-  /* The state icons are masks, so each takes its colour from the theme. */
   --icon-ok: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 1 1 0 12A6 6 0 0 1 6 0zm2.9 3.6L5.1 7.4 3.3 5.6l-1 1 2.8 2.8 4.8-4.8z'/%3E%3C/svg%3E");
   --icon-error: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 0a6 6 0 1 1 0 12A6 6 0 0 1 6 0zM3.9 3.1l-.8.8L5.2 6 3.1 8.1l.8.8L6 6.8l2.1 2.1.8-.8L6.8 6l2.1-2.1-.8-.8L6 5.2z'/%3E%3C/svg%3E");
   --icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M6 .4l5.9 10.8H.1zM5.3 4h1.4v3.7H5.3zm0 4.6h1.4V10H5.3z'/%3E%3C/svg%3E");
@@ -101,8 +86,6 @@ pre,
   font-size: 0.9em;
 }
 
-/* A command moves to the next line whole, so a break never splits it at one of its hyphens, and it
-   wraps inside only when a whole line cannot hold it. */
 code.said {
   display: inline-block;
   max-inline-size: 100%;
@@ -149,9 +132,6 @@ button,
   background: var(--surface);
 }
 
-/* A button that is off is faded. One that is off for a reason it states (its title) is flat and dashed in
-   every variant, never a faded fill, so it reads as off beside one that is on, and the reason stays
-   readable. The variants below style enabled buttons only. */
 button:disabled {
   cursor: default;
   opacity: 0.45;
@@ -170,7 +150,6 @@ a.button[aria-disabled="true"] {
   background: transparent;
 }
 
-/* The reason of a button that is off shows beside it on hover and on focus. */
 :is(button, a.button)[data-reason] {
   position: relative;
 }
@@ -217,7 +196,6 @@ textarea {
   background: var(--input-bg);
 }
 
-/* As tall as a button, so a row of fields and buttons lines up. */
 input:not([type="checkbox"], [type="radio"]),
 select {
   block-size: 30px;
@@ -232,7 +210,6 @@ a:focus-visible {
   outline-offset: -1px;
 }
 
-/* A section's own action sits at its far end, as a page's actions do. */
 .section-head > button {
   margin-inline-start: auto;
 }
@@ -292,7 +269,6 @@ button.danger:hover:not(:disabled, [aria-disabled="true"]) {
   border-color: var(--danger);
 }
 
-/* A square button whose label is one sign, its name in its aria-label. */
 button.icon {
   justify-content: center;
 
@@ -311,7 +287,6 @@ input[type="radio"] {
   accent-color: var(--accent-fill);
 }
 
-/* A value shown but fixed reads as text, not as a box to type in. */
 textarea:read-only,
 input:disabled,
 select:disabled,
@@ -333,7 +308,6 @@ progress {
   color: var(--dim);
 }
 
-/* In a table row the reason sits under the buttons and wraps. */
 .row-action > .action-reason {
   display: block;
   margin-block-start: 4px;
@@ -349,8 +323,6 @@ output.notice {
   display: block;
 }
 
-/* A wide table scrolls on its own in a narrow window. Positioned, so that what is placed absolutely
-   inside, such as a hidden column heading, scrolls with the table rather than widening the page. */
 .scroll {
   position: relative;
   container: grid / inline-size;
@@ -385,7 +357,6 @@ output.notice {
   }
 }
 
-/* Held back a moment, so a read that answers at once never flashes it. */
 .skeleton {
   display: grid;
   gap: 12px;
@@ -463,8 +434,6 @@ output.notice {
   color: var(--dim);
 }
 
-/* The console: the top bar over the fleet rail and the page. The runs menu lies over the page. */
-
 .shell {
   display: grid;
   grid-template:
@@ -482,7 +451,6 @@ output.notice {
     / minmax(0, 1fr);
 }
 
-/* The plan's bar sits under the page, outside what scrolls. */
 .dock {
   grid-area: dock;
   padding: 0 22px 14px;
@@ -534,7 +502,6 @@ output.notice {
   letter-spacing: 0.06em;
 }
 
-/* The demo's strip stays at the top of the page while it scrolls. */
 .demo-strip {
   position: sticky;
   z-index: 5;
@@ -587,7 +554,6 @@ output.notice {
   box-shadow: var(--shadow);
 }
 
-/* A control that cannot shrink below its words keeps them on one line. */
 .account > * {
   white-space: nowrap;
 }
@@ -677,7 +643,6 @@ output.notice {
   block-size: 16px;
 }
 
-/* The palette's button reads as a field to type in, which it opens. */
 button.go {
   justify-content: space-between;
 
@@ -704,17 +669,12 @@ button.go {
   overflow: auto;
   grid-area: main;
   padding: 18px 22px 40px;
-
-  /* Only the page changes between pages: the top bar, the fleet and the runs stay put. */
   view-transition-name: page;
 }
 
-/* The page's content takes the focus after navigation. It is no control, so it shows no ring. */
 .content:focus {
   outline: none;
 }
-
-/* The fleet rail */
 
 .rail {
   overflow-y: auto;
@@ -787,7 +747,6 @@ button.go {
   white-space: nowrap;
 }
 
-/* A rail's name stays on one line, cut with an ellipsis. The link's text and the title keep the full name. */
 .rail-name {
   overflow: hidden;
 
@@ -843,8 +802,6 @@ button.go {
   filter: grayscale(1);
 }
 
-/* The runs: a menu under the top bar's button. */
-
 .runs-toggle {
   anchor-name: --runs-button;
 }
@@ -869,7 +826,6 @@ button.go {
   box-shadow: var(--shadow);
 }
 
-/* On a narrow window the open menu is a sheet over the whole page, never over part of it. It follows the rule above, which would otherwise set the width. */
 @media (width < 1100px) {
   .runs {
     inset: var(--top) 0 0;
@@ -945,7 +901,6 @@ button.go {
     display: none;
   }
 
-  /* The bar must hold the account button too: the management mark keeps its state, and its word stays for screen readers. */
   .mgmt-label {
     position: absolute;
 
@@ -959,7 +914,6 @@ button.go {
     clip-path: inset(50%);
   }
 
-  /* The rail is a drawer over the page, opened from the top bar. */
   .shell-rail .rail {
     position: fixed;
     z-index: 5;
@@ -982,9 +936,7 @@ button.go {
   }
 }
 
-/* A phone keeps the logo and the count. The words stay for screen readers. */
 @media (width < 600px) {
-  /* The pages take a row of their own, so the bar holds every control without scrolling at 320 wide. */
   :root {
     --top: 84px;
   }
@@ -1011,7 +963,6 @@ button.go {
     flex: 1;
   }
 
-  /* The management mark keeps its icon, which has a shape for each state. The state's word stays for screen readers. */
   .mgmt-mark .status {
     font-size: 0;
   }
@@ -1041,7 +992,6 @@ button.go {
     padding: 4px 8px;
   }
 
-  /* The demo strip under the bar says the same, and the bar has no room for both. */
   .topbar .demo-mark {
     display: none;
   }
@@ -1050,7 +1000,6 @@ button.go {
     padding: 4px 6px;
   }
 
-  /* Four pages do not fit in one row, so an administrator's bar is one row taller. */
   :root:has(.topbar .nav a:nth-child(4)) {
     --top: 112px;
   }
@@ -1061,7 +1010,6 @@ button.go {
 }
 
 @media (width < 900px) {
-  /* The bar always fits: the brand's name, the run's name and the palette's words give way to icons and counts. */
   .topbar {
     scrollbar-width: none;
     overflow-x: auto;
@@ -1072,7 +1020,6 @@ button.go {
   }
 }
 
-/* Beside the rail the bar has no room for the brand's name or the run's name. */
 @media (width < 1100px) {
   .brand-name,
   .runs-now,
@@ -1124,8 +1071,6 @@ button.go {
   }
 }
 
-/* State: an icon of its own shape for each, so none relies on colour alone. */
-
 .status {
   display: inline-flex;
   gap: 6px;
@@ -1135,7 +1080,6 @@ button.go {
   font-weight: 400;
 }
 
-/* The icon sits on the text's first line, so a message of several lines keeps it at the top. */
 .status::before {
   margin-block-start: calc((1lh - 12px) / 2);
 }
@@ -1239,7 +1183,6 @@ button.go {
   animation: spin 1.2s linear infinite;
 }
 
-/* Deleting is no failure: a grey spinner. */
 .status-deleting::before,
 .dot-deleting {
   color: var(--dim);
@@ -1265,13 +1208,11 @@ button.go {
   }
 }
 
-/* What a change does besides, one sentence a line. */
 .effects {
   margin: 0;
   padding-inline-start: 1.2em;
 }
 
-/* Text only screen readers read, for what the page shows by colour or icon alone. */
 .visually-hidden {
   position: absolute;
 
@@ -1284,8 +1225,6 @@ button.go {
 
   clip-path: inset(50%);
 }
-
-/* Pages and panels */
 
 .panel {
   overflow: clip;
@@ -1312,8 +1251,6 @@ button.go {
   gap: 10px;
   align-items: center;
 }
-
-/* A cluster's page: its name and facts, its actions, then its views as tabs. */
 
 .page-head {
   display: flex;
@@ -1359,7 +1296,6 @@ button.go {
   color: var(--dim);
 }
 
-/* One primary, two neutral buttons and the menu: a single row beside the title. */
 .page-actions {
   display: flex;
   flex: 0 1 auto;
@@ -1381,13 +1317,11 @@ button.go {
   align-items: flex-start;
 }
 
-/* The reason wraps under its button and never widens the button's column. */
 .action-own > [id] {
   inline-size: 0;
   min-inline-size: 100%;
 }
 
-/* The menu's button names it and shows that it opens. Its items group by what they do. */
 .row-menu-text {
   gap: 4px;
 }
@@ -1397,7 +1331,6 @@ button.go {
   block-size: 14px;
 }
 
-/* Floated, so that the legend sits in the group's content box and the group's padding keeps it off the rule. */
 .menu-heading {
   float: inline-start;
 
@@ -1421,7 +1354,6 @@ button.go {
   border: 0;
 }
 
-/* A rule drawn as a background, since a fieldset's own border runs behind its legend. */
 * + .menu-group {
   margin-block-start: 4px;
   padding-block-start: 4px;
@@ -1435,7 +1367,6 @@ button.go {
   border-block-start: 1px solid var(--line);
 }
 
-/* The management cluster's state, beside the pages it is a step from. */
 .mgmt-mark {
   display: inline-flex;
   gap: 6px;
@@ -1454,7 +1385,6 @@ button.go {
   background: var(--hover);
 }
 
-/* What is wrong with the management cluster stands over the fleet it keeps. */
 .fleet-faults {
   padding: 6px 14px;
 }
@@ -1478,8 +1408,6 @@ button.go {
   border-block-start: 1px solid var(--line);
 }
 
-/* A refusal or a note on an action stands in the page's flow and sticks under the bar while the
-   page scrolls, so it never covers a row or a control, at any width. A dialog holds its own. */
 .toast {
   position: sticky;
   z-index: 5;
@@ -1506,7 +1434,6 @@ button.go {
   margin-inline-start: auto;
 }
 
-/* A failed action's panel takes a line of its own under the buttons. */
 .page-actions > .toast {
   flex: 1 0 100%;
 }
@@ -1559,19 +1486,16 @@ button.go {
   color: var(--dim);
 }
 
-/* Scrolling clips the underline's overlap with the border, so it sits just above it instead. */
 @media (width < 900px) {
   .views a {
     margin-block-end: 0;
   }
 }
 
-/* Health is a label of the list, like the others, that also leads to the page. */
 .preflight dt a {
   color: inherit;
 }
 
-/* The ways on sit together at the end of the strip. */
 .attention-strip > a:first-of-type {
   margin-inline-start: auto;
 }
@@ -1617,11 +1541,6 @@ button.go {
   background: var(--warning);
 }
 
-/*
- * Staged changes stay in view while the views scroll, as an editor's unsaved buffer does. The bar
- * is the page's last element and holds the foot of the content column, so it never covers the
- * page's end, and it keeps its height whatever the plan holds.
- */
 .staged {
   position: sticky;
   z-index: 2;
@@ -1642,14 +1561,12 @@ button.go {
   box-shadow: 0 2px 8px rgb(16 24 20 / 8%);
 }
 
-/* In the dock the bar is a row of the shell, under the page's own scroll. */
 .dock .staged {
   position: static;
   max-inline-size: var(--page-width);
   margin: 0 auto;
 }
 
-/* The buttons stay at the right, and the lines are cut to one each. */
 .staged-body {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -1682,7 +1599,6 @@ button.go {
   list-style: none;
 }
 
-/* Where the bar is narrow its lines stack, so that none is cut to a few words. */
 @media (width < 900px) {
   .staged-lines {
     flex-direction: column;
@@ -1709,7 +1625,6 @@ button.go {
   white-space: nowrap;
 }
 
-/* A run's first error stays above its steps, where it is read before anything else. */
 .pinned-error {
   margin: 0 0 16px;
   padding: 10px 14px;
@@ -1726,7 +1641,6 @@ button.go {
   color: var(--error);
 }
 
-/* A stalled run may still move on by itself, so it is held up in the warning colour, not failed. */
 .pinned-error.stalled {
   border-color: color-mix(in srgb, var(--warning) 50%, transparent);
   border-inline-start-color: var(--warning);
@@ -1796,7 +1710,6 @@ button.go {
   font-size: 12.5px;
 }
 
-/* The drain's message comes in lines, with pod names too long to break at spaces alone. */
 .step-machines td.waiting {
   overflow-wrap: anywhere;
   white-space: pre-line;
@@ -1818,7 +1731,6 @@ button.go {
   margin: 0 0 8px;
 }
 
-/* Dialogs */
 .dialog {
   inline-size: min(660px, 92vi);
   padding: 0;
@@ -1831,17 +1743,14 @@ button.go {
   box-shadow: var(--shadow);
 }
 
-/* Log lines keep their own breaks, so their dialog takes more of a wide screen. */
 .dialog:has(.pod-log) {
   inline-size: min(1040px, 96vi);
 }
 
-/* Commands to paste keep their own lines, so their dialog takes more of a wide screen too. */
 .dialog:has(.restore-steps) {
   inline-size: min(920px, 96vi);
 }
 
-/* A plan sets each setting's value as it is beside the one it would be, so it takes more room. */
 .dialog:has(.grid.plan) {
   inline-size: min(920px, 96vi);
 }
@@ -1880,7 +1789,6 @@ button.go {
   vertical-align: top;
 }
 
-/* Every row as tall as one with its button, its label and value centred beside it. */
 .grid.options th,
 .grid.options td {
   block-size: calc(30px + 2 * 6px + 1px);
@@ -1888,7 +1796,6 @@ button.go {
   vertical-align: middle;
 }
 
-/* A row with a line under its value keeps label, value and button on the first line. */
 .grid.options :where(tr:has(.option-hint)) > th {
   line-height: 30px;
   vertical-align: top;
@@ -1930,7 +1837,6 @@ h4.subsection {
   min-inline-size: 0;
 }
 
-/* One box width for every value in a form: none is longer than a name or an address needs. */
 .admin-view .field-control > :is(input:not([type="checkbox"], [type="radio"]), select),
 :where(.admin-view) .reveal > input {
   max-inline-size: 36ch;
@@ -1940,7 +1846,6 @@ h4.subsection {
   max-inline-size: 60ch;
 }
 
-/* The wrapper of a screen reader's text is the page's anchor, so it never adds height. */
 .admin-view {
   position: relative;
 }
@@ -1951,7 +1856,6 @@ h4.subsection {
   max-block-size: 92vb;
 }
 
-/* A long dialog scrolls its body, so its buttons stay in sight. */
 .dialog form {
   display: flex;
   flex: 1;
@@ -1997,8 +1901,6 @@ h4.subsection {
   border-block-end: none;
 }
 
-/* Side by side, the boxes have no rule between them and under them, which the first one's would leave
-   as a stray line under half the card. */
 .appliance-grid > .box {
   border-block-end: none;
 }
@@ -2017,7 +1919,6 @@ h4.subsection {
   background: var(--surface);
 }
 
-/* A form under a table sits clear of its last row. */
 .box > .grid + form {
   margin-block-start: 16px;
 }
@@ -2044,7 +1945,6 @@ h4.subsection {
   list-style: none;
 }
 
-/* Each node reads as state, name, then its reason, which wraps within its own column. */
 .reboot-list > li {
   display: grid;
   grid-template-columns: 10ch 12ch 1fr;
@@ -2052,7 +1952,6 @@ h4.subsection {
   align-items: baseline;
 }
 
-/* On a phone the blocker's sentence takes the row under the state and the node, not a column of its own. */
 @media (width < 700px) {
   .reboot-list > li {
     grid-template-columns: 10ch 1fr;
@@ -2092,7 +1991,6 @@ h4.subsection {
   margin: 2px 0 0;
 }
 
-/* Values start where a form's controls do, so a summary lines up with the fields beside it. */
 .summary {
   display: grid;
   grid-template-columns: 190px 1fr;
@@ -2119,18 +2017,15 @@ h4.subsection {
   margin-block-start: 6px;
 }
 
-/* The order's state reads as a heading of the ACME form, apart from its first field. */
 .summary.acme-state {
   margin-block-end: 16px;
 }
 
-/* A certificate's chain, the certificate first. */
 .chain {
   margin: 0;
   padding-inline-start: 1.4em;
 }
 
-/* The files chosen to upload, each with its own Remove, under the picker's control. */
 .files {
   display: grid;
   gap: 6px;
@@ -2162,14 +2057,11 @@ h4.subsection {
   margin-inline-start: auto;
 }
 
-/* On a phone the fixed label column would leave values a third of the width. */
 @media (width < 600px) {
   .summary {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   }
 }
-
-/* Where a cluster's machines run: a tile per Proxmox VE node. */
 
 .hosts {
   display: grid;
@@ -2182,7 +2074,6 @@ h4.subsection {
   list-style: none;
 }
 
-/* The placeholder tiles stand where the node tiles will. */
 .placement .skeleton-tiles {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
@@ -2231,7 +2122,6 @@ h4.subsection {
   margin-block-end: 6px;
 }
 
-/* The count wraps below a long name's tile before the name is cut, so an offline node stays readable. */
 .host-name {
   overflow: hidden;
 
@@ -2313,15 +2203,12 @@ h4.subsection {
   letter-spacing: 0.05em;
 }
 
-/* Grids */
-
 .grid {
   border-collapse: collapse;
   inline-size: 100%;
   font-size: 13.5px;
 }
 
-/* The whole row or card opens its cluster, not just the name. */
 .fleet-table tr {
   position: relative;
 }
@@ -2342,31 +2229,25 @@ h4.subsection {
   white-space: nowrap;
 }
 
-/* A counted column is as wide as its figures. Its heading wraps to fit them. */
 .grid thead th.number {
   inline-size: 1%;
   white-space: normal;
 }
 
-/* A heading kept on one line, as wide as it is. */
 .grid thead th.number.nowrap {
   inline-size: auto;
   white-space: nowrap;
 }
 
-/* A state's reason runs on beside it rather than squeezing into a column of a few words. */
 .grid td.state,
 .grid td.run-state {
   min-inline-size: 180px;
 }
 
-/* When something started, and who started it beneath: a usual user name keeps to one line, and
-   only a longer one breaks, rather than widening the table. */
 .grid td.started {
   min-inline-size: 120px;
 }
 
-/* A date stays on one line, so the audit log's rows are as tall as their text. */
 .grid td.when {
   white-space: nowrap;
 }
@@ -2375,7 +2256,6 @@ h4.subsection {
   font-weight: 400;
 }
 
-/* What the API server and the nodes make of a new cluster stands apart from what it will be. */
 .preflight + .summary {
   margin-block-start: 16px;
   padding-block-start: 14px;
@@ -2398,7 +2278,6 @@ h4.subsection {
   letter-spacing: 0.06em;
 }
 
-/* The wizard's add-ons side by side. One opened to its settings takes the whole row. */
 .addon-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -2445,7 +2324,6 @@ fieldset.choices .check {
   margin: 3px 0;
 }
 
-/* The grid's gap spaces the rows, so the labels add no margin of their own, as in choices. */
 fieldset.kinds .check {
   margin: 0;
 }
@@ -2454,7 +2332,6 @@ fieldset.kinds .check {
   padding-inline-end: calc(26px + 7ch);
 }
 
-/* A choice's help sits right after its label, not at the far edge of the row. */
 fieldset.choices .check:has(+ .info-toggle) {
   display: inline-flex;
   margin-inline-end: 6px;
@@ -2462,7 +2339,6 @@ fieldset.choices .check:has(+ .info-toggle) {
   vertical-align: middle;
 }
 
-/* A group of fields is no wider than its dialog, so its keys wrap in it. */
 fieldset.group {
   min-inline-size: 0;
 }
@@ -2502,8 +2378,6 @@ fieldset.group {
   border: none;
 }
 
-/* A card's fields, like a box's, start their controls where the fields around the card do: the
-   label column gives up the card's border and left padding. */
 @media (width > 600px) {
   .addon-card > .field,
   .addon-card > fieldset.group > .field,
@@ -2512,7 +2386,6 @@ fieldset.group {
   }
 }
 
-/* A long name wraps rather than being cut, so names that differ at the end stay apart. */
 .fleet-name > span {
   display: block;
   max-inline-size: 34ch;
@@ -2523,7 +2396,6 @@ fieldset.group {
   min-inline-size: 16ch;
 }
 
-/* With room, a long name keeps a column of its own and wraps in two lines, not at every hyphen. */
 @container fleet (width >= 1000px) {
   .fleet-table td.fleet-name {
     min-inline-size: 26ch;
@@ -2545,12 +2417,9 @@ fieldset.group {
   margin-block-start: 3px;
   font-size: 12.5px;
   color: var(--error);
-
-  /* A field with several faults gives one per line. */
   white-space: pre-line;
 }
 
-/* Under the control of the field it is about, in the column the controls start in. */
 .field-warning {
   display: block;
 
@@ -2601,7 +2470,6 @@ fieldset.group {
   white-space: normal;
 }
 
-/* A long name wraps rather than widening the table. */
 .grid.assistants td:not([data-label], .row-action),
 .grid.assistants td[data-label="Client"] {
   overflow-wrap: anywhere;
@@ -2615,14 +2483,10 @@ fieldset.group {
   margin-block: 2px;
 }
 
-/* A row with a button centres its text beside it. Rows of text alone keep to the top, where a
-   cell of several lines starts. */
 .grid tr:has(> .row-action) > :is(td, th) {
   vertical-align: middle;
 }
 
-/* A template's name and id stay on two lines at most. The other columns wrap, so the Delete column
-   stays inside the card from 1024px. */
 .grid.templates td:first-child {
   min-inline-size: 12ch;
   overflow-wrap: anywhere;
@@ -2632,7 +2496,6 @@ fieldset.group {
   min-inline-size: 9ch;
 }
 
-/* A masked value with the button that shows it. */
 .reveal {
   display: flex;
   gap: 8px;
@@ -2642,9 +2505,6 @@ fieldset.group {
   flex: 1;
 }
 
-/* A row of a stacked grid is a card when its box is narrow: always on a phone. The cell without a
-   label heads it, and every other cell is a line with its column's name before it. One action sits
-   beside the heading, several go below the lines. */
 @container grid (width <= 600px) {
   .grid.stack,
   .grid.stack tbody {
@@ -2720,7 +2580,6 @@ fieldset.group {
   }
 }
 
-/* A grid of many columns stays a table down to a window about 1100px wide, and stacks below that. */
 @container grid (width <= 480px) {
   .grid.stack-wide,
   .grid.stack-wide tbody {
@@ -2831,7 +2690,6 @@ fieldset.group {
   display: grid;
 }
 
-/* A section label, as the More menu's headings are. */
 .row-menu-note {
   padding: 6px 8px 2px;
 
@@ -2866,12 +2724,9 @@ fieldset.group {
   justify-content: flex-start;
 }
 
-/* Apply stays in reach of a form that scrolls through every section. */
 .actions-sticky {
   position: sticky;
   z-index: 1;
-
-  /* The page's own bottom padding is 40px, which the bar covers. */
   inset-block-end: -40px;
 
   padding-block: 10px;
@@ -2881,7 +2736,6 @@ fieldset.group {
   box-shadow: 0 -8px 8px -8px rgb(0 0 0 / 25%);
 }
 
-/* A saved secret's state beside the buttons that change it, in the field's own column. */
 .secret-state {
   display: flex;
   flex-wrap: wrap;
@@ -2889,13 +2743,11 @@ fieldset.group {
   align-items: center;
 }
 
-/* Fields keep their own gap below. A closing button needs one from the box's border. */
 .group > button:last-child,
 .group > .actions:last-child {
   margin-block-end: 10px;
 }
 
-/* The identity providers' closing button is one level down. */
 .providers {
   padding-block-end: 10px;
 }
@@ -2906,7 +2758,6 @@ fieldset.group {
   background: var(--hover);
 }
 
-/* A shadow, not a border, so the row's text stays in line with the rows around it. */
 .grid tr.attention td:first-child {
   box-shadow: inset 3px 0 0 var(--warning);
 }
@@ -2933,8 +2784,6 @@ fieldset.group {
   white-space: pre-wrap;
 }
 
-/* On a phone each row of an events table is a block: its short cells share the first line and the
-   message takes the full width below. The header stays for screen readers. */
 @media (width <= 600px) {
   .grid.events,
   .grid.events tbody {
@@ -2976,7 +2825,6 @@ fieldset.group {
     order: 1;
   }
 
-  /* The header that named the count is hidden, so the count names itself, and says nothing for one. */
   .grid.events td.count::before {
     content: "×";
   }
@@ -2985,7 +2833,6 @@ fieldset.group {
     display: none;
   }
 
-  /* The marker moves from the first cell to the row, so it does not touch the text. */
   .grid.events tr.attention {
     padding-inline-start: 10px;
     box-shadow: inset 3px 0 0 var(--warning);
@@ -3095,7 +2942,6 @@ fieldset.group {
   border-block-start: 1px solid var(--line);
 }
 
-/* A sortable heading is a button that still reads as a heading. */
 .grid th button.sort {
   all: unset;
 
@@ -3120,8 +2966,6 @@ fieldset.group {
   inline-size: 1ch;
 }
 
-/* The fleet table fits the room the rails leave it: a long name is cut, then the endpoint (on
-   every cluster's own page) goes, and on a phone each cluster becomes a card. */
 .fleet-table {
   container: fleet / inline-size;
   overflow-x: auto;
@@ -3146,13 +2990,11 @@ fieldset.group {
   text-decoration: underline;
 }
 
-/* Above the row's link, so its title still tells when and by whom. */
 .fleet-age {
   position: relative;
   z-index: 1;
 }
 
-/* The status column takes what the facts leave. The rest is as wide as its figures. */
 .fleet-table .fleet-status {
   inline-size: 24%;
   overflow-wrap: anywhere;
@@ -3162,7 +3004,6 @@ fieldset.group {
   display: none;
 }
 
-/* Its two-word header may wrap, so that the narrow table keeps the column. */
 .fleet-table .fleet-hosts {
   inline-size: 16%;
 }
@@ -3177,7 +3018,6 @@ fieldset.group {
   white-space: normal;
 }
 
-/* Above the row's link, so that it opens the rest of the list. */
 .hosts-more {
   position: relative;
   z-index: 1;
@@ -3217,8 +3057,6 @@ fieldset.group {
   }
 }
 
-/* Beside the rail the table has about 700px at 1024: the distribution folds away, the Kubernetes
-   column keeping the version. Under 900px each row is a grid and shows everything. */
 @container fleet (900px <= width < 1200px) {
   .fleet-table .fleet-dist {
     display: none;
@@ -3354,7 +3192,6 @@ fieldset.group {
   }
 }
 
-/* No value of an etcd member wraps: on a narrow screen each member is the name over its figures. */
 .etcd-members .etcd-cell {
   white-space: nowrap;
 }
@@ -3421,7 +3258,6 @@ fieldset.group {
   }
 }
 
-/* A restore's errors and its warnings line up, each place in a column of the same width. */
 .results .grid {
   table-layout: fixed;
 }
@@ -3438,8 +3274,6 @@ fieldset.group {
   margin-block-start: 20px;
 }
 
-/* Forms */
-
 .field {
   display: grid;
   grid-template-columns: var(--label, 190px) 1fr;
@@ -3449,27 +3283,22 @@ fieldset.group {
   margin-block-end: 10px;
 }
 
-/* Level with the text of the 30 px control beside it. */
 .field label {
   padding-block-start: 5px;
 }
 
-/* A control as narrow as its column allows, never wider than the form around it. */
 .field-control {
   min-inline-size: 0;
 }
 
-/* A number is a few digits, so its box is no wider than they need. */
 .field-control > input[type="number"] {
   inline-size: 12ch;
 }
 
-/* A card that opens on a choice has the cost on its head row too, so the choice leaves room for it. */
 .addon-card.corner > .field:first-of-type .field-control {
   padding-inline-end: calc(7ch + 28px);
 }
 
-/* On a phone the label goes above its control, which then takes the whole width. */
 @media (width <= 600px) {
   .field {
     grid-template-columns: 1fr;
@@ -3487,7 +3316,6 @@ fieldset.group {
   align-items: flex-start;
 }
 
-/* A field's "i" follows its label, not the control beside it. */
 .field-label > .info-toggle {
   margin-inline-start: 0;
 }
@@ -3496,7 +3324,6 @@ fieldset.group {
   display: none;
 }
 
-/* An explanation opens over what follows it, so nothing moves. */
 .info-text:not([hidden]) {
   position: absolute;
   z-index: 30;
@@ -3562,7 +3389,6 @@ fieldset.group {
   color: var(--warning);
 }
 
-/* A hint's "i" keeps to the hint's right edge, as a field's keeps to the label column's, its text under. */
 .hint:has(> .info-toggle) {
   display: flex;
   flex-wrap: wrap;
@@ -3581,13 +3407,11 @@ fieldset.group {
   max-inline-size: none;
 }
 
-/* A step's explanation stands in the flow, clear of the machines under it. */
 .step-detail > .info-text:not([hidden]) {
   position: static;
   box-shadow: none;
 }
 
-/* A small round "?", level with the label's first line, quiet until wanted. */
 button.info-toggle {
   flex: none;
   justify-content: center;
@@ -3607,7 +3431,6 @@ button.info-toggle {
   background: transparent;
 }
 
-/* In a heading the "i" sits on the heading's line, not 6px under it, where the card clips it. */
 :is(h3, h4) > button.info-toggle {
   margin-block-start: 0;
   vertical-align: middle;
@@ -3618,7 +3441,6 @@ button.info-toggle[aria-expanded="true"] {
   color: var(--accent);
 }
 
-/* After a checkbox's or radio's words, the "?" sits on their line and its text under them. */
 .check + .info-toggle {
   float: inline-end;
   margin: -30px 0 0 auto;
@@ -3628,13 +3450,11 @@ button.info-toggle[aria-expanded="true"] {
   margin: -4px 0 8px calc(13px + 8px);
 }
 
-/* The release, its schedule and access sit in one grid: two columns where they fit, one where not. */
 .appliance-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));
 }
 
-/* Controls take the width of their values and all start on one column edge. */
 .settings-rows select {
   inline-size: auto;
   max-inline-size: 100%;
@@ -3644,7 +3464,6 @@ button.info-toggle[aria-expanded="true"] {
   --label: 140px;
 }
 
-/* Both access boxes start on one line: the title row has one height whether or not it holds an info mark. */
 .appliance-grid h3 {
   display: flex;
   align-items: center;
@@ -3710,7 +3529,6 @@ details.values > summary {
   margin-inline-start: 0;
 }
 
-/* A fold that holds a fact list is a block of its own, with room under its summary. */
 details.fold {
   display: block;
   margin-block-start: 12px;
@@ -3764,12 +3582,10 @@ details.detail[open] > .detail-text {
   padding-inline-start: calc(1em + 8px);
 }
 
-/* A note on one choice sits under its words, not under the box or button before them. */
 .check + .hint {
   margin: -6px 0 8px calc(13px + 8px);
 }
 
-/* The choices sit closer together, so their notes need no pulling up. */
 fieldset.group .hint {
   overflow-wrap: anywhere;
 }
@@ -3786,20 +3602,16 @@ fieldset.choices .check + .info-toggle + .info-text + .hint {
   margin-block-start: 0;
 }
 
-/* A check's info button keeps clear of its words. */
 .preflight dd > .info-toggle {
   margin-inline-start: 8px;
 }
 
 fieldset.choices .check + .info-toggle {
   float: none;
-
-  /* A gap after the info keeps it from reading as part of the next option. */
   margin: 0 16px 0 0;
   vertical-align: middle;
 }
 
-/* An option and its help wrap together, never leaving the help alone on a line. */
 fieldset.choices .choice {
   display: inline-flex;
   flex-wrap: wrap;
@@ -3830,7 +3642,6 @@ fieldset.choices legend {
   padding: 0;
 }
 
-/* A box's legend sits inside its border. Without a box it starts where the fields' labels do. */
 .group.bare > legend,
 .flat > fieldset.group > legend,
 .addon-card > fieldset.group > legend {
@@ -3864,8 +3675,6 @@ fieldset.choices legend {
   border-radius: 6px;
 
   color: var(--error);
-
-  /* A path in a server's refusal has no space to break at on a narrow screen. */
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 
@@ -3895,7 +3704,6 @@ fieldset.choices legend {
   margin: 10px 0;
 }
 
-/* A failed read's retry row lines up under its error. */
 .read-error-retry {
   display: flex;
   flex-wrap: wrap;
@@ -3922,7 +3730,6 @@ fieldset.choices legend {
   background: color-mix(in srgb, var(--warning) 8%, var(--surface));
 }
 
-/* Several warnings about one thing share a box, a line each. */
 .warning-lines {
   display: grid;
   gap: 4px;
@@ -3936,8 +3743,6 @@ fieldset.choices legend {
   margin-block: 4px 8px;
 }
 
-/* What to act on before the rest of the page, such as a stalled roll or deletion: its own callout,
-   in the colour of how bad it is, with the way out inside it. */
 .callout {
   --tone: var(--warning);
 
@@ -4044,8 +3849,6 @@ details.advanced {
   white-space: pre-wrap;
 }
 
-/* What the controller reports on a cluster keeps its lines, such as a Proxmox VE task's log, in a
-   quieter block under the line that says what is wrong. */
 .held-up pre {
   overflow: auto;
 
@@ -4071,8 +3874,6 @@ details.advanced {
   border-radius: 6px;
 }
 
-/* A fieldset without a box: one only there to switch its fields off together, or a dialog's only
-   group, which the dialog's title names. */
 .bare {
   min-inline-size: 0;
   margin: 0;
@@ -4080,14 +3881,12 @@ details.advanced {
   border: none;
 }
 
-/* A group inside a dialog's own box is a plain section of it. */
 .flat > fieldset.group {
   margin-inline: 0;
   padding-inline: 0;
   border: none;
 }
 
-/* Whatever opens a box, a note or a checkbox, starts where a field would, at the box's padding. */
 .group > legend + * {
   margin-block-start: 0;
 }
@@ -4103,8 +3902,6 @@ form.box > *,
   margin-block-end: 0;
 }
 
-/* A box's fields start their controls where the fields around the box do: its label column gives
-   up the box's border and left padding. An add-on card is such a box. */
 .group > .field,
 .addon-card > .field {
   grid-template-columns: calc(190px - 12px - 1px) 1fr;
@@ -4121,7 +3918,6 @@ form.box > *,
   border-block-end: none;
 }
 
-/* In a narrow window a label goes above its control or value, which then has the full width. */
 @media (width < 600px) {
   .field {
     gap: 4px;
@@ -4147,9 +3943,6 @@ form.box > *,
   }
 }
 
-/* Sign-in */
-
-/* The card hangs from a fixed height, so an error or the token form does not move its fields. */
 .signin {
   display: flex;
   align-items: flex-start;
@@ -4160,7 +3953,6 @@ form.box > *,
   padding-block-start: 16vb;
 }
 
-/* Wide enough for Proxmox VE's longest realm name, "Linux PAM standard authentication (pam)". */
 .signin-panel {
   inline-size: 480px;
   max-inline-size: 100%;
@@ -4189,7 +3981,6 @@ form.box > *,
   grid-template-columns: 100px 1fr;
 }
 
-/* The label sits above its box, so it reads as the field's and not as a second column of the row. */
 .inline-edit > .field {
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
@@ -4199,7 +3990,6 @@ form.box > *,
   padding-block-start: 0;
 }
 
-/* A box's fields inside a disclosure line up with the box's other fields. */
 .group > details.advanced > .field {
   grid-template-columns: calc(190px - 12px - 1px) 1fr;
 }
@@ -4236,8 +4026,6 @@ form.box > *,
   flex: 1;
   border-block-start: 1px solid var(--line);
 }
-
-/* Upgrade in progress */
 
 .upgrading {
   display: flex;
@@ -4335,36 +4123,28 @@ form.box > *,
   color: var(--text);
 }
 
-/* Wizard */
-
 .wizard {
   max-inline-size: var(--form-width);
   padding: 14px 16px;
 }
 
-/* The first-run page's cards sit in the middle of the frame. */
 .shell-setup .panel {
   margin-inline: auto;
 }
 
-/* The first-run page closes its frame round the wizard. Every page in the console fills the frame. */
 .shell-setup .panel:has(> .wizard) {
   max-inline-size: calc(var(--form-width) + 2px);
 }
 
-/* The first-run page's fields close the frame too. */
 .shell-setup .panel:has(> .box.fields) {
   max-inline-size: calc(var(--form-width) + 36px);
 }
 
-/* On a wide screen the frame grows and a step's short fields sit in two columns. A heading, a
-   box of fields or a row of buttons takes the whole width. */
 @media (width >= 1600px) {
   :root {
     --form-width: var(--wide-form-width);
   }
 
-  /* The wizard runs to the right edge the other pages' content does. */
   .wizard,
   .panel:has(> .wizard) {
     max-inline-size: none;
@@ -4379,19 +4159,16 @@ form.box > *,
     column-gap: 32px;
   }
 
-  /* A short value, an address, a number or a choice, stays a short box however wide the card is. */
   .field > :is(select, input:not([type="checkbox"], [type="radio"])),
   .field-control > :is(select, input:not([type="checkbox"], [type="radio"])),
   .address-row > input {
     max-inline-size: 28rem;
   }
 
-  /* A step reads down in one column, in the order its fields come, as wide as on a narrower screen. */
   .wizard-body > * {
     max-inline-size: 820px;
   }
 
-  /* The first-run page has no rails, so the frame sits in the middle of it. */
   .shell-setup .panel {
     margin-inline: auto;
   }
@@ -4411,7 +4188,6 @@ form.box > *,
   }
 }
 
-/* A notification target's last sending, inside its box. */
 .sent {
   margin: 0 0 10px;
 }
@@ -4435,7 +4211,6 @@ details.advanced > summary {
   background: var(--surface-2);
 }
 
-/* A key to copy whole: one selection, wrapped anywhere. */
 .key {
   user-select: all;
 
@@ -4446,7 +4221,6 @@ details.advanced > summary {
   word-break: break-all;
 }
 
-/* A fingerprint breaks between its pairs, never inside one. */
 .key.fingerprint {
   display: block;
   word-break: normal;
@@ -4475,7 +4249,6 @@ details.advanced > summary {
   max-block-size: 24rem;
 }
 
-/* Dark enough, and blurred, that the page behind reads as under the dialog in both colour schemes. */
 .dialog::backdrop,
 .palette::backdrop {
   background: rgb(0 0 0 / 65%);
@@ -4514,7 +4287,6 @@ details.advanced > summary {
   padding: 16px;
 }
 
-/* A note that opens a dialog starts at the body's padding, as a field would. */
 .dialog-body > p:first-child {
   margin-block-start: 0;
 }
@@ -4529,7 +4301,6 @@ details.advanced > summary {
   border-block-start: 1px solid var(--line);
 }
 
-/* What keeps the primary off is read at the footer's start, so the buttons stand at the same place in every dialog. */
 .dialog-actions > .accept {
   margin-block: 0;
 }
@@ -4538,8 +4309,6 @@ details.advanced > summary {
   order: -1;
   margin-inline-end: auto;
 }
-
-/* The palette: a field over a short list, at the top of the screen where the eye already is. */
 
 .palette {
   inline-size: min(620px, 92vi);
@@ -4559,7 +4328,6 @@ details.advanced > summary {
   outline-offset: -2px;
 }
 
-/* The fixed-value look of the controls above, placed after the palette's field so its rule, of lower specificity, cannot come after this one. */
 input:read-only:not([type="checkbox"], [type="radio"]) {
   color: var(--dim);
   background: transparent;
@@ -4623,8 +4391,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   color: var(--dim);
 }
 
-/* The health page */
-
 .lost-secrets ul {
   margin: 4px 0 8px;
   padding-inline-start: 18px;
@@ -4645,8 +4411,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   font-weight: 600;
 }
 
-/* Tiles sum up the page, each linking to its part. A coloured edge says how it stands, beside the
-   icon that says it without colour. */
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
@@ -4719,7 +4483,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   font-weight: 600;
 }
 
-/* The management cluster's settings, one section per step of the first run. */
 .setup-section {
   margin-block-start: 18px;
   padding-block-start: 4px;
@@ -4731,7 +4494,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   gap: 6px;
 }
 
-/* Each address has its node's number beside it, since the field's label names only the first. */
 .address-row {
   display: grid;
   grid-template-columns: 7ch 1fr;
@@ -4739,7 +4501,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 }
 
-/* A section outranks the groups inside it, which keep the small capitals. */
 .setup-section > h4 {
   margin: 10px 0 12px;
   font-size: 16px;
@@ -4753,18 +4514,15 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   margin-block-end: 10px;
 }
 
-/* A name breaks nowhere. Its table scrolls instead in a narrow window. */
 .grid :is(td.nowrap, td > .nowrap) {
   white-space: nowrap;
 }
 
-/* A backup's name is long and wraps at its dashes, so the table fits its card. */
 .grid.stack-wide.backups td.nowrap:first-child {
   overflow-wrap: anywhere;
   white-space: normal;
 }
 
-/* Between a phone and a wide window the tables of many columns give up some padding, so every column and the row's menu stay in sight. */
 @container grid (481px <= width <= 920px) {
   .grid.stack-wide :is(td, th) {
     padding-inline: 5px;
@@ -4775,7 +4533,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
     white-space: nowrap;
   }
 
-  /* A backup's outcome, a silence's end and the nodes' requests wrap under their figures, so every column stays in the card. */
   .grid.stack-wide.backups td > .hint,
   .grid.stack-wide td > .hint.silenced,
   .grid.stack-wide.nodes-table td > .hint,
@@ -4784,14 +4541,12 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   }
 }
 
-/* Between a phone and a wide window the columns that only add detail drop out, so the table fits its card and keeps the name, the state and the row's menu. Each is on the card of a phone. */
 @container grid (481px <= width < 1000px) {
   .grid.stack-wide :is(th, td).lesser {
     display: none;
   }
 }
 
-/* What a narrow table drops from its columns is a line under the row's first cell. */
 .lesser-fold {
   display: none;
 }
@@ -4808,12 +4563,10 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   }
 }
 
-/* A figure with its unit stays whole. */
 .grid td.num {
   white-space: nowrap;
 }
 
-/* A VM's use beside its figure. The figure drops under the bar before its column outgrows the table. */
 .use {
   display: flex;
   flex-wrap: wrap;
@@ -4846,7 +4599,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   background: var(--surface-2);
 }
 
-/* A boot log is several logs one under another, each needing its own clear start. */
 .boot-log-part + .boot-log-part {
   margin-block-start: 20px;
 }
@@ -4860,7 +4612,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   margin: 10px 0 4px;
 }
 
-/* One label or taint a line: its key, value and effect side by side, its problem under them. */
 .node-row {
   display: grid;
   grid-template-columns: 1fr 1fr 5.5rem;
@@ -4938,7 +4689,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   display: none;
 }
 
-/* Rows of more than one line keep their field names, as there is no heading line above them. */
 .node-rows.labelled .node-field-name {
   display: block;
   margin-block-end: 2px;
@@ -4950,8 +4700,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-self: end;
 }
 
-/* The rows follow the width of their dialog, not the window's. Where the fields no longer fit side
-   by side, each takes the full width under its name and Remove follows, aligned to the row's start. */
 .node-rows {
   container-type: inline-size;
 }
@@ -5004,9 +4752,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   font-size: 12px;
   font-weight: 400;
   line-height: 18px;
-
-  /* Wraps only at the separators BreakableText marks. A tag longer than its whole cell still breaks
-     inside a word as a last resort. */
   overflow-wrap: break-word;
   white-space: normal;
 }
@@ -5118,7 +4863,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   align-items: center;
 }
 
-/* A value with its state and next run on one line, each fact beside the last. */
 .state-line {
   display: flex;
   flex-wrap: wrap;
@@ -5128,7 +4872,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   margin: 0 0 10px;
 }
 
-/* A value turned into its field in place. */
 .inline-edit {
   display: grid;
   gap: 10px;
@@ -5171,7 +4914,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   min-inline-size: 0;
 }
 
-/* The state, cause, age and button each keep a column, so that the rows of a list line up. */
 .fault-what {
   display: flex;
   flex: 1 1 0;
@@ -5215,7 +4957,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   text-align: end;
 }
 
-/* Beside the rail the columns no longer fit: each row stacks, and the cause wraps on a line of its own. */
 @media (width < 1000px) {
   .fault-line {
     flex-wrap: wrap;
@@ -5316,7 +5057,6 @@ output.notice.callout {
   justify-content: space-between;
 }
 
-/* Inside a card the notice sits clear of the title and the facts. */
 .box > output.notice.behind {
   margin-block: 0 16px;
 }
@@ -5334,9 +5074,6 @@ output.notice.callout {
   margin-inline-start: 6px;
 }
 
-/* A cluster's Summary: its facts in columns where the page is wide, and add-on changes as a card of their own. */
-
-/* Each fact is a term and a value, so the tracks repeat as pairs and a wide page fits several. */
 .summary-columns {
   grid-template-columns: repeat(auto-fill, 9rem minmax(0, 17rem));
   gap: 8px 16px;
@@ -5364,8 +5101,6 @@ output.notice.callout {
   padding-inline-start: 18px;
 }
 
-/* Health: what is wrong first, the rest of the cluster's state in one line, and the support detail folded away. */
-
 .glance {
   display: flex;
   flex-wrap: wrap;
@@ -5377,7 +5112,6 @@ output.notice.callout {
   list-style: none;
 }
 
-/* An upgrading cluster's verdict row can be empty: the tiles then open the box. */
 .verdict:has(> .spacer:only-child) ~ .glance {
   margin-block-start: 0;
 }
@@ -5431,7 +5165,6 @@ details.support > summary {
   margin-block-end: 8px;
 }
 
-/* The first stop for the keyboard: out of sight until it has focus. */
 .skip-link {
   position: absolute;
   z-index: 100;
@@ -5452,7 +5185,6 @@ details.support > summary {
   transform: none;
 }
 
-/* A restore's kinds to pick from: a few to a line, wrapping with the dialog. */
 fieldset.kinds {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
@@ -5464,7 +5196,6 @@ fieldset.kinds > .field-error,
   grid-column: 1 / -1;
 }
 
-/* A checkbox's info button sits beside its words, with its text under them. */
 .check-row {
   display: flex;
   flex-wrap: wrap;
@@ -5485,12 +5216,10 @@ div.check-row > .check + .info-toggle + .info-text {
   margin-inline-start: 4px;
 }
 
-/* The templates' actions column sizes to its longest reason, which stays on one line. */
 .grid.templates .row-action > .action-reason {
   white-space: nowrap;
 }
 
-/* A figure that is not current says so beside the state it qualifies. */
 .stale-mark {
   margin-inline-start: 8px;
   font-size: 13px;
@@ -5520,7 +5249,6 @@ details.progress-log > .log {
   margin: 8px 0 0;
 }
 
-/* A failed run's log, inside its box. */
 .failure .detail-text .log {
   margin: 8px 0 0;
 }
@@ -5534,7 +5262,6 @@ details.progress-log > .log {
   margin-block-start: 16px;
 }
 
-/* The triangle on the left, as on every section that folds. */
 .wizard.create details.wizard-group.advanced-group > summary {
   gap: 6px;
   justify-content: flex-start;
@@ -5589,7 +5316,6 @@ details.progress-log > .log {
   white-space: nowrap;
 }
 
-/* Warnings in the review, a box above the button that creates. */
 ul.findings-warnings {
   margin-block: 16px 0;
   list-style: none;
@@ -5600,8 +5326,6 @@ ul.findings-warnings li + li {
   border-block-start: 1px solid var(--line);
 }
 
-/* The sections and a filter stand beside the settings where there is room, and above them where
-   there is not. */
 .options-view {
   display: grid;
   gap: 14px;
@@ -5663,7 +5387,6 @@ span.state {
   vertical-align: middle;
 }
 
-/* The value has a column of its own width, so the buttons stand under one another. */
 .grid.options .option-body {
   display: flex;
   flex-wrap: wrap;
@@ -5682,7 +5405,6 @@ span.state {
   overflow-wrap: anywhere;
 }
 
-/* In a narrow box a value takes the whole width, under its label, switch and button. */
 @container grid (width <= 480px) {
   .grid.options tr,
   .grid.options :is(th, td) {
@@ -5709,7 +5431,6 @@ span.state {
   }
 }
 
-/* The switch and its gap take 44px of the value's column. */
 .grid.options .switch + .option-text {
   flex-basis: min(30rem - 44px, 100% - 144px);
 }
@@ -5764,7 +5485,6 @@ button.switch[aria-disabled="true"] {
   opacity: 0.55;
 }
 
-/* The one bar for what a dialog's change does to the nodes, joined to the footer. */
 .dialog .warning.consequence {
   margin: 0;
   border-inline-width: 0;
@@ -5772,25 +5492,21 @@ button.switch[aria-disabled="true"] {
   border-radius: 0;
 }
 
-/* A stored credential's own buttons stand under its line, not at the far end of the form. */
 fieldset.group > .actions:not(:has(.primary)) {
   justify-content: flex-start;
   margin-block-start: 8px;
 }
 
-/* A page's buttons sit with the row they act on, not at the far edge of a wide box. */
 .page:has(> nav[aria-label="Administration pages"]) .actions:not(.actions-sticky, dialog *) {
   justify-content: flex-start;
 }
 
-/* In a form of labelled fields they start under the controls, where the row they act on is. */
 @media (width > 600px) {
   .page:has(> nav[aria-label="Administration pages"]) form:has(> .field) > .actions:not(.actions-sticky, dialog *) {
     padding-inline-start: 200px;
   }
 }
 
-/* The Options list: values wrap in their own column, so a button never drops under a long value. */
 .grid.options .option-body > button {
   flex: none;
 }
@@ -5839,14 +5555,12 @@ button.side-link[aria-current="true"]:hover:not(:disabled) {
 
 /* stylelint-disable no-descending-specificity -- scoped to the create wizard, so order against the generic rules does not matter */
 
-/* The create wizard: a numbered rail of steps beside one column of headed groups. */
 .panel:has(> .wizard.create) {
   max-inline-size: min(var(--form-width), 68rem);
   margin-inline: auto;
   padding-block-end: 0;
 }
 
-/* The bar below rests on the bottom edge, with nothing showing under it. */
 .content:has(.wizard.create) {
   padding-block-end: 0;
 }
@@ -5858,7 +5572,6 @@ fieldset.plain {
   border: none;
 }
 
-/* The "i" of a switch is taller here, so the hint under it starts below it. */
 .wizard.create .check + .info-toggle ~ .hint {
   margin-block-start: 4px;
 }
@@ -6003,7 +5716,6 @@ fieldset.plain {
     padding: 7px 0;
   }
 
-  /* A line joins the numbers of the rail. */
   .wizard .wizard-steps .tab:not(:last-child)::after {
     content: "";
 
@@ -6016,7 +5728,6 @@ fieldset.plain {
   }
 }
 
-/* Groups of a step, each under its own heading. */
 .wizard.create .wizard-group {
   margin: 0 0 22px;
   padding: 0;
@@ -6079,7 +5790,6 @@ fieldset.plain {
   inline-size: 10ch;
 }
 
-/* A choice of two or three plain options is one segmented control. */
 .wizard.create fieldset.choices:not(:has(.check ~ .hint, .check + .info-toggle)) {
   display: flex;
   flex-wrap: wrap;
@@ -6134,7 +5844,6 @@ fieldset.plain {
   outline-offset: 2px;
 }
 
-/* A box to tick is a switch. */
 .wizard.create .check > input[type="checkbox"] {
   cursor: pointer;
 
@@ -6188,7 +5897,6 @@ fieldset.plain {
   outline-offset: 2px;
 }
 
-/* A switch's "i" follows its label, whatever the width of the form. */
 .wizard.create .check:has(+ .info-toggle) {
   display: inline-flex;
   margin-inline-end: 6px;
@@ -6207,14 +5915,11 @@ fieldset.plain {
   margin: 2px 0 8px 38px;
 }
 
-/* The checks open the last step, so nothing stands above them to be ruled off. */
 .wizard.create .preflight {
   margin: 0 0 22px;
   padding: 0;
   border: 0;
 }
-
-/* An add-on is a row: its switch, its cost in a column at the right edge, its settings under it. */
 
 .wizard.create .addon-cards {
   display: block;
@@ -6268,7 +5973,6 @@ fieldset.plain {
   margin-inline-start: 0;
 }
 
-/* Lists of labels and taints are a row to add to, not a frame round an empty line. */
 .wizard.create fieldset.node-settings {
   margin: 4px 0 10px;
   padding: 0;
@@ -6280,7 +5984,6 @@ fieldset.plain {
   color: var(--dim);
 }
 
-/* Confirm: the facts under the step that sets them. */
 .wizard.create .confirm-group {
   margin: 0 0 18px;
 }
@@ -6310,7 +6013,6 @@ fieldset.plain {
   gap: 2px 16px;
 }
 
-/* Back, Next and the add-ons' total stay in reach while a step scrolls. */
 .wizard.create .actions {
   position: sticky;
   z-index: 31;
@@ -6335,8 +6037,6 @@ fieldset.plain {
 }
 /* stylelint-enable no-descending-specificity */
 
-/* A card on these pages is one frame: what is inside runs to its edge and has no frame of its own,
-   so every action column ends where the card's content does. */
 .admin-view :is(.box.fields, form.box) {
   column-count: 1;
 }
@@ -6368,12 +6068,10 @@ fieldset.plain {
   align-items: center;
 }
 
-/* A template's title in its table row, without a box heading's space below it. */
 .templates .group-row h3 {
   margin: 0;
 }
 
-/* The switches of a grant, one line per category. */
 .access {
   margin-block-end: 10px;
 }
@@ -6422,7 +6120,6 @@ fieldset.plain {
   grid-template-columns: 7rem minmax(0, 1fr) 9.5em;
 }
 
-/* A phone has no room for the names beside, so they wrap under the category. */
 @media (width < 600px) {
   .access-category {
     grid-template-columns: 1fr 9.5em;
@@ -6438,7 +6135,6 @@ fieldset.plain {
   margin-block-start: 12px;
 }
 
-/* A request's names, paths and an assistant's words may have no space to break at. */
 .request {
   max-inline-size: var(--form-width);
   overflow-wrap: anywhere;
@@ -6450,7 +6146,6 @@ fieldset.plain {
   text-wrap: balance;
 }
 
-/* The heading takes the focus by script only, and is nothing to operate. */
 .request-title:focus {
   outline: none;
 }
@@ -6545,7 +6240,6 @@ fieldset.plain {
   font-weight: 600;
 }
 
-/* The reason takes what is between, so Refuse keeps its place whatever the reason's length. */
 .request-actions.actions {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;
@@ -6617,7 +6311,6 @@ fieldset.plain {
   background: var(--danger);
 }
 
-/* On a phone both buttons are a thumb wide, with what is in the way above them. */
 @media (width < 600px) {
   .summary.request-facts {
     grid-template-columns: minmax(0, 1fr);

@@ -15,10 +15,8 @@ const windows = [
   { days: 90, label: "Last 90 days" },
 ] as const;
 
-// Details the page leaves out: the ids match an entry to a line in the journal or the audit log.
 const hiddenDetails = new Set(["requestId", "auditId"]);
 
-/** ApplianceActivity is everything done through the appliance's interface. */
 export function ApplianceActivity(): JSX.Element {
   return (
     <>
@@ -28,7 +26,6 @@ export function ApplianceActivity(): JSX.Element {
   );
 }
 
-/** ClusterActivity is what was done to one cluster. */
 export function ClusterActivity({ cluster: c }: { cluster: { namespace: string; name: string } }): JSX.Element {
   return (
     <>
@@ -38,7 +35,6 @@ export function ClusterActivity({ cluster: c }: { cluster: { namespace: string; 
   );
 }
 
-// FinishedRuns links the runs that ended lately, as far back as the server keeps them.
 function FinishedRuns({ cluster }: { cluster?: { namespace: string; name: string } }): JSX.Element | null {
   const runs = (useFleet()?.runs ?? []).filter(
     (r): r is RunInfo & { finished: string } =>
@@ -81,10 +77,6 @@ function FinishedRuns({ cluster }: { cluster?: { namespace: string; name: string
   );
 }
 
-/**
- * ActivityPanel lists who did what through the interface over a chosen window, and the management
- * cluster's events of the last day. withCluster adds the cluster each entry was about.
- */
 function ActivityPanel({
   load,
   withCluster,
@@ -185,7 +177,6 @@ function Read({
   );
 }
 
-// When shows the time as a date for the audit log, and as an age for the events of the last day.
 function When({ at, absolute = false }: { at: string; absolute?: boolean }): JSX.Element {
   const date = dateTime(at);
   return absolute ? (
@@ -242,13 +233,9 @@ function Entries({
   );
 }
 
-// refused tells an attempt turned down or failed: a refused sign-in or second factor, a change the
-// API server refused, or an action that ended in an error.
 const refused = (e: ActivityEntry): boolean =>
   e.what.endsWith(" refused") || filled(e.details?.["refused"]) || e.failed === true;
 
-// detailText names a detail for an administrator: a cluster's class is its distribution. Its entry
-// already says "changed", so the settings changed are not given a verb again.
 function detailText(key: string, value: string): string {
   if (key === "settings") {
     return value.charAt(0).toUpperCase() + value.slice(1);
@@ -258,7 +245,6 @@ function detailText(key: string, value: string): string {
 
 const whoDid = (e: ActivityEntry): string => (filled(e.assistant) ? `${e.assistant} for ${e.user}` : e.user);
 
-// entryText is what the search reads: the entry as the table shows it.
 const entryText = (e: ActivityEntry): string =>
   [
     whoDid(e),
@@ -277,7 +263,6 @@ function Details({ details }: { details: Record<string, string> | undefined }): 
   return <div className="hint message">{shown.map(([k, v]) => detailText(k, v)).join(", ")}</div>;
 }
 
-// Values keeps a setting's long values out of the list until asked for.
 function Values({
   changes,
   more,

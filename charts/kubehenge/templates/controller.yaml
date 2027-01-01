@@ -324,10 +324,6 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
-{{- /*
-A distribution's providers run only while a cluster uses them. The scale subresource changes a
-replica count and nothing else, so this is all the controller may do to them.
-*/}}
 {{- range $class, $namespaces := .Values.providerNamespaces }}
 {{- range $namespaces }}
 ---

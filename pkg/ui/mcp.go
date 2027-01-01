@@ -19,15 +19,11 @@ import (
 )
 
 const (
-	// assistantsFile is the record of what assistants read and asked, apart from the activity log so
-	// that a flood of it pushes nothing else out.
 	assistantsFile = "assistant-activity.jsonl"
 	approvalsPage  = "/approvals"
-	// unreadServe bounds a read while the management cluster does not answer.
-	unreadServe = 15 * time.Second
+	unreadServe    = 15 * time.Second
 )
 
-// mcpEndpoint is the interface as the Model Context Protocol asks for it.
 type mcpEndpoint struct{ s *Server }
 
 func (s *Server) mcpHandler() http.Handler {
@@ -38,7 +34,6 @@ func (s *Server) mcpHandler() http.Handler {
 	})
 }
 
-// ownNames are the public address's host and the names of the certificate being served.
 func (s *Server) ownNames() []string {
 	names, ips := s.certificateCovers()
 	for _, ip := range ips {
@@ -48,13 +43,11 @@ func (s *Server) ownNames() []string {
 		names = append(names, host)
 	}
 	if s.demo != nil {
-		// Its test assistant connects over loopback, and no outside name can be one of these.
 		names = append(names, "127.0.0.1", "::1", "localhost")
 	}
 	return names
 }
 
-// Authenticate takes a key or an OAuth access token. What cannot be checked is unavailable.
 func (e mcpEndpoint) Authenticate(ctx context.Context, token string) (*assist.Grant, error) {
 	s := e.s
 	if s.upgrading() {
@@ -81,7 +74,6 @@ func (e mcpEndpoint) Authenticate(ctx context.Context, token string) (*assist.Gr
 	return found, nil
 }
 
-// Refuse answers a token that was not taken.
 func (e mcpEndpoint) Refuse(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case e.s.oauth != nil:
@@ -94,7 +86,6 @@ func (e mcpEndpoint) Refuse(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// Read answers through the interface's own route, as the grant's person.
 func (e mcpEndpoint) Read(ctx context.Context, g *assist.Grant, method, path string, body []byte) (int, []byte, error) {
 	s := e.s
 	route, _, _ := strings.Cut(path, "?")
@@ -104,7 +95,6 @@ func (e mcpEndpoint) Read(ctx context.Context, g *assist.Grant, method, path str
 	}
 	details := map[string]string{"route": method + " " + route}
 	u, err := s.grantUser(ctx, s.grants, g)
-	// Signed in with an unread management cluster: what the appliance itself knows still reads.
 	unread := err != nil && u.ticket != nil
 	serving := ctx
 	if unread {
@@ -130,7 +120,6 @@ func (e mcpEndpoint) Read(ctx context.Context, g *assist.Grant, method, path str
 	return a.status, a.body.Bytes(), nil
 }
 
-// Ask puts a change in the queue, or runs it where the grant allows.
 func (e mcpEndpoint) Ask(ctx context.Context, g *assist.Grant, action string, args *assist.Args, reason string) (mcp.Request, error) {
 	q, err := e.s.AskChange(ctx, g.ID, action, args, reason)
 	var cluster string
@@ -148,7 +137,6 @@ func (e mcpEndpoint) Ask(ctx context.Context, g *assist.Grant, action string, ar
 	return e.request(&q), nil
 }
 
-// Get is a request of the grant, after waiting up to wait for it to end.
 func (e mcpEndpoint) Get(ctx context.Context, g *assist.Grant, id string, wait time.Duration) (mcp.Request, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
@@ -156,7 +144,6 @@ func (e mcpEndpoint) Get(ctx context.Context, g *assist.Grant, id string, wait t
 	return e.answered(ctx, g, "assistant read a request", id, &q, err)
 }
 
-// Open lists the grant's requests that have not ended.
 func (e mcpEndpoint) Open(ctx context.Context, g *assist.Grant) ([]mcp.Request, error) {
 	all, err := e.s.grants.Requests(ctx)
 	e.s.noteAssistant(ctx, g, "assistant read its requests", "", err != nil, map[string]string{})
@@ -172,7 +159,6 @@ func (e mcpEndpoint) Open(ctx context.Context, g *assist.Grant) ([]mcp.Request, 
 	return open, nil
 }
 
-// Withdraw ends a request of the grant that still waits.
 func (e mcpEndpoint) Withdraw(ctx context.Context, g *assist.Grant, id string) (mcp.Request, error) {
 	q, err := e.s.WithdrawRequest(ctx, g.ID, id)
 	return e.answered(ctx, g, "assistant withdrew a request", id, &q, err)
@@ -205,7 +191,6 @@ func (e mcpEndpoint) request(q *assist.Request) mcp.Request {
 		ID: q.ID, Action: q.Action, State: string(q.State), Note: q.Note,
 		Link: strings.TrimSuffix(e.s.PublicAddress(), "/") + approvalsPage + "/" + q.ID,
 	}
-	// A run's error can hold text a workload wrote.
 	if q.State == assist.Failed || q.State == assist.Unknown {
 		r.Detail = q.Outcome
 	} else {
@@ -214,7 +199,6 @@ func (e mcpEndpoint) request(q *assist.Request) mcp.Request {
 	return r
 }
 
-// noteAssistant writes one line of the assistants' log. It takes no token and no answer.
 func (s *Server) noteAssistant(ctx context.Context, g *assist.Grant, what, cluster string, failed bool, details map[string]string) {
 	details = maps.Clone(details)
 	details["assistant"] = g.Name
@@ -226,7 +210,6 @@ func (s *Server) noteAssistant(ctx context.Context, g *assist.Grant, what, clust
 	}
 }
 
-// siteMirrors are the registry mirrors the appliance gives every cluster.
 func (s *Server) siteMirrors() []provisioner.RegistryMirror {
 	if s.Appliance == nil {
 		return nil

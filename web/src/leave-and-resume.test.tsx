@@ -33,8 +33,6 @@ const cluster: Cluster = {
 
 const path = "/api/clusters/clusters/web";
 
-// planned answers each plan as the server would: the cluster with the staged variables, and what
-// each of them replaces.
 const planned: Route = (body) => {
   const variables = record(record(body)["variables"]);
   const effects: Record<string, Effect> = { headlamp: "none", monitoring: "workers" };

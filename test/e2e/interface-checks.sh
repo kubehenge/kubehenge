@@ -1,25 +1,11 @@
 #!/bin/sh
-# What a signed-in user sees, read from the interface's own API and asserted whole. A lane sources
-# this file after common.sh and calls interface_checks once its main steps are done.
-#
-# The lane defines checks_fetch <path>, which prints the body of a signed-in GET of the interface
-# and fails on a status that is not 2xx. Every check names what it expected and what it saw.
-#
-#   KUBEHENGE_E2E_ATTENTION_OK    an extended regular expression: Needs-attention items whose text
-#                                 matches it are ones the lane caused on purpose.
-#   KUBEHENGE_E2E_ACTIVITY        words of Activity entries the lane's own actions made, separated
-#                                 by |, each of which must appear in the feed. Unset, none.
-#   KUBEHENGE_E2E_APPLIANCE_PAGES false where the interface has no Templates or Administration
-#                                 (the standalone kubehenge serve). Default true.
 
 # shellcheck disable=SC2154,SC2016 # the lane's variables, and jq's.
 
-# checks_fetch_appliance <path>: a GET as the administrator the appliance lanes signed in (admin.jar).
 checks_fetch_appliance() {
     curl -sS --fail-with-body --cacert "${ca}" -b "${work}/admin.jar" "${ui}$1"
 }
 
-# checks_problems <what> <file> <jq filter>: fails with every line the filter prints.
 checks_problems() {
     checks_found=$(jq -r "$3" "$2") || {
         checks_seen=$(head -c 300 "$2") || true
@@ -29,7 +15,6 @@ checks_problems() {
 ${checks_found}"
 }
 
-# checks_get <name> <path>: reads the path into ${work}/checks-<name>.json.
 checks_get() {
     checks_fetch "$2" > "${work}/checks-$1.json" || {
         checks_seen=$(head -c 300 "${work}/checks-$1.json") || true
@@ -37,18 +22,13 @@ checks_get() {
     }
 }
 
-# checks_clusters: every cluster is available, its machines up as many as wanted, its conditions true.
-# Cluster API sums up a cluster's machines a little after they change, such as a worker the lane has
-# just deleted, so the list is read again until it holds or the time is up.
 checks_clusters() {
     until_true 300 "every cluster in the interface's list healthy" checks_clusters_healthy
     jq -r '.[] | select(.deleting | not) | "\(.namespace)/\(.name)"' "${work}/checks-clusters.json" | tr -d '\r' > "${work}/checks-names"
 }
 
-# checks_clusters_healthy: whether the list holds no unhealthy cluster, with what it found in ${seen}.
 checks_clusters_healthy() {
     checks_get clusters /api/clusters
-    # The conditions left out are those Cluster API reports as false when nothing is wrong.
     seen=$(jq -r '
         .[] | select(.deleting | not) | . as $c
         | (if .available then empty else "\($c.namespace)/\($c.name): expected Available, saw phase \(.phase)" end),
@@ -67,8 +47,6 @@ checks_clusters_healthy() {
     [ -z "${seen}" ]
 }
 
-# checks_fleet_calm: whether the fleet's Needs-attention list holds nothing the lane did not cause,
-# with what it holds in ${seen}. Pods on a worker the lane has just replaced start a little later.
 checks_fleet_calm() {
     checks_get fleet /api/fleet/health
     seen=$(jq -r --arg ok "${KUBEHENGE_E2E_ATTENTION_OK:-^$}" '.[] | . as $f
@@ -79,7 +57,6 @@ checks_fleet_calm() {
     [ -z "${seen}" ]
 }
 
-# checks_health: the fleet's Needs-attention list and each cluster's own Health page.
 checks_health() {
     until_true 300 "nothing the lane did not cause in the Needs-attention list" checks_fleet_calm
     while read -r checks_cluster; do
@@ -95,7 +72,6 @@ checks_health() {
     done < "${work}/checks-names"
 }
 
-# checks_templates: each template has its node OS, line and hardware, and a used template says so.
 checks_templates() {
     checks_get templates /api/templates
     checks_problems "the Templates page" "${work}/checks-templates.json" '
@@ -113,20 +89,16 @@ checks_templates() {
     fi
 }
 
-# checks_administration: the version, an update check that answers, and the management cluster's health.
 checks_administration() {
     checks_get upgrades /api/appliance/upgrades
     checks_problems "Administration's updates" "${work}/checks-upgrades.json" '
         (if (.version // "") == "" then "expected the appliance version, saw none" else empty end),
         (if (.error // "") == "" then empty else "expected the release check to answer, saw: \(.error)" end),
         (if (.status.state // "") == "failed" then "expected no failed upgrade, saw: \(.status.error // "")" else empty end)'
-    # A management cluster just restored has its controllers start again after the API answers.
     until_true 300 "the management cluster's health in Administration" checks_management_healthy
     checks_get etcd-backups /api/appliance/etcd-backups
 }
 
-# checks_management_healthy: whether the management cluster answers with its nodes, controllers and
-# etcd members healthy, with what it found in ${seen}.
 checks_management_healthy() {
     checks_get management /api/setup/health
     seen=$(jq -r '
@@ -140,7 +112,6 @@ checks_management_healthy() {
     [ -z "${seen}" ]
 }
 
-# checks_backups: each cluster's Backups tab reads, and reaches its target where backups are on.
 checks_backups() {
     while read -r checks_cluster; do
         [ -n "${checks_cluster}" ] || continue
@@ -151,7 +122,6 @@ checks_backups() {
     done < "${work}/checks-names"
 }
 
-# checks_activity: the feed answers and holds what the lane did, as KUBEHENGE_E2E_ACTIVITY says.
 checks_activity() {
     checks_get activity /api/activity
     checks_problems "Activity" "${work}/checks-activity.json" '
@@ -163,7 +133,6 @@ checks_activity() {
     done
 }
 
-# interface_checks: all of them, for the clusters there are.
 interface_checks() {
     step "the interface, as a signed-in user sees it"
     checks_clusters

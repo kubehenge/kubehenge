@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// The node's own certificate given as the CA would break at its renewal, so it is refused.
 func TestLeafGivenAsCAIsRefused(t *testing.T) {
 	t.Parallel()
 	u := newHarness(t, opts{untrusted: true})
@@ -20,7 +19,6 @@ func TestLeafGivenAsCAIsRefused(t *testing.T) {
 	}
 }
 
-// A file with the node's leaf and its CA, as a fullchain, names the CA and is accepted.
 func TestFullchainGivenAsCAIsAccepted(t *testing.T) {
 	t.Parallel()
 	u := newHarness(t, opts{untrusted: true})
@@ -32,7 +30,6 @@ func TestFullchainGivenAsCAIsAccepted(t *testing.T) {
 	}
 }
 
-// A root does not vouch for a leaf whose intermediate the API leaves out, so the refusal names it.
 func TestCAFileWithoutTheIssuerNamesIt(t *testing.T) {
 	t.Parallel()
 	u := newHarness(t, opts{untrusted: true})
@@ -43,8 +40,6 @@ func TestCAFileWithoutTheIssuerNamesIt(t *testing.T) {
 	}
 }
 
-// cancelledCreate runs a plain install cancelled during the create, with destroy failing as it does
-// when Proxmox VE already removed its own container.
 func cancelledCreate(t *testing.T, setup func(*harness)) string {
 	t.Helper()
 	h := newHarness(t, opts{})

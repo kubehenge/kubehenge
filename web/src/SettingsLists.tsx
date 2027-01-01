@@ -9,7 +9,6 @@ import { ApplyDialog } from "./Setup";
 import type { BackupTarget, ManagementSettings, SetupStatus, TargetKeyChanges } from "./types";
 import { ErrorBox, errorMessage } from "./ui";
 
-/** Without gives the settings with one list left out, as an empty list is saved. */
 const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): ManagementSettings => {
   const rest = { ...s };
   delete rest[key];
@@ -18,7 +17,6 @@ const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): M
 
 const listed = (list: BackupTarget[]): string => JSON.stringify(cleanTargets(list));
 
-// storeKey stores or removes a target's key, and names the target whose store refused it.
 async function storeKey(name: string, values: TargetKeyChanges[string]): Promise<string> {
   if (values === null) {
     await api.removeCredential("backup", undefined, name);
@@ -28,8 +26,6 @@ async function storeKey(name: string, values: TargetKeyChanges[string]): Promise
   return stored.refused === true ? name : "";
 }
 
-// ListSection is one list of the management cluster's settings, edited where it is shown. A change
-// is an apply of the settings, so Apply waits for the reason that holds every apply.
 function ListSection({
   id,
   title,
@@ -47,7 +43,6 @@ function ListSection({
   status: SetupStatus;
   next: ManagementSettings;
   problem: string | undefined;
-  /** Apply is off without saying why while a new entry has nothing typed in it. */
   held?: boolean;
   unchanged: boolean;
   onStarted: () => void;
@@ -98,7 +93,6 @@ function ListSection({
   );
 }
 
-/** BackupTargetsSection lists the S3 stores that etcd snapshots go to, and changes them. */
 export function BackupTargetsSection({
   status,
   onStarted,
@@ -122,7 +116,6 @@ export function BackupTargetsSection({
     return null;
   }
   const cleaned = cleanTargets(targets);
-  // A key of a target that is saved as it stands needs no apply.
   const store = async (changes: TargetKeyChanges): Promise<void> => {
     setError(undefined);
     setRefused(undefined);
@@ -181,7 +174,6 @@ export function BackupTargetsSection({
   );
 }
 
-/** IdentityProvidersSection lists the identity providers the clusters sign in with, and changes them. */
 export function IdentityProvidersSection({
   status,
   onStarted,

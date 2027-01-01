@@ -11,9 +11,6 @@ import (
 	"time"
 )
 
-// TestSiteCheckNamesWhatAChainLacksByWhatIsMissing names the first issuer that neither the host nor
-// the Site CA holds. It asks the device for it only where a certificate the host presents above the
-// gap leads to a pasted root.
 func TestSiteCheckNamesWhatAChainLacksByWhatIsMissing(t *testing.T) {
 	t.Parallel()
 	other := newTestRoot(t, "Internal-R2")
@@ -66,8 +63,6 @@ func TestSiteCheckNamesWhatAChainLacksByWhatIsMissing(t *testing.T) {
 	}
 }
 
-// TestTheIncidentsChainIsRefusedAndNamed judges a chain of an inspection CA under two intermediates
-// and a presented internal root, with another internal root as the Site CA.
 func TestTheIncidentsChainIsRefusedAndNamed(t *testing.T) {
 	t.Parallel()
 	r1 := newTestRoot(t, "Internal-R1")
@@ -96,8 +91,6 @@ func TestTheIncidentsChainIsRefusedAndNamed(t *testing.T) {
 	}
 }
 
-// TestAPublicRootIsNeverOfferedForAChainTheNodesRefuseForAnotherReason says why the nodes refuse a
-// chain that ends at one of their public roots, and hands no root over.
 func TestAPublicRootIsNeverOfferedForAChainTheNodesRefuseForAnotherReason(t *testing.T) {
 	t.Parallel()
 	public := newTestRoot(t, "Public Test Root")
@@ -109,8 +102,6 @@ func TestAPublicRootIsNeverOfferedForAChainTheNodesRefuseForAnotherReason(t *tes
 	}
 }
 
-// TestTwoMissingRootsOfOneNameGetTheirOwnNames tells apart by fingerprint the roots of one name that
-// two hosts end at, so that the buttons and the CLI name each once.
 func TestTwoMissingRootsOfOneNameGetTheirOwnNames(t *testing.T) {
 	t.Parallel()
 	first, second := newTestRoot(t, "Corp Root CA"), newTestRoot(t, "Corp Root CA")
@@ -126,9 +117,6 @@ func TestTwoMissingRootsOfOneNameGetTheirOwnNames(t *testing.T) {
 	}
 }
 
-// TestAFailedRunLineNeverAsksToAddARootTheSiteCAHolds says to check the Site CA where the node named
-// no authority and the chain the host presents now verifies against the saved Site CA, or ends at a
-// root it holds. A presented public root gets no Site CA advice.
 func TestAFailedRunLineNeverAsksToAddARootTheSiteCAHolds(t *testing.T) {
 	t.Parallel()
 	const host = "tuf-repo-cdn.sigstore.dev"
@@ -169,9 +157,6 @@ func TestAFailedRunLineNeverAsksToAddARootTheSiteCAHolds(t *testing.T) {
 	}
 }
 
-// TestAFailedRunLineNamesARootOnlyWhereTheHostPresentsOneTheNodesLack says to check the Site CA
-// where the proxy's CA holds the root, where the host leaves out the issuer, which may be a public
-// root, and where the Site CA holds the presented root of a chain that fails for another reason.
 func TestAFailedRunLineNamesARootOnlyWhereTheHostPresentsOneTheNodesLack(t *testing.T) {
 	t.Parallel()
 	const host = "tuf-repo-cdn.sigstore.dev"
@@ -208,8 +193,6 @@ func TestAFailedRunLineNamesARootOnlyWhereTheHostPresentsOneTheNodesLack(t *test
 	}
 }
 
-// TestAFailedRunLineReadsThePlainAndTheJSONForm finds the candidate and the reason in a line Talos
-// writes as plain text, and in one that quotes a reason other than an unknown authority.
 func TestAFailedRunLineReadsThePlainAndTheJSONForm(t *testing.T) {
 	t.Parallel()
 	const host = "tuf-repo-cdn.sigstore.dev"
@@ -233,9 +216,6 @@ func TestAFailedRunLineReadsThePlainAndTheJSONForm(t *testing.T) {
 	}
 }
 
-// TestAFailedRunLineCountsOnlyWhatTheNodesTrust says to check the Site CA where the Site CA or the
-// proxy's CA holds the presented root under another name, or an intermediate of the chain, and to
-// name the root where only a proxy that is switched off holds it.
 func TestAFailedRunLineCountsOnlyWhatTheNodesTrust(t *testing.T) {
 	t.Parallel()
 	const host = "tuf-repo-cdn.sigstore.dev"
@@ -283,10 +263,6 @@ func TestAFailedRunLineCountsOnlyWhatTheNodesTrust(t *testing.T) {
 	}
 }
 
-// TestAChainUnderAPublicRootIsNamedByItsFaultAtOnce says what is wrong with a server leaf signed by
-// an intermediate for clients alone under a public root, whether or not the host presents the root,
-// and never offers that root. A chain the public roots verify, and a root of the Site CA's kind,
-// stay as they were.
 func TestAChainUnderAPublicRootIsNamedByItsFaultAtOnce(t *testing.T) {
 	t.Parallel()
 	public := newTestRoot(t, "Public Test Root")
@@ -326,8 +302,6 @@ func TestAChainUnderAPublicRootIsNamedByItsFaultAtOnce(t *testing.T) {
 	}
 }
 
-// TestAFailedRunLineNamesARegistryAndTheImageFactory names the host of an image pull the same way as
-// Sigstore's, and finds nothing in a log that holds no certificate refusal.
 func TestAFailedRunLineNamesARegistryAndTheImageFactory(t *testing.T) {
 	t.Parallel()
 	const refusal = "tls: failed to verify certificate: x509: certificate signed by unknown authority"

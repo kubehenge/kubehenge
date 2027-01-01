@@ -15,25 +15,16 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// encryptionConfigKey is the key of the Secret's data that kubeadm's ClusterClass writes to every
-// control-plane node as the API server's encryption configuration.
 const encryptionConfigKey = "encryption-config.yaml"
 
-// secretboxKeyBytes is the size of a secretbox key, which XSalsa20 takes.
 const secretboxKeyBytes = 32
 
-// EncryptionKeyGoneCondition on a Cluster is true while the Secret with its etcd encryption key is
-// gone from an initialised control plane.
 const EncryptionKeyGoneCondition = "EncryptionKeyGone"
 
 func encryptionSecretName(cluster *clusterv1.Cluster) string {
 	return cluster.Name + "-encryption"
 }
 
-// ensureEncryption makes the key a kubeadm cluster's API servers encrypt Secrets in etcd with.
-// RKE2 and k3s make their own. It is made once and never replaced: Secrets written under one key
-// cannot be read with another. Once the control plane is initialised, a missing key holds the
-// cluster until it is restored.
 func (r *Reconciler) ensureEncryption(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if distributionOf(cluster) != templates.Kubeadm {
 		return nil
@@ -74,11 +65,9 @@ func (r *Reconciler) ensureEncryption(ctx context.Context, cluster *clusterv1.Cl
 	return err
 }
 
-// encryptionConfig is an EncryptionConfiguration with a new secretbox key, which the CIS benchmark
-// accepts, as it does aescbc, and secretbox authenticates what it encrypts.
 func encryptionConfig() ([]byte, error) {
 	key := make([]byte, secretboxKeyBytes)
-	_, _ = rand.Read(key) // crypto/rand.Read never fails
+	_, _ = rand.Read(key)
 	config, err := yaml.Marshal(map[string]any{
 		apiVersionKey: "apiserver.config.k8s.io/v1",
 		"kind":        "EncryptionConfiguration",

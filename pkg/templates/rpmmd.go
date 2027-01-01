@@ -21,32 +21,19 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// rpmRepo is an RPM repository the medium takes packages from.
 type rpmRepo struct {
-	// id names the repository in the medium's logs and errors.
-	id  string
-	url string
-	// key is the repository's armoured signing key, and fingerprints those it may have. A package's
-	// own signature is checked by the build's package manager against it.
-	key          string
-	fingerprints []string
-	// keyName names the key's file in the medium, id when empty.
-	keyName string
-	// fallback is where the repository moves once its publisher drops url, which is tried when url
-	// answers 404.
-	fallback string
-	// only limits the packages taken from it.
-	only []string
-	// signedMetadata makes repomd.xml's detached signature, repomd.xml.asc, a requirement.
-	signedMetadata bool
-	// filelists is where the repository's file lists are and filelistsSum their checksum, which
-	// readRepo takes from the repomd.xml it checked.
+	id                      string
+	url                     string
+	key                     string
+	fingerprints            []string
+	keyName                 string
+	fallback                string
+	only                    []string
+	signedMetadata          bool
 	filelists, filelistsSum string
-	// primary is where the repository's package list is and primarySum its checksum.
-	primary, primarySum string
+	primary, primarySum     string
 }
 
-// rpmPackage is one package of a repository, as its primary metadata names it.
 type rpmPackage struct {
 	repo                      *rpmRepo
 	name, arch                string
@@ -55,9 +42,7 @@ type rpmPackage struct {
 	sha256                    string
 	size                      int64
 	provides, requires, files []string
-	// raw is the package's element of the primary metadata, which the medium's own metadata repeats.
-	// readRepo leaves it empty, and stageEntries fills it for the packages the medium takes.
-	raw string
+	raw                       string
 }
 
 func (p *rpmPackage) filename() string { return path.Base(p.href) }
@@ -66,7 +51,6 @@ type xmlEntry struct {
 	Name string `xml:"name,attr"`
 }
 
-// sha256Type is the checksum type of repository metadata and packages the medium accepts.
 const sha256Type = "sha256"
 
 type xmlVersion struct {
@@ -115,8 +99,6 @@ type repomd struct {
 	Data []repomdData `xml:"data"`
 }
 
-// readRepo reads a repository's package list. It checks repomd.xml's signature when the repository
-// signs it, and primary.xml by the checksum repomd.xml gives.
 func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, error) {
 	base := strings.TrimSuffix(repo.url, "/") + "/"
 	md, err := s.get(ctx, base+"repodata/repomd.xml")
@@ -163,8 +145,6 @@ func (s *Sources) readRepo(ctx context.Context, repo *rpmRepo) ([]*rpmPackage, e
 	return slices.DeleteFunc(pkgs, func(p *rpmPackage) bool { return !slices.Contains(repo.only, p.name) }), nil
 }
 
-// readPrimary reads the whole of primary.xml, which an AppStream's is some 20 MB compressed, checked
-// by the checksum repomd.xml gives.
 func (s *Sources) readPrimary(ctx context.Context, repo *rpmRepo) ([]byte, error) {
 	compressed, err := s.getLarge(ctx, strings.TrimSuffix(repo.url, "/")+"/"+repo.primary)
 	if err != nil {
@@ -176,8 +156,6 @@ func (s *Sources) readPrimary(ctx context.Context, repo *rpmRepo) ([]byte, error
 	return compressed, nil
 }
 
-// stageEntries fills the raw entry of each package from its repository's primary list, read again
-// because holding every package's entry through the resolution costs far more than the few taken.
 func (s *Sources) stageEntries(ctx context.Context, packages []*rpmPackage) error {
 	byRepo := map[*rpmRepo]map[string]*rpmPackage{}
 	for _, p := range packages {
@@ -208,7 +186,6 @@ func (s *Sources) stageEntries(ctx context.Context, packages []*rpmPackage) erro
 	return nil
 }
 
-// noteFilelists keeps where the repository's file lists are and the checksum they must have.
 func noteFilelists(repo *rpmRepo, data []repomdData) error {
 	for _, d := range data {
 		if d.Type != "filelists" {
@@ -244,7 +221,6 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// uncompressed reads repository metadata as gzip, zstd, which Fedora's EPEL serves, or plain.
 func uncompressed(b []byte) (io.Reader, error) {
 	switch {
 	case bytes.HasPrefix(b, []byte{0x1f, 0x8b}):
@@ -263,7 +239,6 @@ func uncompressed(b []byte) (io.Reader, error) {
 	return bytes.NewReader(b), nil
 }
 
-// parsePrimary reads a primary list. A package's raw entry is kept only when its checksum is in keep.
 func parsePrimary(repo *rpmRepo, compressed []byte, keep map[string]bool) ([]*rpmPackage, error) {
 	in, err := uncompressed(compressed)
 	if err != nil {
@@ -316,13 +291,10 @@ func (p *primaryPackage) rpm(repo *rpmRepo) *rpmPackage {
 	return pkg
 }
 
-// kernelInternal tells a kernel's own symbols and hardware aliases, millions in a distribution that
-// keeps every kernel, which only third-party driver packages require.
 func kernelInternal(capability string) bool {
 	return strings.HasPrefix(capability, "kernel(") || strings.HasPrefix(capability, "modalias(")
 }
 
-// getLarge reads an answer that may be as big as a distribution's package list.
 func (s *Sources) getLarge(ctx context.Context, address string) ([]byte, error) {
 	var data []byte
 	err := retryingOn(ctx, s, sourcesAttempts, sourcesFirstWait, func() error {
@@ -351,11 +323,8 @@ func (s *Sources) getLarge(ctx context.Context, address string) ([]byte, error) 
 	return data, err
 }
 
-// maxMetadataBytes bounds a repository's package list.
 const maxMetadataBytes = 256 << 20
 
-// download writes a package from the start of dst, checked against the checksum and the size its
-// metadata gives. The size matters because the medium has room for no other.
 func (s *Sources) download(ctx context.Context, p *rpmPackage, dst io.WriterAt) error {
 	address := strings.TrimSuffix(p.repo.url, "/") + "/" + p.href
 	return retryingOn(ctx, s, sourcesAttempts, sourcesFirstWait, func() error {
@@ -390,8 +359,6 @@ func (s *Sources) download(ctx context.Context, p *rpmPackage, dst io.WriterAt) 
 	})
 }
 
-// rpmvercmp compares two version or release strings as rpm does: runs of digits as numbers, runs of
-// letters as words, a number newer than a word, ~ older than anything and ^ newer than the end.
 func rpmvercmp(a, b string) int {
 	for a != "" || b != "" {
 		a, b = strings.TrimLeftFunc(a, notAlnumOrMark), strings.TrimLeftFunc(b, notAlnumOrMark)
@@ -412,8 +379,6 @@ func rpmvercmp(a, b string) int {
 	return cmpInt(len(a), len(b))
 }
 
-// segmentCmp compares the leading run of digits, or of letters, of a and b, and returns what is
-// left of each.
 func segmentCmp(a, b string) (int, string, string) {
 	digits := isDigit(a[0])
 	x, restA := run(a, digits)
@@ -433,8 +398,6 @@ func segmentCmp(a, b string) (int, string, string) {
 	return strings.Compare(x, y), restA, restB
 }
 
-// markCmp compares the ~ and ^ marks at the start of a and b, which sort before and after the
-// rest. ok says a mark decided or was passed over, and then a and b begin after it.
 func markCmp(a, b *string) (int, bool) {
 	switch {
 	case strings.HasPrefix(*a, "~") || strings.HasPrefix(*b, "~"):
@@ -480,7 +443,6 @@ func notAlnumOrMark(r rune) bool {
 	return (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && r != '~' && r != '^'
 }
 
-// run is the leading run of digits, or of letters, of s, and the rest.
 func run(s string, digits bool) (string, string) {
 	i := 0
 	for i < len(s) && (isDigit(s[i]) == digits) && (digits || isLetter(s[i])) {
@@ -491,7 +453,6 @@ func run(s string, digits bool) (string, string) {
 
 func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 
-// newer tells whether p is a later build than q of the same package.
 func (p *rpmPackage) newer(q *rpmPackage) bool {
 	if c := rpmvercmp(or0(p.epoch), or0(q.epoch)); c != 0 {
 		return c > 0
@@ -509,14 +470,10 @@ func or0(s string) string {
 	return s
 }
 
-// richOperators are the words of a rich dependency that are not package names.
 var richOperators = map[string]bool{"if": true, "else": true, "and": true, "or": true, "unless": true, "with": true, "without": true}
 
-// A word may end in a bracketed argument, as python3.12dist(urllib3) does, which is part of its name.
 var richWord = regexp.MustCompile(`[^\s()<>=!,]+(?:\([^\s()]*\))?`)
 
-// capabilityNames are the names a requirement asks for: the name itself, or the names a rich
-// dependency such as (a or b) lists, with the versions and operators dropped.
 func capabilityNames(req string) []string {
 	if !strings.HasPrefix(req, "(") {
 		return []string{req}
@@ -530,7 +487,6 @@ func capabilityNames(req string) []string {
 	return names
 }
 
-// pool is the packages of the repositories a medium is made from.
 type pool struct {
 	byName    map[string][]*rpmPackage
 	providers map[string][]*rpmPackage
@@ -550,7 +506,6 @@ func newPool(packages []*rpmPackage) *pool {
 	return p
 }
 
-// newest is the newest build of the name, or the pinned one when pins names a version of it.
 func (p *pool) newest(name string, pins map[string]string) (*rpmPackage, error) {
 	var best *rpmPackage
 	for _, k := range p.byName[name] {
@@ -570,8 +525,6 @@ func (p *pool) newest(name string, pins map[string]string) (*rpmPackage, error) 
 	return best, nil
 }
 
-// provider picks the package that satisfies a requirement: the package of that name if there is
-// one, otherwise the first provider by name, in its newest build.
 func (p *pool) provider(capability string, chosen map[string]*rpmPackage, pins map[string]string) (*rpmPackage, bool) {
 	if len(p.byName[capability]) > 0 {
 		k, err := p.newest(capability, pins)
@@ -592,11 +545,6 @@ func (p *pool) provider(capability string, chosen map[string]*rpmPackage, pins m
 	return k, err == nil
 }
 
-// resolve is the closure of the wanted names, each a package, a file or another capability, over
-// what the packages require, one provider for each. It fails for a wanted name nothing provides.
-// A requirement nothing provides is not one the build's package manager would find either, apart
-// from those of rpm itself, so it fails too. pins gives versions kubelet, kubeadm and kubectl must
-// have.
 func (p *pool) resolve(wanted []string, pins map[string]string) ([]*rpmPackage, error) {
 	chosen := map[string]*rpmPackage{}
 	var queue []*rpmPackage
@@ -620,7 +568,6 @@ func (p *pool) resolve(wanted []string, pins map[string]string) ([]*rpmPackage, 
 			if strings.HasPrefix(req, "rpmlib(") {
 				continue
 			}
-			// A rich dependency can hold a condition no package of the medium meets, which is no fault.
 			if !p.satisfy(req, chosen, pins, take) && !strings.HasPrefix(req, "(") {
 				return nil, fmt.Errorf("%s needs %s, which nothing in the repositories provides", k.name, req)
 			}
@@ -634,8 +581,6 @@ func (p *pool) resolve(wanted []string, pins map[string]string) ([]*rpmPackage, 
 	return out, nil
 }
 
-// satisfy takes a provider of the requirement, of each of its names unless it is a rich dependency,
-// and says whether there was one.
 func (p *pool) satisfy(req string, chosen map[string]*rpmPackage, pins map[string]string, take func(*rpmPackage)) bool {
 	found := false
 	for _, n := range capabilityNames(req) {
@@ -650,7 +595,6 @@ func (p *pool) satisfy(req string, chosen map[string]*rpmPackage, pins map[strin
 	return found
 }
 
-// filelistsPackage is a package's entry of a repository's file lists.
 type filelistsPackage struct {
 	PkgID string `xml:"pkgid,attr"`
 	Name  string `xml:"name,attr"`
@@ -658,9 +602,6 @@ type filelistsPackage struct {
 	Raw   string `xml:",innerxml"`
 }
 
-// readFilelists reads the repository's file lists, checked by the checksum its repomd.xml gives, and
-// returns the entries of the packages whose checksums are in wanted, as the medium's file lists
-// repeat them.
 func (s *Sources) readFilelists(ctx context.Context, repo *rpmRepo, wanted map[string]bool) (map[string]string, error) {
 	compressed, err := s.getLarge(ctx, strings.TrimSuffix(repo.url, "/")+"/"+repo.filelists)
 	if err != nil {
@@ -697,8 +638,6 @@ func (s *Sources) readFilelists(ctx context.Context, repo *rpmRepo, wanted map[s
 	}
 }
 
-// stageFilelists reads the file lists of the packages from their repositories, and fails if one
-// lacks a package's entry, since a requirement for a file of it would then find nothing.
 func (s *Sources) stageFilelists(ctx context.Context, packages []*rpmPackage) (map[string]string, error) {
 	byRepo := map[*rpmRepo]map[string]bool{}
 	for _, p := range packages {
@@ -729,17 +668,12 @@ const primaryHeader = `<?xml version="1.0" encoding="UTF-8"?>
 
 var locationElement = regexp.MustCompile(`<location[^>]*/>`)
 
-// mediumPackages is the directory of a repository's packages below its root.
 const mediumPackages = "Packages"
 
-// filelistsHeader opens the medium's file lists.
 const filelistsHeader = `<?xml version="1.0" encoding="UTF-8"?>
 <filelists xmlns="http://linux.duke.edu/metadata/filelists" packages="%d">
 `
 
-// writeRepoMetadata writes the rpm-md metadata of the packages below root/Packages: a primary list
-// made of the packages' own entries, their file lists, taken from the publishers' by the packages'
-// checksums, and the repomd.xml that sums both.
 func writeRepoMetadata(root string, packages []*rpmPackage, filelists map[string]string) error {
 	var primary, files bytes.Buffer
 	fmt.Fprintf(&primary, primaryHeader, len(packages))

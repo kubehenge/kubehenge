@@ -41,7 +41,6 @@ func TestPoolsAreAddedSizedAndRemoved(t *testing.T) {
 		t.Fatalf("the new pool = %+v", pools[1])
 	}
 
-	// Back to the cluster's size, then away.
 	expect(t, b.do("PATCH", "/api/clusters/default/one", `{"pools":{"gpu":{"machine":null}}}`), http.StatusOK)
 	if pools = poolsOf(t, h); len(pools[1].Variables.Overrides) != 0 || *pools[1].Replicas != 2 {
 		t.Fatalf("the pool after taking the cluster's size = %+v", pools[1])

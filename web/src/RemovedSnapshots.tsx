@@ -7,11 +7,6 @@ import { Dialog, ErrorBox, Field, errorMessage, usePoll } from "./ui";
 
 const pollRemoved = 60_000;
 
-/**
- * RemovedSnapshots lists the removed clusters of a namespace whose etcd snapshots the backup volume
- * keeps, and deletes them with their backup keys once a name is typed. It shows nothing while none
- * are kept.
- */
 export function RemovedSnapshots({ namespace }: { namespace: string }): JSX.Element | null {
   const { data: removed, reload } = usePoll(
     () => api.removedClusters(namespace),

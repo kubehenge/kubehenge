@@ -5,7 +5,6 @@ import { reverseOf } from "./request-words";
 import type { AssistantRequest, Preview } from "./requests-api";
 import type { Cluster } from "./types";
 
-// What a confirmed change does, as its dialog and the approval card both say it.
 export const undone = "This can't be undone.";
 export function clusterDeleted(c: Cluster | undefined): string {
   const registered = c?.conditions.some((x) => x.type === "RancherRegistered") === true;
@@ -37,7 +36,6 @@ export const apiDown = "The API is down until the first one is back.";
 export const etcdResetToKept = "Resets etcd to the kept control plane and replaces the others.";
 export const restoreKeeps = "What the cluster already has stays.";
 
-/** rebootText says what a reboot does, and warns while the cluster is changing under it. */
 export function rebootText(c: Cluster | undefined): string {
   const moving = c !== undefined && blockOf(c.blocked, "scale") !== undefined && !c.deleting;
   return moving
@@ -51,7 +49,6 @@ const counted: Partial<Record<string, (n: number) => string>> = {
   all: (n) => `Replaces all ${n} machines one by one`,
 };
 
-// What the plan says a change does to the machines, in the words of the plan's page.
 function machinesConsequence({ effect, replaced = 0, added = 0, removed = 0 }: Preview): string | undefined {
   if (effect === undefined) {
     return undefined;
@@ -64,7 +61,6 @@ function machinesConsequence({ effect, replaced = 0, added = 0, removed = 0 }: P
   return scaled === undefined ? replaces : `${replaces} ${scaled}.`;
 }
 
-// An etcd restore says how it restores by the cluster's distribution.
 function etcdRestoreConsequence(cluster: Cluster | undefined): string {
   if (cluster === undefined) {
     return etcdRestored;
@@ -72,7 +68,6 @@ function etcdRestoreConsequence(cluster: Cluster | undefined): string {
   return `${etcdRestored} ${cluster.distribution === "talos" ? etcdWiped : controlPlanesButOne} ${apiDown}`;
 }
 
-// Continuing a held upgrade upgrades the nodes. Waiting add-on changes leave them as they are.
 function continueConsequence(q: AssistantRequest, cluster: Cluster | undefined): string | undefined {
   if (q.preview.touched?.some((t) => t.kind === "Add-on") === true) {
     return undefined;
@@ -80,7 +75,6 @@ function continueConsequence(q: AssistantRequest, cluster: Cluster | undefined):
   return cluster === undefined || cluster.distribution === "talos" ? upgradedInPlace : `${effects.all}.`;
 }
 
-// The assistant's requests carry no expiry, so a token takes the default of a year.
 function tokenConsequence({ changes, warnings }: Preview): string | undefined {
   if (changes?.some((c) => c.name === "API token") !== true) {
     return undefined;
@@ -94,7 +88,6 @@ const certificates: Partial<Record<string, string>> = {
   "self-signed": selfSignedCertificate,
 };
 
-// A change of the appliance says what it does by the value the preview names.
 function applianceConsequence(q: AssistantRequest): string | undefined {
   const change = (name: string): string | undefined => q.preview.changes?.find((c) => c.name === name)?.new;
   const certificate = change("certificate");
@@ -126,7 +119,6 @@ const fixed: Partial<Record<string, string>> = {
   upgrade_appliance: interfaceRestarts,
 };
 
-/** consequenceOf is what approving a request does, where its dialog has a sentence for it. */
 export function consequenceOf(q: AssistantRequest, clusters: Cluster[]): string | undefined {
   const cluster = clusters.find((c) => q.clusters?.includes(`${c.namespace}/${c.name}`) === true);
   if (reverseOf(q) !== undefined) {

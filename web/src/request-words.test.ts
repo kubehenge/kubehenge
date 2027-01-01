@@ -14,7 +14,6 @@ const constants = new Map(
   ]),
 );
 
-// Every action that can wait for an approval. A withdrawal never does.
 const changing = [
   ...actions.matchAll(/Name: (?:"(?<name>\w+)"|(?<key>Action\w+)), Category: \w+,[^\n]*Effect: (?!Reads)\w+/gu),
 ]
@@ -23,7 +22,6 @@ const changing = [
 
 const listed: Partial<Record<string, { change?: string; new: string; button: string }[]>> = reverses;
 
-// What the way back still warns of.
 const warns: Partial<Record<string, string>> = { change_credential: "What uses it stops working." };
 
 const request = (action: string, preview: Partial<Preview>): AssistantRequest => ({

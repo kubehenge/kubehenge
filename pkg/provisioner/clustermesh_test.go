@@ -70,7 +70,6 @@ func TestCiliumHasTheClusterNameAndIDFromTheStart(t *testing.T) {
 	}
 }
 
-// meshCluster is a kubeadm cluster of team-a that runs Cilium, with the mesh variable given.
 func meshCluster(name string, id int, endpoint, pods, mesh string) *clusterv1.Cluster {
 	c := cluster(
 		clusterv1.ClusterVariable{Name: "storage", Value: apiextensionsv1.JSON{Raw: []byte(`"local-lvm"`)}},
@@ -266,7 +265,6 @@ func TestMeshCAIsTheOneAPeerStoredFirst(t *testing.T) {
 	if !ok {
 		t.Fatal("the fake client cannot watch")
 	}
-	// The cache does not show it yet.
 	r.Reader, r.Client = kube, interceptor.NewClient(live, interceptor.Funcs{
 		Get: func(_ context.Context, _ client.WithWatch, key client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
 			return apierrors.NewNotFound(corev1.Resource("secrets"), key.Name)
@@ -278,8 +276,6 @@ func TestMeshCAIsTheOneAPeerStoredFirst(t *testing.T) {
 	}
 }
 
-// meshWritten is a workload cluster a's Cluster Mesh objects were written into, linked with b and
-// c, by a CA of team-a.
 type meshWritten struct {
 	workload client.Client
 	ca       *meshCA
@@ -366,7 +362,6 @@ func TestWriteMeshSignsEachCertificateWithTheNamespacesCA(t *testing.T) {
 		t.Error("the server's certificate names a peer's endpoint")
 	}
 
-	// Rewritten, a certificate stays until a third of its life is left. Then it is renewed.
 	before := m.secret(t, "clustermesh-apiserver-remote-cert").Data["tls.crt"]
 	m.write(t, "10.0.0.10", m.links, m.now.Add(time.Hour))
 	if !bytes.Equal(m.secret(t, "clustermesh-apiserver-remote-cert").Data["tls.crt"], before) {
@@ -413,7 +408,6 @@ func TestWriteMeshLinksThePeers(t *testing.T) {
 		t.Errorf("users %q, want %q", users.Data["users.yaml"], want)
 	}
 
-	// A peer unlinked goes, its user too.
 	m.write(t, "10.0.0.10", m.links[1:], m.now)
 	if _, ok := m.secret(t, "cilium-kvstoremesh").Data["c"]; ok {
 		t.Error("an unlinked peer is still read")

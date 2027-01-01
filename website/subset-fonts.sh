@@ -1,13 +1,6 @@
 #!/bin/sh
-# Rebuilds the home page's web fonts from the full fonts, keeping only the characters the home page
-# can draw (ASCII, and whatever else HengeHome.vue, henge.js and home.css contain):
-#
-#   website/subset-fonts.sh
-#
-# Run it after the home page gains a character outside those, or after @fontsource's fonts move.
-# fonttools and brotli come from fonts-source/requirements.txt, whose hashes uv checks. Each font is
-# under the SIL Open Font License 1.1, which allows subsetting. None names a Reserved Font Name, so
-# the files keep their names and name tables. The licences sit beside the fonts.
+# Each font is under the SIL Open Font License 1.1, which allows subsetting. None names a
+# Reserved Font Name, so the files keep their names and name tables.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +9,6 @@ fontsource="${here}/node_modules/@fontsource"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Every character of the three sources, plus printable ASCII.
 cat "${theme}/HengeHome.vue" "${theme}/henge.js" "${theme}/home.css" > "${work}/text"
 printf '%s' ' !"#$%&'"'"'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~' >> "${work}/text"
 
@@ -26,6 +18,7 @@ subset() {
         --text-file="${work}/text" --layout-features='*' --name-IDs='*'
 }
 
+# Fontsource's JetBrains Mono leaves out the box drawing and block elements the stones use.
 subset "${here}/fonts-source/JetBrainsMono-Regular.woff2" JetBrainsMono-Regular
 subset "${here}/fonts-source/JetBrainsMono-Bold.woff2" JetBrainsMono-Bold
 subset "${fontsource}/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-400-normal.woff2" AtkinsonHyperlegibleNext-400

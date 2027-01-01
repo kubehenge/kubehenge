@@ -22,7 +22,6 @@ import (
 
 var updateMachinePatches = flag.Bool("update-machine-patches", false, "write machine-patches.json in testdata anew")
 
-// scripts/keeps-machines.sh compares this file between releases.
 const machinePatchesGolden = "testdata/machine-patches.json"
 
 func TestMachinePatches(t *testing.T) {

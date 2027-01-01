@@ -41,7 +41,7 @@ func TestEndUnused(t *testing.T) {
 	f := newFixture(t)
 	s := f.open(t)
 	ctx := t.Context()
-	f.add(t, s, "a@pve") // made by key, without tokens
+	f.add(t, s, "a@pve")
 	add := func() Grant {
 		g, _, err := s.Add(ctx, &NewGrant{
 			Person: "a@pve", Name: "editor", Made: ByOAuth, Client: "one", PVEToken: "u@pve!t=secret", Ends: f.clock.Add(time.Hour),

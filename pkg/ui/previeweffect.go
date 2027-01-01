@@ -8,8 +8,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// machineEffect says what a planned change does to the cluster's machines as a whole, and to how
-// many. A number that cannot be told, as of an autoscaled pool, is left at zero.
 func (p *preview) machineEffect(ch *changed, plan []plannedChange) {
 	before, after := ch.before.Spec.Topology, ch.c.Spec.Topology
 	controlPlane := slices.ContainsFunc(plan, func(c plannedChange) bool { return c.Effect == effectControlPlane || c.Effect == effectAll })
@@ -46,7 +44,6 @@ func (p *preview) machineEffect(ch *changed, plan []plannedChange) {
 		workers = workers || hit
 		count(pair[0], pair[1], hit)
 	}
-	// Each role of a node customisation rolls only its own machines.
 	unsure = unsure || slices.ContainsFunc(plan, func(c plannedChange) bool { return c.Setting == provisioner.NodeCustomisationVariable })
 	switch {
 	case controlPlane && workers:
@@ -65,7 +62,6 @@ func (p *preview) machineEffect(ch *changed, plan []plannedChange) {
 	}
 }
 
-// poolReplaced tells whether a planned change replaces the workers of the pool the cluster has.
 func poolReplaced(ch *changed, plan []plannedChange, pool string) bool {
 	mds := ch.before.Spec.Topology.Workers.MachineDeployments
 	i := slices.IndexFunc(mds, func(md clusterv1.MachineDeploymentTopology) bool { return md.Name == pool })

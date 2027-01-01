@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const styles = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
 
-// The phone layout is CSS, which jsdom does not lay out, so the rule that keeps every tab in sight is read as written.
+// The test DOM lays out no CSS, so the rule that keeps every tab in sight is read as written.
 describe("a page's tabs", () => {
   it("wrap to a second row at every width instead of scrolling sideways", () => {
     const views = /\n\.views \{(?<body>[^}]*)\}/u.exec(styles)?.groups?.["body"];

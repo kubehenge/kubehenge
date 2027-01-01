@@ -28,7 +28,6 @@ func TestRemoveClusterFinalizerKeepsWhatIsStored(t *testing.T) {
 	}
 	got := &clusterv1.Cluster{}
 	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(stored), got); err != nil {
-		// A fake client drops an object that is deleted with no finalizer left.
 		if client.IgnoreNotFound(err) != nil {
 			t.Fatal(err)
 		}

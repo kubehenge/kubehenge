@@ -2,8 +2,6 @@ package kubehenge_test
 
 import "testing"
 
-// A role's revision changes the files of that role's templates alone, which is what has Cluster API
-// replace only those nodes when a Secret or ConfigMap they read changes.
 func TestRevisionChangesOnlyItsRolesBootstrap(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ file, cp, worker string }{

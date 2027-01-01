@@ -8,16 +8,11 @@ import (
 )
 
 const (
-	// The suggested range for the clusters' VMs and templates is a block of workloadBlock IDs, the
-	// first from workloadFrom up that no VM holds and the management VMs' range does not touch.
 	workloadFrom  = 100000
 	workloadBlock = 1000
 	workloadTries = 900
 )
 
-// vmIDRangeSuggestion suggests the VM ID range for new clusters: a block of IDs that Proxmox VE
-// holds no VM in, outside the range the management VMs' IDs are drawn from. It is advice, so where
-// the IDs cannot be read or no block is free, there is none.
 func (s *Server) vmIDRangeSuggestion(w http.ResponseWriter, r *http.Request, u user) {
 	if s.Appliance == nil {
 		writeError(w, http.StatusNotFound, "this interface does not manage its management cluster")

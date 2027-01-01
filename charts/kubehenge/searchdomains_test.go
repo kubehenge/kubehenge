@@ -15,7 +15,6 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// classVariable is a variable of a ClusterClass as Helm renders it.
 type classVariable struct {
 	Name   string         `json:"name"`
 	Schema variableSchema `json:"schema"`
@@ -34,8 +33,6 @@ type variablesSpec struct {
 	Variables []classVariable `json:"variables"`
 }
 
-// distributionSearchDomains is the patch that gives a kubeadm, RKE2 or k3s class's nodes the
-// network variable's search domains, as the class renders.
 func distributionSearchDomains(t *testing.T, file, name string) classPatch {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system", //nolint:gosec // the chart's own file
@@ -126,7 +123,6 @@ func TestSearchDomainsReachEveryNode(t *testing.T) {
 	}
 }
 
-// networkValidator validates a value against the class's network variable as the API server does.
 func networkValidator(t *testing.T) validation.SchemaValidator { //nolint:ireturn // the API server's own validator type
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "helm", "template", "kubehenge", ".", "--namespace", "kubehenge-system",

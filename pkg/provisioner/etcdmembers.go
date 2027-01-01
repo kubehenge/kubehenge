@@ -19,7 +19,6 @@ import (
 
 var _ EtcdMaintenance = &EtcdDialer{}
 
-// etcdPodAccess reaches the etcd members of a kubeadm, RKE2 or k3s cluster through their pods.
 type etcdPodAccess struct {
 	tls    *tls.Config
 	config *rest.Config
@@ -57,7 +56,6 @@ func (d *EtcdDialer) podAccess(ctx context.Context, cluster *clusterv1.Cluster) 
 	return &etcdPodAccess{tls: tlsConfig, config: workload.config, pods: pods}, nil
 }
 
-// with runs fn with a client to the member in pod, closed afterwards.
 func (a *etcdPodAccess) with(pod *corev1.Pod, fn func(*clientv3.Client) error) error {
 	namespace, name := pod.Namespace, pod.Name
 	cli, err := newEtcdClient(func(context.Context) (net.Conn, error) { return portForward(a.config, namespace, name, etcdPort) }, a.tls)
@@ -67,7 +65,6 @@ func (a *etcdPodAccess) with(pod *corev1.Pod, fn func(*clientv3.Client) error) e
 	return errors.Join(fn(cli), cli.Close())
 }
 
-// Members reads the members through the pods that are running and ready.
 func (d *EtcdDialer) Members(ctx context.Context, cluster *clusterv1.Cluster) ([]EtcdMember, error) {
 	if isTalos(cluster) {
 		return d.talosMembers(ctx, cluster)
@@ -94,7 +91,6 @@ func (d *EtcdDialer) Members(ctx context.Context, cluster *clusterv1.Cluster) ([
 	return members, errors.Join(errs...)
 }
 
-// readEtcdMember reads the member cli reaches: its status, and the cluster's alarms that are its own.
 func readEtcdMember(ctx context.Context, cli *clientv3.Client, name string) (EtcdMember, error) {
 	st, err := cli.Status(ctx, etcdEndpoint)
 	if err != nil {
@@ -120,7 +116,6 @@ func readEtcdMember(ctx context.Context, cli *clientv3.Client, name string) (Etc
 	return m, nil
 }
 
-// Defragment defragments the member in the named pod, or on the named control-plane machine.
 func (d *EtcdDialer) Defragment(ctx context.Context, cluster *clusterv1.Cluster, member string) error {
 	if isTalos(cluster) {
 		return d.talosEach(ctx, cluster, member, func(n TalosNode) error { return n.EtcdDefragment(ctx) })
@@ -141,7 +136,6 @@ func (d *EtcdDialer) Defragment(ctx context.Context, cluster *clusterv1.Cluster,
 	})
 }
 
-// Disarm clears every alarm through the first member that answers.
 func (d *EtcdDialer) Disarm(ctx context.Context, cluster *clusterv1.Cluster) error {
 	if isTalos(cluster) {
 		return d.talosEach(ctx, cluster, "", func(n TalosNode) error { return n.EtcdDisarm(ctx) })
@@ -172,8 +166,6 @@ func (d *EtcdDialer) Disarm(ctx context.Context, cluster *clusterv1.Cluster) err
 	return errors.Join(errs...)
 }
 
-// talosControlPlanes are a Talos cluster's control-plane machines that have an address and are not
-// going, by name, with the talosconfig that reaches them.
 func (d *EtcdDialer) talosControlPlanes(ctx context.Context, cluster *clusterv1.Cluster) ([]clusterv1.Machine, []byte, error) {
 	if d.Talos == nil {
 		return nil, nil, errors.New("this controller does not reach Talos nodes")
@@ -230,8 +222,6 @@ func (d *EtcdDialer) talosMember(ctx context.Context, raw []byte, machine *clust
 	return m, nil
 }
 
-// talosEach runs fn on the Talos node of the named control-plane machine, or on the first that
-// answers when none is named.
 func (d *EtcdDialer) talosEach(ctx context.Context, cluster *clusterv1.Cluster, machine string, fn func(TalosNode) error) error {
 	machines, raw, err := d.talosControlPlanes(ctx, cluster)
 	if err != nil {

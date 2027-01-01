@@ -16,14 +16,10 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-// firstNodes are the management nodes 10.0.0.11 and 10.0.0.12 the fake OpenTofu's talosconfig
-// names, with the state of each one's etcd, Preparing unless set, and its boot, which a reboot
-// leaves to the test.
 type firstNodes struct {
-	mu    sync.Mutex
-	etcd  map[string]string
-	boots map[string]int
-	// starts are the starts made, "<address> bootstrap" or "<address> reboot".
+	mu     sync.Mutex
+	etcd   map[string]string
+	boots  map[string]int
 	starts []string
 	looks  int
 }
@@ -57,7 +53,6 @@ func (n *firstNodes) looked() int {
 	return n.looks
 }
 
-// firstNode is one of them. Only the calls the watch makes are there.
 type firstNode struct {
 	provisioner.TalosNode
 
@@ -69,7 +64,6 @@ func (n *firstNode) Service(ctx context.Context, name string) (provisioner.Talos
 	if name == "kubelet" {
 		return provisioner.TalosService{State: "Running", Healthy: true}, nil
 	}
-	// As the Talos API, an ended context reaches no node.
 	if err := ctx.Err(); err != nil {
 		return provisioner.TalosService{}, err
 	}
@@ -97,7 +91,6 @@ func (n *firstNode) Bootstrap(context.Context) error {
 	n.nodes.mu.Lock()
 	defer n.nodes.mu.Unlock()
 	n.nodes.starts = append(n.nodes.starts, n.address+" bootstrap")
-	// As Talos, a bootstrap starts etcd again.
 	n.nodes.etcd[n.address] = "Preparing"
 	return nil
 }
@@ -111,7 +104,6 @@ func (n *firstNode) Reboot(context.Context) error {
 
 func (*firstNode) Close() error { return nil }
 
-// firstTalos reaches the nodes for the watch alone.
 type firstTalos struct {
 	*fakeManagementTalos
 
@@ -123,16 +115,12 @@ func (f firstTalos) StartFirstEtcd(ctx context.Context, admin []byte, nodes []st
 	m.StartFirstEtcd(ctx, admin, nodes, starts, record, log)
 }
 
-// firstApply starts an apply of a whose plan holds changes, held until released. For word "fail"
-// it fails then, and for "stall" it fails on etcd timing out a request, which the run waits to
-// apply again after. a's watch reaches the nodes.
 func firstApply(t *testing.T, a *Appliance, nodes *firstNodes, word string, changes ...change) {
 	t.Helper()
 	writePlan(t, a, changes...)
 	startFirstApply(t, a, nodes, word)
 }
 
-// startFirstApply is firstApply of the plan the test left.
 func startFirstApply(t *testing.T, a *Appliance, nodes *firstNodes, word string) {
 	t.Helper()
 	a.Talos = firstTalos{fakeManagementTalos: &fakeManagementTalos{}, nodes: nodes}
@@ -170,7 +158,6 @@ func eventually(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// stays fails t if the nodes are looked at again within a while.
 func stays(t *testing.T, nodes *firstNodes, what string) {
 	t.Helper()
 	before := nodes.looked()
@@ -191,8 +178,6 @@ func readStarts(t *testing.T, a *Appliance) map[string]provisioner.EtcdStart {
 
 var createsTheCluster = change{address: clusterAddress, actions: []string{"create"}}
 
-// The apply that creates the management cluster bootstraps its first node again when Talos left
-// etcd there Failed, and says so in the job's log with Talos's reason.
 func TestFirstApplyStartsAFailedEtcdAgain(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -210,8 +195,6 @@ func TestFirstApplyStartsAFailedEtcdAgain(t *testing.T) {
 	}
 }
 
-// The apply after one that failed with other node addresses reaches the nodes its plan read, while
-// the state it writes keeps the last apply's talosconfig until it ends.
 func TestFirstEtcdReachesThePlannedNodes(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -246,8 +229,6 @@ func TestFirstEtcdReachesThePlannedNodes(t *testing.T) {
 	waitFor(t, a)
 }
 
-// A rerun whose plan waits to read the client configuration finds the last apply's in the state
-// until OpenTofu writes this one's, so the watch reads the state again on later looks.
 func TestFirstEtcdReadsTheStateAgain(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -276,9 +257,6 @@ func TestFirstEtcdReadsTheStateAgain(t *testing.T) {
 	waitFor(t, a)
 }
 
-// Only the apply whose plan creates the cluster watches etcd. An upgrade, the apply after a
-// restore or of a recreated cluster's VMs, and one that replaces or reboots a node leave the nodes
-// alone. An update of a node's Talos whose image the plan does not show the same may reboot it.
 func TestOnlyTheApplyThatCreatesTheClusterWatchesEtcd(t *testing.T) {
 	t.Parallel()
 	talosMachine := nodeModuleAddress + "1.talos_machine.this"
@@ -306,8 +284,6 @@ func TestOnlyTheApplyThatCreatesTheClusterWatchesEtcd(t *testing.T) {
 	}
 }
 
-// The watch ends with the apply, whether it succeeds or fails, while the run goes on, and at once
-// when the job is stopped, while OpenTofu still finishes.
 func TestFirstEtcdWatchEndsWithTheApply(t *testing.T) {
 	t.Parallel()
 	for _, word := range []string{"held", "stall", "stopped"} {
@@ -343,8 +319,6 @@ func TestFirstEtcdWatchEndsWithTheApply(t *testing.T) {
 	}
 }
 
-// A restart of the service keeps each node's boot: the next run starts no node again in the boot
-// it was started from, and counts its own starts.
 func TestFirstEtcdStartsSurviveARestart(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -374,8 +348,6 @@ func TestFirstEtcdStartsSurviveARestart(t *testing.T) {
 	}
 }
 
-// A setup run after one that gave up on a node starts that node again, with three starts of its
-// own.
 func TestFirstEtcdStartsAgainInTheRunAfterAGiveUp(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -396,7 +368,6 @@ func TestFirstEtcdStartsAgainInTheRunAfterAGiveUp(t *testing.T) {
 	}
 }
 
-// A new run keeps each node's boots and whether its etcd ran, and counts its own starts.
 func TestFreshEtcdStartsKeepsTheBoots(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -415,7 +386,6 @@ func TestFreshEtcdStartsKeepsTheBoots(t *testing.T) {
 	}
 }
 
-// A removal forgets the starts, so that the next setup's cluster starts from none.
 func TestRemovalForgetsTheEtcdStarts(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -433,8 +403,6 @@ func TestRemovalForgetsTheEtcdStarts(t *testing.T) {
 	}
 }
 
-// imagedChange is a planned change of address whose before and after hold the Talos images given,
-// an empty one left out as the plan leaves out a value it knows only after the apply.
 func imagedChange(address string, actions []string, before, after string) map[string]any {
 	value := func(image string) map[string]any {
 		if image == "" {
@@ -445,8 +413,6 @@ func imagedChange(address string, actions []string, before, after string) map[st
 	return map[string]any{"address": address, "change": map[string]any{"actions": actions, "before": value(before), "after": value(after)}}
 }
 
-// A plan that creates the cluster bootstraps it unless it changes a node in a way that reboots or
-// replaces it. A new machine configuration on a node whose image stays is applied in place.
 func TestCreatesClusterOnlyWithNodesKeptRunning(t *testing.T) {
 	t.Parallel()
 	const v1, v2 = "factory.talos.dev/installer/x:v1.14.6", "factory.talos.dev/installer/x:v1.14.7"
@@ -486,8 +452,6 @@ func TestCreatesClusterOnlyWithNodesKeptRunning(t *testing.T) {
 	}
 }
 
-// The retry of a first setup that failed on a missing site CA updates every node's machine
-// configuration in place, and still starts the etcd Talos left Failed.
 func TestFirstEtcdWatchedOnARetryThatConfiguresTheNodesInPlace(t *testing.T) {
 	t.Parallel()
 	const image = "factory.talos.dev/installer/x:v1.14.6"

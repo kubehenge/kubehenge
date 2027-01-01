@@ -3,7 +3,6 @@ import { useEffect, useId, useState, type JSX, type ReactNode, type RefObject } 
 import { keyWaitText } from "./create-form";
 import { Info } from "./ui";
 
-/** How a step shows in the step bar. */
 export type StepState = "current" | "done" | "error" | "waits" | "todo";
 
 const stepTitle: Record<StepState, string> = {
@@ -14,7 +13,6 @@ const stepTitle: Record<StepState, string> = {
   todo: "Not done yet",
 };
 
-/** StepBar is the numbered row of steps. The number or mark is drawn by the style, so a button's name stays its step's. */
 export function StepBar({
   steps,
   states,
@@ -24,7 +22,6 @@ export function StepBar({
 }: {
   steps: readonly string[];
   states: readonly StepState[];
-  /** Whether a step is out of reach until the ones before it are right. */
   locked: readonly boolean[];
   navRef: RefObject<HTMLElement | null>;
   onGo: (index: number) => void;
@@ -52,10 +49,6 @@ export function StepBar({
   );
 }
 
-/**
- * SectionNav lists the sections of a form that shows them all at once and follows the scroll. A section
- * with a problem is marked.
- */
 export function SectionNav({
   sections,
 }: {
@@ -110,10 +103,6 @@ export function SectionNav({
   );
 }
 
-/**
- * SetupAdvanced holds the fields of a step that hardly anyone changes, closed while the defaults
- * hold. It opens by itself on a problem and stays open once opened.
- */
 export function SetupAdvanced({
   title = "Advanced",
   note,
@@ -122,9 +111,7 @@ export function SetupAdvanced({
   children,
 }: {
   title?: string;
-  /** What is set inside, shown beside the heading while it is closed. */
   note?: string | undefined;
-  /** Whether a problem or a value inside asks for it to be open. */
   open: boolean;
   onOpen?: (open: boolean) => void;
   children: ReactNode;
@@ -148,10 +135,6 @@ export function SetupAdvanced({
   );
 }
 
-/**
- * SwitchRow is one yes or no: its switch, an "i" for the rare explanation and a short hint under it.
- * Children are settings that only apply while it is on.
- */
 export function SwitchRow({
   checked,
   onChange,

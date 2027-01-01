@@ -27,7 +27,6 @@ const customised = `{"builtin": {"cluster": {"name": "web"}}, "nodeCustomisation
 	"auditWebhook": {"secret": "siem", "key": "kubeconfig"}
 }}`
 
-// talosCustomised is what Talos can carry: no Secret, no ConfigMap and no command.
 const talosCustomised = `{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel", "nodeCustomisation": {
 	"files": [
 		{"path": "/var/co/all.conf", "permissions": "0640", "content": "everywhere"},
@@ -41,7 +40,6 @@ const talosCustomised = `{"controlPlaneEndpoint": "192.0.2.10", "cni": "flannel"
 	"auditPolicy": {"policy": {"apiVersion": "audit.k8s.io/v1", "kind": "Policy", "rules": [{"level": "RequestResponse"}]}}
 }}`
 
-// fileOf is the file at path in a bootstrap template's files, and how often the path occurs.
 func fileOf(t *testing.T, files any, path string) (map[string]any, int) {
 	t.Helper()
 	list, ok := files.([]any)
@@ -235,8 +233,6 @@ func TestAgentNodesTakeTheirCustomisation(t *testing.T) {
 	}
 }
 
-// The API server reaches the kubelets directly, as on kubeadm and Talos, never through the agents'
-// tunnel, whose connection sync cuts off a log read or exec opened in the same moment.
 func TestAgentServersReachKubeletsDirectly(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ file, dist, cpKind string }{
@@ -394,7 +390,6 @@ func customisedValue(t *testing.T) string {
 	return string(all["nodeCustomisation"])
 }
 
-// flagsOf collects the arguments a rendered class sets for the control plane and the kubelet.
 func flagsOf(t *testing.T, file string) map[string]bool {
 	t.Helper()
 	class := renderClass(t, file)
@@ -437,7 +432,6 @@ func flagsOf(t *testing.T, file string) map[string]bool {
 	return found
 }
 
-// dropInArgs reads the arguments a configuration drop-in's text lists under its -arg keys.
 func dropInArgs(text string, arg func(string)) {
 	var drop map[string]any
 	if yaml.Unmarshal([]byte(text), &drop) != nil {
@@ -456,7 +450,6 @@ func dropInArgs(text string, arg func(string)) {
 	}
 }
 
-// patchArgs reads the arguments a class patch adds to an argument list.
 func patchArgs(p classPatch, arg func(string), found map[string]bool) {
 	for _, d := range p.Definitions {
 		for _, jp := range d.JSONPatches {

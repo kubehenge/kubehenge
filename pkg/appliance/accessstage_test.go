@@ -18,7 +18,6 @@ const (
 	roleType    = "proxmox_virtual_environment_role"
 )
 
-// writeChanges leaves the plan the fake OpenTofu shows, each change as address, type and actions.
 func writeChanges(t *testing.T, a *Appliance, changes ...resourceChange) {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"resource_changes": changes})
@@ -34,7 +33,6 @@ func changeOf(address, kind string, actions ...string) resourceChange {
 	return resourceChange{Address: address, Type: kind, Change: plannedActions{Actions: actions}}
 }
 
-// runAfterTalosconfig are the commands of a run after the early talosconfig apply.
 func runAfterTalosconfig(t *testing.T, a *Appliance) [][]string {
 	t.Helper()
 	calls := tofuCalls(t, a)
@@ -53,8 +51,6 @@ func commands(calls [][]string) []string {
 	return out
 }
 
-// The access the plan creates is applied on its own first, then the run plans again. The stage's
-// summaries and -target warnings stay out of the log.
 func TestAccessIsMadeInAStageOfItsOwn(t *testing.T) {
 	t.Parallel()
 	a, _ := newAppliance(t)
@@ -104,7 +100,6 @@ func TestACancelWaitsForTheAccessStage(t *testing.T) {
 	if err := a.Cancel("admin@pve"); err != nil {
 		t.Fatal(err)
 	}
-	// Long enough for an interrupt to reach the stage and end the job.
 	time.Sleep(200 * time.Millisecond)
 	if got := a.Current(); got.State != StateRunning {
 		t.Fatalf("the cancel did not wait: %+v", got)
@@ -122,8 +117,6 @@ func TestACancelWaitsForTheAccessStage(t *testing.T) {
 	}
 }
 
-// cancelledInTheAccessStage is a first setup cancelled during the access stage, whose state holds
-// resources and no api_endpoint.
 func cancelledInTheAccessStage(t *testing.T) *Appliance {
 	t.Helper()
 	a, ready := newAppliance(t)

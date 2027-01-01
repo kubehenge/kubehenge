@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The controller reads the Proxmox VE CA and its token once, so the hash the module passes in is
-// on its pod and nothing else is.
 func TestControllerPodCarriesTheProxmoxTrustHash(t *testing.T) {
 	t.Parallel()
 	const annotation = "kubehenge.dev/proxmox-trust"

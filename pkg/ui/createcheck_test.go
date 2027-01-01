@@ -40,7 +40,6 @@ func TestCheckCreate(t *testing.T) {
 		}
 	}
 
-	// A dry run creates nothing, so the cluster can still be created.
 	err := h.kube.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "web"}, &clusterv1.Cluster{})
 	if !apierrors.IsNotFound(err) {
 		t.Fatalf("after the dry run, get = %v", err)

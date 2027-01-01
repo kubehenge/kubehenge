@@ -32,8 +32,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/ui"
 )
 
-// writeCertificate writes a certificate for 127.0.0.1 and localhost that is its own CA, and its
-// key, into dir, and returns their files.
 func writeCertificate(t *testing.T, dir string) (string, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -83,8 +81,6 @@ func TestInterfaceSchemeHoldsClustersAndTheCoreKinds(t *testing.T) {
 	}
 }
 
-// serveOptionsIn is the serve command's flags for an appliance in dir, its certificate there too,
-// with a Proxmox VE whose CA is that certificate.
 func serveOptionsIn(t *testing.T, dir string) (*serveOptions, *pve.Config) {
 	t.Helper()
 	certFile, keyFile := writeCertificate(t, dir)
@@ -122,7 +118,6 @@ func TestServeRefusesWhatItCannotServe(t *testing.T) {
 	}
 }
 
-// --trusted-proxy repeats and takes lists, and KUBEHENGE_TRUSTED_PROXIES gives the default.
 func TestTrustedProxiesComeFromFlagsOrTheEnvironment(t *testing.T) {
 	t.Setenv("KUBEHENGE_TRUSTED_PROXIES", "10.0.0.0/8, 192.0.2.7\n2001:db8::/32")
 	flags := func(args ...string) []string {
@@ -144,7 +139,6 @@ func TestTrustedProxiesComeFromFlagsOrTheEnvironment(t *testing.T) {
 	}
 }
 
-// A wrong session time in the environment keeps the default and says what a right one looks like.
 func TestSessionTimesFromTheEnvironment(t *testing.T) {
 	const idle, age = "KUBEHENGE_SESSION_IDLE_TIMEOUT", "KUBEHENGE_SESSION_MAX_AGE"
 	for _, c := range []struct {
@@ -190,7 +184,6 @@ func TestSessionTimesFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// A browser's sign-in lasts eight hours and the CLI's a week, unless the flags say otherwise.
 func TestSessionLifetimesComeFromTheFlags(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -233,7 +226,6 @@ func TestServeStopsCleanlyWhenItsContextEnds(t *testing.T) {
 	}
 }
 
-// syncBuffer is a buffer the serving goroutines and the test may use together.
 type syncBuffer struct {
 	mu  sync.Mutex
 	buf strings.Builder
@@ -251,7 +243,6 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// captureLogs has o's interface log into the buffer it returns.
 func captureLogs(o *serveOptions) *syncBuffer {
 	b := &syncBuffer{}
 	o.s.Log = slog.New(slog.NewTextHandler(b, nil))
@@ -260,7 +251,6 @@ func captureLogs(o *serveOptions) *syncBuffer {
 
 var servedAddress = regexp.MustCompile(`msg=serving address=(\S+)`)
 
-// An empty address is the scheme's port, as net/http reads it, never a random one.
 func TestServeReadsAnEmptyAddressAsNetHTTPDoes(t *testing.T) {
 	t.Parallel()
 	secured := newServer("", nil, 0)
@@ -283,7 +273,6 @@ func TestServeReadsAnEmptyAddressAsNetHTTPDoes(t *testing.T) {
 	}
 }
 
-// servedAddresses waits for n "serving" lines and returns the addresses they name, in order.
 func servedAddresses(t *testing.T, logs *syncBuffer, n int) []string {
 	t.Helper()
 	for range 200 {
@@ -300,9 +289,6 @@ func servedAddresses(t *testing.T, logs *syncBuffer, n int) []string {
 	return nil
 }
 
-// A port the interface cannot have stops Headlamp's too, and the command with the reason, once
-// what serve started has stopped: Headlamp's first sync has written its kubeconfig, and nothing
-// writes after the process would have ended.
 func TestServeStopsWithTheFirstServerThatFails(t *testing.T) {
 	t.Parallel()
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -328,7 +314,6 @@ func TestServeStopsWithTheFirstServerThatFails(t *testing.T) {
 	}
 }
 
-// An address that is already taken is reported at once, naming it, and nothing claims to serve it.
 func TestServeReportsAnAddressItCannotBind(t *testing.T) {
 	t.Parallel()
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -362,7 +347,6 @@ func TestServeReportsAnAddressItCannotBind(t *testing.T) {
 	}
 }
 
-// The interface's own listener, bound before the taken address failed, is free again.
 func TestServeClosesTheListenersItBoundBeforeOneFailed(t *testing.T) {
 	t.Parallel()
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -386,7 +370,6 @@ func TestServeClosesTheListenersItBoundBeforeOneFailed(t *testing.T) {
 	_ = again.Close()
 }
 
-// A stop that comes before the addresses are bound is a clean stop, a name to look up included.
 func TestServeStoppedBeforeItBindsStopsCleanly(t *testing.T) {
 	t.Parallel()
 	for _, addr := range []string{"127.0.0.1:0", "localhost:0"} {
@@ -408,8 +391,6 @@ func TestServeStoppedBeforeItBindsStopsCleanly(t *testing.T) {
 	}
 }
 
-// The interface and Headlamp take the certificate they present from the one holder, which serve
-// does not hand them as files.
 func TestServeGivesBothListenersTheCertificateOfOneHolder(t *testing.T) {
 	t.Parallel()
 	o, _ := serveOptionsIn(t, t.TempDir())
@@ -423,7 +404,6 @@ func TestServeGivesBothListenersTheCertificateOfOneHolder(t *testing.T) {
 	if err := o.setUpHeadlamp(); err != nil {
 		t.Fatal(err)
 	}
-	// The files stay where they are, since what is presented comes from the holder alone.
 	for _, f := range []string{o.certFile, o.keyFile} {
 		if err := os.Remove(f); err != nil {
 			t.Fatal(err)
@@ -457,8 +437,6 @@ func TestServeGivesBothListenersTheCertificateOfOneHolder(t *testing.T) {
 	}
 }
 
-// An address set on the certificate page before a restart is the name ACME orders for, and the page
-// learns Headlamp's port for the callback it writes.
 func TestServeTakesTheAddressSetOnThePage(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -479,8 +457,6 @@ func TestServeTakesTheAddressSetOnThePage(t *testing.T) {
 	}
 }
 
-// In the appliance the interface listens on port 80 beside its own port, for ACME's http-01 proof,
-// and sends everything else to https. The manager that orders the certificate knows it listens.
 func TestServeListensOnPlainHTTPForACMEAndRedirects(t *testing.T) {
 	t.Parallel()
 	o, _ := serveOptionsIn(t, t.TempDir())
@@ -592,7 +568,6 @@ func TestTheApplianceSetsUpTheInterface(t *testing.T) {
 		t.Errorf("a template was made with a ticket without its CSRF token: %v", err)
 	}
 
-	// Once the management cluster is up, the interface reaches it with the kubeconfig the appliance keeps.
 	if err = os.WriteFile(o.a.KubeconfigPath(), []byte("apiVersion: v1\nkind: Config\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -624,8 +599,6 @@ func TestNewClientTakesTheConfigAsItIs(t *testing.T) {
 	}
 }
 
-// testRESTConfig is a management cluster's API that no test reaches: a client is made without a
-// request.
 func testRESTConfig() *rest.Config {
 	return &rest.Config{Host: "https://127.0.0.1:1"}
 }

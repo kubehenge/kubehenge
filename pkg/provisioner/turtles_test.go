@@ -23,8 +23,6 @@ func rancherConfig(t *testing.T, workload client.Client) *corev1.ConfigMap {
 	return cm
 }
 
-// Rancher's chart installs only once Rancher's ConfigMap names Turtles' images by digest, and Helm
-// can take the ConfigMap over.
 func TestRancherInstallsOnlyOnceTurtlesIsPinned(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -70,8 +68,6 @@ func TestRancherInstallsOnlyOnceTurtlesIsPinned(t *testing.T) {
 	}
 }
 
-// Rancher's own keys stay when the ConfigMap is Helm's already, and a changed image replaces the
-// one written before.
 func TestRancherConfigKeepsRanchersKeys(t *testing.T) {
 	t.Parallel()
 	workload := fake.NewClientBuilder().WithScheme(remoteScheme).WithObjects(&corev1.ConfigMap{

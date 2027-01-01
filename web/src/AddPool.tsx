@@ -19,12 +19,9 @@ import { useListedRun } from "./Runs";
 import type { Cluster, MachineSize } from "./types";
 import { Dialog, ErrorBox, Field, maxWorkers, shownNumber, typedNumber, stageLabel, useChange } from "./ui";
 
-// As the API server holds them: a DNS label, and host names of <cluster>-<pool>-<three random
-// parts> within one.
 const poolNamePattern = /^[a-z](?:[-a-z0-9]*[a-z0-9])?$/u;
 const maxPoolNames = 44;
 
-/** poolNameProblem says what is wrong with a new pool's name, as the API server would. */
 export function poolNameProblem(c: Cluster, name: string): string | undefined {
   if (!poolNamePattern.test(name)) {
     return "Lowercase letters, digits and dashes, from a letter";
@@ -47,7 +44,6 @@ export function poolNameProblem(c: Cluster, name: string): string | undefined {
 
 export const fallbackSize: MachineSize = { cores: 2, memoryMiB: 4096, diskGiB: 30 };
 
-/** AddPoolDialog adds a worker pool with its size and, when set, its labels and taints. */
 export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () => void }): JSX.Element {
   const cls = useClass(c.class);
   const [name, setName] = useState("");
@@ -121,7 +117,6 @@ export function AddPoolDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   );
 }
 
-/** AddPoolButton opens the add-pool dialog, and says why it cannot while the cluster is not open to it. */
 export function AddPoolButton({
   cluster: c,
   can,
@@ -134,7 +129,6 @@ export function AddPoolButton({
   onClick: () => void;
 }): JSX.Element {
   const block = blockOf(c.blocked, "addPool") ?? (why === undefined ? undefined : { why });
-  // The run's line on the page says it already.
   const told = useListedRun(block?.link);
   return (
     <>

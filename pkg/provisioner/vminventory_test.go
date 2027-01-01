@@ -121,7 +121,6 @@ func TestVMInventoryListsVMsNoClusterOwns(t *testing.T) {
 	}
 }
 
-// Proxmox VE hands a freed VM ID to the next VM, so a machine's ID alone does not make a VM its own.
 func TestVMInventoryListsAVMThatTookAMachinesFreedID(t *testing.T) {
 	t.Parallel()
 	f := newVMFixture(t)

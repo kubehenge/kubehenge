@@ -23,8 +23,6 @@ import (
 
 const trustedAction = "change_trusted_settings"
 
-// previewCreate runs every check of creating a cluster, and refuses one that asks for more than
-// creating it and trusting what it names.
 func (s *Server) previewCreate(ctx context.Context, u user, action string, body []byte) (*preview, []string, *previewRefusal) {
 	var req createRequest
 	if no := readSettings(body, &req); no != nil {
@@ -36,7 +34,6 @@ func (s *Server) previewCreate(ctx context.Context, u user, action string, body 
 	return s.previewRequest(ctx, u, action, &req)
 }
 
-// previewRequest is previewCreate for a request that was read.
 func (s *Server) previewRequest(ctx context.Context, u user, action string, req *createRequest) (*preview, []string, *previewRefusal) {
 	ctx, cancel := context.WithTimeout(ctx, createTimeout)
 	defer cancel()
@@ -50,15 +47,12 @@ func (s *Server) previewRequest(ctx context.Context, u user, action string, req 
 	p.read(kindClusterClass, class)
 	p.touch(kindCluster, name)
 	for _, change := range assist.Classify(nil, c, class, s.siteMirrors()...) {
-		// A cluster that is not there yet has no tool to add a trusted setting with, so its one
-		// request holds them too, under both switches.
 		switch {
 		case change.Action == trustedAction:
 			p.also = []string{trustedAction}
 		case change.Action != action:
 			return nil, nil, &previewRefusal{Status: http.StatusConflict, Message: "this is " + change.Action + ": call that tool"}
 		}
-		// The ranges have rows of their own below, with their values.
 		if !strings.HasSuffix(change.Field, ".cidrBlocks") {
 			p.change(change.Field, change.Old, change.New)
 		}
@@ -93,7 +87,6 @@ func (s *Server) previewRequest(ctx context.Context, u user, action string, req 
 	return p, s.askedSecrets(ctx, c), no
 }
 
-// triedCreate plans a new cluster, tries its create and answers what admission warns of.
 func (s *Server) triedCreate(ctx context.Context, u user, req *createRequest) (plannedCluster, []string, *previewRefusal) {
 	var planned plannedCluster
 	var warned []string
@@ -122,8 +115,6 @@ func (s *Server) triedCreate(ctx context.Context, u user, req *createRequest) (p
 	return planned, warned, no
 }
 
-// askedSecrets is the one secret a create takes: an access key of the cluster's own, unless it
-// takes its target's, or only Kubehenge writes to the target and holds its key.
 func (s *Server) askedSecrets(ctx context.Context, c *clusterv1.Cluster) []string {
 	targets, err := provisioner.BackupTargetsInUse(c)
 	if err != nil || len(targets) == 0 || backupsOf(c).SharedCredential {
@@ -137,7 +128,6 @@ func (s *Server) askedSecrets(ctx context.Context, c *clusterv1.Cluster) []strin
 	return secretNames("backups.target")
 }
 
-// workers adds a row for each worker pool of a new cluster. A spec may have several.
 func (p *preview) workers(c *clusterv1.Cluster, class *clusterv1.ClusterClass) {
 	for i := range c.Spec.Topology.Workers.MachineDeployments {
 		md := &c.Spec.Topology.Workers.MachineDeployments[i]
@@ -152,8 +142,6 @@ func (p *preview) workers(c *clusterv1.Cluster, class *clusterv1.ClusterClass) {
 	}
 }
 
-// values adds a variable of a new cluster as rows of plain values, one per setting. The network's
-// settings go by their own names.
 func (p *preview) values(name string, raw []byte) {
 	var v any
 	if json.Unmarshal(raw, &v) != nil {
@@ -177,7 +165,6 @@ func (p *preview) values(name string, raw []byte) {
 	add(name, v)
 }
 
-// plainValue is a value without JSON's quotes and brackets.
 func plainValue(v any) string {
 	switch x := v.(type) {
 	case bool:
@@ -203,8 +190,6 @@ func plainValue(v any) string {
 	return fmt.Sprint(v)
 }
 
-// previewSpec previews creating a cluster from an exported spec: the preview of creating it by
-// hand, with the Secrets it brings. It asks for the offline key where only that can open them.
 func (s *Server) previewSpec(ctx context.Context, u user, action string, body []byte) (*preview, []string, *previewRefusal) {
 	var in specUpload
 	if no := readSettings(body, &in); no != nil {
@@ -242,7 +227,6 @@ func (s *Server) previewSpec(ctx context.Context, u user, action string, body []
 		p.note(warnNotRestored, "Not restored: "+skipped)
 	}
 	s.previewRestored(ctx, p, plan.spec.Namespace, restored)
-	// The spec brings the backup target's key with it, so none is asked for.
 	if slices.Contains(restored, provisioner.CredentialName(plan.spec.Name, "backup")) {
 		secrets = nil
 	}
@@ -252,7 +236,6 @@ func (s *Server) previewSpec(ctx context.Context, u user, action string, body []
 	return p, secrets, nil
 }
 
-// askedPlan is planSpec for a preview.
 func (s *Server) askedPlan(ctx context.Context, u user, in *specUpload) (*specPlan, *previewRefusal) {
 	var plan *specPlan
 	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
@@ -263,8 +246,6 @@ func (s *Server) askedPlan(ctx context.Context, u user, in *specUpload) (*specPl
 	return plan, no
 }
 
-// restored names the Secrets the create brings: all of them, or without the offline key only those
-// that opened.
 func (p *specPlan) restored(in *specUpload) []string {
 	var names []string
 	if in.WithoutSecrets {
@@ -279,8 +260,6 @@ func (p *specPlan) restored(in *specUpload) []string {
 	return names
 }
 
-// previewRestored adds the Secrets the create restores. One that exists is left as it is, so it is
-// kept and not restored.
 func (s *Server) previewRestored(ctx context.Context, p *preview, namespace string, restored []string) {
 	added := slices.DeleteFunc(slices.Clone(restored), func(name string) bool {
 		key := client.ObjectKey{Namespace: namespace, Name: name}
@@ -295,8 +274,6 @@ func (s *Server) previewRestored(ctx context.Context, p *preview, namespace stri
 	}
 }
 
-// refusal is why no offline key on the card would restore every Secret, or nil where one may.
-// Rights the reader lacks answer as forbidden, so that the card says so before an approval.
 func (p *specPlan) refusal() *previewRefusal {
 	lost := make([]string, len(p.lost))
 	status := 0
@@ -319,7 +296,6 @@ func (p *specPlan) refusal() *previewRefusal {
 	return &previewRefusal{Status: status, Message: why}
 }
 
-// wrongKey is why the offline key typed on the card opens not every Secret that needs one.
 func (s *Server) wrongKey(ctx context.Context, u user, q *assist.Request, identity string) string {
 	rep, err := replayOfRequest(q)
 	if identity == "" || err != nil || rep.Route != routeCreateFromSpec {
@@ -342,7 +318,6 @@ func (s *Server) wrongKey(ctx context.Context, u user, q *assist.Request, identi
 	return ""
 }
 
-// createdBySpec is the request a spec stands for, so that its card reads as one made by hand.
 func createdBySpec(body []byte) []byte {
 	var in specUpload
 	if json.Unmarshal(body, &in) != nil {
@@ -352,7 +327,6 @@ func createdBySpec(body []byte) []byte {
 	if err != nil {
 		return body
 	}
-	// The preview's rows count the workers of each pool of the file.
 	create := createRequestOf(c)
 	raw, err := json.Marshal(create)
 	var fields map[string]any
@@ -366,11 +340,9 @@ func createdBySpec(body []byte) []byte {
 	return raw
 }
 
-// nodesOf is how many machines of which size.
 func nodesOf(c *clusterv1.Cluster, class *clusterv1.ClusterClass, variable, count string, overrides ...clusterv1.ClusterVariable) string {
 	m, err := provisioner.MachineOf(c, class, variable, overrides...)
 	if err != nil {
-		// A class without this size leaves it to its templates.
 		return count
 	}
 	return fmt.Sprintf("%s x %d vCPU, %d MiB, %d GiB", count, m.Cores, m.MemoryMiB, m.DiskGiB)

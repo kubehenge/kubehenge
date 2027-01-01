@@ -29,7 +29,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
-// routeCase is calls of one person's: all but the last make the state the last one needs.
 type routeCase struct {
 	name, user string
 	setup      func(*testing.T) (*harness, []routeCall)
@@ -38,8 +37,7 @@ type routeCase struct {
 type routeCall struct {
 	action string
 	args   *assist.Args
-	// enter is what a person types on the request's card.
-	enter map[string]string
+	enter  map[string]string
 }
 
 func entering(c routeCall, enter map[string]string) routeCall {
@@ -158,7 +156,6 @@ func rotatingKey(t *testing.T) (*harness, []routeCall) {
 	return h, []routeCall{call("rotate_deploy_key", onOne(&assist.Args{}))}
 }
 
-// onManagement is an appliance with its management cluster and backups of it set up.
 func onManagement(c routeCall) func(*testing.T) (*harness, []routeCall) {
 	return func(t *testing.T) (*harness, []routeCall) {
 		t.Helper()
@@ -186,13 +183,11 @@ func onManagement(c routeCall) func(*testing.T) (*harness, []routeCall) {
 	}
 }
 
-// changingSettings changes a DNS server, which applying the management cluster would take on.
 func changingSettings(t *testing.T) (*harness, []routeCall) {
 	t.Helper()
 	h := newHarness(t)
 	a := withManagementCluster(t, h)
 	settings := a.SavedSettings()
-	// A documentation address, which no server answers, so the DNS check only warns.
 	settings.DNSServers = []string{"192.0.2.2"}
 	return h, []routeCall{call("change_management_cluster", &assist.Args{Body: marshalled(t, settings)})}
 }
@@ -244,7 +239,6 @@ func orderingCase(t *testing.T) (*harness, []routeCall) {
 	}
 }
 
-// reordering is an issued ACME certificate, ordered once more.
 func reordering(t *testing.T) (*harness, []routeCall) {
 	t.Helper()
 	r := administeredWithACME(t)
@@ -281,7 +275,6 @@ func targetKeyCase(t *testing.T) (*harness, []routeCall) {
 	}
 }
 
-// unattended is an appliance whose management cluster upgrades can be kept automatic.
 func unattended(t *testing.T) (*harness, []routeCall) {
 	t.Helper()
 	h := newHarness(t)
@@ -317,7 +310,6 @@ func cancelling(t *testing.T) (*harness, []routeCall) {
 	return h, []routeCall{call("change_management_cluster", &assist.Args{Step: "cancel"})}
 }
 
-// recovering is an appliance with backups of its management cluster on the cluster's own volume.
 func recovering(t *testing.T) (*harness, []routeCall) {
 	t.Helper()
 	h := newHarness(t)
@@ -333,7 +325,6 @@ func recovering(t *testing.T) (*harness, []routeCall) {
 	return h, []routeCall{call("recover_management_cluster", &assist.Args{Step: "recover"})}
 }
 
-// importing is a new appliance that imports another's export and then recovers its management cluster.
 func importing(step string) func(*testing.T) (*harness, []routeCall) {
 	return func(t *testing.T) (*harness, []routeCall) {
 		t.Helper()
@@ -360,7 +351,6 @@ func importing(step string) func(*testing.T) (*harness, []routeCall) {
 			Talos:     &managementTalos{},
 			OpenStore: func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) { return store, nil },
 		}
-		// The fake tofu opens a state with the key its first apply was given, which it noted there.
 		key, err := os.ReadFile(filepath.Join(a.Dir, "state-key"))
 		if err != nil {
 			t.Fatal(err)
@@ -373,7 +363,6 @@ func importing(step string) func(*testing.T) (*harness, []routeCall) {
 		return fresh, []routeCall{
 			entering(call("change_management_cluster", &assist.Args{Step: "import", Body: marshalled(t, map[string][]byte{"bundle": rec.Body.Bytes()})}),
 				map[string]string{cardExportPassphrase: exportSecret}),
-			// The import keeps the key, so no passphrase is asked for.
 			call("recover_management_cluster", recovery),
 		}
 	}
@@ -566,7 +555,6 @@ func routeCases() []routeCase {
 	}
 }
 
-// idle waits for the jobs a call started, which write below the test's folders.
 func idle(s *Server) {
 	a := s.Appliance
 	if a == nil {
@@ -578,7 +566,6 @@ func idle(s *Server) {
 	templateBuildEnded(a)
 }
 
-// What a person approves must run: every route's handler takes the body its preview took.
 func TestEveryPreviewedCallIsOneItsHandlerTakes(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -631,7 +618,6 @@ func TestEveryPreviewedCallIsOneItsHandlerTakes(t *testing.T) {
 	}
 }
 
-// refusedPreview is the refusal of a call's preview, as admin@pve.
 func refusedPreview(t *testing.T, h *harness, c routeCall) (assist.Replay, user, *previewRefusal) {
 	t.Helper()
 	u := previewUser(t, h, "admin@pve")

@@ -18,12 +18,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// talosBundleSecret is the Secret the Talos bootstrap provider keeps a cluster's secrets bundle in,
-// the etcd CA's key among them.
 func talosBundleSecret(cluster string) string { return cluster + "-talos" }
 
-// talosEtcdCA reads a Talos cluster's etcd CA from its secrets bundle. The nodes' etcd trusts it for
-// clients, and serves a certificate it signed, as on every other distribution.
 func talosEtcdCA(ctx context.Context, r client.Reader, cluster *clusterv1.Cluster) (*etcdCAPair, error) {
 	s := &corev1.Secret{}
 	err := r.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: talosBundleSecret(cluster.Name)}, s)
@@ -41,7 +37,6 @@ func talosEtcdCA(ctx context.Context, r client.Reader, cluster *clusterv1.Cluste
 		}
 		certs = bundle.Certs
 	} else {
-		// The format the provider wrote before it kept the whole bundle.
 		certs = &secrets.Certs{}
 		if err := yaml.Unmarshal(s.Data["certs"], certs); err != nil {
 			return nil, fmt.Errorf("reading the cluster's certificates: %w", err)
@@ -53,7 +48,6 @@ func talosEtcdCA(ctx context.Context, r client.Reader, cluster *clusterv1.Cluste
 	return parseCA(pemOrBase64(certs.Etcd.Crt), pemOrBase64(certs.Etcd.Key))
 }
 
-// pemOrBase64 is a PEM block as it was stored, plain or wrapped in base64 as Talos's own files do.
 func pemOrBase64(data []byte) []byte {
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("-----BEGIN")) {
 		return data
@@ -64,9 +58,6 @@ func pemOrBase64(data []byte) []byte {
 	return data
 }
 
-// talosWALFsync reads each control-plane node's etcd metrics at the node's address. Talos runs etcd
-// as a service listening on every address of the node, and serves its metrics beside the API on the
-// client port, to clients with a certificate of the etcd CA.
 func (d *EtcdDialer) talosWALFsync(ctx context.Context, cluster *clusterv1.Cluster, tlsConfig *tls.Config, port int) ([]MemberFsync, error) {
 	var machines clusterv1.MachineList
 	err := d.Reader.List(ctx, &machines, client.InNamespace(cluster.Namespace),

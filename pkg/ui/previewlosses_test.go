@@ -14,7 +14,6 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/assist"
 )
 
-// losing is one change that takes something for good, set up and ready to be asked for.
 type losing struct {
 	name, action string
 	setup        func(t *testing.T, a *asking) *assist.Args
@@ -22,7 +21,6 @@ type losing struct {
 	secret       bool
 }
 
-// onUploaded serves a certificate a person uploaded.
 func onUploaded(t *testing.T, a *asking) *InterfaceCertificate {
 	t.Helper()
 	c := a.serveCertificate(a.clock.AddDate(2, 0, 0), []string{certificateHost}, certificateAddress.String())
@@ -107,7 +105,6 @@ var losses = []losing{
 	{name: "recreate from a named snapshot", action: "recover_management_cluster", lost: []string{"management cluster VMs", "changes since "}, setup: func(t *testing.T, a *asking) *assist.Args {
 		t.Helper()
 		m, _, _ := managementWithTarget(t, a.harness)
-		// The recreation still writes in the appliance's directory when the request is done.
 		t.Cleanup(func() { jobEnded(t, m) })
 		setUpBackups(t, a.admin)
 		expect(t, a.admin.do("POST", "/api/appliance/etcd-backups/snapshots", ""), 202)

@@ -21,7 +21,6 @@ type standingCases struct {
 	Cases []standingCase `json:"cases"`
 }
 
-// The same cases web/src/standing.test.ts runs against the page's standing().
 func TestStandingMatchesThePage(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("../../web/src/standing.cases.json")

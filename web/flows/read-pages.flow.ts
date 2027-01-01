@@ -1,7 +1,5 @@
 import { expect, test } from "./fixture.ts";
 
-// Each view, with a text it shows once its data is in. The fixture fails a test whose page logged a
-// console error or a failed request.
 const pages = [
   ["the fleet", "/", "payments"],
   ["a cluster", "/clusters/clusters/web", "Placement"],

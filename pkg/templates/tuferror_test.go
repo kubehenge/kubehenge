@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// Without Sigstore's answer the checks read the trusted root this package ships.
 func TestTrustedRootFallsBackToTheShippedOne(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -28,7 +27,6 @@ func TestTrustedRootFallsBackToTheShippedOne(t *testing.T) {
 	}
 }
 
-// A failed fetch of the release metadata names the fetch and its address ahead of the TLS error.
 func TestTUFErrorNamesTheFetch(t *testing.T) {
 	t.Parallel()
 	tls := "x509: certificate signed by unknown authority"

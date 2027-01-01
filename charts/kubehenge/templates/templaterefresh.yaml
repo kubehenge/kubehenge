@@ -1,8 +1,3 @@
-{{- /*
-The weekly build of the node OS VM templates (kubehenge template refresh), signed in with a token of
-its own that alone may build and delete templates. The controller starts the same Job for builds
-asked for in the interface; the interface only writes the requests ConfigMap.
-*/}}
 {{- with .Values.templateRefresh }}
 {{- if .enabled }}
 {{- $name := "kubehenge-template-refresh" }}

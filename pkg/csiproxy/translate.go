@@ -9,10 +9,7 @@ import (
 	"strings"
 )
 
-// names turns the plugin's volume IDs of the copies into their real ones and back.
 type names struct {
-	// toReal maps each copy's volume ID as the plugin knows it to its real one. toPlugin maps the other
-	// way.
 	toReal, toPlugin map[string]string
 }
 
@@ -29,19 +26,14 @@ func (n names) empty() bool {
 	return len(n.toReal) == 0
 }
 
-// volumeIDChar reports whether c may be part of a volume ID, storage:name with name possibly
-// below a directory: a match must not have one of these on either side, so that
-// local:vm-101-disk-1 is never found inside local:vm-101-disk-10 or other-local:vm-101-disk-1.
 func volumeIDChar(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("._-:/", c) >= 0
 }
 
-// replace replaces every whole volume ID of m's keys in s by its value.
 func replace(s string, m map[string]string) string {
 	if len(m) == 0 || !strings.Contains(s, ":") {
 		return s
 	}
-	// Longest first, so that of two IDs where one starts the other, the longer one is taken whole.
 	keys := slices.SortedFunc(maps.Keys(m), func(a, b string) int { return len(b) - len(a) })
 	var out strings.Builder
 	for i := 0; i < len(s); {
@@ -68,7 +60,6 @@ func replace(s string, m map[string]string) string {
 	return out.String()
 }
 
-// values translates every value of a query or form.
 func values(v url.Values, m map[string]string) url.Values {
 	out := make(url.Values, len(v))
 	for k, vs := range v {
@@ -79,8 +70,6 @@ func values(v url.Values, m map[string]string) url.Values {
 	return out
 }
 
-// volumePath translates the volume in a path naming one, /nodes/{node}/storage/{storage}/content/
-// {volume}, where the plugin gives the volume's bare name, or Proxmox VE's storage:name.
 func (n names) volumePath(storage, volume string) string {
 	if realID, ok := n.toReal[volume]; ok {
 		return realID
@@ -92,8 +81,6 @@ func (n names) volumePath(storage, volume string) string {
 	return volume
 }
 
-// translateJSON translates a JSON answer of Proxmox VE's, every string in it wherever it is. It
-// returns the body as it was when it is not JSON.
 func translateJSON(body []byte, m map[string]string) []byte {
 	if len(m) == 0 {
 		return body
