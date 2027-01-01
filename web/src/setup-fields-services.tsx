@@ -10,7 +10,7 @@ import { SetupAdvanced, SwitchRow } from "./SetupParts";
 import { Dialog, Field, minPassphrase } from "./ui";
 import { WizardGroup } from "./WizardGroup";
 
-function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
+export function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
   return (
     <SwitchRow
       checked={form.headlampSignIn}
@@ -21,7 +21,7 @@ function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element 
   );
 }
 
-function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
+export function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
   return (
     <SwitchRow
       checked={form.headlampActions}
@@ -32,7 +32,11 @@ function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.E
   );
 }
 
-function EtcdRestoreChoice({ form, set, onAsk }: Omit<FieldsProps, "shown"> & { onAsk: () => void }): JSX.Element {
+export function EtcdRestoreChoice({
+  form,
+  set,
+  onAsk,
+}: Omit<FieldsProps, "shown"> & { onAsk: () => void }): JSX.Element {
   return (
     <SwitchRow
       checked={form.etcdRestore}

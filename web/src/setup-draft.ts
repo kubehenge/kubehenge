@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, type Dispatch, type SetStateAction, useRef, useState, type RefObject } from "react";
 
 import { api, bridgesOf, dnsOf, timeZoneOf } from "./api";
 import { useFreeAddresses } from "./CreateSteps";
@@ -17,6 +17,7 @@ import {
   type Family,
   type FamilyChoice,
 } from "./network";
+import { proxyPasswordName, retype, retyped, typedInto, type Plan } from "./plan";
 import type { FieldsProps } from "./setup-fields-common";
 import {
   unique,
@@ -529,7 +530,40 @@ export interface SetupDraft {
   forgetPassphrase: () => void;
 }
 
-export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft {
+export interface Held {
+  plan: Plan;
+  editing: boolean;
+  write: (change: (plan: Plan) => Plan) => void;
+}
+
+const startTouched = (typed: Partial<SetupForm>): ReadonlySet<string> => {
+  const keys = Object.keys(typed);
+  return new Set(keys.some((k) => k.startsWith("workload")) ? [...keys, "workload"] : keys);
+};
+
+function useForm(
+  status: SetupStatus,
+  held: Held | undefined,
+): [SetupForm, Dispatch<SetStateAction<SetupForm>>, SetupForm] {
+  const [own, setOwn] = useState<SetupForm>(() => formOf(status.settings, status.etcdRestoreLeftOff));
+  if (held === undefined) {
+    return [own, setOwn, own];
+  }
+  const saved = { form: formOf(status.settings, status.etcdRestoreLeftOff), settings: status.settings };
+  const type: Dispatch<SetStateAction<SetupForm>> = (update) =>
+    held.write((p) => typedInto(p, saved, typeof update === "function" ? update : () => update));
+  return [{ ...saved.form, ...held.plan.typed }, type, saved.form];
+}
+
+function asPlanned(effective: SetupForm, form: SetupForm, typed: Partial<SetupForm>): SetupForm {
+  return {
+    ...form,
+    nodeAddresses: typed.nodeAddresses === undefined ? form.nodeAddresses : effective.nodeAddresses,
+    nodeAddresses6: typed.nodeAddresses6 === undefined ? form.nodeAddresses6 : effective.nodeAddresses6,
+  };
+}
+
+export function useSetupDraft(status: SetupStatus, manage: boolean, held?: Held): SetupDraft {
   const [nodes, setNodes] = useState<PveNode[]>([]);
   const [storages, setStorages] = useState<Storage[]>();
   const [bridgesByNode, setBridgesByNode] = useState<Record<string, Bridge[]>>({});
@@ -537,10 +571,10 @@ export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft 
   const [zoneByNode, setZoneByNode] = useState<Record<string, string>>({});
   const [chosenCount, setChosenCount] = useState<number | undefined>(() => savedNodeCount(status.settings));
   const [error, setError] = useState<string>();
-  const [form, setForm] = useState<SetupForm>(() => formOf(status.settings, status.etcdRestoreLeftOff));
+  const [form, setForm] = useForm(status, held);
   const stamp = useRef(status.settingsStamp);
   const stepped = !manage;
-  const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
+  const [touched, setTouched] = useState<ReadonlySet<string>>(() => startTouched(held?.plan.typed ?? {}));
   const [attempted, setAttempted] = useState<ReadonlySet<SetupStep>>(new Set());
   const touch = (k: string): void => setTouched((t) => (t.has(k) ? t : new Set([...t, k])));
   const set = <K extends keyof SetupForm>(k: K, v: SetupForm[K]): void => {
@@ -553,6 +587,7 @@ export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft 
   useSuggestedVMIDRange(stepped, setForm);
   const fixed = manage && status.ready ? status.settings : undefined;
   const kept = fixed !== undefined;
+  const fill = useEffectEvent((update: (f: SetupForm) => SetupForm) => setForm(update));
   useEffect(() => {
     async function loadNodes(): Promise<void> {
       try {
@@ -560,7 +595,7 @@ export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft 
         setNodes(n);
         const chosen = n.filter((x) => x.online).map((x) => x.node);
         const preselected = (chosen.length > 0 ? chosen : n.slice(0, 1).map((x) => x.node)).slice(0, failoverNodes);
-        setForm((f) => (f.nodes.length > 0 ? f : { ...f, nodes: preselected }));
+        fill((f) => (f.nodes.length > 0 ? f : { ...f, nodes: preselected }));
         const read: Record<string, Bridge[]> = {};
         await Promise.all(
           n
@@ -573,7 +608,7 @@ export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft 
               setZoneByNode((all) => ({ ...all, [node]: z }));
             }),
         );
-        setForm(startFamilies(read, kept));
+        fill(startFamilies(read, kept));
       } catch (err) {
         setError(errorMessage(err));
       }
@@ -601,7 +636,7 @@ export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft 
     unreachable: nodes.filter((n) => !n.online).map((n) => n.node),
   };
   const before = withDefaults(form, touched, found);
-  const want = nodeCountOf(chosenCount, form.nodes.length);
+  const want = nodeCountOf(held?.plan.count ?? chosenCount, form.nodes.length);
   const free = useFreeAddresses(
     {
       node: form.nodes[0],
@@ -623,25 +658,43 @@ export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft 
     count: want,
     zone: zoneOf(zoneByNode, form.nodes),
   });
-  const { effective, offers, nodeNetworks, dnsOutside: outsideDNS, gone } = withDefaults(completed, touched, found);
+  const defaulted = withDefaults(completed, touched, found);
+  const { offers, nodeNetworks, dnsOutside: outsideDNS, gone } = defaulted;
+  const effective = held ? asPlanned(defaulted.effective, form, held.plan.typed) : defaulted.effective;
   const asks = status.passphrase === true;
   const setupSteps: readonly SetupStep[] = allSetupSteps.filter(
     (s) => (asks || s !== "Passphrase") && (stepped || s !== "Review"),
   );
   const zoneProblem = useTimeZoneProblem(effective.timeZone);
   const refreshZone = refreshZoneProblem(effective, zoneOf(zoneByNode, form.nodes), status);
+  const lost = held === undefined ? [] : retyped(held.plan);
   const byField = {
-    ...setupFieldProblems(effective, asks, fixed),
+    ...setupFieldProblems(effective, asks && held === undefined, fixed),
+    ...(lost.includes(proxyPasswordName) ? { proxyPassword: retype } : {}),
     ...gone,
     ...(zoneProblem === undefined ? {} : { timeZone: zoneProblem }),
     ...refreshZone,
   };
   const problemsIn = (s: SetupStep): boolean => stepFields[s].some((k) => byField[k] !== undefined);
   const complete = setupSteps.every((s) => !problemsIn(s));
-  const findings = usePreflight(complete, effective);
+  const checks = held === undefined || held.editing || Object.keys(held.plan.typed).length > 0;
+  const findings = usePreflight(complete && checks, effective);
+  const setNodeCount = (n: number): void => {
+    if (held === undefined) {
+      setChosenCount(n);
+      return;
+    }
+    held.write((p) => ({ ...p, count: n }));
+    setForm((f) => ({
+      ...f,
+      nodeAddresses: resize(f.nodeAddresses, n),
+      nodeAddresses6: resize(f.nodeAddresses6, n),
+    }));
+  };
   const siteFaults = siteCAFaultsOf(findings);
   const shown = (k: SetupField): string | undefined =>
-    (attempted.has(stepOf(k)) || touched.has(k) ? byField[k] : undefined) ?? (k === "siteCA" ? siteFaults : undefined);
+    (attempted.has(stepOf(k)) || touched.has(k) || byField[k] === retype ? byField[k] : undefined) ??
+    (k === "siteCA" ? siteFaults : undefined);
   const missing = {
     images: missingContent(storages, form.nodes, { content: "import", offered: offers.images }),
     isos: missingContent(storages, form.nodes, { content: "iso", offered: offers.isos }),
@@ -666,7 +719,7 @@ export function useSetupDraft(status: SetupStatus, manage: boolean): SetupDraft 
     findings,
     nodes,
     nodeCount: want,
-    setNodeCount: setChosenCount,
+    setNodeCount,
     offers,
     nodeNetworks,
     dnsOutside: outsideDNS,

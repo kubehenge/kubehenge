@@ -6,6 +6,7 @@ import { daysLeft, runsOutSoon } from "./certificate-expiry";
 import { installerCertificate, selfSignedCertificate } from "./consequences";
 import { fetchInstaller } from "./fault-steps";
 import { Acme } from "./InterfaceAcme";
+import { LeaveGuard } from "./ManagementUpgrade";
 import type {
   ACMEView,
   ApplianceCA,
@@ -263,6 +264,7 @@ function PublicAddress({
           Save
         </Submit>
       </div>
+      <LeaveGuard held={typed !== current} />
     </form>
   );
 }

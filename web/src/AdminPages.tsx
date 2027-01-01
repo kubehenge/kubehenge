@@ -2,7 +2,7 @@ import type { JSX } from "react";
 
 import { AccessRights, SignInTimes } from "./AccessPage";
 import { ApplianceActivity } from "./Activity";
-import { adminPath, managementEditPath, type AdminView } from "./admin-views";
+import { adminPath, type AdminView } from "./admin-views";
 import { ApiTokens } from "./ApiTokens";
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
 import { reasonOf } from "./blocked";
@@ -13,25 +13,23 @@ import { ManagementBackups } from "./ManagementBackups";
 import { ManagementHealthCard } from "./ManagementHealth";
 import { Notifications } from "./Notifications";
 import { DangerZone } from "./RemoveManagement";
-import { navigate } from "./router";
+import { Link, navigate } from "./router";
 import { RunsProgress } from "./RunPage";
 import { CertificateCheck, SettingsFacts } from "./SettingsFacts";
 import { BackupTargetsSection, IdentityProvidersSection } from "./SettingsLists";
-import { ManagementCluster, extraNamespaceRows, pageRows, settingRows } from "./Setup";
+import { ManagementCluster, extraNamespaceRows, managementRows, pageRows, settingRows } from "./Setup";
 import { RequirePassphrase } from "./StatePassphrase";
 import { Templates } from "./Templates";
 import type { SetupStatus } from "./types";
 
 export function AdminPage({
   view,
-  editing,
   status,
   running,
   reload,
   onSetupChanged,
 }: {
   view: AdminView;
-  editing: boolean;
   status: SetupStatus;
   running: boolean;
   reload: () => Promise<void>;
@@ -52,13 +50,13 @@ export function AdminPage({
             status={status}
             title="Available to clusters"
             rows={settingRows(status, pageRows.proxmoxChoices)}
-            section="Clusters"
+            box="available"
           />
           <SettingsFacts
             status={status}
             title="Cluster options"
             rows={settingRows(status, pageRows.proxmoxOptions)}
-            section="Clusters"
+            box="options"
           />
           <CertificateCheck status={status} />
         </section>
@@ -74,14 +72,13 @@ export function AdminPage({
             status={status}
             title="DNS and time"
             rows={settingRows(status, pageRows.naming)}
-            section="Network"
+            box="naming"
           />
-          <SettingsFacts
-            status={status}
-            title="Company network"
-            rows={settingRows(status, [...pageRows.company, ...pageRows.certificates])}
-            section="Network"
-          />
+          <SettingsFacts status={status} title="Proxy" rows={settingRows(status, pageRows.proxy)} box="proxy" />
+          <SettingsFacts status={status} title="Mirrors" rows={settingRows(status, pageRows.mirrors)} box="mirrors" />
+          <p>
+            <Link to={`${adminPath("certificates")}#site-ca`}>Site CA</Link>
+          </p>
         </section>
       );
     }
@@ -94,17 +91,12 @@ export function AdminPage({
               status={status}
               title="In clusters"
               rows={[...settingRows(status, pageRows.headlamp), ...extraNamespaceRows(status)]}
-              section="Services"
+              box="headlamp"
             />
           </section>
           {status.settings !== undefined && (
             <section className="panel">
-              <IdentityProvidersSection
-                status={status}
-                onStarted={() => {
-                  void reload();
-                }}
-              />
+              <IdentityProvidersSection status={status} />
             </section>
           )}
           <section className="panel">
@@ -133,7 +125,7 @@ export function AdminPage({
             status={status}
             title="etcd in clusters"
             rows={settingRows(status, pageRows.restores)}
-            section="Services"
+            box="restores"
           />
         </section>
       );
@@ -142,17 +134,12 @@ export function AdminPage({
       return (
         <section className="panel wide">
           <RunsProgress kind="template" />
-          <Templates
-            status={status}
-            onStarted={() => {
-              void reload();
-            }}
-          />
+          <Templates status={status} />
           <SettingsFacts
             status={status}
             title="Build settings"
             rows={settingRows(status, pageRows.templates)}
-            section="Clusters"
+            box="refresh"
           />
         </section>
       );
@@ -165,7 +152,7 @@ export function AdminPage({
             status={status}
             title="Recorded"
             rows={settingRows(status, pageRows.activity)}
-            section="Clusters"
+            box="activity"
           />
         </section>
       );
@@ -179,7 +166,7 @@ export function AdminPage({
             status={status}
             title="Trusted by clusters"
             rows={settingRows(status, pageRows.certificates)}
-            section="Network"
+            box="site-ca"
           />
         </section>
       );
@@ -198,15 +185,7 @@ export function AdminPage({
       break;
     }
   }
-  return (
-    <ManagementPage
-      status={status}
-      editing={editing}
-      running={running}
-      reload={reload}
-      onSetupChanged={onSetupChanged}
-    />
-  );
+  return <ManagementPage status={status} running={running} reload={reload} onSetupChanged={onSetupChanged} />;
 }
 
 function NoSettings({ status }: { status: SetupStatus }): JSX.Element {
@@ -224,45 +203,45 @@ function NoSettings({ status }: { status: SetupStatus }): JSX.Element {
   );
 }
 
-const setEditing = (on: boolean): void => navigate(on ? managementEditPath : adminPath("management"));
-
 function ManagementPage({
   status,
-  editing,
   running,
   reload,
   onSetupChanged,
 }: {
   status: SetupStatus;
-  editing: boolean;
   running: boolean;
   reload: () => Promise<void>;
   onSetupChanged: () => void;
 }): JSX.Element {
   return (
     <>
-      {!running && !editing && <RunsProgress kind="management-cluster" />}
-      {!editing && status.ready && !running && (
+      {!running && <RunsProgress kind="management-cluster" />}
+      {status.ready && !running && (
         <section className="panel">
           <ManagementHealthCard applyOff={reasonOf(status.blocked, "apply") !== undefined} />
         </section>
       )}
-      <ManagementCluster status={status} reload={reload} editing={editing} onEditing={setEditing} />
-      {!editing && (status.ready || status.settings !== undefined) && (
+      <ManagementCluster status={status} reload={reload} />
+      {status.settings !== undefined && !running && (
+        <section className="panel">
+          <SettingsFacts status={status} title="Placement" rows={managementRows(status, "placement")} box="placement" />
+          <SettingsFacts status={status} title="Network" rows={managementRows(status, "addresses")} box="addresses" />
+        </section>
+      )}
+      {(status.ready || status.settings !== undefined) && (
         <section className="panel">
           <Credentials running={running} />
           <RequirePassphrase status={status} running={running} onChanged={onSetupChanged} />
         </section>
       )}
-      {!editing && (
-        <DangerZone
-          running={running}
-          why={reasonOf(status.blocked, "remove")}
-          onStarted={() => {
-            void reload();
-          }}
-        />
-      )}
+      <DangerZone
+        running={running}
+        why={reasonOf(status.blocked, "remove")}
+        onStarted={() => {
+          void reload();
+        }}
+      />
     </>
   );
 }

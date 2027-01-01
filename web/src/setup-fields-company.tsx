@@ -54,8 +54,8 @@ function SiteCARollNote({ siteCA }: { siteCA: string }): JSX.Element | null {
   return text === "" ? null : <div>{text}</div>;
 }
 
-function ProxyRollNote({ form }: { form: SetupForm }): JSX.Element | null {
-  const [saved] = useReducer(<T,>(first: T) => first, { url: form.proxyURL.trim(), user: form.proxyUser.trim() });
+function ProxyRollNote({ form, first: from }: { form: SetupForm; first: SetupForm }): JSX.Element | null {
+  const [saved] = useReducer(<T,>(first: T) => first, { url: from.proxyURL.trim(), user: from.proxyUser.trim() });
   const changed =
     form.proxyURL.trim() !== saved.url ||
     form.proxyUser.trim() !== saved.user ||
@@ -85,7 +85,7 @@ function ProxyRollNote({ form }: { form: SetupForm }): JSX.Element | null {
   return <p className="warning">{`Replaces nodes of ${clusters} ${clusters === 1 ? "cluster" : "clusters"}.`}</p>;
 }
 
-function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
+function ProxyPassword({ form, set, shown }: FieldsProps): JSX.Element {
   const action = form.proxyPasswordAction;
   if (form.proxyPasswordSaved && action !== "replace") {
     const removing = action === "remove";
@@ -120,6 +120,7 @@ function ProxyPassword({ form, set }: FieldsProps): JSX.Element {
     <Field
       label="Proxy password"
       info="Clusters using this proxy get it. With outside sign-in or an audit webhook on kubeadm or Talos, system pod viewers can read it."
+      error={shown("proxyPassword")}
     >
       {(id) => (
         <div className="secret-state">
@@ -173,6 +174,139 @@ const anyUsed = (values: string[], shown: FieldsProps["shown"], keys: SetupField
 
 const siteLegend = { all: "Site", site: "Time and IDs", company: "CA" } as const;
 
+export function TimeZoneField({ form, set, shown }: FieldsProps): JSX.Element {
+  return (
+    <Field
+      label="Time zone"
+      info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
+      error={shown("timeZone")}
+    >
+      {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
+    </Field>
+  );
+}
+
+export function SiteCAField({
+  form,
+  set,
+  shown,
+  siteRoots,
+  places,
+}: FieldsProps & { siteRoots?: MissingRoot[] | undefined; places?: SitePlace[] | undefined }): JSX.Element {
+  return (
+    <>
+      <Field
+        label="Site CA"
+        hint={
+          <>
+            PEM, root only.
+            <SiteCARollNote siteCA={form.siteCA} />
+            {siteRoots?.map((root) => (
+              <button key={root.pem} type="button" onClick={() => set("siteCA", withRoots(form.siteCA, [root.pem]))}>
+                Add {root.name}
+              </button>
+            ))}
+          </>
+        }
+        info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
+        error={shown("siteCA")}
+      >
+        {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
+      </Field>
+      {places && places.length > 0 && (
+        <ul className="muted" aria-label="Site CA in force">
+          {places.map((p) => (
+            <li key={p.place}>
+              {p.place}: {p.state}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+export function MirrorFields({ form, set, shown }: FieldsProps): JSX.Element {
+  return (
+    <>
+      <Field
+        label="Registry mirrors"
+        hint="One per line, like ghcr.io=https://mirror.example:5000"
+        error={shown("mirrors")}
+      >
+        {(id) => <textarea id={id} rows={2} value={form.mirrors} onChange={(e) => set("mirrors", e.target.value)} />}
+      </Field>
+      <Field
+        label="Chart mirrors"
+        hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
+        info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
+        error={shown("chartMirrors")}
+      >
+        {(id) => (
+          <textarea id={id} rows={2} value={form.chartMirrors} onChange={(e) => set("chartMirrors", e.target.value)} />
+        )}
+      </Field>
+      <Field label="Chart mirror certificate" hint="PEM" error={shown("chartMirrorCA")}>
+        {(id) => (
+          <textarea
+            id={id}
+            rows={3}
+            value={form.chartMirrorCA}
+            onChange={(e) => set("chartMirrorCA", e.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        label="Release mirror"
+        hint="Like https://mirror.example/github"
+        info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
+        error={shown("releaseMirror")}
+      >
+        {(id) => <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />}
+      </Field>
+      <Field label="Release mirror certificate" error={shown("releaseMirrorCA")}>
+        {(id) => (
+          <textarea
+            id={id}
+            rows={3}
+            value={form.releaseMirrorCA}
+            onChange={(e) => set("releaseMirrorCA", e.target.value)}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
+export function ProxyFields({ form, set, shown, saved }: FieldsProps & { saved?: SetupForm }): JSX.Element {
+  return (
+    <>
+      <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
+        {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
+      </Field>
+      <Field label="Proxy user" error={shown("proxyUser")}>
+        {(id) => (
+          <input id={id} autoComplete="off" value={form.proxyUser} onChange={(e) => set("proxyUser", e.target.value)} />
+        )}
+      </Field>
+      <ProxyPassword form={form} set={set} shown={shown} />
+      <ProxyRollNote form={form} first={saved ?? form} />
+      <Field
+        label="Proxy exceptions"
+        hint="Kubehenge adds Proxmox VE, the node network and API servers."
+        error={shown("proxyExceptions")}
+      >
+        {(id) => (
+          <input id={id} value={form.proxyExceptions} onChange={(e) => set("proxyExceptions", e.target.value)} />
+        )}
+      </Field>
+      <Field label="Proxy certificate" error={shown("proxyCA")}>
+        {(id) => <textarea id={id} rows={3} value={form.proxyCA} onChange={(e) => set("proxyCA", e.target.value)} />}
+      </Field>
+    </>
+  );
+}
+
 export function SiteFields({
   form,
   set,
@@ -192,51 +326,13 @@ export function SiteFields({
         <legend>{siteLegend[part]}</legend>
         {part !== "company" && (
           <>
-            <Field
-              label="Time zone"
-              info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
-              error={shown("timeZone")}
-            >
-              {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
-            </Field>
+            <TimeZoneField form={form} set={set} shown={shown} />
             <VMIDRangeField values={form} save={set} error={shown("vmIDRange")} />
           </>
         )}
         {part !== "site" && (
           <Optional flat={flat} used={anyUsed([form.siteCA], shown, ["siteCA"]) || (siteRoots?.length ?? 0) > 0}>
-            <Field
-              label="Site CA"
-              hint={
-                <>
-                  PEM, root only.
-                  <SiteCARollNote siteCA={form.siteCA} />
-                  {siteRoots?.map((root) => (
-                    <button
-                      key={root.pem}
-                      type="button"
-                      onClick={() => set("siteCA", withRoots(form.siteCA, [root.pem]))}
-                    >
-                      Add {root.name}
-                    </button>
-                  ))}
-                </>
-              }
-              info="Trusted wherever no other CA is set, management cluster included. Proxmox VE does not use it."
-              error={shown("siteCA")}
-            >
-              {(id) => (
-                <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />
-              )}
-            </Field>
-            {places && places.length > 0 && (
-              <ul className="muted" aria-label="Site CA in force">
-                {places.map((p) => (
-                  <li key={p.place}>
-                    {p.place}: {p.state}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <SiteCAField form={form} set={set} shown={shown} siteRoots={siteRoots} places={places} />
           </Optional>
         )}
       </fieldset>
@@ -252,60 +348,7 @@ export function SiteFields({
                 ["mirrors", "chartMirrors", "chartMirrorCA", "releaseMirror", "releaseMirrorCA"],
               )}
             >
-              <Field
-                label="Registry mirrors"
-                hint="One per line, like ghcr.io=https://mirror.example:5000"
-                error={shown("mirrors")}
-              >
-                {(id) => (
-                  <textarea id={id} rows={2} value={form.mirrors} onChange={(e) => set("mirrors", e.target.value)} />
-                )}
-              </Field>
-              <Field
-                label="Chart mirrors"
-                hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
-                info="Registry mirrors do not cover charts. Use oci:// for OCI charts and https:// for chart repositories."
-                error={shown("chartMirrors")}
-              >
-                {(id) => (
-                  <textarea
-                    id={id}
-                    rows={2}
-                    value={form.chartMirrors}
-                    onChange={(e) => set("chartMirrors", e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Chart mirror certificate" hint="PEM" error={shown("chartMirrorCA")}>
-                {(id) => (
-                  <textarea
-                    id={id}
-                    rows={3}
-                    value={form.chartMirrorCA}
-                    onChange={(e) => set("chartMirrorCA", e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Release mirror"
-                hint="Like https://mirror.example/github"
-                info="RKE2 and k3s nodes download releases from it instead of GitHub. It must copy GitHub's paths."
-                error={shown("releaseMirror")}
-              >
-                {(id) => (
-                  <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />
-                )}
-              </Field>
-              <Field label="Release mirror certificate" error={shown("releaseMirrorCA")}>
-                {(id) => (
-                  <textarea
-                    id={id}
-                    rows={3}
-                    value={form.releaseMirrorCA}
-                    onChange={(e) => set("releaseMirrorCA", e.target.value)}
-                  />
-                )}
-              </Field>
+              <MirrorFields form={form} set={set} shown={shown} />
             </Optional>
           </fieldset>
           <fieldset className="group">
@@ -320,39 +363,7 @@ export function SiteFields({
                 ) || form.proxyPasswordSaved
               }
             >
-              <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
-                {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
-              </Field>
-              <Field label="Proxy user" error={shown("proxyUser")}>
-                {(id) => (
-                  <input
-                    id={id}
-                    autoComplete="off"
-                    value={form.proxyUser}
-                    onChange={(e) => set("proxyUser", e.target.value)}
-                  />
-                )}
-              </Field>
-              <ProxyPassword form={form} set={set} shown={shown} />
-              <ProxyRollNote form={form} />
-              <Field
-                label="Proxy exceptions"
-                hint="Kubehenge adds Proxmox VE, the node network and API servers."
-                error={shown("proxyExceptions")}
-              >
-                {(id) => (
-                  <input
-                    id={id}
-                    value={form.proxyExceptions}
-                    onChange={(e) => set("proxyExceptions", e.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Proxy certificate" error={shown("proxyCA")}>
-                {(id) => (
-                  <textarea id={id} rows={3} value={form.proxyCA} onChange={(e) => set("proxyCA", e.target.value)} />
-                )}
-              </Field>
+              <ProxyFields form={form} set={set} shown={shown} />
             </Optional>
           </fieldset>
         </>

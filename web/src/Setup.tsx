@@ -1,21 +1,9 @@
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type JSX,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { api, sendAgain } from "./api";
 import { policyLabel, pollReleases } from "./ApplianceUpgrades";
 import { targetSummary } from "./BackupTargets";
-import { Reason, blockOf, GateButton, Submit } from "./blocked";
-import { settingsApplied } from "./consequences";
-import { DiscardDialog, useEditedPrompt } from "./Discard";
+import { Reason, blockOf, GateButton } from "./blocked";
 import { Snapshots, VolumeBox } from "./ManagementBackups";
 import { ImportBox, TakeOver } from "./ManagementRecovery";
 import { ManagementBehind } from "./ManagementUpgrade";
@@ -39,13 +27,9 @@ import {
   formOf,
   allSetupSteps,
   type SetupStep,
-  stepFields,
   advancedFields,
-  siteCAFault,
-  unreachableNode,
-  firstSentence,
 } from "./setup-form";
-import { SectionNav, StepBar, type StepState } from "./SetupParts";
+import { StepBar, type StepState } from "./SetupParts";
 import type { Job, JobStage, ManagementSettings, TargetKeyChanges, SetupFindings, SetupStatus } from "./types";
 import {
   dateTime,
@@ -201,41 +185,20 @@ function FailedSetup({
 export function ManagementCluster({
   status,
   reload,
-  editing,
-  onEditing: setEditing,
 }: {
   status: SetupStatus;
   reload: () => Promise<void>;
-  editing: boolean;
-  onEditing: (editing: boolean) => void;
 }): JSX.Element {
-  const editHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (editing) {
-      editHeading.current?.focus();
-    }
-  }, [editing]);
   if (running(status)) {
     return <Progress job={status.job} />;
   }
   const started = (): void => {
-    setEditing(false);
     void reload();
   };
-  if (editing || !status.settings) {
-    return (
-      <SetupWizard
-        status={status}
-        manage
-        headingRef={editHeading}
-        onStarted={started}
-        onCancel={status.settings ? () => setEditing(false) : undefined}
-      />
-    );
+  if (!status.settings) {
+    return <SetupWizard status={status} onStarted={started} />;
   }
-  return (
-    <ManagedSummary status={status} settings={status.settings} onEdit={() => setEditing(true)} onStarted={started} />
-  );
+  return <ManagedSummary status={status} settings={status.settings} onStarted={started} />;
 }
 
 function FailedRun({
@@ -465,7 +428,8 @@ export const pageRows = {
   proxmoxChoices: ["Cluster storages", "Cluster bridges", "VM ID range"],
   proxmoxOptions: ["Proxmox VE HA", "HA rule placements", "HA rule labels", "Nodes' boot logs"],
   naming: ["DNS servers", "Search domains", "Time servers", "Nodes' time zone"],
-  company: ["Proxy", "Registry mirrors", "Chart mirrors", "Release mirror"],
+  proxy: ["Proxy"],
+  mirrors: ["Registry mirrors", "Chart mirrors", "Release mirror"],
   certificates: ["Site CA"],
   headlamp: ["Headlamp sign-in", "Headlamp actions"],
   activity: ["kubectl changes"],
@@ -489,32 +453,15 @@ export function extraNamespaceRows(status: SetupStatus): [string, ReactNode][] {
   return extra.length === 0 ? [] : [["Cluster namespaces", ["clusters", ...extra].join(", ")]];
 }
 
-const managementGroups = (status: SetupStatus, s: ManagementSettings): ReturnType<typeof summaryGroups> =>
-  summaryGroups(s, undefined, restoresOff(status))
-    .map(([group, rows]): ReturnType<typeof summaryGroups>[number] => [
-      group,
-      rows.filter(([name]) => !shownElsewhere.has(name)),
-    ])
-    .filter(([, rows]) => rows.length > 0);
-
-function SummaryGroups({ groups }: { groups: [string, [string, ReactNode][]][] }): JSX.Element {
-  return (
-    <>
-      {groups.map(([group, rows]) => (
-        <Fragment key={group}>
-          <h4>{group}</h4>
-          <dl className="summary">
-            {rows.map(([k, v]) => (
-              <Fragment key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        </Fragment>
-      ))}
-    </>
-  );
+export function managementRows(status: SetupStatus, page: "placement" | "addresses"): [string, ReactNode][] {
+  const s = status.settings;
+  if (s === undefined) {
+    return [];
+  }
+  const groups = page === "placement" ? ["Placement", "Services"] : ["Network"];
+  return summaryGroups(s, undefined, restoresOff(status))
+    .filter(([group]) => groups.includes(group))
+    .flatMap(([, rows]) => rows.filter(([name]) => !shownElsewhere.has(name)));
 }
 
 function stepStates(
@@ -553,36 +500,6 @@ const withoutRanges = (found: SetupFindings | undefined): SetupFindings | undefi
         ...(found.missingRoots ? { missingRoots: found.missingRoots } : {}),
       };
 
-function FindingsAt({
-  review,
-  inline,
-  edit = false,
-  onServices,
-}: {
-  review: ReturnType<typeof reviewLayout>;
-  inline: boolean;
-  edit?: boolean;
-  onServices?: () => void;
-}): JSX.Element | null {
-  return review.inline === inline ? (
-    <PreflightFindings findings={review.checks} edit={edit} onServices={onServices} />
-  ) : null;
-}
-
-function reviewLayout(
-  stepped: boolean,
-  reviewing: boolean,
-  findings: SetupFindings | undefined,
-): { inline: boolean; checks: SetupFindings | undefined; ranges: ReturnType<typeof reviewRanges> } {
-  const listed = reviewFindings(reviewing, stepped, findings);
-  const inline = stepped && reviewing;
-  return {
-    inline,
-    checks: withoutRanges(listed),
-    ranges: reviewRanges(inline, findings),
-  };
-}
-
 function chosenRanges(row: string, ranges: { pods: string[]; services: string[] } | undefined): string {
   if (row === "Pod ranges") {
     return ranges?.pods.join(", ") ?? "";
@@ -591,20 +508,18 @@ function chosenRanges(row: string, ranges: { pods: string[]; services: string[] 
 }
 
 function SkipToReview({
-  stepped,
   complete,
   following,
   steps,
   onGo,
 }: {
-  stepped: boolean;
   complete: boolean;
   following: SetupStep | undefined;
   steps: readonly SetupStep[];
   onGo: (step: SetupStep) => void;
 }): ReactNode {
   const last = steps.at(-1);
-  if (!stepped || !complete || following === undefined || last === undefined || following === last) {
+  if (!complete || following === undefined || last === undefined || following === last) {
     return null;
   }
   return (
@@ -722,18 +637,15 @@ function restoresOff(status: SetupStatus): string | undefined {
 function ManagedSummary({
   status,
   settings: s,
-  onEdit,
   onStarted,
 }: {
   status: SetupStatus;
   settings: ManagementSettings;
-  onEdit: () => void;
   onStarted: () => void;
 }) {
   const [applying, setApplying] = useState(false);
   const applyBlock = blockOf(status.blocked, "apply");
   const applyWhy = applyBlock?.why;
-  const groups = managementGroups(status, s);
   const cut = (useProxmoxNodes() ?? []).filter((n) => s.nodes.includes(n.node) && unreachable(n));
   const nodeWhy = cut.length === 0 ? undefined : silentNodes(cut);
   const againWhy = applyWhy ?? nodeWhy;
@@ -750,15 +662,8 @@ function ManagedSummary({
                 <dd>Kubehenge {status.upgrade.applied}</dd>
               </>
             )}
-            <dt>Nodes</dt>
-            <dd>{s.nodes.join(", ")}</dd>
-            <dt>API address</dt>
-            <dd>{s.apiAddress}</dd>
           </dl>
           <div className="actions">
-            <GateButton type="button" reason={applyWhy} onClick={onEdit}>
-              Edit
-            </GateButton>
             <GateButton type="button" reason={againWhy} onClick={() => setApplying(true)}>
               Apply again…
             </GateButton>
@@ -768,10 +673,6 @@ function ManagedSummary({
             <Reason block={applyBlock ?? (nodeWhy === undefined ? undefined : { why: nodeWhy })} />
           </div>
         </div>
-        <details className="detail settings-fold fold">
-          <summary>All settings</summary>
-          <SummaryGroups groups={groups} />
-        </details>
       </div>
       {applying && (
         <ApplyDialog
@@ -789,7 +690,7 @@ function ManagedSummary({
   );
 }
 
-function BusyClusters({ names }: { names?: string[] | undefined }): JSX.Element | null {
+export function BusyClusters({ names }: { names?: string[] | undefined }): JSX.Element | null {
   return names !== undefined && names.length > 0 ? (
     <p className="warning">Busy clusters: {names.join(", ")}. This may disturb them.</p>
   ) : null;
@@ -1113,8 +1014,8 @@ function RestoreOffer({ status, onImported }: { status: SetupStatus; onImported:
   return status.settings === undefined ? <ImportBox onImported={onImported} /> : null;
 }
 
-function firstStep(stepped: boolean, status: SetupStatus): SetupStep {
-  return stepped && status.settings !== undefined && status.passphrase !== true ? "Review" : "Placement";
+function firstStep(status: SetupStatus): SetupStep {
+  return status.settings !== undefined && status.passphrase !== true ? "Review" : "Placement";
 }
 
 function CreateHint({ show, id }: { show: boolean; id: string }): JSX.Element | null {
@@ -1125,78 +1026,11 @@ function CreateHint({ show, id }: { show: boolean; id: string }): JSX.Element | 
   ) : null;
 }
 
-function ManageHeading({
-  manage,
-  id,
-  headingRef,
-  status,
-}: {
-  manage: boolean;
-  id: string;
-  headingRef: RefObject<HTMLHeadingElement | null> | undefined;
-  status: SetupStatus;
-}): JSX.Element | null {
-  if (!manage) {
-    return null;
-  }
-  return (
-    <h3 id={id} className="visually-hidden" ref={headingRef} tabIndex={-1}>
-      {status.settings ? "Edit settings" : "Management cluster"}
-    </h3>
-  );
-}
-
-function ManageSections({
-  headingId,
-  steps,
-  bad,
-  fields,
-}: {
-  headingId: string;
-  steps: readonly SetupStep[];
-  bad: (s: SetupStep) => boolean;
-  fields: Record<SetupStep, ReactNode>;
-}): JSX.Element {
-  useEffect(() => {
-    const at = window.location.hash.slice(1);
-    if (at !== "") {
-      const named = CSS.escape(at);
-      document.querySelector(`#${named}, .setup-section[aria-label="${named}"]`)?.scrollIntoView({ block: "start" });
-    }
-  }, []);
-  return (
-    <div className="setup-body">
-      <SectionNav sections={steps.map((s) => ({ id: sectionId(headingId, s), label: s, bad: bad(s) }))} />
-      <div className="setup-sections">
-        {steps.map((s) => (
-          <section key={s} id={sectionId(headingId, s)} className="setup-section" aria-label={s}>
-            <h4>{s}</h4>
-            {fields[s]}
-          </section>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SetupWizard({
-  status,
-  manage = false,
-  headingRef,
-  onStarted,
-  onCancel,
-}: {
-  status: SetupStatus;
-  manage?: boolean;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
-  onStarted: () => void;
-  onCancel?: (() => void) | undefined;
-}): JSX.Element {
-  const draft = useSetupDraft(status, manage);
-  const { setupSteps, problemsIn, byField, shown, findings, complete, error } = draft;
+function SetupWizard({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
+  const draft = useSetupDraft(status, false);
+  const { setupSteps, problemsIn, byField, findings, complete, error } = draft;
   const [busy, setBusy] = useState(false);
-  const stepped = !manage;
-  const [step, setStep] = useState<SetupStep>(() => firstStep(stepped, status));
+  const [step, setStep] = useState<SetupStep>(() => firstStep(status));
   const [askingRestore, setAskingRestore] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const wizardRef = useRef<HTMLFormElement>(null);
@@ -1204,19 +1038,13 @@ function SetupWizard({
   const stepsRef = useRef<HTMLElement>(null);
   const headingId = useId();
   useOpenAtTop(step, stepsRef, stepHeadingRef);
-  const discard = useEditedPrompt(draft.typed, manage);
 
   const index = setupSteps.indexOf(step);
   const following = setupSteps[index + 1];
   const previous = setupSteps[index - 1];
-  const reviewing = complete && (!stepped || following === undefined);
+  const reviewing = complete && following === undefined;
   const blocked = stopsRun(reviewing, findings);
   const blockedId = useId();
-  const applyProblem = applyProblemOf(
-    blocked ? findings?.errors[0] : undefined,
-    setupSteps.some((s) => stepFields[s].some((k) => shown(k) !== undefined)),
-  );
-  const [confirming, setConfirming] = useState(false);
   const start = async (): Promise<void> => {
     setBusy(true);
     draft.setError(undefined);
@@ -1224,7 +1052,6 @@ function SetupWizard({
       await api.setup(switchedBackOn(draft.effective, status.settings), draft.typed.passphrase, {
         stamp: draft.stamp.current,
       });
-      discard.finish();
       draft.forgetPassphrase();
       onStarted();
     } catch (err) {
@@ -1245,7 +1072,7 @@ function SetupWizard({
     if (busy || blocked) {
       return;
     }
-    if (stepped && following !== undefined) {
+    if (following !== undefined) {
       if (problemsIn(step)) {
         reveal([step]);
       } else {
@@ -1255,22 +1082,15 @@ function SetupWizard({
     }
     const wrong = setupSteps.find((s) => problemsIn(s));
     if (wrong === undefined) {
-      if (manage) {
-        setConfirming(true);
-      } else {
-        void start();
-      }
+      void start();
       return;
     }
-    if (stepped) {
-      setStep(wrong);
-    }
+    setStep(wrong);
     reveal(setupSteps);
   };
-  const review = reviewLayout(stepped, reviewing, findings);
   const fields = setupFields(draft, {
     advancedOpen,
-    ranges: review.ranges,
+    ranges: reviewRanges(reviewing, findings),
     handleAdvanced: setAdvancedOpen,
     handleGo: setStep,
     handleAskRestore: () => setAskingRestore(true),
@@ -1278,14 +1098,12 @@ function SetupWizard({
 
   return (
     <section className="panel" aria-labelledby={headingId}>
-      {!manage && (
-        <div className="toolbar">
-          <h2 id={headingId}>Set up Kubehenge</h2>
-          <RestoreOffer status={status} onImported={onStarted} />
-        </div>
-      )}
+      <div className="toolbar">
+        <h2 id={headingId}>Set up Kubehenge</h2>
+        <RestoreOffer status={status} onImported={onStarted} />
+      </div>
       <form
-        className={manage ? "box setup-manage" : "wizard setup"}
+        className="wizard setup"
         ref={wizardRef}
         noValidate
         onSubmit={(e) => {
@@ -1293,48 +1111,33 @@ function SetupWizard({
           submit();
         }}
       >
-        <ManageHeading manage={manage} id={headingId} headingRef={headingRef} status={status} />
-        <LastRun status={status} manage={manage} onTakenOver={onStarted} />
-        {stepped ? (
-          <>
-            <StepBar
-              steps={setupSteps}
-              navRef={stepsRef}
-              states={stepStates(setupSteps, index, { seen: draft.attempted, in: problemsIn })}
-              locked={lockedSteps(setupSteps, index, problemsIn)}
-              onGo={(i) => setStep(stepAt(setupSteps, i, step))}
-            />
-            <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
-              {step}
-            </h3>
-            <FindingsAt review={review} inline onServices={() => setStep("Services")} />
-            {fields[step]}
-          </>
-        ) : (
-          <ManageSections headingId={headingId} steps={setupSteps} bad={problemsIn} fields={fields} />
-        )}
-        <FindingsAt review={review} inline={false} edit={manage} />
+        <LastRun status={status} manage={false} onTakenOver={onStarted} />
+        <StepBar
+          steps={setupSteps}
+          navRef={stepsRef}
+          states={stepStates(setupSteps, index, { seen: draft.attempted, in: problemsIn })}
+          locked={lockedSteps(setupSteps, index, problemsIn)}
+          onGo={(i) => setStep(stepAt(setupSteps, i, step))}
+        />
+        <h3 ref={stepHeadingRef} tabIndex={-1} className="visually-hidden">
+          {step}
+        </h3>
+        {reviewing && <PreflightFindings findings={withoutRanges(findings)} onServices={() => setStep("Services")} />}
+        {fields[step]}
         <ErrorBox message={error} focus />
-        <div className={stepped ? "actions" : "actions actions-sticky"}>
-          <CreateHint show={blocked && !manage} id={blockedId} />
-          {onCancel && (
-            <button type="button" onClick={onCancel}>
-              Cancel
-            </button>
-          )}
+        <div className="actions">
+          <CreateHint show={blocked} id={blockedId} />
           {previous !== undefined && (
             <button type="button" onClick={() => setStep(previous)}>
               Back
             </button>
           )}
-          <SkipToReview stepped={stepped} complete={complete} following={following} steps={setupSteps} onGo={setStep} />
+          <SkipToReview complete={complete} following={following} steps={setupSteps} onGo={setStep} />
           <SetupSubmit
-            manage={manage}
             busy={busy}
             blocked={blocked}
             blockedId={blockedId}
-            problem={applyProblem}
-            label={submitLabel(manage, following === undefined)}
+            label={submitLabel(following === undefined)}
           />
         </div>
       </form>
@@ -1346,59 +1149,13 @@ function SetupWizard({
           setAskingRestore(false);
         }}
       />
-      <DiscardDialog discard={discard} title="Discard changes" />
-      {confirming && (
-        <Dialog
-          title="Apply management cluster"
-          onClose={() => setConfirming(false)}
-          onSubmit={() => {
-            setConfirming(false);
-            void start();
-          }}
-          actions={
-            <>
-              <button type="button" onClick={() => setConfirming(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="primary">
-                Apply
-              </button>
-            </>
-          }
-        >
-          <BusyClusters names={status.busyClusters} />
-          <p>{settingsApplied}</p>
-          <p className="muted">Takes 10 to 20 minutes.</p>
-        </Dialog>
-      )}
     </section>
   );
 }
 
-const sectionId = (formId: string, step: SetupStep): string => `${formId.replaceAll(":", "")}-${step}`;
-
 const searchDomainsOf = (s: ManagementSettings): string => s.searchDomains?.join(", ") ?? "None";
 
 const timeServersOf = (s: ManagementSettings): string => s.timeServers?.join(", ") ?? "Talos defaults";
-
-const withoutSiteCAFaults = (findings: SetupFindings | undefined): SetupFindings | undefined =>
-  findings === undefined
-    ? undefined
-    : {
-        ...findings,
-        errors: findings.errors.filter((e) => !e.startsWith(siteCAFault) && !unreachableNode.test(e)),
-      };
-
-const reviewFindings = (
-  reviewing: boolean,
-  stepped: boolean,
-  findings: SetupFindings | undefined,
-): SetupFindings | undefined => {
-  if (!reviewing) {
-    return undefined;
-  }
-  return stepped ? findings : withoutSiteCAFaults(findings);
-};
 
 const stopsRun = (reviewing: boolean, findings: SetupFindings | undefined): boolean =>
   reviewing && (findings?.errors.length ?? 0) > 0;
@@ -1460,35 +1217,17 @@ export function PreflightFindings({
   );
 }
 
-const applyProblemOf = (stop: string | undefined, shownProblem: boolean): string | undefined => {
-  if (stop !== undefined) {
-    return firstSentence(stop).replace(/\s*\([^)]*\)/u, "") || "Fix the errors above to apply.";
-  }
-  return shownProblem ? "Fix what is marked above." : undefined;
-};
-
 function SetupSubmit({
-  manage,
   busy,
   blocked,
   blockedId,
-  problem,
   label,
 }: {
-  manage: boolean;
   busy: boolean;
   blocked: boolean;
   blockedId: string;
-  problem: string | undefined;
   label: string;
 }): JSX.Element {
-  if (manage) {
-    return (
-      <Submit busy={busy} problem={problem}>
-        {label}
-      </Submit>
-    );
-  }
   return (
     <button type="submit" className="primary" disabled={busy || blocked} aria-describedby={blockedId}>
       {label}
@@ -1496,12 +1235,7 @@ function SetupSubmit({
   );
 }
 
-const submitLabel = (manage: boolean, last: boolean): string => {
-  if (manage) {
-    return "Apply";
-  }
-  return last ? "Create management cluster" : "Next";
-};
+const submitLabel = (last: boolean): string => (last ? "Create management cluster" : "Next");
 
 function setupFields(
   draft: SetupDraft,

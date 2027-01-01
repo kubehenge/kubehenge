@@ -7,7 +7,7 @@ import { SwitchRow } from "./SetupParts";
 import { Field, Info } from "./ui";
 import { WizardGroup } from "./WizardGroup";
 
-function WorkloadChoices({
+export function WorkloadChoices({
   values,
   save,
   storages,
@@ -66,7 +66,7 @@ function WorkloadChoices({
   );
 }
 
-function HAChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
+export function HAChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
   return (
     <SwitchRow
       checked={values.proxmoxHA}
@@ -78,7 +78,7 @@ function HAChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
   );
 }
 
-function HARulesChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
+export function HARulesChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
   return (
     <SwitchRow
       checked={values.offerHARules}

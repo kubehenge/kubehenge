@@ -1,91 +1,54 @@
 import { useState, type JSX, type ReactNode } from "react";
 
-import { api, sendAgain } from "./api";
-import { GateButton, Reason, Submit, blockOf } from "./blocked";
-import { useDraft } from "./draft";
+import { blockOf, GateButton, Reason } from "./blocked";
+import { Clashes, usePlan } from "./ManagementPlan";
+import { without } from "./plan";
+import { writePlan } from "./plan-store";
 import type { SetupStatus, TemplateRefresh } from "./types";
-import {
-  ErrorBox,
-  Field,
-  errorMessage,
-  revealed,
-  passphraseMissing,
-  Theirs,
-  useStatePassphrase,
-  weekdayName,
-  weekdays,
-  settingsWrites,
-} from "./ui";
+import { Field, revealed, weekdayName, weekdays } from "./ui";
 
-const defaultDay = "Sun";
 const defaultTime = "01:00";
 
-type Times = { weekday?: string | undefined; time?: string | undefined } | undefined;
-
-const scheduleOf = (saved: Times, shown: Times): { weekday: string; time: string } => ({
-  weekday: saved?.weekday ?? shown?.weekday ?? defaultDay,
-  time: saved?.time ?? shown?.time ?? defaultTime,
-});
-
-function ScheduleForm({
+export function ScheduleEdit({
   status,
   refresh,
-  onClose,
-  onStarted,
+  children,
 }: {
   status: SetupStatus;
   refresh?: TemplateRefresh | undefined;
-  onClose: () => void;
-  onStarted: () => void;
-}): JSX.Element | null {
-  const draft = useDraft(scheduleOf(status.settings?.templateRefresh, refresh));
-  const { weekday: day, time } = draft.values;
-  const [passphrase, setPassphrase] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const ask = useStatePassphrase();
-  const { settings } = status;
-  if (settings === undefined) {
-    return null;
+  children: ReactNode;
+}): JSX.Element {
+  const planning = usePlan();
+  const [asked, setAsked] = useState(false);
+  if (planning === undefined) {
+    return <span>{children}</span>;
   }
-  const unchanged = refresh !== undefined && day === refresh.weekday && time === refresh.time;
-  const problem = passphraseMissing(ask, passphrase) ? "Enter the state passphrase." : undefined;
-  const save = async (): Promise<void> => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const started = await sendAgain(async () => {
-        const { settings: newest = settings, settingsStamp } = await api.setupStatus();
-        const merged = draft.check(scheduleOf(newest.templateRefresh, refresh));
-        if (merged === undefined) {
-          return false;
-        }
-        const templateRefresh = { ...newest.templateRefresh, enabled: true, ...merged };
-        await api.setup({ ...newest, templateRefresh }, passphrase, { stamp: settingsStamp });
-        return true;
-      });
-      if (started) {
-        onStarted();
-      } else {
-        setBusy(false);
-      }
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
+  const { draft, changes } = planning;
+  const planned = changes.some((c) => c.key === "templateRefresh");
+  const { set } = draft;
+  const switchOn = (): void => {
+    set("refresh", true);
+    setAsked(true);
   };
+  if (!asked && !planned) {
+    const block = status.job?.state === "running" ? undefined : blockOf(status.blocked, "apply");
+    return (
+      <span className="state-row">
+        {children}
+        <GateButton type="button" reason={block?.why} onClick={refresh === undefined ? switchOn : () => setAsked(true)}>
+          {refresh === undefined ? "Switch on" : "Edit"}
+        </GateButton>
+        <Reason block={block} />
+      </span>
+    );
+  }
+  const { refreshWeekday, refreshTime } = draft.effective;
   return (
-    <form
-      ref={revealed}
-      className="inline-edit"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save();
-      }}
-    >
+    <div ref={revealed} className="inline-edit">
+      <Clashes planning={planning} keys={["templateRefresh"]} />
       <Field label="Day">
         {(id) => (
-          <select id={id} value={day} onChange={(e) => draft.set({ weekday: e.target.value })}>
+          <select id={id} value={refreshWeekday} onChange={(e) => set("refreshWeekday", e.target.value)}>
             {weekdays.map((d) => (
               <option key={d} value={d}>
                 {weekdayName(d)}
@@ -94,86 +57,27 @@ function ScheduleForm({
           </select>
         )}
       </Field>
-      <Theirs
-        value={draft.theirs.weekday === undefined ? undefined : weekdayName(draft.theirs.weekday)}
-        what={settingsWrites.apply}
-        onUse={() => draft.takeTheirs("weekday")}
-      />
       <Field label="Time">
         {(id) => (
           <input
             id={id}
             type="time"
-            value={time}
-            onChange={(e) => draft.set({ time: e.target.value || defaultTime })}
+            value={refreshTime}
+            onChange={(e) => set("refreshTime", e.target.value || defaultTime)}
           />
         )}
       </Field>
-      <Theirs value={draft.theirs.time} what={settingsWrites.apply} onUse={() => draft.takeTheirs("time")} />
-      {ask && (
-        <Field label="State passphrase">
-          {(id) => (
-            <input
-              id={id}
-              type="password"
-              autoComplete="current-password"
-              value={passphrase}
-              onChange={(e) => setPassphrase(e.target.value)}
-            />
-          )}
-        </Field>
-      )}
-      <ErrorBox message={error} />
       <div className="actions">
-        <button type="button" onClick={onClose}>
+        <button
+          type="button"
+          onClick={() => {
+            writePlan((p) => without(p, "templateRefresh"));
+            setAsked(false);
+          }}
+        >
           Cancel
         </button>
-        {!unchanged && (
-          <Submit busy={busy} problem={problem}>
-            Save
-          </Submit>
-        )}
       </div>
-    </form>
-  );
-}
-
-export function ScheduleEdit({
-  status,
-  refresh,
-  onStarted,
-  children,
-}: {
-  status: SetupStatus;
-  refresh?: TemplateRefresh | undefined;
-  onStarted: () => void;
-  children: ReactNode;
-}): JSX.Element {
-  const [open, setOpen] = useState(false);
-  if (open) {
-    return (
-      <ScheduleForm
-        status={status}
-        refresh={refresh}
-        onClose={() => setOpen(false)}
-        onStarted={() => {
-          setOpen(false);
-          onStarted();
-        }}
-      />
-    );
-  }
-  if (status.settings === undefined) {
-    return <span>{children}</span>;
-  }
-  const block = blockOf(status.blocked, "apply");
-  return (
-    <span className="state-row">
-      {children}
-      <GateButton type="button" reason={block?.why} onClick={() => setOpen(true)}>
-        {refresh === undefined ? "Switch on" : "Edit"}
-      </GateButton>
-      <Reason block={block} />
-    </span>
+    </div>
   );
 }

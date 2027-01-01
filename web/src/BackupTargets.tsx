@@ -259,15 +259,24 @@ function TargetList({
   );
 }
 
+const targetAction = (planned: boolean, added: boolean): string => {
+  if (planned) {
+    return "Add to plan";
+  }
+  return added ? "Add target" : "Update target";
+};
+
 export function BackupTargets({
   initial,
   showAll = false,
   usedBy,
   keys,
+  planned = false,
   onForm,
   onChange,
 }: {
   initial: BackupTarget[];
+  planned?: boolean;
   showAll?: boolean;
   usedBy?: Record<string, string[]> | undefined;
   keys?: TargetKeys | undefined;
@@ -457,7 +466,7 @@ export function BackupTargets({
               Cancel
             </button>
             <GateButton reason={complete ? undefined : missing} onClick={add}>
-              {editing === undefined ? "Add target" : "Update target"}
+              {targetAction(planned, editing === undefined)}
             </GateButton>
             {!complete && <span className="action-reason">{missing}</span>}
           </div>

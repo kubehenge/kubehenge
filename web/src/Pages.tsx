@@ -46,7 +46,7 @@ const CreateCluster = lazy(async () => {
 
 export type Route =
   | { page: "loading" | "setup" | "forbidden" | "unread" | "create" | "list" | "none" }
-  | { page: "administration"; view: AdminView | ""; editing: boolean }
+  | { page: "administration"; view: AdminView | "" }
   | { page: "cluster"; namespace: string; name: string; view: View }
   | { page: "run"; id: string }
   | { page: "tokens" | "assistants" | "consent" | "approvals" };
@@ -58,21 +58,20 @@ export interface At {
 }
 
 function adminAt(path: string, canManage: boolean | undefined): At | undefined {
-  const editing = path === managementEditPath;
   const admin =
     path === "/administration"
       ? ({ path: "", label: "" } as const)
-      : adminViews.find((v) => adminPath(v.path) === (editing ? adminPath("management") : path));
+      : adminViews.find((v) => adminPath(v.path) === (path === managementEditPath ? adminPath("management") : path));
   if (admin === undefined) {
     return undefined;
   }
-  let route: Route = canManage === true ? { page: "administration", view: admin.path, editing } : { page: "forbidden" };
+  let route: Route = canManage === true ? { page: "administration", view: admin.path } : { page: "forbidden" };
   if (canManage === undefined) {
     route = { page: "unread" };
   }
   return {
     route,
-    title: admin.path === "" ? "Administration" : `Administration: ${adminName(admin.path, editing)}`,
+    title: admin.path === "" ? "Administration" : `Administration: ${adminName(admin.path)}`,
     key: "/administration",
   };
 }
@@ -133,7 +132,7 @@ function guessed(path: string, canManage: boolean | undefined): At | undefined {
   }
   if (path.startsWith("/administration/")) {
     return {
-      route: canManage === true ? { page: "administration", view: "", editing: false } : { page: "forbidden" },
+      route: canManage === true ? { page: "administration", view: "" } : { page: "forbidden" },
       title: "Administration",
       key: "/administration",
     };
@@ -171,7 +170,7 @@ export function RoutePage({
       return <Setup onReady={onSetupChanged} />;
     }
     case "administration": {
-      return <Administration view={route.view} editing={route.editing} onSetupChanged={onSetupChanged} />;
+      return <Administration view={route.view} onSetupChanged={onSetupChanged} />;
     }
     case "unread": {
       return (

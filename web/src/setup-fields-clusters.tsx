@@ -7,7 +7,7 @@ import { unique, refreshDefaults } from "./setup-form";
 import { SetupAdvanced } from "./SetupParts";
 import { Field, Info, timeZones, weekdayName, weekdays } from "./ui";
 
-function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: string[] }): JSX.Element {
+export function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: string[] }): JSX.Element {
   const buildNodes = unique([...form.nodes, ...nodes, ...(form.refreshNode ? [form.refreshNode] : [])]);
   const zonesId = useId();
   return (
@@ -126,7 +126,7 @@ function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: strin
   );
 }
 
-function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
+export function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
   return (
     <fieldset className="group">
       <legend>kubectl changes</legend>

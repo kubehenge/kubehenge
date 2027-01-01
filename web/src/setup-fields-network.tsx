@@ -86,24 +86,10 @@ export function DnsFields({ draft }: { draft: SetupDraft }): JSX.Element {
   );
 }
 
-export function NetworkDetailFields({
-  draft,
-  advancedOpen,
-  onAdvanced,
-}: {
-  draft: SetupDraft;
-  advancedOpen: boolean;
-  onAdvanced: (open: boolean) => void;
-}): JSX.Element {
-  const { form, effective, set, shown, fixed } = draft;
-  const rangeWarnings = rangeWarningsOf(draft.findings);
+export function LinkFields({ draft }: { draft: SetupDraft }): JSX.Element {
+  const { form, set, shown } = draft;
   return (
-    <SetupAdvanced
-      open={advancedOpen || rangeWarnings.length > 0 || advancedProblem(shown, "Network")}
-      onOpen={onAdvanced}
-      title="Network details"
-      note="VLAN, MTU, time, VM IDs, ranges"
-    >
+    <>
       <Field label="VLAN tag" error={shown("vlan")}>
         {(id) => (
           <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
@@ -114,6 +100,14 @@ export function NetworkDetailFields({
           <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
         )}
       </Field>
+    </>
+  );
+}
+
+export function NameFields({ draft }: { draft: SetupDraft }): JSX.Element {
+  const { effective, set, shown } = draft;
+  return (
+    <>
       <Field label="Search domains" error={shown("searchDomains")}>
         {(id) => (
           <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
@@ -122,6 +116,30 @@ export function NetworkDetailFields({
       <Field label="Time servers" hint="Empty for Talos defaults" error={shown("timeServers")}>
         {(id) => <input id={id} value={effective.timeServers} onChange={(e) => set("timeServers", e.target.value)} />}
       </Field>
+    </>
+  );
+}
+
+export function NetworkDetailFields({
+  draft,
+  advancedOpen,
+  onAdvanced,
+}: {
+  draft: SetupDraft;
+  advancedOpen: boolean;
+  onAdvanced: (open: boolean) => void;
+}): JSX.Element {
+  const { form, set, shown, fixed } = draft;
+  const rangeWarnings = rangeWarningsOf(draft.findings);
+  return (
+    <SetupAdvanced
+      open={advancedOpen || rangeWarnings.length > 0 || advancedProblem(shown, "Network")}
+      onOpen={onAdvanced}
+      title="Network details"
+      note="VLAN, MTU, time, VM IDs, ranges"
+    >
+      <LinkFields draft={draft} />
+      <NameFields draft={draft} />
       <SiteFields form={form} set={set} shown={shown} part="site" />
       <AdvancedFields
         bare

@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
 import { fakeServer, type Answer, type Route } from "./fake-server";
+import { PlanScope } from "./ManagementPlan";
+import { offered } from "./settings-fixture";
 import { ApplyDialog } from "./Setup";
 import { ScheduleEdit } from "./TemplateSchedule";
 import type { SetupStatus } from "./types";
@@ -50,6 +52,7 @@ const administrationPage = (setup: unknown): Record<string, Route> => ({
 
 const savedSince = (settings: unknown) =>
   fakeServer({
+    ...offered,
     "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings, settingsStamp: "b" } },
     "POST /api/setup": {
       status: 202,
@@ -80,23 +83,24 @@ describe("settings saved by someone else meanwhile", () => {
     const user = userEvent.setup({ delay: null });
     render(
       <StatePassphrase value={false}>
-        <ScheduleEdit status={status} onStarted={none}>
-          Off
-        </ScheduleEdit>
+        <PlanScope status={status} reload={() => Promise.resolve()}>
+          <ScheduleEdit status={status}>Off</ScheduleEdit>
+        </PlanScope>
       </StatePassphrase>,
     );
     await user.click(screen.getByRole("button", { name: "Switch on" }));
     await user.selectOptions(screen.getByLabelText("Day"), "Sat");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Review plan" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }));
     return user;
   };
   const refresh = { enabled: true, weekday: "Sat", time: "01:00" };
 
-  it("stay when the refresh schedule is saved", async () => {
+  it("stay when the refresh schedule is applied", async () => {
     const calls = savedSince({ ...saved, mtu: 1450 });
     await schedule();
     await waitFor(() =>
-      expect(sentBy(calls)?.body).toStrictEqual({
+      expect(sentBy(calls)?.body).toMatchObject({
         settings: { ...saved, mtu: 1450, templateRefresh: refresh },
         passphrase: "",
       }),
@@ -104,12 +108,13 @@ describe("settings saved by someone else meanwhile", () => {
     expect(sentBy(calls)?.headers.get("X-Kubehenge-Settings")).toBe("b");
   });
 
-  it("stop a save over another schedule once", async () => {
+  it("stop an apply over another schedule once", async () => {
     const calls = savedSince({ ...saved, templateRefresh: { ...refresh, weekday: "Mon" } });
     const user = await schedule();
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent("Changed to Monday meanwhile");
+    const review = within(screen.getByRole("dialog"));
+    await expect(review.findByText(/^Changed to Mon/u)).resolves.toBeVisible();
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(review.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(sentBy(calls)?.body).toMatchObject({ settings: { templateRefresh: refresh } }));
   });
 });

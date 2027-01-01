@@ -3,6 +3,7 @@ import * as matchers from "@testing-library/jest-dom/matchers";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 
+import { restoreKept } from "./kept-state";
 import { clearPollCaches } from "./poll-cache";
 
 expect.extend(matchers);
@@ -25,4 +26,5 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   clearPollCaches();
+  restoreKept();
 });

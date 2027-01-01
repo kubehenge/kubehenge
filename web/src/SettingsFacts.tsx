@@ -1,31 +1,59 @@
-import { Fragment, type JSX, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type JSX, type ReactNode } from "react";
 
-import { managementEditPath } from "./admin-views";
 import { blockOf, GateButton, Reason } from "./blocked";
-import { navigate } from "./router";
+import { boxChanged, boxKeys, BoxFields, Clashes, usePlan } from "./ManagementPlan";
 import type { SetupStatus } from "./types";
+
+const unused = new Set(["None", "GitHub"]);
+
+const addable = new Set(["proxy", "mirrors"]);
 
 export function SettingsFacts({
   status,
   title,
   rows,
-  section,
+  box,
 }: {
   status: SetupStatus;
   title: string;
   rows: [string, ReactNode][];
-  section: string;
+  box: string;
 }): JSX.Element | null {
-  const block = blockOf(status.blocked, "apply");
+  const planning = usePlan();
+  const [asked, setAsked] = useState(() => window.location.hash === `#${box}`);
+  useEffect(() => {
+    if (window.location.hash === `#${box}`) {
+      document.querySelector(`#${box}`)?.scrollIntoView();
+    }
+  }, [box]);
+  const block = status.job?.state === "running" ? undefined : blockOf(status.blocked, "apply");
+  const open = rows.length > 0 && planning !== undefined && (asked || boxChanged(planning, box));
+  const check = planning?.edit;
+  useEffect(() => {
+    if (open) {
+      check?.(true);
+    }
+  }, [open, check]);
   if (rows.length === 0) {
     return null;
   }
+  if (open) {
+    return (
+      <div className="box setup-manage" id={box}>
+        <h3>{title}</h3>
+        <Clashes planning={planning} keys={boxKeys(box)} />
+        <BoxFields box={box} planning={planning} />
+      </div>
+    );
+  }
+  const empty = addable.has(box) && rows.every(([, value]) => typeof value === "string" && unused.has(value));
+  const shown: [string, ReactNode][] = empty ? [[title, "None"]] : rows;
   return (
-    <div className="box">
+    <div className="box" id={box}>
       <h3>{title}</h3>
       <div className="summary-head">
         <dl className="summary">
-          {rows.map(([name, value]) => (
+          {shown.map(([name, value]) => (
             <Fragment key={name}>
               <dt>{name}</dt>
               <dd>{value}</dd>
@@ -35,10 +63,10 @@ export function SettingsFacts({
         <div className="actions">
           <GateButton
             reason={block?.why}
-            ariaLabel={`Change ${title}`}
-            onClick={() => navigate(`${managementEditPath}#${section}`)}
+            ariaLabel={`${empty ? "Add" : "Change"} ${title}`}
+            onClick={() => setAsked(true)}
           >
-            Change
+            {empty ? "Add" : "Change"}
           </GateButton>
           <Reason block={block} />
         </div>

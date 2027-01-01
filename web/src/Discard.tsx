@@ -10,12 +10,6 @@ export interface Discard {
   finish: () => void;
 }
 
-export function useEditedPrompt(value: unknown, held: boolean): Discard {
-  // oxlint-disable-next-line react/hook-use-state -- read once as the page opens, and never set
-  const [entered] = useState(() => JSON.stringify(value));
-  return useDiscardPrompt(held && JSON.stringify(value) !== entered);
-}
-
 export function useDiscardPrompt(held: boolean): Discard {
   const [leaving, setLeaving] = useState<() => void>();
   const finished = useRef(false);

@@ -5,8 +5,12 @@ import { AdminPage } from "./AdminPages";
 import { api } from "./api";
 import { anyBlocked } from "./blocked";
 import { useManagementVerdict } from "./ManagementHealth";
+import { PlanScope } from "./ManagementPlan";
+import { changes, settingHome } from "./plan";
+import { usePlanStore } from "./plan-store";
 import { Link, navigate } from "./router";
-import type { Job, Upgrades } from "./types";
+import { formOf } from "./setup-form";
+import type { Job, SetupStatus, Upgrades } from "./types";
 import { Skeleton, Status, pollIdle, pollRunning, usePoll, ReadError } from "./ui";
 
 const runningWhat: Partial<Record<NonNullable<Job["kind"]>, string>> = {
@@ -18,15 +22,27 @@ interface ListProps {
   view: AdminView | "";
   running: boolean;
   upgrades: Upgrades | undefined;
+  status: SetupStatus | undefined;
 }
 
 function AdminList({ list }: { list: ListProps }): JSX.Element {
-  const { view, running, upgrades } = list;
+  const { view, running, upgrades, status } = list;
   const ids = useId();
   const verdict = useManagementVerdict(undefined);
   const newest = upgrades?.available.at(-1);
+  const { typed } = usePlanStore();
+  const saved = status?.settings;
+  const changed =
+    saved === undefined
+      ? []
+      : changes(saved, { ...formOf(saved, status?.etcdRestoreLeftOff), ...typed }, status?.etcdRestoreLeftOff).map(
+          (c) => settingHome[c.key],
+        );
   const marks: Partial<Record<AdminView, ReturnType<typeof useManagementVerdict>>> = {
-    management: running ? { state: "progress", text: "Applying" } : verdict,
+    ...Object.fromEntries(changed.map((v) => [v, { state: "warning", text: "Changed" }])),
+    ...(running || !changed.includes("management")
+      ? { management: running ? { state: "progress", text: "Applying" } : verdict }
+      : {}),
     updates: newest === undefined ? undefined : { state: "warning", text: newest },
   };
   const groups = adminGroups.map((group) => ({ group, views: adminViews.filter((v) => v.group === group) }));
@@ -113,11 +129,9 @@ function movedTo(view: AdminView | ""): AdminView | undefined {
 
 export function Administration({
   view,
-  editing = false,
   onSetupChanged,
 }: {
   view: AdminView | "";
-  editing?: boolean;
   onSetupChanged: () => void;
 }): JSX.Element {
   const read = usePoll(api.setupStatus, (s) =>
@@ -142,8 +156,8 @@ export function Administration({
   }, [moved]);
 
   const running = status?.job?.state === "running";
-  const list = { view, running, upgrades: upgrades.data };
-  const name = adminName(view, editing);
+  const list = { view, running, upgrades: upgrades.data, status };
+  const name = adminName(view);
   if (!status || view === "") {
     return (
       <AdminFrame list={list} name={name}>
@@ -156,28 +170,23 @@ export function Administration({
   }
   return (
     <AdminFrame list={list} name={name}>
-      <>
-        <ReadError read={read} />
-        {running && view !== "management" && (
-          <output className="notice">
-            <Status
-              state="progress"
-              text={runningWhat[status.job?.kind ?? "apply"] ?? "Applying the management cluster"}
-            />{" "}
-            <Link to={adminPath("management")}>View progress</Link>
-          </output>
-        )}
-        <div className="object-view admin-view">
-          <AdminPage
-            view={view}
-            editing={editing}
-            status={status}
-            running={running}
-            reload={reload}
-            onSetupChanged={onSetupChanged}
-          />
-        </div>
-      </>
+      <PlanScope status={status} reload={reload}>
+        <>
+          <ReadError read={read} />
+          {running && view !== "management" && (
+            <output className="notice">
+              <Status
+                state="progress"
+                text={runningWhat[status.job?.kind ?? "apply"] ?? "Applying the management cluster"}
+              />{" "}
+              <Link to={adminPath("management")}>View progress</Link>
+            </output>
+          )}
+          <div key={view} className="object-view admin-view">
+            <AdminPage view={view} status={status} running={running} reload={reload} onSetupChanged={onSetupChanged} />
+          </div>
+        </>
+      </PlanScope>
     </AdminFrame>
   );
 }

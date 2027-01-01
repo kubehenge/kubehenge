@@ -1176,6 +1176,7 @@ export interface SetupStatus {
   blocked?: Blocked;
   settings?: ManagementSettings;
   settingsStamp?: string;
+  settingsUnapplied?: boolean;
   etcdRestoreOff?: boolean;
   etcdRestoreLeftOff?: boolean;
   backup?: boolean;

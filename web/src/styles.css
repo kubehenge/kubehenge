@@ -3643,7 +3643,6 @@ details.detail[open] > summary::before {
   transform: rotate(90deg);
 }
 
-details.settings-fold > summary,
 details.fold > summary,
 details.values > summary {
   margin-inline-start: 0;
@@ -5160,11 +5159,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   gap: 8px 24px;
   align-items: flex-start;
   justify-content: space-between;
-}
-
-.settings-fold {
-  display: block;
-  margin-block-start: 12px;
 }
 
 .health-counts {

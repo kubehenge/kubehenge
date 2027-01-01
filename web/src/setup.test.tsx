@@ -184,7 +184,7 @@ const certificateIn = (days: number): void => {
 
 const problems = (over: Partial<SetupForm>) => setupFieldProblems({ ...form, ...over });
 
-async function editStored(stored: object, busyClusters: string[] = []): Promise<void> {
+async function editStored(stored: object, change: string, busyClusters: string[] = []): Promise<void> {
   fakeServer({
     ...administrator,
     ...administration,
@@ -193,7 +193,7 @@ async function editStored(stored: object, busyClusters: string[] = []): Promise<
   });
   const user = userEvent.setup({ delay: null });
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await user.click(await screen.findByRole("button", { name: change }));
 }
 
 const pveStorage = (storage: string, content: string[]): Record<string, unknown> => ({
@@ -206,9 +206,9 @@ const pveStorage = (storage: string, content: string[]): Record<string, unknown>
   usable: true,
 });
 
-const confirmApply = async (user: UserEvent): Promise<void> => {
-  const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
-  await user.click(within(ask).getByRole("button", { name: "Apply" }));
+const applyPlan = async (user: UserEvent): Promise<void> => {
+  await user.click(screen.getByRole("button", { name: "Review plan" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Review plan" })).getByRole("button", { name: "Apply" }));
 };
 
 const copyALongLog = async (whole: Route): Promise<void> => {
@@ -1121,15 +1121,14 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    const second = await wizard.findByLabelText("kubehenge-cp-1");
+    await user.click(await screen.findByRole("button", { name: "Change Placement" }));
+    const second = await screen.findByLabelText("kubehenge-cp-1");
     expect(second).toHaveValue("pve3");
     expect(within(second).getByRole("option", { name: "pve3 (removed)" })).toBeInTheDocument();
     await user.selectOptions(second, "pve2");
-    expect(wizard.getByLabelText("kubehenge-cp-1")).toHaveValue("pve2");
-    expect(wizard.getByLabelText("kubehenge-cp-0")).toHaveValue("pve1");
-    expect(wizard.getByLabelText("kubehenge-cp-2")).toHaveValue("pve1");
+    expect(screen.getByLabelText("kubehenge-cp-1")).toHaveValue("pve2");
+    expect(screen.getByLabelText("kubehenge-cp-0")).toHaveValue("pve1");
+    expect(screen.getByLabelText("kubehenge-cp-2")).toHaveValue("pve1");
   });
 
   it("shows a stored management cluster as it is saved, past a node that does not answer", async () => {
@@ -1167,37 +1166,14 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    await waitFor(() => expect(wizard.getByLabelText("Bridge")).toHaveValue("vmbr0"));
-    expect(wizard.getByLabelText("Talos image")).toHaveValue("local-lvm");
-    expect(within(wizard.getByLabelText("Talos image")).getByRole("option", { name: "local" })).toBeInTheDocument();
-    await user.click(wizard.getByRole("button", { name: "Apply" }));
-    expect(wizard.getByText("local-lvm is not offered here. Choose another.")).toBeInTheDocument();
-  });
-
-  it("reaches Apply and every section from anywhere on the Administration page", async () => {
-    window.history.replaceState(null, "", "/administration/management");
-    await editStored({
-      nodes: ["pve1"],
-      imageDatastore: "local",
-      vmDatastore: "local-lvm",
-      bridge: "vmbr0",
-      nodeAddresses: ["192.0.2.11/24"],
-      apiAddress: "192.0.2.10",
-      gateway: "192.0.2.1",
-      dnsServers: ["192.0.2.1"],
-      workloadDatastores: ["local-lvm"],
-      workloadBridges: ["vmbr0"],
-      bootstrapDatastore: "local",
-    });
-    await screen.findByRole("heading", { name: "Services" });
-    expect(screen.getByRole("navigation", { name: "Sections" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Apply" }).parentElement).toHaveClass("actions-sticky");
-    expect(screen.getByLabelText("VM ID range")).not.toBeVisible();
-    expect(screen.getByLabelText("Proxy address")).not.toBeVisible();
-    expect(screen.getByLabelText("Registry mirrors")).not.toBeVisible();
-    expect(screen.getByLabelText("Site CA")).not.toBeVisible();
+    await user.click(await screen.findByRole("button", { name: "Change Network" }));
+    await user.click(screen.getByRole("button", { name: "Change Placement" }));
+    await waitFor(() => expect(screen.getByLabelText("Bridge")).toHaveValue("vmbr0"));
+    expect(screen.getByLabelText("Talos image")).toHaveValue("local-lvm");
+    expect(within(screen.getByLabelText("Talos image")).getByRole("option", { name: "local" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("MTU"), "1400");
+    await user.click(await screen.findByRole("button", { name: /to fix$/u }));
+    expect(screen.getByText("local-lvm is not offered here. Choose another.")).toBeInTheDocument();
   });
 
   it("offers the Proxmox VE host's proxy as the proxy address, and keeps what is typed", async () => {
@@ -1238,41 +1214,48 @@ describe("setup", () => {
         workloadBridges: ["vmbr0"],
         bootstrapDatastore: "local",
       },
+      "Change Network",
       ["db", "web"],
     );
     const user = userEvent.setup({ delay: null });
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    const vlan = await wizard.findByLabelText("VLAN tag");
+    const vlan = await screen.findByLabelText("VLAN tag");
     await user.type(vlan, "99999");
-    expect(wizard.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
-    expect(wizard.getByText("Fix what is marked above.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review plan" }));
+    let review = within(screen.getByRole("dialog", { name: "Review plan" }));
+    expect(review.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
+    expect(review.getByText("Fix what is marked first.")).toBeInTheDocument();
+    await user.click(review.getByRole("button", { name: "Cancel" }));
 
-    await user.click(wizard.getByRole("button", { name: "Cancel" }));
-    const discard = screen.getByRole("dialog", { name: "Discard changes" });
-    await user.click(within(discard).getByRole("button", { name: "Keep editing" }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    const discard = screen.getByRole("dialog", { name: "Discard plan" });
+    await user.click(within(discard).getByRole("button", { name: "Keep" }));
 
     await user.clear(vlan);
-    await user.click(wizard.getByRole("button", { name: "Apply" }));
-    const ask = await screen.findByRole("dialog", { name: "Apply management cluster" });
-    expect(ask).toHaveTextContent("Takes 10 to 20 minutes.");
-    expect(ask).toHaveTextContent("Busy clusters: db, web. This may disturb them.");
+    await user.type(vlan, "99");
+    await user.click(screen.getByRole("button", { name: "Review plan" }));
+    review = within(screen.getByRole("dialog", { name: "Review plan" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Takes 10 to 20 minutes.");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Busy clusters: db, web. This may disturb them.");
   });
 
   it("says the site CA reaches the management cluster's downloads", async () => {
-    window.history.replaceState(null, "", "/administration/management");
-    await editStored({
-      nodes: ["pve1"],
-      imageDatastore: "local",
-      vmDatastore: "local-lvm",
-      bridge: "vmbr0",
-      nodeAddresses: ["192.0.2.11/24"],
-      apiAddress: "192.0.2.10",
-      gateway: "192.0.2.1",
-      dnsServers: ["192.0.2.1"],
-      workloadDatastores: ["local-lvm"],
-      workloadBridges: ["vmbr0"],
-      bootstrapDatastore: "local",
-    });
+    window.history.replaceState(null, "", "/administration/certificates");
+    await editStored(
+      {
+        nodes: ["pve1"],
+        imageDatastore: "local",
+        vmDatastore: "local-lvm",
+        bridge: "vmbr0",
+        nodeAddresses: ["192.0.2.11/24"],
+        apiAddress: "192.0.2.10",
+        gateway: "192.0.2.1",
+        dnsServers: ["192.0.2.1"],
+        workloadDatastores: ["local-lvm"],
+        workloadBridges: ["vmbr0"],
+        bootstrapDatastore: "local",
+      },
+      "Change Trusted by clusters",
+    );
     const info = await screen.findByText(/^Trusted wherever no other CA is set/u);
     expect(info).toHaveTextContent("Proxmox VE does not use it.");
   });
@@ -1312,30 +1295,36 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await expect(
+      screen.findByText(/^Node 10\.0\.0\.11 refused tuf-repo-cdn\.sigstore\.dev's certificate/u),
+    ).resolves.toBeVisible();
+    await user.click(screen.getByRole("link", { name: /^Certificates/u }));
+    await user.click(await screen.findByRole("button", { name: "Change Trusted by clusters" }));
     const places = within(await screen.findByRole("list", { name: "Site CA in force" })).getAllByRole("listitem");
     expect(places.map((p) => p.textContent)).toStrictEqual([
       "Appliance: In use",
       "Management nodes: From the next apply",
     ]);
-    expect(screen.getByText(/^Node 10\.0\.0\.11 refused tuf-repo-cdn\.sigstore\.dev's certificate/u)).toBeVisible();
   });
 
   it("shows no places without a site CA", async () => {
-    window.history.replaceState(null, "", "/administration/management");
-    await editStored({
-      nodes: ["pve1"],
-      imageDatastore: "local",
-      vmDatastore: "local-lvm",
-      bridge: "vmbr0",
-      nodeAddresses: ["192.0.2.11/24"],
-      apiAddress: "192.0.2.10",
-      gateway: "192.0.2.1",
-      dnsServers: ["192.0.2.1"],
-      workloadDatastores: ["local-lvm"],
-      workloadBridges: ["vmbr0"],
-      bootstrapDatastore: "local",
-    });
+    window.history.replaceState(null, "", "/administration/certificates");
+    await editStored(
+      {
+        nodes: ["pve1"],
+        imageDatastore: "local",
+        vmDatastore: "local-lvm",
+        bridge: "vmbr0",
+        nodeAddresses: ["192.0.2.11/24"],
+        apiAddress: "192.0.2.10",
+        gateway: "192.0.2.1",
+        dnsServers: ["192.0.2.1"],
+        workloadDatastores: ["local-lvm"],
+        workloadBridges: ["vmbr0"],
+        bootstrapDatastore: "local",
+      },
+      "Change Trusted by clusters",
+    );
     await screen.findByLabelText("Site CA");
     expect(screen.queryByRole("list", { name: "Site CA in force" })).not.toBeInTheDocument();
   });
@@ -2457,6 +2446,8 @@ describe("setup", () => {
       nodeAddresses: ["192.0.2.11/24"],
       workloadDatastores: ["local-lvm"],
       workloadBridges: ["vmbr0"],
+      apiAddress: "192.0.2.10",
+      gateway: "192.0.2.1",
       dnsServers: ["192.0.2.1"],
     };
     fakeServer({
@@ -2486,6 +2477,7 @@ describe("setup", () => {
     const calls = fakeServer({
       ...administrator,
       ...administration,
+      ...oneNode,
       "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings: saved } },
       "POST /api/setup": {
         status: 202,
@@ -2509,24 +2501,14 @@ describe("setup", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    const sections = wizard.getAllByRole("region").filter((r) => r.classList.contains("setup-section"));
-    expect(sections.map((r) => r.getAttribute("aria-label"))).toStrictEqual([
-      "Placement",
-      "Network",
-      "Clusters",
-      "Services",
-    ]);
-    expect(wizard.queryByRole("navigation", { name: "Steps" })).not.toBeInTheDocument();
-    expect(wizard.queryByLabelText("State passphrase")).not.toBeInTheDocument();
-    expect(wizard.getByLabelText("API address")).toHaveAttribute("readonly");
-    expect(wizard.getByLabelText("VM disks")).toHaveValue("local-lvm");
-    await user.click(wizard.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("button", { name: "Apply again…" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change Network" }));
+    await user.click(screen.getByRole("button", { name: "Change Placement" }));
+    expect(screen.queryByLabelText("State passphrase")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("API address")).toHaveAttribute("readonly");
+    await waitFor(() => expect(screen.getByLabelText("VM disks")).toHaveValue("local-lvm"));
   });
 
-  it("keeps the admin credentials with the management cluster, and edits the settings on a view of their own", async () => {
+  it("keeps the admin credentials with the management cluster", async () => {
     fakeServer({
       ...administrator,
       ...administration,
@@ -2559,13 +2541,6 @@ describe("setup", () => {
     expect(screen.getByRole("button", { name: "Download admin talosconfig" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^State passphrase/u })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit" }));
-    await screen.findByRole("heading", { level: 2, name: "Edit settings" });
-    expect(screen.queryByRole("heading", { name: "Health" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Download admin kubeconfig" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Danger zone" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await expect(screen.findByRole("button", { name: "Download admin kubeconfig" })).resolves.toBeInTheDocument();
 
     window.history.replaceState(null, "", "/administration/certificates");
     const pages = screen.getByRole("navigation", { name: "Administration pages" });
@@ -2576,7 +2551,7 @@ describe("setup", () => {
   });
 
   it("shows the faults of the hosts' chains beside the Site CA field", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/certificates");
     const saved = {
       nodes: ["pve1"],
       imageDatastore: "local",
@@ -2603,19 +2578,18 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    const field = wizard.getByLabelText("Site CA");
+    await user.click(await screen.findByRole("button", { name: "Change Trusted by clusters" }));
+    const field = screen.getByLabelText("Site CA");
     await waitFor(() => {
       expect(field.closest(".field")?.querySelector(".field-error")?.textContent).toBe(faults.join("\n"));
     });
     expect(field).toHaveAttribute("aria-invalid", "true");
-    expect(wizard.queryByRole("alert", { name: "Errors" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert", { name: "Errors" })).not.toBeInTheDocument();
     expect(within(fieldOf(field)).queryByRole("button", { name: /^Add /u })).not.toBeInTheDocument();
   });
 
   it("adds each root a host presented to the Site CA with its own button", async () => {
-    window.history.replaceState(null, "", "/administration/management");
+    window.history.replaceState(null, "", "/administration/certificates");
     const root = "-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n";
     const second = "-----BEGIN CERTIFICATE-----\nR0hJ\n-----END CERTIFICATE-----\n";
     const own = "-----BEGIN CERTIFICATE-----\nREVG\n-----END CERTIFICATE-----\n";
@@ -2654,12 +2628,11 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    await user.click(await wizard.findByRole("button", { name: "Add Internal-R2" }));
-    const field = wizard.getByLabelText("Site CA");
+    await user.click(await screen.findByRole("button", { name: "Change Trusted by clusters" }));
+    await user.click(await screen.findByRole("button", { name: "Add Internal-R2" }));
+    const field = screen.getByLabelText("Site CA");
     expect(field).toHaveValue(`${own}${second}`);
-    await user.click(await wizard.findByRole("button", { name: "Add Internal-R1" }));
+    await user.click(await screen.findByRole("button", { name: "Add Internal-R1" }));
     expect(field).toHaveValue(`${own}${second}${root}`);
   });
 
@@ -2669,26 +2642,6 @@ describe("setup", () => {
     expect(withRoots("", [a])).toBe(a);
     expect(withRoots(a, [a, b])).toBe(`${a}${b}`);
     expect(withRoots(a.trim(), [b])).toBe(`${a}${b}`);
-  });
-
-  it("edits the backup targets and identity providers where they are shown, not in the settings", async () => {
-    window.history.replaceState(null, "", "/administration/management");
-    await editStored({
-      nodes: ["pve1"],
-      imageDatastore: "local",
-      vmDatastore: "local-lvm",
-      bridge: "vmbr0",
-      nodeAddresses: ["192.0.2.11/24"],
-      apiAddress: "192.0.2.10",
-      gateway: "192.0.2.1",
-      dnsServers: ["192.0.2.1"],
-      workloadDatastores: ["local-lvm"],
-      workloadBridges: ["vmbr0"],
-      bootstrapDatastore: "local",
-    });
-    await screen.findByRole("heading", { name: "Services" });
-    expect(screen.queryByRole("heading", { name: "Backup targets" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Identity providers" })).not.toBeInTheDocument();
   });
 
   it("shows a saved proxy password as set, and replaces or removes it without ever holding it", async () => {
@@ -2719,23 +2672,21 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await screen.findByRole("heading", { name: "Company network" });
+    await screen.findByRole("heading", { name: "Proxy" });
     expect(screen.getByText("http://proxy.example:3128, user alice, password set")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Change Company network" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    expect(wizard.getByLabelText("Proxy user")).toBeVisible();
-    expect(wizard.getByLabelText("Proxy user")).toHaveValue("alice");
-    expect(wizard.getByLabelText("Proxy password")).not.toHaveAttribute("type", "password");
-    expect(wizard.getByRole("button", { name: "Replace proxy password" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change Proxy" }));
+    expect(screen.getByLabelText("Proxy user")).toBeVisible();
+    expect(screen.getByLabelText("Proxy user")).toHaveValue("alice");
+    expect(screen.getByLabelText("Proxy password")).not.toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Replace proxy password" })).toBeInTheDocument();
 
-    await user.click(wizard.getByRole("button", { name: "Replace proxy password" }));
-    expect(wizard.getByLabelText("Proxy password")).toHaveAttribute("type", "password");
-    await user.click(wizard.getByRole("button", { name: "Cancel replacing proxy password" }));
-    await user.click(wizard.getByRole("button", { name: "Remove proxy password" }));
-    expect(wizard.getByText("Removed when you apply")).toBeInTheDocument();
-    await user.click(wizard.getByRole("button", { name: "Apply" }));
-    await confirmApply(user);
+    await user.click(screen.getByRole("button", { name: "Replace proxy password" }));
+    expect(screen.getByLabelText("Proxy password")).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Cancel replacing proxy password" }));
+    await user.click(screen.getByRole("button", { name: "Remove proxy password" }));
+    expect(screen.getByText("Removed when you apply")).toBeInTheDocument();
+    await applyPlan(user);
     await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: { proxy: { url: "http://proxy.example:3128", user: "alice", clearPassword: true } },
@@ -2771,20 +2722,18 @@ describe("setup", () => {
     });
     const user = userEvent.setup({ delay: null });
     render(<App />);
-    await screen.findByRole("heading", { name: "Company network" });
+    await screen.findByRole("heading", { name: "Mirrors" });
     expect(screen.getByText("ghcr.io=oci://registry.example.org/ghcr")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Change Company network" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    const mirrors = wizard.getByLabelText("Chart mirrors");
+    await user.click(screen.getByRole("button", { name: "Change Mirrors" }));
+    const mirrors = screen.getByLabelText("Chart mirrors");
     expect(mirrors).toHaveValue("ghcr.io=oci://registry.example.org/ghcr");
-    expect(wizard.getByLabelText("Chart mirror certificate")).toHaveValue(pem);
+    expect(screen.getByLabelText("Chart mirror certificate")).toHaveValue(pem);
     await user.type(mirrors, "{Enter}charts.example");
-    await expect(wizard.findByText(/charts.example is not in the form host=/u)).resolves.toBeInTheDocument();
+    await expect(screen.findByText(/charts.example is not in the form host=/u)).resolves.toBeInTheDocument();
     await user.type(mirrors, "=https://charts.example.org/jetstack");
-    expect(wizard.queryByText(/is not in the form host=/u)).not.toBeInTheDocument();
-    await user.click(wizard.getByRole("button", { name: "Apply" }));
-    await confirmApply(user);
+    expect(screen.queryByText(/is not in the form host=/u)).not.toBeInTheDocument();
+    await applyPlan(user);
     await waitFor(() => expect(calls.find((c) => c.key === "POST /api/setup")).toBeDefined());
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toMatchObject({
       settings: {
@@ -2846,8 +2795,7 @@ describe("setup", () => {
     render(<App />);
     await expect(screen.findByText("By hand")).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Change etcd in clusters" }));
-    const wizard = within(screen.getByRole("region", { name: "Edit settings" }));
-    const choice = wizard.getByLabelText("Restore through guest agent");
+    const choice = screen.getByLabelText("Restore through guest agent");
 
     await user.click(choice);
     let dialog = screen.getByRole("dialog", { name: "Allow guest agent restores" });
@@ -2862,8 +2810,7 @@ describe("setup", () => {
     expect(choice).toBeChecked();
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
 
-    await user.click(wizard.getByRole("button", { name: "Apply" }));
-    await confirmApply(user);
+    await applyPlan(user);
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/setup"));
     expect(calls.find((c) => c.key === "POST /api/setup")?.body).toHaveProperty("settings.etcdRestore", true);
   });
