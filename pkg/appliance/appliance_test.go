@@ -57,6 +57,28 @@ func settings(node string) *Settings {
 	}
 }
 
+func TestASetControllerImageEndsWithItsRelease(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	a.Release = "0.8.1"
+	const image = "registry.example/kubehenge@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	s := settings("pve1")
+	s.ControllerImage = image
+	if err := a.Apply(s, nil, passphrase, ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != StateSucceeded {
+		t.Fatalf("apply: %+v", j)
+	}
+	if got := a.SavedSettings().ControllerImage; got != image {
+		t.Errorf("under its own release the saved image is %q", got)
+	}
+	a.Release = "0.8.2"
+	if got := a.SavedSettings().ControllerImage; got != "" {
+		t.Errorf("after an upgrade the saved image is %q", got)
+	}
+}
+
 func TestNodesValidated(t *testing.T) {
 	t.Parallel()
 	for name, nodes := range map[string][]string{

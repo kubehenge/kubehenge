@@ -245,6 +245,9 @@ func jobRun(id, kind, what string, j *appliance.JobView) runView {
 		if st.Total > 0 {
 			step.Detail = fmt.Sprintf("%d of %d", st.Done, st.Total)
 		}
+		if st.Awaits != "" {
+			step.Detail += ", " + st.Awaits
+		}
 		v.Steps = append(v.Steps, step)
 		if j.State == runRunning && st.State == stepRunning {
 			v.Phase = st.Name

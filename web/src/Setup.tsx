@@ -1530,6 +1530,9 @@ function summaryGroups(
             : "None",
         ],
         ["etcd restores", restores ?? (s.etcdRestore === false ? "By hand" : "Guest agent")],
+        ...(s.controllerImage === undefined
+          ? []
+          : [["Controller image", s.controllerImage] satisfies [string, string]]),
       ],
     ],
   ];
@@ -1906,10 +1909,16 @@ export const logFileName = (job: Job): string => `${job.kind ?? "apply"}-${job.s
 
 function LogActions({ job }: { job: Job }): JSX.Element {
   const [copied, setCopied] = useState(false);
-  const text = `${(job.log ?? []).join("\n")}\n`;
+  const text = async (): Promise<string> => {
+    const whole = job.lines === undefined ? job : (await api.wholeRunLog()).job;
+    return `${(whole?.log ?? []).join("\n")}\n`;
+  };
   const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(await text());
     setCopied(true);
+  };
+  const download = async (): Promise<void> => {
+    saveFile(new Blob([await text()], { type: "text/plain" }), logFileName(job));
   };
   return (
     <div className="actions">
@@ -1921,7 +1930,12 @@ function LogActions({ job }: { job: Job }): JSX.Element {
       >
         {copied ? "Copied" : "Copy log"}
       </button>
-      <button type="button" onClick={() => saveFile(new Blob([text], { type: "text/plain" }), logFileName(job))}>
+      <button
+        type="button"
+        onClick={() => {
+          void download();
+        }}
+      >
         Download log
       </button>
     </div>
@@ -1977,7 +1991,8 @@ function CancelRun({ job }: { job: Job }): JSX.Element {
 function stageOf(s: JobStage): Stage {
   const stage: Stage = { name: s.name, state: s.state };
   if (s.total !== undefined && s.total > 0) {
-    stage.note = `${s.done ?? 0} of ${s.total}`;
+    const waits = s.awaits === undefined ? "" : `, ${s.awaits}`;
+    stage.note = `${s.done ?? 0} of ${s.total}${waits}`;
   }
   return stage;
 }

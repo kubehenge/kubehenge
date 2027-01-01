@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kubehenge/kubehenge/pkg/appliance"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -645,5 +646,76 @@ func TestTheAuditLogIsReadOnlyWhenWritten(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("auditLogOn = %v, %v, want %v", got, err, tc.want)
 		}
+	}
+}
+
+func applianceWithARun(t *testing.T, record string) *appliance.Appliance {
+	t.Helper()
+	a := &appliance.Appliance{Dir: t.TempDir()}
+	err := os.MkdirAll(filepath.Join(a.Dir, "management"), 0o750)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(a.Dir, "management", "last-apply.json"), []byte(record), 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.LoadLast()
+	return a
+}
+
+func TestTheAuditLogLeavesOutWhatARunWroteItself(t *testing.T) {
+	t.Parallel()
+	r := newAuditRig(t, apiServerA)
+	r.s.Appliance = applianceWithARun(t, `{"kind":"apply","state":"succeeded","started":"2026-10-13T08:00:00Z","finished":"2026-10-13T09:00:00Z"}`)
+	const own, other, node = "127.0.0.1", "10.0.0.9", "::1"
+	during, later := "2026-10-13T08:30:00Z", "2026-10-13T11:00:00Z"
+	for _, c := range []struct{ name, user, agent, from, at string }{
+		{"run-helm", "admin", "terraform-provider-helm/v0.0.0", own, during},
+		{"run-manifests", "admin", "Go-http-client/2.0", own, during},
+		{"run-kubehenge", "admin", "kubehenge/v0.0.0", own, during},
+		{"talos-itself", "admin", "Talos/v1.14.9", node, during},
+		{"kubectl-on-the-appliance", "admin", "kubectl/v1.35.0", own, during},
+		{"admin-elsewhere", "admin", "Go-http-client/2.0", other, during},
+		{"after-the-run", "admin", "terraform-provider-helm/v0.0.0", own, later},
+		{"another-person", "bob", "Go-http-client/2.0", own, during},
+		{"admin-on-the-node", "admin", "kubectl/v1.35.0", node, during},
+	} {
+		line := `{"kind":"Event","auditID":"` + c.name + `","stage":"ResponseComplete","verb":"patch","user":{"username":"` + c.user +
+			`"},"userAgent":"` + c.agent + `","sourceIPs":["` + c.from + `"],"stageTimestamp":"` + c.at +
+			`","objectRef":{"resource":"configmaps","namespace":"kube-system","name":"` + c.name + `"}}`
+		if err := r.s.auditLine(t.Context(), r.f, apiServerA, &auditPod{}, auditBase, []byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept, err := r.s.activityLog.since(time.Time{}, 20, func(*activityEntry) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for i := range kept {
+		got = append(got, strings.TrimPrefix(kept[i].What, "changed configmaps "))
+	}
+	slices.Sort(got)
+	want := []string{"admin-elsewhere", "admin-on-the-node", "after-the-run", "another-person", "kubectl-on-the-appliance"}
+	if !slices.Equal(got, want) {
+		t.Errorf("kept %v, want %v", got, want)
+	}
+}
+
+func TestTheWholeLogOfALongRunCanBeRead(t *testing.T) {
+	t.Parallel()
+	lines := make([]string, 600)
+	for i := range lines {
+		lines[i] = fmt.Sprintf(`"line %d"`, i)
+	}
+	h := newHarness(t)
+	h.server.Appliance = applianceWithARun(t, `{"kind":"apply","state":"failed","log":[`+strings.Join(lines, ",")+`]}`)
+	b := h.browser()
+	b.signIn("admin@pve")
+	if got := b.do("GET", "/api/setup", "").Body.String(); strings.Contains(got, `"line 99"`) {
+		t.Errorf("the page is sent the whole log on every look: %s", got)
+	}
+	if got := b.do("GET", "/api/setup?log=all", "").Body.String(); !strings.Contains(got, `"line 0"`) || strings.Contains(got, `"lines":`) {
+		t.Errorf("asked for the whole log: %s", got)
 	}
 }

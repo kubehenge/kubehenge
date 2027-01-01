@@ -122,6 +122,9 @@ func (a *Appliance) SavedSettings() *Settings {
 	if json.Unmarshal(raw, &s) != nil {
 		return nil
 	}
+	if s.ControllerImageRelease != a.Release {
+		s.ControllerImage, s.ControllerImageRelease = "", ""
+	}
 	return &s
 }
 
@@ -139,6 +142,21 @@ func (a *Appliance) Current() *JobView {
 	j := a.job
 	a.mu.Unlock()
 	return j.view()
+}
+
+func (a *Appliance) WholeLog() []string {
+	a.mu.Lock()
+	j := a.job
+	a.mu.Unlock()
+	if j == nil {
+		return nil
+	}
+	return j.Log()
+}
+
+func (a *Appliance) RanAt(at time.Time) bool {
+	v := a.Current()
+	return v != nil && !at.Before(v.Started.Add(-time.Minute)) && (v.Finished.IsZero() || at.Before(v.Finished.Add(time.Minute)))
 }
 
 func (a *Appliance) Apply(settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {

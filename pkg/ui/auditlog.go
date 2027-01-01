@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,7 @@ type auditEvent struct {
 	User           auditUser    `json:"user"`
 	Impersonated   *auditUser   `json:"impersonatedUser,omitempty"`
 	SourceIPs      []string     `json:"sourceIPs"`
+	UserAgent      string       `json:"userAgent"`
 	ObjectRef      *auditObject `json:"objectRef"`
 	ResponseStatus *auditStatus `json:"responseStatus"`
 	StageTimestamp time.Time    `json:"stageTimestamp"`
@@ -425,7 +427,7 @@ func (s *Server) auditLine(ctx context.Context, f *auditFollower, name string, p
 	p.last = maxTime(p.last, at)
 	p.from = p.last.Truncate(time.Second)
 	p.heard = s.now()
-	if e := auditEntry(message); e != nil {
+	if e := auditEntry(message); e != nil && !s.writtenByKubehenge(message) {
 		return s.keepAuditEntries(f, []activityEntry{*e})
 	}
 	return nil
@@ -507,4 +509,27 @@ func auditLogOn(ctx context.Context, kube client.Client, namespace string) (bool
 		return false, fmt.Errorf("reading whether the API server writes its audit log: %w", err)
 	}
 	return cm.Data[apiAuditLogKey] == "true", nil
+}
+
+var runAgents = []string{"Go-http-client/", "terraform-provider-", "kubehenge/"}
+
+func (s *Server) writtenByKubehenge(line []byte) bool {
+	var ev auditEvent
+	if json.Unmarshal(line, &ev) != nil || ev.User.Username != "admin" || ev.Impersonated != nil || len(ev.SourceIPs) == 0 {
+		return false
+	}
+	from := net.ParseIP(ev.SourceIPs[0])
+	if strings.HasPrefix(ev.UserAgent, "Talos/") {
+		return from.IsLoopback()
+	}
+	return s.Appliance != nil && s.Appliance.RanAt(ev.StageTimestamp) && thisMachine(from) &&
+		slices.ContainsFunc(runAgents, func(agent string) bool { return strings.HasPrefix(ev.UserAgent, agent) })
+}
+
+func thisMachine(ip net.IP) bool {
+	own, err := net.InterfaceAddrs()
+	return err == nil && slices.ContainsFunc(own, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(ip)
+	})
 }

@@ -422,6 +422,7 @@ export interface Api {
   abandonDeletion: (cluster: ClusterRef, confirm: string) => Promise<void>;
 
   setupStatus: () => Promise<SetupStatus>;
+  wholeRunLog: () => Promise<SetupStatus>;
   setup: (
     settings: ManagementSettings,
     passphrase: string,
@@ -631,6 +632,7 @@ export const api: Api = {
     act("POST", `${clusterPath(cluster.namespace, cluster.name)}/abandon-deletion`, { confirm }),
 
   setupStatus: () => request("GET", "/api/setup"),
+  wholeRunLog: () => request("GET", "/api/setup?log=all"),
   setup: async (settings, passphrase, { stamp, targetKeys } = {}) =>
     answerOf(
       await send("POST", "/api/setup", {

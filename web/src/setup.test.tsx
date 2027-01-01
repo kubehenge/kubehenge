@@ -2114,6 +2114,21 @@ describe("setup", () => {
     vi.unstubAllGlobals();
   });
 
+  it("saves the whole log of a run that is longer than what the page shows", async () => {
+    const started = "2026-01-01T10:20:30Z";
+    const job = { user: "root@pam", kind: "apply", started, state: "running", log: ["two"], lines: 2 };
+    const status = { appliance: true, ready: false, allowed: true, job };
+    fakeServer({
+      ...administrator,
+      "GET /api/setup": { body: status },
+      "GET /api/setup?log=all": { body: { ...status, job: { ...job, log: ["one", "two"] } } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Copy log" }));
+    await expect(navigator.clipboard.readText()).resolves.toBe("one\ntwo\n");
+  });
+
   it("offers the log of a failed run, cancelled or not", async () => {
     withJob({
       user: "root@pam",
@@ -2143,7 +2158,7 @@ describe("setup", () => {
       stages: [
         { name: "Prepare", state: "done" },
         { name: "Plan", state: "done" },
-        { name: "Apply", state: "running", done: 2, total: 14 },
+        { name: "Apply", state: "running", done: 2, total: 14, awaits: "cert-manager 1m0s" },
         { name: "Finish", state: "waiting" },
       ],
     });
@@ -2154,7 +2169,7 @@ describe("setup", () => {
         .getAllByRole("listitem")
         .map((s) => s.className),
     ).toStrictEqual(["stage stage-done", "stage stage-done", "stage stage-running", "stage stage-waiting"]);
-    expect(within(steps).getByText("2 of 14")).toBeInTheDocument();
+    expect(within(steps).getByText("2 of 14, cert-manager 1m0s")).toBeInTheDocument();
   });
 
   it("shows a failed run without a log", async () => {
