@@ -168,6 +168,10 @@ func (w *VMWatch) Start(ctx context.Context) error {
 			}
 		}
 		eachClusterSerially(ctx, w.Client, w.ClassNamespace, "vm-watch", func(ctx context.Context, c *clusterv1.Cluster) error {
+			// Another location's VM numbers mean other VMs on this one, which would hold replacements.
+			if locationOf(c) != localLocation {
+				return nil
+			}
 			return w.watch(ctx, c, look)
 		})
 	})

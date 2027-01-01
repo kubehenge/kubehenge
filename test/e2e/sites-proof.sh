@@ -326,35 +326,74 @@ unchanged_since() {
         result 4 "$1" "CHANGED: before $(printf '%s' "$2" | one_line) now $(printf '%s' "${now_machines}" | one_line) qm tasks: ${replaced:-none}"
     fi
 }
+two() { kubectl --kubeconfig "${state}/two.kubeconfig" "$@"; }
+apply_step() {
+    step_name=$1
+    shift
+    if ! said=$("$@" 2>&1); then
+        result 4 "${step_name}" "could not run: $(printf '%s' "${said}" | one_line)"
+        exit 1
+    fi
+    printf '%s\n' "${said}"
+}
+# Another location has no cloud controller, so the taint a node joins with is never lifted and
+# etcd-proxy, which the k3s provider reads etcd through before it scales, is never scheduled.
+untaint() {
+    while :; do
+        two taint nodes --all node.cloudprovider.kubernetes.io/uninitialized- > /dev/null 2>&1 || true
+        sleep 15
+    done
+}
+etcd_proxies_are() {
+    seen=$(two -n kube-system get daemonset etcd-proxy -o jsonpath='{.status.numberReady}' 2>&1) && [ "${seen}" = "$1" ]
+}
+stuck() {
+    two get nodes -o json | jq -r '.items[] | "\(.metadata.name) taints \([.spec.taints[]?.key] | join(","))"' || true
+    two -n kube-system describe daemonset etcd-proxy || true
+    two -n kube-system describe pods -l app=etcd-proxy || true
+    why=$(k get kthreescontrolplanes -l cluster.x-k8s.io/cluster-name=sites-two -o json |
+        jq -r '.items[0].status.conditions[]? | select(.status != "True" and .message != "") | "\(.type): \(.message)"')
+    printf '%s\n' "${why}"
+    result 4 "$1" "could not run: $(printf '%s' "${why:-etcd-proxy ready: ${seen}}" | one_line)"
+    exit 1
+}
 proof4() {
     ensure_cluster two
-    webhook_retried k patch cluster/sites-two --type=json -p '[{"op":"replace","path":"/spec/topology/controlPlane/replicas","value":3}]'
-    if (until_true 900 "three control planes on the second" control_planes_are 3); then
-        planes="3 control planes"
-    else
-        planes="1 control plane (3 did not come up: $(machines sites-two | one_line))"
-    fi
+    (
+        umask 077
+        k get secret sites-two-kubeconfig -o jsonpath='{.data.value}' | base64 -d > "${state}/two.kubeconfig"
+    )
+    result 4 "node taints on the second, lifted by hand from here" "$(two get nodes -o json |
+        jq -r '.items[] | "\(.metadata.name): \([.spec.taints[]?.key] | join(","))"' | one_line)"
+    untaint &
+    untaint_pid=$!
+    trap 'kill "${untaint_pid}" 2> /dev/null || true' EXIT
+    (until_true 600 "a ready etcd-proxy on the second" etcd_proxies_are 1) || stuck "etcd-proxy before the scale-up"
+    apply_step "three control planes" webhook_retried k patch cluster/sites-two --type=json \
+        -p '[{"op":"replace","path":"/spec/topology/controlPlane/replicas","value":3}]'
+    (until_true 900 "three control planes on the second" control_planes_are 3) || stuck "three control planes"
+    (until_true 300 "three ready etcd-proxies on the second" etcd_proxies_are 3) || stuck "three etcd members"
     checks='{"checks":{"nodeStartupTimeoutSeconds":600,"unhealthyNodeConditions":[{"type":"Ready","status":"Unknown","timeoutSeconds":90},{"type":"Ready","status":"False","timeoutSeconds":90}]}}'
-    webhook_retried k patch cluster/sites-two --type=json \
+    apply_step "the health timeouts" webhook_retried k patch cluster/sites-two --type=json \
         -p "[{\"op\":\"add\",\"path\":\"/spec/topology/controlPlane/healthCheck\",\"value\":${checks}},{\"op\":\"add\",\"path\":\"/spec/topology/workers/machineDeployments/0/healthCheck\",\"value\":${checks}}]"
     sleep 120
     before=$(machines sites-two)
     started=$(now)
-    cut_second
+    apply_step "the full cut" cut_second
     watch_cut 600
-    unchanged_since "during a 600 s full cut, ${planes}, health timeouts 90 s" "${before}" "${started}"
+    unchanged_since "during a 600 s full cut, 3 control planes, health timeouts 90 s" "${before}" "${started}"
     restore_second
     watch_cut 300
     unchanged_since "300 s after the full cut" "${before}" "${started}"
-    cut_api
+    apply_step "the port 8006 cut" cut_api
     watch_cut 480
     unchanged_since "during 480 s with port 8006 cut" "${before}" "${started}"
     restore_second
     watch_cut 300
     unchanged_since "300 s after the port cut" "${before}" "${started}"
     ready=yes
-    available sites-two 5m || ready=no
-    result 4 "sites-two available afterwards" "${ready}"
+    available sites-two 5m && control_planes_are 3 || ready=no
+    result 4 "sites-two available with 3 control planes afterwards" "${ready}"
 }
 
 proof5_start() {
@@ -380,8 +419,7 @@ bounded() {
     [ "${status}" = 0 ] || result "${number}" "${name}" "not concluded (exit ${status}, 124 is the ${seconds} s limit)"
 }
 
-sites() {
-    proof5_start
+two_sites() {
     step "the management cluster, and a second Proxmox VE of its own"
     TF_VAR_capmox_own_sign_in=false
     export TF_VAR_capmox_own_sign_in
@@ -401,6 +439,18 @@ sites() {
     until_true 300 "the k3s class offering its template" class_offers k3s
     new_namespace kubectl "${ns}"
     publish_second
+}
+
+outage() {
+    [ -x "${repo}/dist/kubehenge" ] || make -s -C "${repo}" build
+    two_sites
+    step "proof 4"
+    bounded 4 5400 proof4
+}
+
+sites() {
+    proof5_start
+    two_sites
     step "proof 1"
     bounded 1 2700 proof1
     step "proof 3"
@@ -409,7 +459,7 @@ sites() {
     export DELETE=one
     bounded 1 900 delete
     step "proof 4"
-    bounded 4 2700 proof4
+    bounded 4 5400 proof4
     step "proof 1, the second cluster's deletion"
     export DELETE=two
     bounded 1 900 delete
@@ -560,7 +610,13 @@ export K3S_VERSION
 case "${phase}" in
     all)
         : > "${results}"
-        if [ -n "${KUBEHENGE_E2E_SITES_UPGRADE:-}" ]; then upgrade; else sites; fi
+        if [ -n "${KUBEHENGE_E2E_SITES_UPGRADE:-}" ]; then
+            upgrade
+        elif [ -n "${KUBEHENGE_E2E_SITES_OUTAGE:-}" ]; then
+            outage
+        else
+            sites
+        fi
         step "the results"
         cat "${results}"
         ! grep -qE '= (not concluded|could not run)' "${results}" || fail "a proof could not run"

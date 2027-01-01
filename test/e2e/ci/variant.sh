@@ -4,8 +4,10 @@ variant() {
     [ "$1" != "${variant_test}" ] || return 0
     if [ "${variant_test}" = sites-proof ]; then
         variant_sites=
+        variant_outage=
         for variant_option in $(printf '%s' "${1#*+}" | tr + ' '); do
             case ${variant_option} in
+                outage) variant_outage=1 ;;
                 upgrade-kubeadm | upgrade-rke2 | upgrade-k3s | upgrade-talos) variant_sites="${variant_sites} ${variant_option#upgrade-}" ;;
                 *)
                     echo "unknown option ${variant_option} of test ${variant_test}" >&2
@@ -14,6 +16,7 @@ variant() {
             esac
         done
         printf "export KUBEHENGE_E2E_SITES_UPGRADE='%s'\n" "${variant_sites# }"
+        printf "export KUBEHENGE_E2E_SITES_OUTAGE='%s'\n" "${variant_outage}"
         return 0
     fi
     variant_distribution=${variant_test%-addons-?}
