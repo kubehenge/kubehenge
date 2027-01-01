@@ -102,12 +102,13 @@ export interface BackupsValue {
   existingSecret?: string;
   sharedCredential?: boolean;
   readFrom?: string[];
+  secondTarget?: string;
 }
 
 export function backupsOf(v: unknown): BackupsValue {
   const r = record(v);
   const out: BackupsValue = { enabled: r["enabled"] === true };
-  for (const k of ["target", "schedule", "timeZone", "existingSecret"] as const) {
+  for (const k of ["target", "schedule", "timeZone", "existingSecret", "secondTarget"] as const) {
     const s = text(r[k]);
     if (filled(s)) {
       out[k] = s;
@@ -263,6 +264,7 @@ export interface BackupFields {
   retention: string;
   volumes: BackupVolumes;
   readFrom: string[];
+  secondTarget: string;
 }
 
 export const newBackupFields = (zone = browserZone()): BackupFields => ({
@@ -272,6 +274,7 @@ export const newBackupFields = (zone = browserZone()): BackupFields => ({
   retention: String(defaultRetentionDays),
   volumes: "all",
   readFrom: [],
+  secondTarget: "",
 });
 
 export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect = "UTC"): BackupFields {
@@ -282,13 +285,14 @@ export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect =
     retention: String(b.retentionDays ?? defaultRetentionDays),
     volumes: b.volumes ?? "all",
     readFrom: b.readFrom ?? [],
+    secondTarget: b.secondTarget ?? "",
   };
 }
 
 export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFields =>
   filled(f.target) ? f : { ...f, target: sole(targets.map((t) => t.name)) ?? "" };
 
-export type BackupField = "target" | "schedule" | "timeZone" | "retention";
+export type BackupField = "target" | "secondTarget" | "schedule" | "timeZone" | "retention";
 
 export function backupProblems(
   f: BackupFields,
@@ -301,6 +305,9 @@ export function backupProblems(
     p.target = target;
   } else if (filled(held.snapshots) && f.target !== held.snapshots) {
     p.target = "Use the snapshots' target";
+  }
+  if (filled(f.secondTarget) && f.secondTarget === f.target) {
+    p.secondTarget = "Choose another target";
   }
   const schedule = scheduleProblem(f.schedule);
   if (schedule !== undefined) {
@@ -348,6 +355,9 @@ export function backupsVariable(f: BackupFields, existingSecret?: string, shared
   if (f.readFrom.length > 0) {
     v.readFrom = f.readFrom.toSorted();
   }
+  if (filled(f.secondTarget)) {
+    v.secondTarget = f.secondTarget;
+  }
   return v;
 }
 
@@ -359,7 +369,8 @@ export function backupsText(b: BackupsValue, inEffect = "UTC"): string {
   }
   const f = backupFieldsOf(b, undefined, inEffect);
   const reads = f.readFrom.length > 0 ? `, reading those of ${f.readFrom.join(", ")}` : "";
-  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
+  const to = filled(f.secondTarget) ? `${f.target} and ${f.secondTarget}` : f.target;
+  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, kept ${daysText(Number(f.retention))}, to ${to}${reads}`;
 }
 
 export function BackupSourcesField({
@@ -391,7 +402,7 @@ export function BackupSourcesField({
   }, []);
   const backingUp = (clusters ?? []).filter((c) => {
     const b = backupsOf(c.variables["backups"]);
-    return c.namespace === namespace && c.name !== self && b.enabled && b.target === target;
+    return c.namespace === namespace && c.name !== self && b.enabled && [b.target, b.secondTarget].includes(target);
   });
   const offered = new Set(backingUp.map((c) => c.name));
   const names = [...new Set([...offered, ...value])].toSorted();
@@ -744,6 +755,16 @@ function BackupsForm({
         />
       )}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}
+      {enabled && (
+        <SecondTargetFields
+          cluster={c}
+          value={fields}
+          targets={targets}
+          shared={access.shared}
+          problem={problems.secondTarget}
+          onChange={setTyped}
+        />
+      )}
       {enabled && filled(fields.target) && (
         <BackupSourcesField
           namespace={c.namespace}
@@ -754,7 +775,7 @@ function BackupsForm({
           onChange={(readFrom) => setTyped({ ...fields, readFrom })}
         />
       )}
-      {current.enabled && !enabled && <p className="warning">Removes Velero. Backups stay in the target.</p>}
+      <RemovalWarning current={current} enabled={enabled} second={fields.secondTarget} />
       <ReadError read={classesRead} />
       <ErrorBox message={error} />
     </Dialog>
@@ -817,6 +838,80 @@ function BackupKey({
         </div>
       )}
     </div>
+  );
+}
+
+function RemovalWarning({
+  current,
+  enabled,
+  second,
+}: {
+  current: BackupsValue;
+  enabled: boolean;
+  second: string;
+}): JSX.Element | null {
+  if (current.enabled && !enabled) {
+    return <p className="warning">Removes Velero. Backups stay in the target.</p>;
+  }
+  const removed = current.secondTarget;
+  return enabled && filled(removed) && removed !== second ? (
+    <p className="warning">Stops the schedule to {removed}. Its stored backups stay.</p>
+  ) : null;
+}
+
+function SecondTargetFields({
+  cluster: c,
+  value,
+  targets,
+  shared,
+  problem,
+  onChange,
+}: {
+  cluster: Cluster;
+  value: BackupFields;
+  targets: OfferedTarget[];
+  shared: boolean;
+  problem: string | undefined;
+  onChange: (f: BackupFields) => void;
+}): JSX.Element | null {
+  const second = value.secondTarget;
+  const offered = targets.map((t) => t.name).filter((name) => name !== value.target);
+  const names = [...new Set([...offered, ...(filled(second) ? [second] : [])])];
+  if (names.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <Field label="Second target" error={problem}>
+        {(id) => (
+          <select id={id} value={second} onChange={(e) => onChange({ ...value, secondTarget: e.target.value })}>
+            <option value="">None</option>
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {filled(second) && shared && (
+        <Field label="Second access key">{() => <span className="muted">Target's key</span>}</Field>
+      )}
+      {filled(second) && !shared && (
+        <CredentialField
+          label="Second access key"
+          purpose="backup-second"
+          cluster={c}
+          keys={backupKeys}
+          hint={backupCredentialHint(
+            c.namespace,
+            c.name,
+            targets.find((t) => t.name === second),
+          )}
+          setLabel="Set key"
+        />
+      )}
+    </>
   );
 }
 
@@ -950,16 +1045,19 @@ export function BackupsView({
         <ReadError read={read} />
       </div>
 
-      <BackupsTable
-        title="Backups"
-        view={v}
-        backups={own}
-        restoreBlock={restoreBlock}
-        deleteBlock={deleteBlock}
-        unread={error !== undefined}
-        onRestore={openRestore}
-        onDelete={setDeleting}
-      />
+      {ownTables(v, own).map((t) => (
+        <BackupsTable
+          key={t.title}
+          title={t.title}
+          view={v}
+          backups={t.backups}
+          restoreBlock={restoreBlock}
+          deleteBlock={deleteBlock}
+          unread={error !== undefined}
+          onRestore={openRestore}
+          onDelete={setDeleting}
+        />
+      ))}
       {v.sources.map((s) => (
         <BackupsTable
           key={s.cluster}
@@ -1003,6 +1101,16 @@ export function BackupsView({
   );
 }
 
+function ownTables(v: ClusterBackups, own: BackupRun[]): { title: string; backups: BackupRun[] }[] {
+  if (!filled(v.secondTarget)) {
+    return [{ title: "Backups", backups: own }];
+  }
+  return [v.target, v.secondTarget].map((target) => ({
+    title: `Backups in ${target ?? ""}`,
+    backups: own.filter((b) => b.target === target),
+  }));
+}
+
 function refusals(
   v: ClusterBackups,
   pool: string,
@@ -1041,11 +1149,13 @@ function BackupsSummary({
   const read = useClasses();
   const inEffect = zoneInEffect(read);
   const zone = settings.timeZone ?? (read.data === undefined ? undefined : siteZone(read.data).inEffect);
-  let last = v.reachable && !unread ? "None yet" : "Unknown";
-  if (v.lastBackup !== undefined) {
-    last = `${scheduleTime(v.lastBackup, zone)} (${age(v.lastBackup)} ago)`;
-  }
-  const location = v.location === "Available" ? "Reachable" : (v.location ?? "Not checked yet");
+  const seen = v.reachable && !unread;
+  const last = (at: string | undefined): string => {
+    if (at !== undefined) {
+      return `${scheduleTime(at, zone)} (${age(at)} ago)`;
+    }
+    return seen ? "None yet" : "Unknown";
+  };
   return (
     <dl className="summary">
       <dt>Target</dt>
@@ -1054,15 +1164,22 @@ function BackupsSummary({
       <dd>{backupsText(settings, inEffect)}</dd>
       <dt>Target status</dt>
       <dd>
-        {v.reachable && !unread ? (
-          <Status state={v.location === "Available" ? "ok" : "error"} text={location} />
-        ) : (
-          <Status state="idle" text="Unknown" />
-        )}
-        {filled(v.locationMessage) && <Detail>{sentence(v.locationMessage)}</Detail>}
+        <TargetStatus read={seen} location={v.location} message={v.locationMessage} />
       </dd>
       <dt>Last scheduled backup</dt>
-      <dd>{last}</dd>
+      <dd>{last(v.lastBackup)}</dd>
+      {filled(v.secondTarget) && (
+        <>
+          <dt>Second target</dt>
+          <dd>{v.secondTarget}</dd>
+          <dt>Second target status</dt>
+          <dd>
+            <TargetStatus read={seen} location={v.secondLocation} message={v.secondLocationMessage} />
+          </dd>
+          <dt>Last second backup</dt>
+          <dd>{last(v.secondLastBackup)}</dd>
+        </>
+      )}
       {v.sources.length > 0 && (
         <>
           <dt>Reads the backups of</dt>
@@ -1091,6 +1208,28 @@ function BackupsSummary({
         </>
       )}
     </dl>
+  );
+}
+
+function TargetStatus({
+  read,
+  location,
+  message,
+}: {
+  read: boolean;
+  location: string | undefined;
+  message: string | undefined;
+}): JSX.Element {
+  const state = location === "Available" ? "Reachable" : (location ?? "Not checked yet");
+  return (
+    <>
+      {read ? (
+        <Status state={location === "Available" ? "ok" : "error"} text={state} />
+      ) : (
+        <Status state="idle" text="Unknown" />
+      )}
+      {filled(message) && <Detail>{sentence(message)}</Detail>}
+    </>
   );
 }
 

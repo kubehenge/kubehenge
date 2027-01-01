@@ -30,9 +30,9 @@ target_folder() {
 }
 
 backup_credential() {
-    kubectl -n "${ns}" create secret generic "$1.backup" --type=kubehenge.dev/user-credential \
+    kubectl -n "${ns}" create secret generic "$1.${2:-backup}" --type=kubehenge.dev/user-credential \
         --from-literal=accessKeyID="${s3_key}" --from-literal=secretAccessKey="${s3_secret}"
-    kubectl -n "${ns}" label secret "$1.backup" kubehenge.dev/user-credential=backup "kubehenge.dev/credential-cluster=$1"
+    kubectl -n "${ns}" label secret "$1.${2:-backup}" "kubehenge.dev/user-credential=${2:-backup}" "kubehenge.dev/credential-cluster=$1"
 }
 
 velero_ready() {
@@ -75,7 +75,7 @@ velero_phase() {
 }
 
 back_up_now() {
-    backup_template=$(KUBECONFIG="$1" kubectl -n velero get schedule velero-scheduled -o json | jq -c .spec.template)
+    backup_template=$(KUBECONFIG="$1" kubectl -n velero get schedule "${4:-velero-scheduled}" -o json | jq -c .spec.template)
     jq -n --arg n "$3" --argjson spec "${backup_template}" \
         '{apiVersion: "velero.io/v1", kind: "Backup", metadata: {name: $n, namespace: "velero"}, spec: $spec}' |
         as_identity "$1" "$2-backups" create -f -
@@ -136,4 +136,58 @@ spec:
       persistentVolumeClaim:
         claimName: data
 EOF
+}
+
+second_target_restores() {
+    second_config=$1 cluster=$2
+    other_target=$(printf '%s' "${class_json}" | jq -c --arg t "${KUBEHENGE_E2E_BACKUP_OTHER_TARGET}" \
+        '.metadata.annotations["kubehenge.dev/backup-targets"] | fromjson | .[] | select(.name == $t)')
+    other_bucket=$(printf '%s' "${other_target}" | jq -r .bucket)
+    s3 -X PUT -o /dev/null "${s3_endpoint}/${other_bucket}"
+    backup_credential "${cluster}" backup-second
+    one_target=$(jq -cn --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" '{enabled: true, target: $t}')
+    two_targets=$(printf '%s' "${one_target}" | jq -c --arg t "${KUBEHENGE_E2E_BACKUP_OTHER_TARGET}" '.secondTarget = $t')
+    set_variable backups "${two_targets}"
+    until_true 600 "Velero reaches the second target" velero_location_available "${second_config}" second
+
+    second_marker=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+    new_namespace wl e2e-second
+    volume_claim "${second_config}" e2e-second
+    volume_pod "${second_config}" e2e-second data
+    wl -n e2e-second wait --for=condition=Ready pod/data --timeout=10m
+    wl -n e2e-second exec data -- sh -c "printf '%s' '${second_marker}' > /data/marker"
+    back_up_now "${second_config}" "${cluster}" e2e-second velero-scheduled-second
+    until_true 1200 "the backup in the second target completed" velero_phase "${second_config}" backup e2e-second Completed
+    wl delete namespace e2e-second --wait --timeout=5m
+
+    all_targets=$(printf '%s' "${class_json}" | jq -r '.metadata.annotations["kubehenge.dev/backup-targets"]')
+    first_off=$(printf '%s' "${all_targets}" | jq -c --arg t "${KUBEHENGE_E2E_BACKUP_TARGET}" \
+        'map(if .name == $t then .endpoint = "https://192.0.2.1:8333" else . end)')
+    class_offers "${cluster}" "${first_off}" first-off
+    # shellcheck disable=SC2329 # until_true calls it.
+    first_unavailable() {
+        # shellcheck disable=SC2310 # polled with set -e off, so a failed request is only a retry.
+        phase=$(KUBECONFIG="${second_config}" kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.phase}') && [ "${phase}" = Unavailable ]
+    }
+    until_true 600 "the first target switched off" first_unavailable
+    restore_backup "${second_config}" "${cluster}" e2e-second '{"backupName":"e2e-second","includedNamespaces":["e2e-second"],"restorePVs":true}'
+    wl -n e2e-second wait --for=condition=Ready pod/data --timeout=10m
+    restored=$(wl -n e2e-second exec data -- cat /data/marker)
+    [ "${restored}" = "${second_marker}" ] || fail "the volume's data did not come back from the second target: ${restored}"
+    wl delete namespace e2e-second --wait --timeout=5m
+    class_offers "${cluster}" "${all_targets}" all
+    until_true 600 "the first target back" velero_location_available "${second_config}" default
+
+    set_variable backups "${one_target}"
+    until_true 600 "the second schedule removed" absent wl -n velero get schedule velero-scheduled-second
+    until_true 600 "the second location removed" absent wl -n velero get backupstoragelocation second
+    second_folder=$(target_folder "${cluster}" velero)
+    s3 -o /dev/null -I "${s3_endpoint}/${other_bucket}/${second_folder}/backups/e2e-second/velero-backup.json" ||
+        fail "removing the second target took its stored backups"
+}
+
+class_offers() {
+    jq -n --arg t "$2" '{metadata: {annotations: {"kubehenge.dev/backup-targets": $t}}}' > "${work}/targets.json"
+    webhook_retried kubectl -n kubehenge-system patch clusterclass "${class}" --type=merge --patch-file "${work}/targets.json"
+    webhook_retried kubectl -n "${ns}" annotate cluster "$1" --overwrite "e2e/targets=$3"
 }

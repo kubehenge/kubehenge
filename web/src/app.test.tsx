@@ -1457,6 +1457,7 @@ describe("create", () => {
       retention: "7",
       volumes: "all",
       readFrom: [],
+      secondTarget: "",
     },
     storeBackupKey: true,
     backupKey: {},

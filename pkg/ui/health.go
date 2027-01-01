@@ -377,7 +377,8 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		v.Alerts = &alerts
 	}
 	if wl.velero {
-		a = append(a, backupsAttention(wl.veleroSchedule, wl.veleroBackups, now)...)
+		b := backupsOf(c)
+		a = append(a, targetsAttention(&b, wl.veleroSchedule, wl.veleroSecond, wl.veleroBackups, now)...)
 		v.backups = &fleetBackups{Last: timeAt(wl.veleroSchedule, "status", "lastBackup")}
 	}
 	watchAttention(c, &a)

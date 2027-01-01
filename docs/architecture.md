@@ -606,6 +606,8 @@ A target can switch SSE-C off (`noSSEC`), or take an `http://` endpoint (`allowH
 
 Before the chart installs, the controller writes the keys and the store's access key into the workload cluster's `velero` namespace, never into values.
 
+A second target (`backups.secondTarget`) is a location of its own, `second` or `second-plain`, with the same folder layout and keys. A schedule of its own, `velero-scheduled-second`, writes to it. Its store's access key is the Secret `velero-second-credentials`, which the location names. Removing it deletes the location, its schedule and their Backup objects, never what the store holds.
+
 #### Access keys
 
 Velero signs in to the store with the cluster's own credential, typed into the interface, or with `sharedCredential` the target's. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.

@@ -240,6 +240,7 @@ const credentials: Partial<Record<string, string>> = {
   "alerts-teams": "Alert Teams webhook",
   "alerts-webhook": "Alert webhook",
   backup: "Backup key",
+  "backup-second": "Second backup key",
   bgp: "BGP password",
   dns01: "DNS provider secret",
   "external-alertmanager": "Alertmanager password",
@@ -265,6 +266,8 @@ const secrets: Record<string, SecretWords> = {
   "alerts-webhook.url": { label: "Webhook URL" },
   "backup.accessKeyID": { label: "Access key ID", hint: storage, plain: true },
   "backup.secretAccessKey": { label: "Secret access key", hint: storage },
+  "backup-second.accessKeyID": { label: "Second access key ID", hint: storage, plain: true },
+  "backup-second.secretAccessKey": { label: "Second secret access key", hint: storage },
   "bgp.password": { label: "BGP password", hint: "Set on your router" },
   "dns01.token": { label: "DNS provider secret", hint: "From your DNS provider" },
   "external-alertmanager.secret": { label: "Alertmanager password" },
@@ -310,7 +313,9 @@ const keys = ["backup.accessKeyID", "backup.secretAccessKey"];
 
 export function mayStayEmpty(action: string | undefined, name: string, values: Record<string, string>): boolean {
   const keyLater = action === "create_cluster" && keys.every((k) => (values[k] ?? "") === "");
-  return name === "proxy.password" || name === "notify-email.unencrypted" || (keyLater && keys.includes(name));
+  const optional =
+    name === "proxy.password" || name === "notify-email.unencrypted" || name.startsWith("backup-second.");
+  return optional || (keyLater && keys.includes(name));
 }
 
 const kindWord = (kind: string): string => kind.replace(/^[A-Z](?=[a-z])/u, (c) => c.toLowerCase());

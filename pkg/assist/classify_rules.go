@@ -218,7 +218,7 @@ func fieldRules() map[string]rule {
 
 	class(sends(authenticates), "logs.outputs.endpoint monitoring.remoteWrite.url monitoring.externalAlertmanagers.urls")
 	class(sends(func(parent, _ map[string]any) bool { return parent["username"] != nil }), "monitoring.alertReceivers.smarthost")
-	class(sends(always), `backups.target etcdSnapshots.target certificates.dns01.provider certificates.dns01.acmeDNS.host
+	class(sends(always), `backups.target backups.secondTarget etcdSnapshots.target certificates.dns01.provider certificates.dns01.acmeDNS.host
 		certificates.dns01.rfc2136.nameserver`)
 	class(sends(func(_, v map[string]any) bool {
 		return valueAt(v, "certificates", "acme", "externalAccountBinding") != nil

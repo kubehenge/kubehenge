@@ -2850,9 +2850,7 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         step "the target set to No SSE-C: new backups readable without a key, the older ones still restored"
         class_targets=$(printf '%s' "${class_json}" | jq -r '.metadata.annotations["kubehenge.dev/backup-targets"]')
         offer_targets() {
-            jq -n --arg t "$1" '{metadata: {annotations: {"kubehenge.dev/backup-targets": $t}}}' > "${work}/targets.json"
-            webhook_retried kubectl -n kubehenge-system patch clusterclass "${class}" --type=merge --patch-file "${work}/targets.json"
-            webhook_retried kubectl -n "${ns}" annotate cluster "${name}" --overwrite "e2e/targets=$2"
+            class_offers "${name}" "$1" "$2"
             until_true 600 "backups going to location $2" sh -c \
                 "[ \"\$(KUBECONFIG='${work}/workload' kubectl -n velero get schedule velero-scheduled -o jsonpath='{.spec.template.storageLocation}')\" = $2 ]"
             until_true 300 "Velero reaches location $2" velero_location_available "${work}/workload" "$2"
@@ -2921,6 +2919,11 @@ sys.exit(1 if "x-amz-server-side-encryption-customer-key" in params or os.enviro
         until_true 600 "the location of ${gone}'s backups removed" absent wl -n velero get backupstoragelocation "cluster-${gone}"
         until_true 120 "the SSE-C key of ${gone} removed" absent wl -n velero get secret "velero-sse-c-${gone}"
         kubectl -n "${ns}" delete secret "${gone}-backup-keys"
+
+        if [ -n "${KUBEHENGE_E2E_BACKUP_OTHER_TARGET:-}" ]; then
+            step "a second target: a restore from it with the first one switched off"
+            second_target_restores "${work}/workload" "${name}"
+        fi
     fi
 
     if on certManager; then

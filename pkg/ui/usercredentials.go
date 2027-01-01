@@ -23,7 +23,10 @@ import (
 
 const maxCredentialValue = 16 << 10
 
-const backupPurpose = "backup"
+const (
+	backupPurpose       = "backup"
+	secondBackupPurpose = "backup-second"
+)
 
 type credentialView struct {
 	Purpose         string     `json:"purpose"`

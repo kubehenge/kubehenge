@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -19,6 +21,7 @@ type backupListed struct {
 	Started   string `json:"started"`
 	Expires   string `json:"expires"`
 	From      string `json:"from"`
+	Target    string `json:"target"`
 }
 
 func (o *clusterOptions) backupsCommand() *cobra.Command {
@@ -75,14 +78,25 @@ func (o *clusterOptions) listBackups(ctx context.Context, out io.Writer, name st
 	if answer.Message != "" {
 		_, _ = fmt.Fprintln(out, answer.Message)
 	}
+	return writeBackups(out, answer.Backups)
+}
+
+func writeBackups(out io.Writer, backups []backupListed) error {
+	targets := slices.ContainsFunc(backups, func(b backupListed) bool { return b.Target != "" })
 	w := tabwriter.NewWriter(out, 0, 0, columnGap, ' ', 0)
-	_, _ = fmt.Fprintln(w, "NAME\tPHASE\tBY\tSTARTED\tEXPIRES")
-	for _, b := range answer.Backups {
+	row := func(target string, cells ...string) {
+		if targets {
+			cells = append(cells, target)
+		}
+		_, _ = fmt.Fprintln(w, strings.Join(cells, "\t"))
+	}
+	row("TARGET", "NAME", "PHASE", "BY", "STARTED", "EXPIRES")
+	for _, b := range backups {
 		by := "request"
 		if b.Scheduled {
 			by = "schedule"
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", b.Name, b.Phase, by, dash(b.Started), dash(b.Expires))
+		row(dash(b.Target), b.Name, b.Phase, by, dash(b.Started), dash(b.Expires))
 	}
 	return writeErr(w.Flush())
 }

@@ -50,7 +50,7 @@ export const deletable = (b: BackupRun): boolean => b.from === undefined && b.de
 export const when = (iso: string | undefined, zone?: string): string => (iso === undefined ? "" : dateTime(iso, zone));
 
 const scheduledName =
-  /^velero-scheduled-(?<year>\d{4})(?<month>\d\d)(?<day>\d\d)(?<hour>\d\d)(?<minute>\d\d)(?<second>\d\d)$/u;
+  /^velero-scheduled-(?:second-)?(?<year>\d{4})(?<month>\d\d)(?<day>\d\d)(?<hour>\d\d)(?<minute>\d\d)(?<second>\d\d)$/u;
 
 export const backupTitle = (name: string): string => {
   const at = scheduledName.exec(name)?.groups;

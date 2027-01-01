@@ -77,6 +77,7 @@ const (
 type Backups struct {
 	Enabled          bool     `json:"enabled"`
 	Target           string   `json:"target,omitempty"`
+	SecondTarget     string   `json:"secondTarget,omitempty"`
 	Schedule         string   `json:"schedule,omitempty"`
 	TimeZone         string   `json:"timeZone,omitempty"`
 	RetentionDays    int      `json:"retentionDays,omitempty"`
@@ -160,7 +161,7 @@ const (
 const veleroPlainLocation = "plain"
 
 func OwnBackupLocation(name string) bool {
-	return name == "" || name == veleroLocation || name == veleroPlainLocation
+	return name == "" || name == veleroLocation || name == veleroPlainLocation || SecondBackupLocation(name)
 }
 
 func plainBackupPrefix(prefix, namespace, cluster string) string {
@@ -226,6 +227,9 @@ func BackupTargetsInUse(c *clusterv1.Cluster) ([]string, error) {
 	if b.Enabled && b.Target != "" {
 		names = append(names, b.Target)
 	}
+	if b.Enabled && b.SecondTarget != "" {
+		names = append(names, b.SecondTarget)
+	}
 	if snapshots.Enabled && snapshots.Target != "" && !slices.Contains(names, snapshots.Target) {
 		names = append(names, snapshots.Target)
 	}
@@ -256,13 +260,24 @@ func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 	if err = b.checkReadFrom(c.Name); err != nil {
 		return err
 	}
+	if err = b.checkSecondTarget(); err != nil {
+		return err
+	}
+	var was Backups
+	kept := false
 	if old != nil {
-		was, _, werr := optionalVariable[Backups](old, backupsVariable)
-		if werr == nil && was.Enabled && was.Target == b.Target {
-			return nil
+		v, _, werr := optionalVariable[Backups](old, backupsVariable)
+		was, kept = v, werr == nil && v.Enabled
+	}
+	if !kept || was.Target != b.Target {
+		if err = targetOffered(class, b.Target, "backups"); err != nil {
+			return err
 		}
 	}
-	return targetOffered(class, b.Target, "backups")
+	if b.SecondTarget == "" || kept && was.SecondTarget == b.SecondTarget {
+		return nil
+	}
+	return targetOffered(class, b.SecondTarget, "backups")
 }
 
 func targetOffered(class *clusterv1.ClusterClass, name, what string) error {
@@ -286,7 +301,7 @@ func (b *Backups) valid() error {
 	if b.Volumes != backupVolumesAll && b.Volumes != backupVolumesAnnotated {
 		return fmt.Errorf("backups: volumes is all or annotated, not %q", b.Volumes)
 	}
-	if slices.Contains([]string{veleroRepoSecret, veleroSSECSecret, veleroCredentialsSecret}, b.ExistingSecret) ||
+	if slices.Contains([]string{veleroRepoSecret, veleroSSECSecret, veleroCredentialsSecret, veleroSecondCredentialsSecret}, b.ExistingSecret) ||
 		strings.HasPrefix(b.ExistingSecret, sourceSSECPrefix) {
 		return fmt.Errorf("backups: existingSecret cannot be %s. Name a Secret of your own", b.ExistingSecret)
 	}
@@ -332,8 +347,11 @@ volumePolicies:
       type: skip
 `
 
-func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv1.Cluster, sources []backupSource, used []string) map[string]any {
+func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv1.Cluster, sources []backupSource, used []string, second *BackupTarget) map[string]any {
 	locations := ownLocations(t, cluster, used)
+	if second != nil {
+		locations = append(locations, secondLocations(second, cluster, used)...)
+	}
 	for _, s := range sources {
 		add := func(name, prefix, sseC string) {
 			l := veleroLocationValues(t, prefix, sseC)
@@ -351,7 +369,7 @@ func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv
 	all := b.Volumes == backupVolumesAll
 	policyName := veleroRelease + "-resource-policy"
 	tolerations := []any{toleration(controlPlaneTaint.Key, controlPlaneTaint.Effect)}
-	return map[string]any{
+	values := map[string]any{
 		"image": map[string]any{
 			"repository": charts.VeleroImage.Registry + "/" + charts.VeleroImage.Repository,
 			"tag":        charts.VeleroImage.Tag + "@sha256:" + charts.VeleroImage.Digest,
@@ -414,6 +432,10 @@ func veleroValues(charts *Charts, b *Backups, t *BackupTarget, cluster *clusterv
 			},
 		},
 	}
+	if schedules, ok := values["schedules"].(map[string]any); ok && second != nil {
+		withSecondSchedule(schedules, second)
+	}
+	return values
 }
 
 func currentLocation(t *BackupTarget) string {
@@ -679,8 +701,19 @@ func (r *Reconciler) backupsWait(ctx context.Context, cluster *clusterv1.Cluster
 	if err = r.markBackupsInstalled(ctx, keys, modeOf(t)); err != nil {
 		return "", err
 	}
-	if err = fillVeleroNamespace(ctx, workload.client, veleroSecrets(keys, creds, sources), sources); err != nil {
+	secondCreds, err := r.secondBackupsWait(ctx, cluster, b, keys)
+	if err != nil {
+		return "", err
+	}
+	secrets := veleroSecrets(keys, creds, sources)
+	if secondCreds != nil {
+		secrets[veleroSecondCredentialsSecret] = credentialsFile(secondCreds)
+	}
+	if err = fillVeleroNamespace(ctx, workload.client, secrets, sources, b.SecondTarget); err != nil {
 		r.Remotes.forget(cluster)
+		return "", err
+	}
+	if err = r.noteSecondTargetKey(ctx, cluster, b, secondCreds); err != nil {
 		return "", err
 	}
 	return "", r.noteTargetKey(ctx, cluster, b, creds)
@@ -729,9 +762,7 @@ func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backu
 		veleroSSECSecret: {veleroSSECKey: keys.Data[BackupKeysKeySSEC]},
 	}
 	if creds != nil {
-		secrets[veleroCredentialsSecret] = map[string][]byte{veleroCredentialsKey: fmt.Appendf(nil,
-			"[default]\naws_access_key_id=%s\naws_secret_access_key=%s\n",
-			strings.TrimSpace(string(creds[backupAccessKeyID])), strings.TrimSpace(string(creds[backupSecretAccessKey])))}
+		secrets[veleroCredentialsSecret] = credentialsFile(creds)
 	}
 	for _, s := range sources {
 		if s.sseC != nil {
@@ -741,19 +772,27 @@ func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backu
 	return secrets
 }
 
-func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte, sources []backupSource) error {
+func credentialsFile(creds map[string][]byte) map[string][]byte {
+	return map[string][]byte{veleroCredentialsKey: fmt.Appendf(nil,
+		"[default]\naws_access_key_id=%s\naws_secret_access_key=%s\n",
+		strings.TrimSpace(string(creds[backupAccessKeyID])), strings.TrimSpace(string(creds[backupSecretAccessKey])))}
+}
+
+func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte, sources []backupSource, second string) error {
 	if err := putSecrets(ctx, workload, VeleroNamespace, secrets); err != nil {
 		return err
 	}
-	if err := removeOldSources(ctx, workload, sources); err != nil {
+	if err := removeOldSources(ctx, workload, sources, second); err != nil {
 		return err
 	}
-	if _, handed := secrets[veleroCredentialsSecret]; handed {
-		return nil
-	}
-	stale := &corev1.Secret{Namespace: VeleroNamespace, Name: veleroCredentialsSecret}
-	if err := workload.Delete(ctx, stale); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("deleting Secret %s/%s: %w", VeleroNamespace, veleroCredentialsSecret, err)
+	for _, name := range []string{veleroCredentialsSecret, veleroSecondCredentialsSecret} {
+		if _, handed := secrets[name]; handed {
+			continue
+		}
+		stale := &corev1.Secret{Namespace: VeleroNamespace, Name: name}
+		if err := workload.Delete(ctx, stale); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("deleting Secret %s/%s: %w", VeleroNamespace, name, err)
+		}
 	}
 	return nil
 }
