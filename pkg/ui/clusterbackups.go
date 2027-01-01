@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -235,7 +236,7 @@ type backupNamespacesView struct {
 }
 
 func (s *Server) backupNamespaces(w http.ResponseWriter, r *http.Request, u user) {
-	c, _, ok := s.cluster(w, r, u)
+	c, access, ok := s.cluster(w, r, u)
 	if !ok {
 		return
 	}
@@ -260,13 +261,21 @@ func (s *Server) backupNamespaces(w http.ResponseWriter, r *http.Request, u user
 		s.kubeError(w, r, err)
 		return
 	}
+	var contents sync.WaitGroup
+	if access.held.Has(privKubeconfig) && u.namespaces.has(c.Namespace) {
+		contents.Go(func() {
+			view.Size = volumeDataSize(ctx, v, o.GetName())
+			held, err := s.heldNamespaces(r.Context(), u, c, v, o.GetName())
+			if err != nil {
+				s.Log.InfoContext(ctx, "reading a backup's contents", "cluster", c.Namespace+"/"+c.Name, "backup", o.GetName(), "error", err)
+			}
+			view.Held = held
+		})
+	}
 	if health != nil {
 		view.Present = append(view.Present, namespacesInUse(ctx, health, o)...)
 	}
-	view.Size = volumeDataSize(ctx, v, o.GetName())
-	if view.Held, err = s.heldNamespaces(r.Context(), u, c, v, o.GetName()); err != nil {
-		s.Log.InfoContext(ctx, "reading a backup's contents", "cluster", c.Namespace+"/"+c.Name, "backup", o.GetName(), "error", err)
-	}
+	contents.Wait()
 	writeJSON(w, http.StatusOK, view)
 }
 

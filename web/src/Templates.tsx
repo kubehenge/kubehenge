@@ -76,6 +76,15 @@ const buildOff = (d: TemplatesRead | undefined, building: boolean): boolean =>
 
 const noTemplates = (d: TemplatesRead | undefined): boolean => d?.templates.length === 0;
 
+const leftOut = (d: TemplatesRead | undefined): boolean => (d?.down?.length ?? 0) + (d?.unread?.length ?? 0) > 0;
+
+function builtOutcome(d: TemplatesRead | undefined): string {
+  if (!noTemplates(d)) {
+    return ". New clusters can use it within 30 s";
+  }
+  return leftOut(d) ? "" : ". That template is gone";
+}
+
 const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(d?.blocked, "template");
 const buildReason = (d: TemplatesRead | undefined, down: string | undefined): string | undefined =>
   buildBlock(d)?.why ?? down;
@@ -137,7 +146,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
       {data && data.templates.length > 0 && (
         <TemplateTable templates={data.templates} building={building} onRollout={setRolling} onDelete={setDeleting} />
       )}
-      {job && <BuildJob job={job} gone={noTemplates(data)} />}
+      {job && <BuildJob job={job} outcome={builtOutcome(data)} />}
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
       {data && <AutomaticBuilds status={status} onStarted={onStarted} refresh={data.refresh} />}
       {creating && (
@@ -301,14 +310,13 @@ export function hardwareText(h: TemplateHardware | undefined): JSX.Element | str
   return [h.cpuType, ...options].join(", ");
 }
 
-function BuildJob({ job, gone }: { job: Job; gone: boolean }): JSX.Element {
+function BuildJob({ job, outcome }: { job: Job; outcome: string }): JSX.Element {
   const log = job.log ?? [];
   return (
     <div aria-live="polite">
       <div className={job.state === "failed" ? "error" : "muted"}>
         {job.state === "running" && `Building, started by ${job.user}…`}
-        {job.state === "succeeded" &&
-          `Built by ${job.user}. ${gone ? "That template is gone" : "New clusters can use it within 30 s"}`}
+        {job.state === "succeeded" && `Built by ${job.user}${outcome}`}
         {job.state === "failed" && `Build by ${job.user} failed`}
         {job.state === "failed" && filled(job.error) && <Detail>{job.error}</Detail>}
       </div>

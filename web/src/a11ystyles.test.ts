@@ -61,6 +61,11 @@ describe("accessible styles", () => {
     expect(css).toContain("inline-size: min(200px, 40cqi);");
   });
 
+  it("scrolls a long list of choices in place", () => {
+    expect(rule(".kinds-list")).toContain("max-block-size: 20em");
+    expect(rule(".kinds-list")).toContain("overflow-y: auto");
+  });
+
   it("marks a stale glance without fading its text", () => {
     expect(css).not.toMatch(/\.glance-stale \{[^}]*opacity/u);
   });

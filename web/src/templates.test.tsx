@@ -1,10 +1,16 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { fakeServer } from "./fake-server";
 import { minimalSettings } from "./settings-fixture";
 import { Templates, buildProblems, buildRequest } from "./Templates";
+import { OtherChoice } from "./ui";
+
+const releaseField = (options: string[]): JSX.Element => (
+  <OtherChoice id="r" label="Release" value="" options={options} onChange={vi.fn<(v: string) => void>()} />
+);
 
 const form = {
   distribution: "kubeadm" as const,
@@ -584,6 +590,31 @@ describe("vM templates", () => {
     await user.selectOptions(list, "Other…");
     await user.type(screen.getByLabelText("Pin release, other"), "v1.36.6+k3s1");
     expect(screen.getByLabelText("Pin release, other")).toHaveValue("v1.36.6+k3s1");
+  });
+
+  it("keeps the field somebody types in when the releases arrive", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = render(releaseField([]));
+    const input = screen.getByRole("textbox");
+    await user.click(input);
+    view.rerender(releaseField(["v1.37.1+k3s1"]));
+    expect(input).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+  });
+
+  it.each(["down", "unread"])("does not call a template gone while one is %s", async (left) => {
+    fakeServer({
+      "GET /api/templates": {
+        body: {
+          templates: [],
+          [left]: [{ vmid: 900, node: "pve2", name: "talos" }],
+          job: { user: "admin@pve", kind: "template", state: "succeeded", started: "2026-10-18T00:00:00Z" },
+        },
+      },
+    });
+    render(<Templates status={{ appliance: true, ready: true, allowed: true }} onStarted={vi.fn<() => void>()} />);
+    await expect(screen.findByText("Built by admin@pve")).resolves.toBeInTheDocument();
   });
 
   it("says a past build's template is gone when none is left", async () => {

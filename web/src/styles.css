@@ -2326,6 +2326,7 @@ fieldset.choices .check {
 
 fieldset.kinds .check {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .addon-card > .check:first-of-type {
@@ -5189,15 +5190,14 @@ details.support > summary {
   transform: none;
 }
 
-fieldset.kinds {
+.kinds-list {
+  overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: 4px 12px;
-}
 
-fieldset.kinds > .field-error,
-.kinds-hint {
-  grid-column: 1 / -1;
+  max-block-size: 20em;
+  padding: 3px;
 }
 
 .check-row {

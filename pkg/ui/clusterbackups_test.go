@@ -278,6 +278,16 @@ func TestBackupNamespaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	resultsStore(t, h, strings.Repeat("o", 32), `{"v1/Namespace":["empty","gone"],"v1/Pod":["gone/p","shop/p"],"v1/PersistentVolume":["pv-1"]}`)
+	viewer := h.browser()
+	viewer.signIn("viewer@pve")
+	seen := viewer.do("GET", "/api/clusters/default/one/backups/chosen/namespaces", "")
+	expect(t, seen, http.StatusOK)
+	if got := strings.TrimSpace(seen.Body.String()); got != `{"present":["data","shop"]}` {
+		t.Errorf("a viewer gets %s", got)
+	}
+	if slices.ContainsFunc(v.client.Actions(), func(a k8stesting.Action) bool { return a.Matches("create", "downloadrequests") }) {
+		t.Error("the store was read for a viewer")
+	}
 	b := h.browser()
 	b.signIn("dev@pve")
 	rec := b.do("GET", "/api/clusters/default/one/backups/chosen/namespaces", "")

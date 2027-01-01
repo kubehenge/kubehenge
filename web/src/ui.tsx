@@ -1659,9 +1659,19 @@ export function OtherChoice({
   onChange: (v: string) => void;
 }): JSX.Element {
   const [typing, setTyping] = useState(false);
+  const [kept, setKept] = useState(false);
   const typed = typing || (value !== "" && !options.includes(value));
-  if (options.length === 0) {
-    return <input id={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value.trim())} />;
+  if (options.length === 0 || kept) {
+    return (
+      <input
+        id={id}
+        autoComplete="off"
+        value={value}
+        onFocus={() => setKept(true)}
+        onBlur={() => setKept(value !== "")}
+        onChange={(e) => onChange(e.target.value.trim())}
+      />
+    );
   }
   return (
     <>

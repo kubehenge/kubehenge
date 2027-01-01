@@ -366,19 +366,21 @@ function KindsField({
   return (
     <fieldset className="group kinds">
       <legend>{label}</legend>
-      {names.map((kind) => (
-        <label key={kind} className="check">
-          <input
-            type="checkbox"
-            checked={chosen.includes(kind)}
-            onChange={(e) =>
-              onChange((e.target.checked ? [...chosen, kind] : chosen.filter((k) => k !== kind)).join(", "))
-            }
-          />{" "}
-          {kind}
-        </label>
-      ))}
-      {hint !== undefined && <p className="hint kinds-hint">{hint}</p>}
+      <div className="kinds-list">
+        {names.map((kind) => (
+          <label key={kind} className="check">
+            <input
+              type="checkbox"
+              checked={chosen.includes(kind)}
+              onChange={(e) =>
+                onChange((e.target.checked ? [...chosen, kind] : chosen.filter((k) => k !== kind)).join(", "))
+              }
+            />{" "}
+            {kind}
+          </label>
+        ))}
+      </div>
+      {hint !== undefined && <p className="hint">{hint}</p>}
       {error !== undefined && <p className="field-error">{error}</p>}
     </fieldset>
   );
