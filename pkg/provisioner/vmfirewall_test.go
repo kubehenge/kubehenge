@@ -681,6 +681,29 @@ func TestVMFirewallIPSetsCarryTheLoadBalancerAndTheMeshPeers(t *testing.T) {
 	})
 	if got, err := desiredFirewall(closed, aPC, nil, clusters, byCluster); err != nil || len(got.Destinations) != 0 {
 		t.Errorf("destinations %v (%v) with the serving ports closed, want none", got.Destinations, err)
+	} else if !slices.Contains(got.Sources, "10.0.2.5") {
+		t.Errorf("sources %v lack the mesh peer with the serving ports closed", got.Sources)
+	}
+}
+
+func TestVMFirewallAdmitsTheServicesClientsWithTheServingPortsClosed(t *testing.T) {
+	t.Parallel()
+	host := meshCluster("services", 1, "10.0.1.5", "10.244.0.0/16", "{\"enabled\": false}")
+	addVariable(host, FirewallVariable, "{\"enabled\": true, \"servingPorts\": false}")
+	addVariable(host, ServicesHostVariable, "{\"registry\": {\"enabled\": true}}")
+	other := proxmoxClusterObject()
+	other.Object["spec"] = map[string]any{
+		"controlPlaneEndpoint": map[string]any{"host": "10.0.2.5"},
+		"ipv4Config":           map[string]any{"addresses": []any{"10.0.2.10-10.0.2.11"}},
+	}
+	got, err := desiredFirewall(host, nil, nil, []clusterv1.Cluster{*host}, map[types.NamespacedName]*unstructured.Unstructured{{Namespace: host.Namespace, Name: "web"}: other})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []string{"10.0.2.5", "10.0.2.10/31"} {
+		if !slices.Contains(got.Sources, in) {
+			t.Errorf("sources %v lack %s of a client cluster", got.Sources, in)
+		}
 	}
 }
 

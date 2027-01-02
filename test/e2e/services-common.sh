@@ -67,7 +67,7 @@ EOF
 services_up() {
     webhook_retried kubectl apply -f "${work}/services.yaml"
     kubectl -n "${ns}" wait --for=condition=ServicesReady cluster/services --timeout=45m
-    record ca\.crt > "${work}/ca.crt"
+    record 'ca\.crt' > "${work}/ca.crt"
 }
 services_down() {
     webhook_retried kubectl -n "${ns}" annotate cluster/services kubehenge.dev/allow-deletion=true > /dev/null
