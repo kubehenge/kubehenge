@@ -340,6 +340,8 @@ A pod is scheduled only onto a node with its requested CPU and memory not yet re
 
 Kubehenge refuses a cluster short of that room on creation and when an add-on or the nodes change. The interface raises the machines as add-ons are chosen. Its Add-ons step shows the totals.
 
+On Talos, Calico's own pods use about 520 MiB of the workers' memory. Where the workers leave less than that beside the add-ons, the Add-ons step and `kubectl` warn. Nothing is refused.
+
 | Add-on | Pods' memory | Pods' requested memory | Each control plane, kubeadm, RKE2 and Talos | Each control plane, k3s | Pods' CPU |
 | --- | --- | --- | --- | --- | --- |
 | Headlamp | 64 MiB | 64 MiB | 24 MiB | 24 MiB | 10 millicores |

@@ -193,7 +193,7 @@ expect 200 "the free VM ID range" request "${work}/admin.jar" "${ui}/api/setup/v
 body_has "the VM ID range offered is missing or holds a VM's ID" --argjson used "${vmids}" \
     '(.range | split("-") | map(tonumber)) as [$from, $to] | all($used[]; . < $from or . > $to)'
 
-step "an event reaches the webhook, ntfy and email, told after it held five minutes"
+step "an event reaches the webhook, ntfy and email, told after five minutes to start and five more"
 told() {
     seen="webhook $(find "${work}/notify" -name 'webhook.*' | wc -l), ntfy $(find "${work}/notify" -name 'ntfy.*' | wc -l) messages"
     jq -se --arg t "${event} not ready" 'any((.title == $t and (.text | startswith("0 of 1 replicas ready in default.")))
@@ -201,7 +201,7 @@ told() {
         grep -qF -- "${event} not ready" "${work}"/notify/ntfy.* &&
         mail_text | grep -qF -- "${event} not ready"
 }
-until_true 480 "the event at every target" told
+until_true 900 "the event at every target" told
 for target in webhook ntfy email; do
     cli "${admin}" notifications delete "${target}"
     cli_says true "is deleted" "deleting the ${target} target"

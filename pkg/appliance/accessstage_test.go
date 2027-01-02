@@ -190,7 +190,7 @@ func TestAnAutomaticUpgradeMakesNoAccessStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.WithValue(t.Context(), accessFrozen{}, true)
-	if err := a.applyOnce(ctx, &Job{}, env, ticket()); !errors.Is(err, ErrNeedsAdministrator) {
+	if err := a.applyOnce(ctx, &Job{}, env, ticket(), nil); !errors.Is(err, ErrNeedsAdministrator) {
 		t.Fatalf("applyOnce = %v", err)
 	}
 	if calls := commands(runAfterTalosconfig(t, a)); !slices.Equal(calls, []string{"plan"}) {
