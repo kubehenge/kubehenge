@@ -2,22 +2,21 @@ package provisioner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
 const (
-	reachName     = "kubehenge-services-reach"
-	reachPortName = "https"
-	reachTimeout  = 10 * time.Second
+	reachName    = "kubehenge-services-reach"
+	reachTimeout = 10 * time.Second
 )
 
 func (r *Reconciler) reach(ctx context.Context, cluster *clusterv1.Cluster, address string) error {
@@ -34,7 +33,7 @@ func (r *Reconciler) reach(ctx context.Context, cluster *clusterv1.Cluster, addr
 	return ReachRegistry(ctx, member.config, address)
 }
 
-// ReachRegistry asks the registry from the cluster's control plane, through its API server's service
+// ReachRegistry asks the registry from the cluster's control plane, through its API server's pod
 // proxy, so that no image has to be pulled there first.
 func ReachRegistry(ctx context.Context, config *rest.Config, address string) error {
 	ctx, cancel := context.WithTimeout(ctx, reachTimeout)
@@ -43,37 +42,40 @@ func ReachRegistry(ctx context.Context, config *rest.Config, address string) err
 	if err != nil {
 		return fmt.Errorf("a client for the cluster: %w", err)
 	}
-	meta := metav1.ObjectMeta{Name: reachName, Namespace: metav1.NamespaceSystem}
-	// The API server's service proxy resolves Endpoints, not EndpointSlices.
-	endpoints := &corev1.Endpoints{ObjectMeta: meta, Subsets: []corev1.EndpointSubset{{ //nolint:staticcheck // see the line above
-		Addresses: []corev1.EndpointAddress{{IP: address}},
-		Ports:     []corev1.EndpointPort{{Name: reachPortName, Port: RegistryPort}},
-	}}}
-	service := &corev1.Service{ObjectMeta: meta, Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: reachPortName, Port: RegistryPort}}}}
-	core := cs.CoreV1()
-	defer func() {
-		after, done := context.WithTimeout(context.WithoutCancel(ctx), reachTimeout)
-		defer done()
-		_ = core.Services(meta.Namespace).Delete(after, reachName, metav1.DeleteOptions{})
-		_ = core.Endpoints(meta.Namespace).Delete(after, reachName, metav1.DeleteOptions{})
-	}()
-	if _, err = core.Endpoints(meta.Namespace).Create(ctx, endpoints, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {
-		_, err = core.Endpoints(meta.Namespace).Update(ctx, endpoints, metav1.UpdateOptions{})
+	pods := cs.CoreV1().Pods(metav1.NamespaceSystem)
+	// The API server proxies to a Service's pods only, never to another address. So a pod that no
+	// scheduler takes, and that never runs, is given the registry's address.
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: reachName},
+		Spec: corev1.PodSpec{
+			SchedulerName:                reachName,
+			AutomountServiceAccountToken: new(false),
+			Containers:                   []corev1.Container{{Name: reachName, Image: reachName}},
+		},
 	}
+	remove := func(ctx context.Context) {
+		ctx, done := context.WithTimeout(context.WithoutCancel(ctx), reachTimeout)
+		defer done()
+		_ = pods.Delete(ctx, reachName, metav1.DeleteOptions{GracePeriodSeconds: new(int64(0))})
+	}
+	remove(ctx)
+	defer remove(ctx)
+	created, err := pods.Create(ctx, pod, metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("asking the cluster to reach the registry: %w", err)
 	}
-	if _, err = core.Services(meta.Namespace).Create(ctx, service, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+	created.Status.PodIP, created.Status.PodIPs = address, []corev1.PodIP{{IP: address}}
+	if _, err = pods.UpdateStatus(ctx, created, metav1.UpdateOptions{}); err != nil {
 		return fmt.Errorf("asking the cluster to reach the registry: %w", err)
 	}
-	// The API server answers "unavailable" until it has seen the Endpoints.
-	var answer error
-	_ = wait.PollUntilContextCancel(ctx, time.Second, true, func(ctx context.Context) (bool, error) {
-		_, answer = core.Services(meta.Namespace).ProxyGet(reachPortName, reachName, reachPortName, "v2/", nil).DoRaw(ctx)
-		return !apierrors.IsServiceUnavailable(answer), nil
-	})
-	if err = answer; err != nil {
-		return fmt.Errorf("the cluster cannot reach the registry at %s: %w", address, err)
+	answer, err := pods.ProxyGet("https", reachName, strconv.Itoa(RegistryPort), "v2/", nil).DoRaw(ctx)
+	if err == nil {
+		return nil
 	}
-	return nil
+	// The API server's own words say why it could not, such as a refused or timed out connection.
+	var said metav1.Status
+	if json.Unmarshal(answer, &said) == nil && said.Message != "" {
+		return fmt.Errorf("the cluster cannot reach the registry at %s: %s: %w", address, said.Message, err)
+	}
+	return fmt.Errorf("the cluster cannot reach the registry at %s: %w", address, err)
 }

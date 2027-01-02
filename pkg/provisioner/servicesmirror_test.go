@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -247,5 +248,27 @@ func TestNoClusterIsConnectedToADeletedServicesCluster(t *testing.T) {
 	d := &ClusterDefaulter{Hooks: &Hooks{Reader: api, ClassNamespace: "kubehenge-system"}}
 	if err := d.connectNewCluster(t.Context(), made); err != nil || len(appliedServiceMirrors(made)) != 0 {
 		t.Errorf("%d mirrors, %v", len(appliedServiceMirrors(made)), err)
+	}
+}
+
+func TestAnUnreachableRegistryIsTestedAgain(t *testing.T) {
+	t.Parallel()
+	for _, class := range []string{"kubehenge-talos", "kubehenge-k3s"} {
+		c := sharing(t, class, map[string]any{SharedServicesVariable: SharedServices{Registry: true}})
+		c.Spec.Topology.ClassRef.Name = class
+		c.Status.Conditions = []metav1.Condition{{Type: clusterv1.ClusterControlPlaneInitializedCondition, Status: metav1.ConditionTrue}}
+		record := &corev1.ConfigMap{
+			Namespace: "kubehenge-system", Name: ServicesName,
+			Data: map[string]string{"cluster": "team/services", "addresses": "192.0.2.10", "ca.crt": "ca\n", "state": ServicesReady},
+		}
+		api := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(c, sharing(t, "services", nil), record).WithStatusSubresource(c).Build()
+		r := &Reconciler{
+			Client: api, Reader: api, ClassNamespace: "kubehenge-system",
+			Reach: func(context.Context, *clusterv1.Cluster, string) error { return errors.New("no answer") },
+		}
+		waiting, err := r.reconcileServiceMirrors(context.Background(), c.DeepCopy())
+		if err != nil || !waiting {
+			t.Errorf("%s: looks again %v, %v", class, waiting, err)
+		}
 	}
 }

@@ -345,7 +345,8 @@ func (r *Reconciler) connectBootedNodes(ctx context.Context, link *serviceLink) 
 	}
 	if len(applied) == 0 {
 		if err := r.testReach(ctx, link); err != nil {
-			return false, r.markConnected(ctx, cluster, notConnected(ServicesUnreachableReason, err.Error()))
+			// Nothing else may change on the cluster, so the next test needs a look of its own.
+			return true, r.markConnected(ctx, cluster, notConnected(ServicesUnreachableReason, err.Error()))
 		}
 	}
 	if applyNow {
@@ -427,7 +428,8 @@ func (r *Reconciler) connectTalosNodes(ctx context.Context, link *serviceLink) (
 	}
 	if !onNodes && len(link.want) > 0 {
 		if err := r.testReach(ctx, link); err != nil {
-			return false, r.markConnected(ctx, cluster, notConnected(ServicesUnreachableReason, err.Error()))
+			// Nothing else may change on the cluster, so the next test needs a look of its own.
+			return true, r.markConnected(ctx, cluster, notConnected(ServicesUnreachableReason, err.Error()))
 		}
 	}
 	waiting, err := r.setTalosMirrors(ctx, cluster, link.want)
