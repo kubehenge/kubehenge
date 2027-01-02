@@ -302,15 +302,12 @@ func TestChartValuesGoToTheirCharts(t *testing.T) {
 	options := func(values string) *controllerOptions {
 		o := &controllerOptions{
 			kubeVipImage: "ghcr.io/example/vip:v1" + digest,
-			turtlesImage: "docker.io/example/turtles:v1" + digest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + digest,
 			calicoImages: []string{"quay.io/calico/node:v3.33.0" + digest}, chartValues: values,
 			autoscalerImages: []string{"registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1" + digest},
 		}
 		for _, f := range []*string{
-			&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.rancherChart,
-
-			&o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
-			&o.fluxOperatorChart,
+			&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart,
+			&o.traefikChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 		} {
 			*f = "https://charts.example.test/chart:1.0.0" + digest
 		}

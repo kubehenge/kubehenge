@@ -158,6 +158,7 @@ type Addons struct {
 	proxmoxTrust string
 	plugins      map[string]pluginRelease
 	pluginWaits  []addonWait
+	charts       Charts
 
 	copyProxy           copyProxy
 	backupTarget        *BackupTarget

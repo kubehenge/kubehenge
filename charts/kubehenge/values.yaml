@@ -329,72 +329,6 @@ etcdProxy: docker.io/alpine/socat:1.8.1.3@sha256:c20bdf9720e300a0bf4995b28f795e4
 # values, beneath those Kubehenge gives it, name each image it runs by tag and digest, as one tag
 # where the chart joins it to the repository; Cilium's chart pins its own.
 addons:
-  rancher:
-    repository: https://releases.rancher.com/server-charts/stable
-    chart: rancher
-    version: 2.16.0@sha256:d4d2f0cb4e6bdf1a797dfa416a375830594fa31eea04283a764a9a9ce3c849b7
-    # Kubernetes minor versions this Rancher release runs on (its chart's kubeVersion and support
-    # matrix); the cluster that installs it is held within them.
-    kubernetes: 34-36
-    # Turtles, which Rancher installs itself and whose Cluster API its registered clusters need, and
-    # the Cluster API controller it runs: those of the rancher-turtles chart named in
-    # CATTLE_RANCHER_TURTLES_VERSION below. Kubehenge's controller hands them to Rancher.
-    turtles:
-      image: docker.io/rancher/turtles:v0.28.0@sha256:a9b0179da37f9b914cc10df810335e8565d7f72f77cb122c72db2eb706efcea5
-      clusterAPI: docker.io/rancher/cluster-api-controller:v1.14.4_turtles.3@sha256:2a32810364b6e8395bc29a0b806be71a4a0aa40905e5a1d1e88966053039887a
-    values:
-      image:
-        # renovate: datasource=docker depName=docker.io/rancher/rancher-server
-        tag: v2.16.0@sha256:ae86dc8a452b95e96cf4c9eddac995d81d4a744212b08740074f9622340dd628
-      # The charts Rancher installs itself come from the copy of its chart repository inside its
-      # image, which the digest above fixes. Otherwise Rancher fetches the repository's release
-      # branch from Git at whatever commit it has reached.
-      useBundledSystemChart: true
-      # The image those charts are copied from, which Rancher names as defaultAssetsImage.
-      assetsImage:
-        tag: v2.16-20261126T1714Z@sha256:f9921347734bbd46cd118a80f545b2438486767f941d9661d4a6fd49ca4ea750
-      # Rancher reads a setting from CATTLE_<NAME> before its own object, and starts the agent and
-      # shell images exactly as named here. Imported-cluster version management would upgrade RKE2
-      # and k3s beside Cluster API, with images it names by tag alone. The chart versions of
-      # Turtles, the webhook and Fleet are those Rancher's image names. Set here, each moves only
-      # together with the images pinned for it.
-      extraEnv:
-        - name: CATTLE_IMPORTED_CLUSTER_VERSION_MANAGEMENT
-          value: "false"
-        - name: CATTLE_RANCHER_TURTLES_VERSION
-          value: 111.0.0+up0.28.0
-        - name: CATTLE_RANCHER_WEBHOOK_VERSION
-          value: 111.0.1+up0.12.1
-        - name: CATTLE_FLEET_VERSION
-          value: 111.0.1+up0.17.0
-        - name: CATTLE_AGENT_IMAGE
-          # renovate: datasource=docker depName=docker.io/rancher/rancher-agent
-          value: rancher/rancher-agent:v2.16.0@sha256:c40cf8d08b89b01f716c20ab412c64da45550d846f357ebd68686463a4e24e64
-        - name: CATTLE_SHELL_IMAGE
-          value: rancher/shell:v0.9.1@sha256:de7753c4d782269fab13a70c639d78bdcfeae0d8732dac1a4830542d843d2f76
-      # The webhook's and Fleet's charts, which Rancher installs itself, read these from its
-      # rancher-config ConfigMap. From here on, and the shell image above, each is the one this
-      # Rancher release names, so they move with Rancher.
-      webhook:
-        image:
-          repository: rancher/rancher-webhook
-          tag: v0.12.1@sha256:260378e718254ce96f2f7cf288bd8a3ccebbaac40836a6be50c0e8f8d264ba02
-      fleet:
-        image:
-          repository: rancher/fleet
-          tag: v0.17.0@sha256:d28ac6c017f4dfde072454d0b8b00c482b503d03817bcf91aee447180326ec89
-        agentImage:
-          repository: rancher/fleet-agent
-          tag: v0.17.0@sha256:58ff2c4b5c7fe53f0d2ca5ce87bac22e339a0ce8ba26f4eca6dfb218071decf8
-      preUpgrade:
-        image:
-          tag: v0.9.1@sha256:de7753c4d782269fab13a70c639d78bdcfeae0d8732dac1a4830542d843d2f76
-      postDelete:
-        image:
-          tag: v0.9.1@sha256:de7753c4d782269fab13a70c639d78bdcfeae0d8732dac1a4830542d843d2f76
-      auditLog:
-        image:
-          tag: 16.0-23.2@sha256:9d3a6aae794a1dd50feb1a315dfe3054ce43ce12ea154d1fc098930af84128ae
   cloudControllerManager:
     repository: oci://ghcr.io/sergelogvinov/charts
     chart: proxmox-cloud-controller-manager
@@ -515,30 +449,8 @@ addons:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
         tag: v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
-  # The load balancers a cluster chooses from for its Services of type LoadBalancer: MetalLB, or
-  # kube-vip with its cloud provider, which hands out the addresses. kube-vip runs the image above.
-  metallb:
-    repository: https://metallb.github.io/metallb
-    chart: metallb
-    version: 0.16.2@sha256:96667a810bdf9b9d1e6d320af16a4e66c63ba56301bc21005e645cd7a1c298a4
-    values:
-      controller:
-        image:
-          # renovate: datasource=docker depName=quay.io/metallb/controller
-          tag: v0.16.2@sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503
-      speaker:
-        image:
-          # renovate: datasource=docker depName=quay.io/metallb/speaker
-          tag: v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231
-      # The frr-k8s and FRR images of this MetalLB release's frr-k8s subchart, so they move with
-      # MetalLB. BGP mode runs them, layer 2 mode leaves frr-k8s off.
-      frr-k8s:
-        frrk8s:
-          image:
-            tag: v0.0.25@sha256:1cb06fb2d5538c9f9b20d3adf00da8d1e6cb0166bc15df8add0d9efe578641a4
-          frr:
-            image:
-              tag: 10.4.3@sha256:8745af1f9bbbc26ab11d99ccdf35e07aa3427a199749bef0cd6bb5132bb130df
+  # The load balancer for clusters that choose it over MetalLB: kube-vip, which runs the image above,
+  # with its cloud provider, which hands out the addresses.
   kubeVip:
     repository: https://kube-vip.github.io/helm-charts
     chart: kube-vip
@@ -553,17 +465,3 @@ addons:
         repository: ghcr.io/kube-vip/kube-vip-cloud-provider
         # renovate: datasource=docker depName=ghcr.io/kube-vip/kube-vip-cloud-provider
         tag: v0.0.13@sha256:b8b6a5180e678b410e2c5dba86b87fa8099ada16e2f067d83f04e749f8ea54ab
-  # The Flux Operator, which installs Flux, for clusters that choose it over Argo CD.
-  fluxOperator:
-    repository: oci://ghcr.io/controlplaneio-fluxcd/charts
-    chart: flux-operator
-    # renovate: datasource=docker depName=ghcr.io/controlplaneio-fluxcd/charts/flux-operator
-    version: 0.65.0@sha256:dd38b33792591c23b44e12a1ec437b0ce964793d98533fb481fb83ff9cbc05be
-    values:
-      image:
-        # renovate: datasource=docker depName=ghcr.io/controlplaneio-fluxcd/flux-operator
-        tag: v0.65.0@sha256:5621f0e4df2aa9864ca3419ab60a288d7ccc413d546e72d21eb29d037bc2c464
-    # The Flux release the operator installs from the manifests inside its image above, which pin
-    # every Flux image by digest. It moves with the operator: each operator release carries the
-    # newest Flux.
-    flux: 2.9.6

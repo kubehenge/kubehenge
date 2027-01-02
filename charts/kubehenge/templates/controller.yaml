@@ -471,7 +471,7 @@ spec:
             {{- end }}
             - --boot-logs={{ .Values.proxmox.bootLogs }}
             - --image={{ .Values.image }}
-            {{- range $flag, $chart := dict "ccm-chart" .Values.addons.cloudControllerManager "csi-chart" .Values.addons.csiPlugin "snapshot-controller-chart" .Values.addons.snapshotController "cilium-chart" .Values.addons.cilium "calico-chart" .Values.addons.calico "rancher-chart" .Values.addons.rancher "traefik-chart" .Values.addons.traefik "metallb-chart" .Values.addons.metallb "kube-vip-chart" .Values.addons.kubeVip "kube-vip-cloud-provider-chart" .Values.addons.kubeVipCloudProvider "flux-operator-chart" .Values.addons.fluxOperator }}
+            {{- range $flag, $chart := dict "ccm-chart" .Values.addons.cloudControllerManager "csi-chart" .Values.addons.csiPlugin "snapshot-controller-chart" .Values.addons.snapshotController "cilium-chart" .Values.addons.cilium "calico-chart" .Values.addons.calico "traefik-chart" .Values.addons.traefik "kube-vip-chart" .Values.addons.kubeVip "kube-vip-cloud-provider-chart" .Values.addons.kubeVipCloudProvider }}
             - --{{ $flag }}={{ $chart.repository }}/{{ $chart.chart }}:{{ $chart.version }}
             {{- with $chart.values }}
             {{- $_ := set $chartValues (trimSuffix "-chart" $flag) . }}
@@ -494,11 +494,7 @@ spec:
             - --time-zone={{ .Values.timeZone }}
             {{- end }}
             - --calico-images={{ join "," .Values.addons.calico.images }}
-            - --rancher-kubernetes={{ .Values.addons.rancher.kubernetes }}
-            - --rancher-turtles-image={{ .Values.addons.rancher.turtles.image }}
-            - --rancher-cluster-api-image={{ .Values.addons.rancher.turtles.clusterAPI }}
             - --kube-vip-image={{ .Values.kubeVip }}
-            - --flux-version={{ .Values.addons.fluxOperator.flux }}
             - --autoscaler-namespace={{ .Values.autoscaler.namespace }}
             - --autoscaler-images={{ join "," .Values.autoscaler.images }}
             {{- with .Values.managementEndpoint }}

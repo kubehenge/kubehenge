@@ -69,14 +69,13 @@ func TestServiceCommandsKeepTheirLogger(t *testing.T) {
 	}
 	const chart = "https://charts.example.test/chart:1.0.0" + chartDigest
 	charts := []string{
-		"ccm", "csi", "snapshot-controller", "cilium", "calico", "rancher",
-		"traefik", "metallb", "kube-vip",
-		"kube-vip-cloud-provider", "flux-operator",
+		"ccm", "csi", "snapshot-controller", "cilium", "calico",
+		"traefik", "kube-vip",
+		"kube-vip-cloud-provider",
 	}
 	controller := append(make([]string, 0, 15+len(charts)),
-		"controller", "--proxmox-ca="+ca, "--class-namespace=kubehenge-system", "--rancher-kubernetes=34-37", "--flux-version=2.0.0",
+		"controller", "--proxmox-ca="+ca, "--class-namespace=kubehenge-system",
 		"--kube-vip-image=ghcr.io/example/vip:v1"+chartDigest,
-		"--rancher-turtles-image=docker.io/example/turtles:v1"+chartDigest, "--rancher-cluster-api-image=registry.example.test/example/capi:v1"+chartDigest,
 		"--calico-images=quay.io/calico/node:v3.33.0"+chartDigest,
 		"--autoscaler-images=registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1"+chartDigest,
 	)

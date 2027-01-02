@@ -63,6 +63,7 @@ func pinPlaces(c *Charts) map[string]*Chart {
 		"monitoring": &c.Monitoring, "loki": &c.Loki, "alloy": &c.Alloy,
 		"velero": &c.Velero, "argocd": &c.ArgoCD, "istio": &c.Istio,
 		"istioBase": &c.IstioBase, "istioCNI": &c.IstioCNI, "istioZtunnel": &c.IstioZtunnel,
+		"rancher": &c.Rancher, "metallb": &c.MetalLB, "fluxOperator": &c.FluxOperator,
 	}
 }
 
@@ -70,6 +71,7 @@ func imagePlaces(c *Charts) map[string]*Image {
 	return map[string]*Image{
 		"monitoring.kubeRBACProxy": &c.KubeRBACProxy, "loki.kubeRBACProxy": &c.LogsKubeRBACProxy, "alloy.image": &c.AlloyImage,
 		"velero.image": &c.VeleroImage, "velero.plugin": &c.VeleroPlugin,
+		"rancher.turtles.image": &c.Turtles, "rancher.turtles.clusterAPI": &c.TurtlesClusterAPI,
 	}
 }
 
@@ -77,13 +79,15 @@ func asTheValuesDid(t *testing.T, name string, charts *Charts) {
 	t.Helper()
 	var file struct {
 		Pins map[string]struct {
-			Repository    string         `json:"repository"`
-			Chart         string         `json:"chart"`
-			Version       string         `json:"version"`
-			Values        map[string]any `json:"values"`
-			KubeRBACProxy string         `json:"kubeRBACProxy"`
-			Image         string         `json:"image"`
-			Plugin        string         `json:"plugin"`
+			Repository    string            `json:"repository"`
+			Chart         string            `json:"chart"`
+			Version       string            `json:"version"`
+			Values        map[string]any    `json:"values"`
+			KubeRBACProxy string            `json:"kubeRBACProxy"`
+			Image         string            `json:"image"`
+			Plugin        string            `json:"plugin"`
+			Flux          string            `json:"flux"`
+			Turtles       map[string]string `json:"turtles"`
 		} `json:"pins"`
 	}
 	read, err := os.ReadFile(filepath.Join(bundledPlugins, name+".yaml")) //nolint:gosec // the chart's own plugin files
@@ -97,7 +101,8 @@ func asTheValuesDid(t *testing.T, name string, charts *Charts) {
 	if err = json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	for key, pin := range file.Pins {
+	for key := range file.Pins {
+		pin := file.Pins[key]
 		chart, parseErr := ParseChart(pin.Repository + "/" + pin.Chart + ":" + pin.Version)
 		if parseErr != nil {
 			t.Fatal(parseErr)
@@ -108,7 +113,13 @@ func asTheValuesDid(t *testing.T, name string, charts *Charts) {
 			t.Fatalf("%s: no place for pins.%s", name, key)
 		}
 		*to = chart
-		for field, ref := range map[string]string{"kubeRBACProxy": pin.KubeRBACProxy, "image": pin.Image, "plugin": pin.Plugin} {
+		if pin.Flux != "" {
+			charts.FluxVersion = pin.Flux
+		}
+		for field, ref := range map[string]string{
+			"kubeRBACProxy": pin.KubeRBACProxy, "image": pin.Image, "plugin": pin.Plugin,
+			"turtles.image": pin.Turtles["image"], "turtles.clusterAPI": pin.Turtles["clusterAPI"],
+		} {
 			if ref == "" {
 				continue
 			}
@@ -152,6 +163,29 @@ func TestBundledPluginsRenderAsTheirPinsInTheValuesDid(t *testing.T) {
 		if diff := cmp.Diff(render(asValues), render(bundled)); diff != "" {
 			t.Errorf("%s (-values +plugin):\n%s", d, diff)
 		}
+	}
+}
+
+func TestOneRancherPluginFileIsOneStamp(t *testing.T) {
+	t.Parallel()
+	read := func() (string, PluginPins) {
+		pins, err := BundledPlugin(bundledPlugins, rancherAddon)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stamp, err := pins.stamp()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stamp, pins
+	}
+	first, pins := read()
+	if second, _ := read(); second != first {
+		t.Errorf("one file, two stamps:\n%s\n%s", first, second)
+	}
+	pins.Pins[rancherAddon].Turtles.Image += "0"
+	if changed, err := pins.stamp(); err != nil || changed == first {
+		t.Errorf("another Turtles image keeps the stamp, %v", err)
 	}
 }
 

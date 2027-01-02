@@ -788,7 +788,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 - The web interface and the appliance's commands pick the appliance test. The interface's Go code adds the k3s machines part.
 - One distribution's ClusterClass picks its own tests and those that install the chart.
 - Every test a rule names must be in the list of `nightly.sh`.
-- The nightly run's five extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to the chart's `addons.rancher` values.
+- The nightly run's five extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to Rancher's plugin file, `charts/kubehenge/plugins/rancher.yaml`.
 - The lane behind TLS inspection (`appliance+tls-inspection`) joins for the code that reads the proxy and the Site CA and for `egress.sh`, beside the lanes the path brings. It adds one lane to the run and waits for a runner. The nightly run runs `k3s-addons-a+tls-inspection` as a lane of its own, as it does `appliance+proxy`, `k3s-addons-a+proxy`, `appliance+proxy-inspecting` and `k3s-addons-a+proxy-inspecting`, so that no lane behind them outlasts the others.
 
 ### The nightly run

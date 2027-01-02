@@ -70,7 +70,7 @@ type Reconciler struct {
 	Registrar            *Registrar
 	Remotes              *Remotes
 	Events               events.EventRecorder
-	RancherKubernetes    KubernetesMinors
+	RancherKubernetes    RancherRange
 	SysAuditGroup        string
 	VolumeSnapshots      VolumeSnapshots
 	StallAfter           time.Duration
@@ -756,7 +756,12 @@ func (r *Reconciler) chartWaits(ctx context.Context, cluster *clusterv1.Cluster,
 	case kyvernoPoliciesProxy(cluster):
 		wait = r.policiesWait
 	case rancherProxy(cluster):
-		wait = r.rancherConfigWaits
+		wait = func(ctx context.Context, c *clusterv1.Cluster) (string, error) {
+			if addons.plugins[rancherAddon].waits {
+				return "", nil
+			}
+			return r.rancherConfigWaits(ctx, c, &addons.charts)
+		}
 	case traefikProxy(cluster), certManagerProxy(cluster):
 		wait = gatewayAPIWaits
 	case veleroProxy(cluster):
@@ -887,7 +892,8 @@ func (r *Reconciler) refuseRancher(ctx context.Context, cluster *clusterv1.Clust
 	if rc := RancherCluster(clusters.Items, r.ClassNamespace); rc != nil && (rc.Namespace != cluster.Namespace || rc.Name != cluster.Name) {
 		return fmt.Sprintf("cluster %s/%s already runs Rancher. Only one cluster may run it", rc.Namespace, rc.Name), nil
 	}
-	if r.RancherKubernetes == (KubernetesMinors{}) || r.RancherKubernetes.Allows(cluster.Spec.Topology.Version) {
+	runsOn := r.RancherKubernetes.of(ctx, cluster)
+	if runsOn == (KubernetesMinors{}) || runsOn.Allows(cluster.Spec.Topology.Version) {
 		return "", nil
 	}
 	installed := &unstructured.Unstructured{}
@@ -899,7 +905,7 @@ func (r *Reconciler) refuseRancher(ctx context.Context, cluster *clusterv1.Clust
 	if !apierrors.IsNotFound(err) {
 		return "", fmt.Errorf("reading the Rancher proxy: %w", err)
 	}
-	return r.RancherKubernetes.refusal(cluster.Spec.Topology.Version), nil
+	return runsOn.refusal(cluster.Spec.Topology.Version), nil
 }
 
 func (r *Reconciler) removeRancher(ctx context.Context, cluster *clusterv1.Cluster, with ...string) (bool, error) {

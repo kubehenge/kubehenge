@@ -363,31 +363,10 @@
     "addons": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rancher", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "fluxOperator"],
+      "required": ["cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "kubeVip", "kubeVipCloudProvider"],
       "properties": {
         "headlamp": { "const": "Remove addons.headlamp from your values: the chart, image and values of Headlamp come from the plugin file in this chart" },
-        "rancher": {
-          "allOf": [{ "$ref": "#/$defs/chart" }],
-          "required": ["kubernetes", "turtles"],
-          "properties": {
-            "kubernetes": {
-              "description": "Kubernetes minor versions the Rancher release runs on, as <min>-<max>.",
-              "type": "string",
-              "pattern": "^[0-9]+-[0-9]+$"
-            },
-            "turtles": {
-              "description": "The images of the Turtles release Rancher installs and of the Cluster API controller it runs.",
-              "type": "object",
-              "required": ["image", "clusterAPI"],
-              "properties": {
-                "image": { "$ref": "#/$defs/pinnedImage" },
-                "clusterAPI": { "$ref": "#/$defs/pinnedImage" }
-              },
-              "additionalProperties": false
-            }
-          },
-          "unevaluatedProperties": false
-        },
+        "rancher": { "const": "Remove addons.rancher from your values: the chart, image and values come from the plugin file kubehenge.rancher in this chart" },
         "monitoring": { "const": "Remove addons.monitoring from your values: the chart, image and values come from the plugin file kubehenge.monitoring in this chart" },
         "loki": { "const": "Remove addons.loki from your values: the chart, image and values come from the plugin file kubehenge.logs in this chart" },
         "alloy": { "const": "Remove addons.alloy from your values: the chart, image and values come from the plugin file kubehenge.logs in this chart" },
@@ -418,22 +397,11 @@
           "unevaluatedProperties": false
         },
         "traefik": { "$ref": "#/$defs/chartOnly" },
-        "metallb": { "$ref": "#/$defs/chartOnly" },
+        "metallb": { "const": "Remove addons.metallb from your values: the chart, image and values come from the plugin file kubehenge.metallb in this chart" },
         "kubeVip": { "$ref": "#/$defs/chartOnly" },
         "kubeVipCloudProvider": { "$ref": "#/$defs/chartOnly" },
         "argocd": { "const": "Remove addons.argocd from your values: the chart, image and values come from the plugin file kubehenge.argocd in this chart" },
-        "fluxOperator": {
-          "allOf": [{ "$ref": "#/$defs/chart" }],
-          "required": ["flux"],
-          "properties": {
-            "flux": {
-              "description": "The Flux release the operator installs from the manifests inside its image.",
-              "type": "string",
-              "pattern": "^[0-9]+[.][0-9]+[.][0-9]+$"
-            }
-          },
-          "unevaluatedProperties": false
-        }
+        "fluxOperator": { "const": "Remove addons.fluxOperator from your values: the chart, image and values come from the plugin file kubehenge.flux-operator in this chart" }
       }
     }
   },

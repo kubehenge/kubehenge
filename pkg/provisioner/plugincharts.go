@@ -1,18 +1,23 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 
+	"gopkg.in/yaml.v3"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/plugin"
 )
+
+var releaseVersion = regexp.MustCompile(`^\d+[.]\d+[.]\d+$`)
 
 // pluginAddon is an add-on whose pins come from an official plugin: the pins its file must carry and
 // the releases they install, in the order the code installs them.
@@ -27,6 +32,9 @@ const (
 	logsPlugin     = "logs"
 	lokiKey        = "loki"
 	alloyKey       = "alloy"
+	// fluxOperatorKey is the pins' key; the plugin and its release are named fluxOperator.
+	fluxOperatorKey     = "fluxOperator"
+	loadBalancerRelease = "load-balancer"
 )
 
 var pluginAddons = map[string]pluginAddon{
@@ -38,6 +46,9 @@ var pluginAddons = map[string]pluginAddon{
 	veleroRelease:    {[]string{veleroRelease}, []string{veleroRelease}, func(a *Addons) bool { return a.Backups.Enabled }},
 	argoCD:           {[]string{argoCD}, []string{argoCD}, func(a *Addons) bool { return a.GitOps.Enabled && a.GitOps.engine() == argoCD }},
 	istioAddon:       {[]string{istioAddon, "istioBase", "istioCNI", "istioZtunnel"}, []string{istioBase, istiod, istioCNI, istioZtunnel}, func(a *Addons) bool { return a.Istio.Enabled }},
+	rancherAddon:     {[]string{rancherAddon}, []string{rancherAddon}, func(a *Addons) bool { return a.Rancher.Install }},
+	metalLB:          {[]string{metalLB}, []string{loadBalancerRelease}, func(a *Addons) bool { return a.LoadBalancer.Enabled && a.LoadBalancer.implementation() == metalLB }},
+	fluxOperator:     {[]string{fluxOperatorKey}, []string{fluxOperator}, func(a *Addons) bool { return a.GitOps.Enabled && a.GitOps.engine() == flux }},
 }
 
 // PluginNames lists the official plugins without their prefix, which are also their file names.
@@ -45,10 +56,10 @@ func PluginNames() []string { return slices.Sorted(maps.Keys(pluginAddons)) }
 
 // PluginPins are the pins of one version of an official plugin.
 type PluginPins struct {
-	Name    string
-	Pins    map[string]plugin.Pin
-	Version string
-	Trial   bool
+	Name    string                `yaml:"name"`
+	Pins    map[string]plugin.Pin `yaml:"pins"`
+	Version string                `yaml:"version"`
+	Trial   bool                  `yaml:"trial"`
 }
 
 func PinnedPlugin(raw []byte, name string) (PluginPins, error) {
@@ -87,8 +98,35 @@ func (p PluginPins) Apply(charts *Charts) error {
 				return fmt.Errorf("pins.%s: %w", key, err)
 			}
 		}
+		if err := charts.settings(key, &pin); err != nil {
+			return fmt.Errorf("pins.%s: %w", key, err)
+		}
 	}
 	return nil
+}
+
+// settings checks and puts what a key pins besides charts and images.
+func (c *Charts) settings(key string, pin *plugin.Pin) error {
+	switch key {
+	case rancherAddon:
+		_, err := ParseKubernetesMinors(pin.Kubernetes)
+		return err
+	case fluxOperatorKey:
+		if !releaseVersion.MatchString(pin.Flux) {
+			return fmt.Errorf("flux %q is not MAJOR.MINOR.PATCH", pin.Flux)
+		}
+		c.FluxVersion = pin.Flux
+	}
+	return nil
+}
+
+// RancherKubernetes are the Kubernetes minor versions the pinned Rancher runs on.
+func (p PluginPins) RancherKubernetes() KubernetesMinors {
+	m, err := ParseKubernetesMinors(p.Pins[rancherAddon].Kubernetes)
+	if err != nil {
+		return KubernetesMinors{}
+	}
+	return m
 }
 
 // Charts are the charts the plugin pins, by their keys.
@@ -104,6 +142,12 @@ func (p PluginPins) Charts() map[string]Chart {
 		out[key] = *to
 	}
 	return out
+}
+
+// stamp changes with the pins' content, which a release's rollout is keyed on.
+func (p PluginPins) stamp() (string, error) {
+	raw, err := yaml.Marshal(p)
+	return string(raw), err
 }
 
 type pinnedImageTarget struct {
@@ -140,6 +184,13 @@ func (c *Charts) slot(key string, pin *plugin.Pin) (*Chart, []pinnedImageTarget)
 		return &c.IstioCNI, nil
 	case "istioZtunnel":
 		return &c.IstioZtunnel, nil
+	case rancherAddon:
+		turtles := cmp.Or(pin.Turtles, &plugin.Turtles{})
+		return &c.Rancher, []pinnedImageTarget{{turtles.Image, &c.Turtles}, {turtles.ClusterAPI, &c.TurtlesClusterAPI}}
+	case metalLB:
+		return &c.MetalLB, nil
+	case fluxOperatorKey:
+		return &c.FluxOperator, nil
 	}
 	return &Chart{}, nil
 }
@@ -155,6 +206,7 @@ func (r *Reconciler) chartsOf(ctx context.Context, cluster *clusterv1.Cluster, a
 	charts := r.Charts
 	addons.plugins, addons.pluginWaits = map[string]pluginRelease{}, nil
 	if r.PluginPins == nil {
+		addons.charts = charts
 		return charts
 	}
 	for _, name := range PluginNames() {
@@ -167,15 +219,19 @@ func (r *Reconciler) chartsOf(ctx context.Context, cluster *clusterv1.Cluster, a
 		if err == nil {
 			err = pins.Apply(&charts)
 		}
+		if err == nil {
+			release.stamp, err = pins.stamp()
+		}
 		if err != nil {
 			release.waits = true
 			addons.pluginWaits = append(addons.pluginWaits, chartWait(name, "the plugin "+plugin.ReservedPrefix+name+", which cannot be read: "+err.Error()))
 		} else {
-			release.stamp, release.version = fmt.Sprintf("%#v", pins), pins.Version
+			release.version = pins.Version
 		}
 		for _, suffix := range addon.releases {
 			addons.plugins[suffix] = release
 		}
 	}
+	addons.charts = charts
 	return charts
 }

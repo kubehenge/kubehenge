@@ -544,7 +544,7 @@ type Upgrader struct {
 	Reader            client.Reader
 	ClassNamespace    string
 	Releases          Releases
-	RancherKubernetes KubernetesMinors
+	RancherKubernetes RancherRange
 	Soak              time.Duration
 	TalosImages       TalosImages
 	Checker           UpgradeChecker

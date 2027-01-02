@@ -4,8 +4,7 @@ set -eu
 here=$(dirname "$0")
 ci=${here}/../e2e/ci
 work=$(mktemp -d)
-repo=$(mktemp -d)
-trap 'rm -rf "${work}" "${repo}"' EXIT
+trap 'rm -rf "${work}"' EXIT
 nl='
 '
 
@@ -108,10 +107,12 @@ expect test/e2e/appliance.sh management-cluster yes
 expect test/e2e/management-cluster.sh appliance yes
 expect test/e2e/workload-cluster.sh cluster-mesh yes
 expect test/e2e/workload-cluster.sh appliance no
-expect charts/kubehenge/values.yaml rancher yes
+expect charts/kubehenge/plugins/rancher.yaml rancher yes
+expect charts/kubehenge/plugins/metallb.yaml rancher no
+expect charts/kubehenge/values.yaml rancher no
 for t in rancher two-nodes control-plane-ha management-cluster-upgrade appliance-upgrade management-grow change-mix host-networks; do
     expect pkg/provisioner/cluster.go "${t}" no
-    [ "${t}" = rancher ] || expect charts/kubehenge/values.yaml "${t}" no
+    expect charts/kubehenge/values.yaml "${t}" no
     expect test/e2e/common.sh "${t}" no
     expect docs/testing.md "${t}" no
     expect test/e2e/workload-cluster.sh "${t}" no
@@ -331,45 +332,6 @@ if contains "${typo}/scope.sh" autoscalar && ! printf 'test/e2e/autoscaler.sh\n'
     echo 'FAIL: scope.sh accepts a rule that names a test the nightly run lacks'
     failures=$((failures + 1))
 fi
-
-mkdir -p "${repo}/charts/kubehenge"
-cp "${here}/../../charts/kubehenge/values.yaml" "${repo}/charts/kubehenge/values.yaml"
-git -C "${repo}" init -q
-git -C "${repo}" add charts/kubehenge/values.yaml
-tree=$(git -C "${repo}" write-tree)
-values=${repo}/charts/kubehenge/values.yaml
-cp "${values}" "${work}/original.yaml"
-scope_dir=$(cd "${ci}" && pwd)
-printf 'charts/kubehenge/values.yaml\n' > "${work}/values-path"
-start=${PWD}
-expect_values() {
-    cd "${repo}"
-    sh "${scope_dir}/scope.sh" --base "${tree}" < "${work}/values-path" > "${work}/lanes"
-    cd "${start}"
-    read -r list < "${work}/lanes"
-    case ${list} in
-        *'"rancher"'*) got=yes ;;
-        *) got=no ;;
-    esac
-    if [ "${got}" != "$2" ]; then
-        printf 'FAIL: values.yaml %s: rancher in %s, want %s\n' "$1" "${list}" "$2"
-        failures=$((failures + 1))
-    fi
-    case ${list} in
-        *'"k3s-etcd,cluster-mesh"'*) ;;
-        *)
-            printf 'FAIL: values.yaml %s: no k3s-etcd in %s\n' "$1" "${list}"
-            failures=$((failures + 1))
-            ;;
-    esac
-}
-expect_values unchanged no
-sed 's|^\(    version: \)2\.[0-9.]*@|\19.9.9@|' "${work}/original.yaml" > "${values}"
-expect_values 'with addons.rancher changed' yes
-sed 's|turtles:v[0-9.]*@|turtles:v9.9.9@|' "${work}/original.yaml" > "${values}"
-expect_values "with Rancher's Turtles changed" yes
-sed 's|^  # The CSI plugin every|  # The CSI driver every|' "${work}/original.yaml" > "${values}"
-expect_values 'changed outside addons.rancher' no
 
 for problem in ${problems}; do
     case ${problem} in

@@ -87,14 +87,14 @@ func loadBalancerCharts(charts *Charts, lb LoadBalancer) ([]chartProxy, error) {
 		return nil, fmt.Errorf("loadBalancer.addresses: %w", err)
 	}
 	if lb.implementation() == metalLB {
-		return []chartProxy{{"load-balancer", metalLB, metalLBNamespace, charts.MetalLB, metalLBValues(lb)}}, nil
+		return []chartProxy{{loadBalancerRelease, metalLB, metalLBNamespace, charts.MetalLB, metalLBValues(lb)}}, nil
 	}
 	ranges := make([]string, 0, len(spans))
 	for _, s := range spans {
 		ranges = append(ranges, s.first.String()+"-"+s.last.String())
 	}
 	return []chartProxy{
-		{"load-balancer", kubeVip, metav1.NamespaceSystem, charts.KubeVip, withImage(kubeVipValues(), charts.KubeVipImage)},
+		{loadBalancerRelease, kubeVip, metav1.NamespaceSystem, charts.KubeVip, withImage(kubeVipValues(), charts.KubeVipImage)},
 		{"load-balancer-ips", "kube-vip-cloud-provider", metav1.NamespaceSystem, charts.KubeVipCloudProvider, map[string]any{
 			"cm": map[string]any{"data": map[string]any{"range-global": strings.Join(ranges, ",")}},
 			extraArgsKey: map[string]any{

@@ -60,7 +60,7 @@ func TestEveryUpgradeHoldSetsItsReason(t *testing.T) {
 			t.Parallel()
 			h, kube := hooksFor(t, tc.others...)
 			h.Client = kube
-			h.RancherKubernetes = KubernetesMinors{Min: 34, Max: 36}
+			h.RancherKubernetes = rancherRange(34, 36)
 			resp := askUpgrade(t, h, tc.cluster)
 			if resp.Status != runtimehooksv1.ResponseStatusSuccess || resp.RetryAfterSeconds != tc.retry || resp.Message != tc.message {
 				t.Errorf("hook answered %+v", resp)
@@ -87,7 +87,7 @@ func TestUpgradeHeldGoesOnceTheHoldDoes(t *testing.T) {
 	t.Parallel()
 	h, kube := hooksFor(t)
 	h.Client = kube
-	h.RancherKubernetes = KubernetesMinors{Min: 34, Max: 36}
+	h.RancherKubernetes = rancherRange(34, 36)
 	r := clusterWithRancher("rancher", true)
 	r.Annotations = map[string]string{TalosUpgradingAnnotation: "rancher-cp-0 to v1.15.1"}
 	askUpgrade(t, h, r)
@@ -141,7 +141,7 @@ func TestControllerClearsAHoldThatNoLongerHolds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r, kube := newReconciler(t, nil, tc.cluster)
-			r.RancherKubernetes = KubernetesMinors{Min: 34, Max: 36}
+			r.RancherKubernetes = rancherRange(34, 36)
 			stored := &clusterv1.Cluster{}
 			if err := kube.Get(t.Context(), client.ObjectKeyFromObject(tc.cluster), stored); err != nil {
 				t.Fatal(err)

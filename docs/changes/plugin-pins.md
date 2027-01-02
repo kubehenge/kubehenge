@@ -2,6 +2,7 @@
 
 - Remove any value you set under `addons.certManager`, `kyverno`, `kyvernoPolicies`, `monitoring`, `loki` or `alloy`. Their pins moved into plugin files.
 - The same goes for `addons.velero`, `argocd`, `istio`, `istioBase`, `istioCNI` and `istioZtunnel`. The chart refuses each of these values and names the plugin file.
+- The same goes for `addons.rancher`, `metallb` and `fluxOperator`.
 
 ### Changed
 
