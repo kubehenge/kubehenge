@@ -33,7 +33,7 @@ services_up
 step "a cluster's key of the backup store reaches its own folder only"
 # Paused, so no VM is made: only its key in the store is used.
 manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 4 8192 '      - name: backups
-        value: {enabled: true, target: services, secondTarget: ""}' |
+        value: {enabled: true, target: services}' |
     awk '{ print } /^spec:$/ { print "  paused: true" }' > "${work}/client.yaml"
 webhook_retried kubectl apply -f "${work}/client.yaml"
 until_true 300 "the controller makes the client's key" kubectl -n "${ns}" get secret client.services-store
