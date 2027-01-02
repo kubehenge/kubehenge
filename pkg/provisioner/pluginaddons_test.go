@@ -168,6 +168,22 @@ func TestAPluginThatWantsAReservedReleaseIsRefused(t *testing.T) {
 	}
 }
 
+// Installed releases are found by their name, so neither form may change.
+func TestReleaseObjectNamesStay(t *testing.T) {
+	t.Parallel()
+	c := &clusterv1.Cluster{Name: "east"}
+	official, err := chartProxyObjects(c, []chartProxy{{suffix: certManagerAddon}}, ChartMirrors{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := official[0].GetName(); got != "east-cert-manager" {
+		t.Errorf("an official add-on's release: %s", got)
+	}
+	if got := pluginProxyName("east", "web"); got != "east.web" {
+		t.Errorf("an outside plugin's release: %s", got)
+	}
+}
+
 func TestAReleaseStaysWithItsPlugin(t *testing.T) {
 	t.Parallel()
 	w := newPluginWorld(t, "east")

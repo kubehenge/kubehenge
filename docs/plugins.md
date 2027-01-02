@@ -150,7 +150,8 @@ An index or file whose signature does not match is refused in every setting. A c
 
 The management cluster holds one `Plugin` object per official plugin in `kubehenge-system`. The controller makes it, with an empty `spec`.
 
-Their versions update here. Fixes to Kubehenge's own part come with a new Kubehenge.
+Their versions update here. Fixes to Kubehenge's own part come with a new Kubehenge. Each official add-on keeps its own variable on a cluster, such as `headlamp`, and plugins from outside share `plugins`. Both stay.
+
 Once a day the controller reads the signed index of official plugins, through your proxy, GitHub mirror and site CA where you set them. It keeps each accepted file in the management cluster. Kubehenge's chart bundles a version of each, which needs no download.
 
 A newer version goes to one cluster first, in its upgrade window: the one with the fewest nodes, or the first in `spec.order`. Once its release is Ready there, the others take it. On that cluster Helm waits up to 5 minutes for the pods. If it is not Ready within 15 minutes, the version stops there and the others keep theirs. A major version waits for you. A version you hold with `hold` or `spec.version` goes to every cluster at once, without a trial.
