@@ -456,30 +456,35 @@ const tofuGrace = 5 * time.Minute
 
 const (
 	tofuApply      = "apply"
+	tofuState      = "state"
 	diagnosticLine = "diagnostic"
 	providersSize  = 256 * mebibyte
 	stateMargin    = 64 * mebibyte
 )
 
-func (a *Appliance) checkRoom(command string) error {
+func (a *Appliance) checkRoom(dir, command string) error {
 	switch command {
-	case "init", tofuApply, "destroy", "state":
+	case "init", tofuApply, "destroy", tofuState:
 	default:
 		return nil
 	}
 	need := uint64(stateMargin)
-	if _, err := os.Stat(filepath.Join(a.workdir(), ".terraform", "providers")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, ".terraform", "providers")); err != nil {
 		need += providersSize
 	}
 	free := a.FreeSpace
 	if free == nil {
 		free = diskFree
 	}
-	return checkRoom(free, a.workdir(), need, "OpenTofu")
+	return checkRoom(free, dir, need, "OpenTofu")
 }
 
 func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func(line string) string, args ...string) error {
-	if err := a.checkRoom(args[0]); err != nil {
+	return a.tofuIn(ctx, a.workdir(), j, env, message, args...)
+}
+
+func (a *Appliance) tofuIn(ctx context.Context, dir string, j *Job, env []string, message func(line string) string, args ...string) error {
+	if err := a.checkRoom(dir, args[0]); err != nil {
 		return err
 	}
 	if saved := a.SavedSettings(); saved != nil {
@@ -491,7 +496,7 @@ func (a *Appliance) tofu(ctx context.Context, j *Job, env []string, message func
 		run, cancel = context.WithDeadline(ctx, deadline.Add(-tofuGrace))
 		defer cancel()
 	}
-	cmd := exec.CommandContext(run, a.Tofu, append([]string{"-chdir=" + a.workdir()}, args...)...) //nolint:gosec // the binary and arguments are the appliance's own
+	cmd := exec.CommandContext(run, a.Tofu, append([]string{"-chdir=" + dir}, args...)...) //nolint:gosec // the binary and arguments are the appliance's own
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = tofuGrace
 	cmd.Env = env
@@ -564,8 +569,12 @@ func (a *Appliance) output(ctx context.Context, env []string, name string) (stri
 }
 
 func (a *Appliance) read(ctx context.Context, env []string, args ...string) ([]byte, error) {
+	return a.readIn(ctx, a.workdir(), env, args...)
+}
+
+func (a *Appliance) readIn(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	what := args[0] + " " + args[len(args)-1]
-	cmd := exec.CommandContext(ctx, a.Tofu, append([]string{"-chdir=" + a.workdir()}, args...)...) //nolint:gosec // the binary and arguments are the appliance's own
+	cmd := exec.CommandContext(ctx, a.Tofu, append([]string{"-chdir=" + dir}, args...)...) //nolint:gosec // the binary and arguments are the appliance's own
 	cmd.Env = env
 	out, err := cmd.Output()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {

@@ -29,14 +29,14 @@ func TestTofuNeedsOnlyTheMarginOnceProvidersAreInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.FreeSpace = func(string) (uint64, error) { return 100 * mebibyte, nil }
-	if err := a.checkRoom("apply"); err != nil {
+	if err := a.checkRoom(a.workdir(), "apply"); err != nil {
 		t.Errorf("room for the margin = %v", err)
 	}
 	a.FreeSpace = func(string) (uint64, error) { return 32 * mebibyte, nil }
-	if err := a.checkRoom("apply"); err == nil || !strings.Contains(err.Error(), "needs 64 MiB") {
+	if err := a.checkRoom(a.workdir(), "apply"); err == nil || !strings.Contains(err.Error(), "needs 64 MiB") {
 		t.Errorf("room below the margin = %v", err)
 	}
-	if err := a.checkRoom("plan"); err != nil {
+	if err := a.checkRoom(a.workdir(), "plan"); err != nil {
 		t.Errorf("a plan writes no state: %v", err)
 	}
 }

@@ -91,6 +91,7 @@ type Appliance struct {
 	siteFault      string
 	job            *Job
 	templateJob    *Job
+	locationJob    *Job
 	snapshot       *snapshotRun
 	stopping       bool
 }
@@ -279,6 +280,18 @@ func (a *Appliance) TemplateJob() *JobView {
 	return j.view()
 }
 
+// StartLocation runs a change to a further Proxmox VE, one run at a time with the others.
+func (a *Appliance) StartLocation(ticket *pve.Ticket, request any, run func(ctx context.Context, j *Job) error) error {
+	return a.startIn(&a.locationJob, sessionRunner(ticket), "location", request, run)
+}
+
+func (a *Appliance) LocationJob() *JobView {
+	a.mu.Lock()
+	j := a.locationJob
+	a.mu.Unlock()
+	return j.view()
+}
+
 func (a *Appliance) Busy() bool { return a.Idle() != nil }
 
 func (a *Appliance) Holding() string {
@@ -392,7 +405,7 @@ func (v *JobView) CutOff() bool {
 func (a *Appliance) LoadLast() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, slot := range []**Job{&a.job, &a.templateJob} {
+	for _, slot := range []**Job{&a.job, &a.templateJob, &a.locationJob} {
 		raw, err := os.ReadFile(a.recordFile(slot))
 		if err != nil {
 			continue
@@ -412,7 +425,7 @@ func (a *Appliance) Stop(ctx context.Context) error {
 	a.mu.Lock()
 	a.stopping = true
 	var running []*Job
-	for _, j := range []*Job{a.job, a.templateJob} {
+	for _, j := range []*Job{a.job, a.templateJob, a.locationJob} {
 		if j.running() && j.stop != nil {
 			j.stop(ErrServiceStopped)
 			running = append(running, j)
@@ -579,7 +592,7 @@ func (a *Appliance) running() error {
 	switch {
 	case a.stopping:
 		return ErrStopping
-	case a.job.running():
+	case a.job.running(), a.locationJob.running():
 		return ErrBusy
 	case a.templateJob.running():
 		return ErrTemplateBusy
@@ -665,8 +678,11 @@ func (a *Appliance) startChecked(slot **Job, by runner, what string, request any
 }
 
 func (a *Appliance) recordFile(slot **Job) string {
-	if slot == &a.templateJob {
+	switch slot {
+	case &a.templateJob:
 		return filepath.Join(a.Dir, "last-template.json")
+	case &a.locationJob:
+		return filepath.Join(a.Dir, "last-location.json")
 	}
 	return filepath.Join(a.workdir(), "last-apply.json")
 }

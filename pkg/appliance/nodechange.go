@@ -430,7 +430,7 @@ func (a *Appliance) forgetGone(ctx context.Context, j *Job, env []string, c *fou
 			return err
 		}
 	}
-	args := []string{"state", "rm"}
+	args := []string{tofuState, "rm"}
 	for _, g := range gone {
 		if g.vmID != 0 {
 			j.Add(fmt.Sprintf("Forgetting VM %d, left on %s. Its configuration stays in /etc/pve/nodes/%s/qemu-server/%d.conf", g.vmID, g.node, g.node, g.vmID))

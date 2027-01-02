@@ -90,6 +90,7 @@ type exportBackups struct {
 	Volume          *volumeBackupKeys  `json:"volume,omitempty"`
 	SpecKey         string             `json:"specKey,omitempty"`
 	RetiringSpecKey string             `json:"retiringSpecKey,omitempty"`
+	Locations       []exportLocation   `json:"locations,omitempty"`
 	sealedKey       []byte
 }
 
@@ -117,7 +118,9 @@ func exportFingerprint(b *exportBackups, applied []byte) string {
 		SealedKey       []byte       `json:"sealedKey"`
 		Applied         []byte       `json:"applied"`
 		Volume          string       `json:"volume"`
-	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.RetiringSpecKey, b.Settings.SpecRecipients, b.sealedKey, applied, volume})
+
+		Locations []exportLocation `json:"locations,omitempty"`
+	}{b.Settings.Target, b.Keys.AccessKeyID, b.Keys.SecretAccessKey, b.Keys.Recipient, b.Target, b.SpecKey, b.RetiringSpecKey, b.Settings.SpecRecipients, b.sealedKey, applied, volume, b.Locations})
 	if err != nil {
 		raw = fmt.Appendf(nil, "%+v", b)
 	}
@@ -126,9 +129,13 @@ func exportFingerprint(b *exportBackups, applied []byte) string {
 }
 
 func (a *Appliance) currentBackups() (*exportBackups, error) {
+	locations, err := a.exportLocations()
+	if err != nil {
+		return nil, err
+	}
 	s, err := readJSONFile[EtcdBackupSettings](a.etcdBackupFile("settings.json"))
 	if volume := a.volumeBackupKeys(); errors.Is(err, fs.ErrNotExist) && volume != nil {
-		return &exportBackups{Volume: volume}, nil
+		return &exportBackups{Volume: volume, Locations: locations}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -141,7 +148,7 @@ func (a *Appliance) currentBackups() (*exportBackups, error) {
 	if saved == nil {
 		return nil, errors.New("there are no saved settings")
 	}
-	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target), Volume: a.volumeBackupKeys()}
+	b := &exportBackups{Settings: *s, Keys: *keys, Target: targetOf(saved.BackupTargets, s.Target), Volume: a.volumeBackupKeys(), Locations: locations}
 	a.specMu.Lock()
 	if raw, err := os.ReadFile(a.specKeyFile()); err == nil {
 		b.SpecKey = strings.TrimSpace(string(raw))
@@ -338,6 +345,9 @@ func (a *Appliance) importBundle(ctx context.Context, sealed []byte, exportPassp
 }
 
 func (a *Appliance) importBackups(b *exportBackups) error {
+	if err := a.importLocations(b.Locations); err != nil {
+		return err
+	}
 	if b.Keys.Recipient != "" {
 		if err := writeJSONFile(a.etcdBackupFile("keys.json"), b.Keys); err != nil {
 			return err
