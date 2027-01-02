@@ -139,7 +139,7 @@ func (s *Server) locationCertificate(w http.ResponseWriter, r *http.Request, u u
 
 // locationHost signs in to a further Proxmox VE with what the request carries, for this run only.
 func locationHost(ctx context.Context, address string, req *locationBody) (*pve.Accounts, *pve.Ticket, error) {
-	accounts, err := pve.NewAccounts(pve.Config{URL: address, CA: req.CACertificate, Insecure: req.Insecure})
+	accounts, err := pve.NewAccounts(pve.Config{URL: address, Insecure: req.Insecure, Remote: &pve.Remote{CA: []byte(req.CACertificate)}})
 	if err != nil {
 		return nil, nil, err //nolint:wrapcheck // says what failed
 	}

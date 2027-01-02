@@ -291,21 +291,8 @@ func (w *VMWatch) holdMachine(ctx context.Context, vm *clusterVM, cause *machine
 		if !hasSince {
 			since = now
 		}
-		var until *string
-		if ceiling > 0 {
-			until = new(since.Add(ceiling).UTC().Format(time.RFC3339))
-		}
-		current, hasUntil := m.Annotations[HoldUntilAnnotation]
-		if m.Annotations[HoldAnnotation] != cause.text || !skipping || !hasSince || hasUntil != (until != nil) || until != nil && current != *until {
-			err := w.patchHold(ctx, m, map[string]*string{
-				clusterv1.MachineSkipRemediationAnnotation: new(""),
-				HoldAnnotation:      &cause.text,
-				HoldSinceAnnotation: new(since.UTC().Format(time.RFC3339)),
-				HoldUntilAnnotation: until,
-			})
-			if err != nil {
-				return "", "", err
-			}
+		if err := w.writeHold(ctx, m, cause.text, since, ceiling); err != nil {
+			return "", "", err
 		}
 		return holdLine(vm.machine, cause.text, since, ceiling), cause.reason, nil
 	case ours && !expired && !meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineNodeReadyCondition):
@@ -316,6 +303,25 @@ func (w *VMWatch) holdMachine(ctx context.Context, vm *clusterVM, cause *machine
 		})
 	}
 	return "", "", nil
+}
+
+func (w *VMWatch) writeHold(ctx context.Context, m *clusterv1.Machine, why string, since time.Time, ceiling time.Duration) error {
+	var until *string
+	if ceiling > 0 {
+		until = new(since.Add(ceiling).UTC().Format(time.RFC3339))
+	}
+	_, skipping := m.Annotations[clusterv1.MachineSkipRemediationAnnotation]
+	_, hasSince := m.Annotations[HoldSinceAnnotation]
+	current, hasUntil := m.Annotations[HoldUntilAnnotation]
+	if m.Annotations[HoldAnnotation] == why && skipping && hasSince && hasUntil == (until != nil) && (until == nil || current == *until) {
+		return nil
+	}
+	return w.patchHold(ctx, m, map[string]*string{
+		clusterv1.MachineSkipRemediationAnnotation: new(""),
+		HoldAnnotation:      &why,
+		HoldSinceAnnotation: new(since.UTC().Format(time.RFC3339)),
+		HoldUntilAnnotation: until,
+	})
 }
 
 func awaitingReady(m *clusterv1.Machine) *machineHold {

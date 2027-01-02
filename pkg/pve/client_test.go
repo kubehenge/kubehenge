@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -181,6 +182,27 @@ func TestAReadThatTimesOutFailsOverToTheNextAddress(t *testing.T) { //nolint:par
 	}
 	if fallback.hits.Load() != 1 {
 		t.Errorf("the next address was asked %d times, want once", fallback.hits.Load())
+	}
+}
+
+func TestATokenTicketKeepsTheRemoteCA(t *testing.T) {
+	t.Parallel()
+	var authorisation atomic.Value
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorisation.Store(r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"data":null}`))
+	}))
+	t.Cleanup(srv.Close)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	c, err := ConnectSession(Config{URL: srv.URL, Remote: &Remote{CA: ca}}, &Ticket{Token: "kubehenge@pve!ui=s3cret"}) //nolint:gosec // test data
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(t.Context(), "/version", nil); err != nil {
+		t.Fatalf("with the location's own CA: %v", err)
+	}
+	if got := fmt.Sprint(authorisation.Load()); !strings.Contains(got, "kubehenge@pve!ui=s3cret") {
+		t.Errorf("signed in with %q", got)
 	}
 }
 
