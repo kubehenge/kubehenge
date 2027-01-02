@@ -99,6 +99,8 @@ type HAReconciler struct {
 	Events         events.EventRecorder
 
 	versions versionCache
+
+	Locations *Installations
 }
 
 const HAManagedElsewhere = "HAManagedElsewhere"
@@ -197,7 +199,7 @@ func (r *HAReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return controlPlane
 		}))).
 		Named("proxmox-ha").
-		Complete(r)
+		Complete(r.Locations.Route(r, ClusterKey(mgr.GetClient()), ofHA))
 	if err != nil {
 		return fmt.Errorf("setting up the Proxmox VE HA reconciler: %w", err)
 	}

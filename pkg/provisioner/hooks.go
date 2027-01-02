@@ -81,6 +81,19 @@ type Hooks struct {
 	VolumeSnapshots     VolumeSnapshots
 	SiteCA              func() string
 	PodSecurityExempt   PodSecurityExempt
+	Locations           *Installations
+}
+
+func (h *Hooks) at(ctx context.Context, c *clusterv1.Cluster) (*Hooks, error) {
+	id, err := locationID(c)
+	if err != nil || id == FirstLocation || h.Locations == nil {
+		return h, err
+	}
+	inst, err := h.Locations.Of(ctx, id)
+	if err != nil {
+		return h, err
+	}
+	return inst.Hooks, nil
 }
 
 func (h *Hooks) BeforeClusterUpgrade(ctx context.Context, req *runtimehooksv1.BeforeClusterUpgradeRequest, resp *runtimehooksv1.BeforeClusterUpgradeResponse) {
@@ -169,6 +182,10 @@ func (h *Hooks) BeforeClusterCreate(ctx context.Context, req *runtimehooksv1.Bef
 	}
 	class := &clusterv1.ClusterClass{}
 	if err = h.Reader.Get(ctx, client.ObjectKey{Namespace: h.ClassNamespace, Name: cluster.Spec.Topology.ClassRef.Name}, class); err != nil {
+		resp.Status, resp.Message = runtimehooksv1.ResponseStatusFailure, err.Error()
+		return
+	}
+	if h, err = h.at(ctx, cluster); err != nil {
 		resp.Status, resp.Message = runtimehooksv1.ResponseStatusFailure, err.Error()
 		return
 	}

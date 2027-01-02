@@ -90,9 +90,10 @@ func (r *Reconciler) ciliumClusterID(ctx context.Context, cluster *clusterv1.Clu
 	if id, ok := CiliumClusterID(cluster); ok {
 		return id, nil
 	}
-	r.ids.mu.Lock()
-	defer r.ids.mu.Unlock()
-	if p, ok := r.ids.pending[cluster.UID]; ok {
+	ids := r.meshIDs()
+	ids.mu.Lock()
+	defer ids.mu.Unlock()
+	if p, ok := ids.pending[cluster.UID]; ok {
 		return p.id, nil
 	}
 	list := &clusterv1.ClusterList{}
@@ -109,12 +110,12 @@ func (r *Reconciler) ciliumClusterID(ctx context.Context, cluster *clusterv1.Clu
 			without[c.UID] = true
 		}
 	}
-	for uid, p := range r.ids.pending {
+	for uid, p := range ids.pending {
 		if p.namespace != cluster.Namespace {
 			continue
 		}
 		if !without[uid] {
-			delete(r.ids.pending, uid)
+			delete(ids.pending, uid)
 			continue
 		}
 		used[p.id] = true
@@ -134,10 +135,10 @@ func (r *Reconciler) ciliumClusterID(ctx context.Context, cluster *clusterv1.Clu
 	if err := r.Client.Patch(ctx, cluster, patch); err != nil {
 		return 0, fmt.Errorf("recording the cluster's Cilium cluster id: %w", err)
 	}
-	if r.ids.pending == nil {
-		r.ids.pending = map[types.UID]ciliumID{}
+	if ids.pending == nil {
+		ids.pending = map[types.UID]ciliumID{}
 	}
-	r.ids.pending[cluster.UID] = ciliumID{cluster.Namespace, id}
+	ids.pending[cluster.UID] = ciliumID{cluster.Namespace, id}
 	return id, nil
 }
 

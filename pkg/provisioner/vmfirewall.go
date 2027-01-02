@@ -87,6 +87,8 @@ type VMFirewall struct {
 	Now            func() time.Time
 	Workload       func(context.Context, *clusterv1.Cluster) (client.Reader, bool, error)
 
+	Locations *Installations
+
 	mu       sync.Mutex
 	settled  map[types.NamespacedName]bool
 	failing  map[types.NamespacedName]time.Time
@@ -242,7 +244,7 @@ func (r *VMFirewall) SetupWithManager(mgr ctrl.Manager) error {
 		))).
 		Named("vm-firewall").
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentReconciles}).
-		Complete(r)
+		Complete(r.Locations.Route(r, MachineKey(mgr.GetClient()), ofVMFirewall))
 	if err != nil {
 		return fmt.Errorf("setting up the VM firewall reconciler: %w", err)
 	}

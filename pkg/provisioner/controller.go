@@ -75,7 +75,28 @@ type Reconciler struct {
 	StallAfter           time.Duration
 	Now                  func() time.Time
 
-	ids ciliumIDs
+	ids       ciliumIDs
+	sharedIDs *ciliumIDs
+
+	Locations *Installations
+}
+
+func (r *Reconciler) meshIDs() *ciliumIDs {
+	if r.sharedIDs != nil {
+		return r.sharedIDs
+	}
+	return &r.ids
+}
+
+func (r *Reconciler) AtLocation(cloud Cloud, workloadPool string, endpoint Endpoint) *Reconciler {
+	return &Reconciler{
+		Client: r.Client, Reader: r.Reader, Cloud: cloud, WorkloadPool: workloadPool, Endpoint: endpoint, sharedIDs: r.meshIDs(),
+		CredentialNamespace: r.CredentialNamespace, ProbeDeployKey: r.ProbeDeployKey,
+		ClassNamespace: r.ClassNamespace, Charts: r.Charts, Egress: r.Egress, SiteCA: r.SiteCA, SiteCAProblem: r.SiteCAProblem,
+		SiteTimeZoneProblem: r.SiteTimeZoneProblem, ReleaseMirrorProblem: r.ReleaseMirrorProblem, Registrar: r.Registrar,
+		Remotes: r.Remotes, Events: r.Events, RancherKubernetes: r.RancherKubernetes, SysAuditGroup: r.SysAuditGroup,
+		VolumeSnapshots: r.VolumeSnapshots, StallAfter: r.StallAfter, Now: r.Now,
+	}
 }
 
 func distributionOf(c *clusterv1.Cluster) templates.Distribution {
@@ -107,7 +128,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		))).
 		Named("proxmox-provisioner").
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentReconciles, ReconciliationTimeout: reconcileTimeout}).
-		Complete(r)
+		Complete(r.Locations.Route(r, ClusterKey(mgr.GetClient()), ofCluster))
 	if err != nil {
 		return fmt.Errorf("setting up the provisioner: %w", err)
 	}

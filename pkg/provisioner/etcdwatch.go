@@ -49,6 +49,7 @@ type EtcdWatch struct {
 	Cache          client.Reader
 	ClassNamespace string
 	Proxmox        proxmoxReader
+	Location       string
 	APIs           ClusterAPIs
 	Workload       func(context.Context, *clusterv1.Cluster) (client.Reader, bool, error)
 	Talos          TalosDialer
@@ -482,12 +483,13 @@ func (w *EtcdWatch) record(ctx context.Context, h *EtcdHealth) error {
 	if err != nil {
 		return fmt.Errorf("encoding the etcd health: %w", err)
 	}
+	name := atLocation(EtcdHealthName, w.Location)
 	cm := &corev1.ConfigMap{}
-	err = liveOr(w.Reader, w.Client).Get(ctx, client.ObjectKey{Namespace: w.ClassNamespace, Name: EtcdHealthName}, cm)
+	err = liveOr(w.Reader, w.Client).Get(ctx, client.ObjectKey{Namespace: w.ClassNamespace, Name: name}, cm)
 	switch {
 	case apierrors.IsNotFound(err):
 		cm = &corev1.ConfigMap{Data: map[string]string{EtcdHealthKey: string(raw)}}
-		cm.Namespace, cm.Name = w.ClassNamespace, EtcdHealthName
+		cm.Namespace, cm.Name = w.ClassNamespace, name
 		err = w.Client.Create(ctx, cm)
 	case err != nil:
 	default:
@@ -495,7 +497,7 @@ func (w *EtcdWatch) record(ctx context.Context, h *EtcdHealth) error {
 		err = w.Client.Update(ctx, cm)
 	}
 	if err != nil {
-		return fmt.Errorf("recording the etcd health in %s: %w", EtcdHealthName, err)
+		return fmt.Errorf("recording the etcd health in %s: %w", name, err)
 	}
 	return nil
 }

@@ -62,6 +62,8 @@ type AddressHolds struct {
 	Proxmox        proxmoxReader
 	AgentReads     bool
 	Events         events.EventRecorder
+	Location       string
+	Locations      *Installations
 
 	agentWait, totalWait time.Duration
 }
@@ -93,6 +95,9 @@ func (h *AddressHolds) Handle(ctx context.Context, req admission.Request) admiss
 		return admission.Allowed("")
 	}
 	requested = requested.Unmap()
+	if h, err = h.at(ctx, cluster); err != nil {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
 	unowned, err := h.runningUnowned(ctx)
 	if err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
@@ -127,6 +132,21 @@ func (h *AddressHolds) Handle(ctx context.Context, req admission.Request) admiss
 		}
 	}
 	return admission.Allowed("")
+}
+
+func (h *AddressHolds) at(ctx context.Context, c *clusterv1.Cluster) (*AddressHolds, error) {
+	if c == nil || h.Locations == nil {
+		return h, nil
+	}
+	id, err := locationID(c)
+	if err != nil || id == FirstLocation {
+		return h, err
+	}
+	inst, err := h.Locations.Of(ctx, id)
+	if err != nil {
+		return h, err
+	}
+	return inst.Holds, nil
 }
 
 func (h *AddressHolds) clusterOf(ctx context.Context, namespace string, ip *unstructured.Unstructured) (*clusterv1.Cluster, error) {
@@ -265,6 +285,9 @@ func (h *AddressHolds) hold(ctx context.Context, c *clusterv1.Cluster, refused *
 	}
 	ip := ipamObject("IPAddress")
 	ip.Object["spec"] = spec
+	if h.Location != "" {
+		ip.SetLabels(map[string]string{HeldForVMLabel: strconv.FormatInt(g.VMID, 10), LocationLabel: h.Location})
+	}
 	ip.SetNamespace(refused.GetNamespace())
 	ip.SetName(name)
 	ip.SetLabels(map[string]string{HeldForVMLabel: strconv.FormatInt(g.VMID, 10)})
@@ -307,7 +330,7 @@ func (h *AddressHolds) release(ctx context.Context, guests map[int64]pveGuest) e
 	for i := range holds.Items {
 		hold := &holds.Items[i]
 		vmid, perr := strconv.ParseInt(hold.GetLabels()[HeldForVMLabel], 10, 64)
-		if perr != nil {
+		if perr != nil || hold.GetLabels()[LocationLabel] != h.Location {
 			continue
 		}
 		g, found := guests[vmid]

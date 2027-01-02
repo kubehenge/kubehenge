@@ -147,6 +147,8 @@ type EtcdRestorer struct {
 	Events         events.EventRecorder
 	Now            func() time.Time
 
+	Locations *Installations
+
 	scratchMu      sync.Mutex
 	scratchCleared bool
 
@@ -159,7 +161,7 @@ func (r *EtcdRestorer) SetupWithManager(mgr ctrl.Manager) error {
 		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.AnnotationChangedPredicate{})).
 		Named("etcd-restores").
 		WithOptions(controller.Options{MaxConcurrentReconciles: 1, ReconciliationTimeout: EtcdRestoreTimeout + 5*time.Minute}).
-		Complete(r)
+		Complete(r.Locations.Route(r, ClusterKey(mgr.GetClient()), ofEtcdRestore))
 	if err != nil {
 		return fmt.Errorf("setting up the etcd restorer: %w", err)
 	}

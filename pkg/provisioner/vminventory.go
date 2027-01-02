@@ -127,6 +127,7 @@ type VMInventory struct {
 	Events         events.EventRecorder
 	Interval       time.Duration
 	Now            func() time.Time
+	Location       string
 }
 
 func (*VMInventory) NeedLeaderElection() bool { return true }
@@ -202,7 +203,7 @@ func (v *VMInventory) publishUnowned(ctx context.Context, unowned []pveGuest) er
 	if err != nil {
 		return fmt.Errorf("encoding the unowned VMs: %w", err)
 	}
-	cm := &corev1.ConfigMap{Namespace: v.ClassNamespace, Name: UnownedVMsName}
+	cm := &corev1.ConfigMap{Namespace: v.ClassNamespace, Name: atLocation(UnownedVMsName, v.Location)}
 	err = v.Reader.Get(ctx, client.ObjectKeyFromObject(cm), cm)
 	switch {
 	case apierrors.IsNotFound(err):

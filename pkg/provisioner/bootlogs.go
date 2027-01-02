@@ -150,6 +150,7 @@ type BootLogReconciler struct {
 	Files          GuestFiles
 	Talos          TalosLogDialer
 	Now            func() time.Time
+	Locations      *Installations
 }
 
 func (r *BootLogReconciler) SetupWithManager(mgr ctrl.Manager) error {
@@ -158,7 +159,7 @@ func (r *BootLogReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return o.GetAnnotations()[BootLogRequestAnnotation] != ""
 		}))).
 		Named("boot-logs").
-		Complete(r)
+		Complete(r.Locations.Route(r, ClusterKey(mgr.GetClient()), ofBootLogs))
 	if err != nil {
 		return fmt.Errorf("setting up the boot log reader: %w", err)
 	}

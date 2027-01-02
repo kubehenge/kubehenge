@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"net/http"
 	"os"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-logr/logr"
 	"github.com/luthermonson/go-proxmox"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -27,7 +25,6 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/selection"
-	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	addonsv1 "sigs.k8s.io/cluster-api/api/addons/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -79,6 +76,9 @@ const (
 )
 
 type controllerOptions struct {
+	locations *provisioner.Installations
+	sources   *provisioner.FirewallSources
+
 	r                 provisioner.Reconciler
 	settings          provisioner.Settings
 	port              int
@@ -349,6 +349,8 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	}
 	remotes := &provisioner.Remotes{Reader: mgr.GetClient()}
 	registrar := &provisioner.Registrar{Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, Remotes: remotes}
+	o.locations = &provisioner.Installations{Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, Interval: locationInterval}
+	o.r.Locations = o.locations
 	if err = o.setUpControllers(mgr, registrar, distributions, cloud); err != nil {
 		return err
 	}
@@ -356,10 +358,12 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 		return err
 	}
 	holds := &provisioner.AddressHolds{
-		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
+		Locations: o.locations, Client: provisioner.ScopedClient(mgr.GetClient(), provisioner.FirstLocation), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
 		Proxmox: cloud.Client, AgentReads: o.bootLogs, Events: mgr.GetEventRecorder("kubehenge"),
 	}
-	if err = o.addPlacement(mgr, extensions, scheme, o.newHooks(mgr, registrar, cloud, rancherMinors), holds, cloud); err != nil {
+	hooks := o.newHooks(mgr, registrar, cloud, rancherMinors)
+	hooks.Locations = o.locations
+	if err = o.addPlacement(mgr, extensions, scheme, hooks, holds, cloud); err != nil {
 		return err
 	}
 	if err = o.addUpgrader(mgr, cloud.Client, rancherMinors, remotes); err != nil {
@@ -373,6 +377,11 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 		CapmoxNamespace: o.capmoxNamespace, ClusterGroup: o.settings.Group, Interval: locationInterval,
 	}); err != nil {
 		return fmt.Errorf("the locations: %w", err)
+	}
+	builder := &locationBuilder{o: o, mgr: mgr, hooks: hooks, holds: holds, remotes: remotes, rancherMinors: rancherMinors}
+	o.locations.Build = builder.build
+	if err = mgr.Add(o.locations); err != nil {
+		return fmt.Errorf("the locations' loops: %w", err)
 	}
 	if err = o.addProbes(mgr); err != nil {
 		return err
@@ -490,7 +499,7 @@ func (o *controllerOptions) addReclaimer(mgr manager.Manager, conn *pve.Config, 
 		return err
 	}
 	reclaimer := &provisioner.Reclaimer{
-		Client:         mgr.GetClient(),
+		Client:         provisioner.ScopedClient(mgr.GetClient(), provisioner.FirstLocation),
 		ClassNamespace: o.r.ClassNamespace,
 		Connect: func(token string) (*proxmox.Client, error) {
 			return pve.Connect(pve.Config{URL: conn.URL, Token: token, CAFile: conn.CAFile, Insecure: conn.Insecure})
@@ -774,8 +783,9 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	}
 	vmFirewall := &provisioner.VMFirewall{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
-		Proxmox: cloud.Client, Sources: firewall, Events: mgr.GetEventRecorder("kubehenge"), Workload: registrar.Remotes.Workload,
+		Proxmox: cloud.Client, Sources: firewall, Locations: o.locations, Events: mgr.GetEventRecorder("kubehenge"), Workload: registrar.Remotes.Workload,
 	}
+	o.sources = firewall
 	if err = vmFirewall.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the VM firewall: %w", err)
 	}
@@ -844,19 +854,7 @@ func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server
 	if err := addHooks(extensions, scheme, hooks, holds); err != nil {
 		return err
 	}
-	placer := &provisioner.Placer{
-		Client:         mgr.GetClient(),
-		ClassNamespace: o.r.ClassNamespace,
-		Nodes:          cloud,
-		Sites:          cloud,
-		Interval:       placementInterval,
-		Events:         mgr.GetEventRecorder("kubehenge"),
-		WorkloadPool:   o.r.WorkloadPool,
-		Soak:           o.nodeImageSoak,
-	}
-	if hooks.Registrar != nil {
-		placer.Workload = hooks.Registrar.Remotes.Workload
-	}
+	placer := o.newPlacer(mgr, provisioner.ScopedClient(mgr.GetClient(), provisioner.FirstLocation), cloud, hooks)
 	if err := mgr.Add(placer); err != nil {
 		return fmt.Errorf("the placer: %w", err)
 	}
@@ -899,27 +897,7 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 		return fmt.Errorf("the template versions: %w", err)
 	}
 	talosPins := provisioner.DefaultReleasePins().Talos()
-	upgrader := &provisioner.Upgrader{
-		Client:         mgr.GetClient(),
-		Reader:         mgr.GetAPIReader(),
-		ClassNamespace: o.r.ClassNamespace,
-		Releases: &provisioner.ChannelServer{
-			HTTP:      &http.Client{Timeout: time.Minute},
-			URLs:      provisioner.DefaultChannelURLs,
-			Proxmox:   c,
-			Pins:      provisioner.DefaultReleasePins(),
-			Store:     &provisioner.PinStore{Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace},
-			Checksums: o.releaseChecksums(mgr.GetAPIReader(), nil),
-		},
-		RancherKubernetes: rancherMinors,
-		Interval:          o.upgradeInterval,
-		Soak:              o.nodeImageSoak,
-		TalosImages:       templates.DefaultSources(talosPins),
-		Checker:           &provisioner.IdentityChecker{Reader: mgr.GetAPIReader(), Now: time.Now},
-		Events:            mgr.GetEventRecorder("kubehenge"),
-		Now:               time.Now,
-		Informers:         mgr.GetCache(),
-	}
+	upgrader := o.newUpgrader(mgr, provisioner.ScopedClient(mgr.GetClient(), provisioner.FirstLocation), c, rancherMinors)
 	if err := mgr.Add(upgrader); err != nil {
 		return fmt.Errorf("the upgrader: %w", err)
 	}
@@ -962,22 +940,14 @@ func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, 
 }
 
 func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remotes *provisioner.Remotes) error {
-	kube, err := kubernetes.NewForConfig(mgr.GetConfig())
+	volume, err := o.backupVolume(mgr)
 	if err != nil {
-		return fmt.Errorf("a client for the backup volume: %w", err)
-	}
-	volume := &backupstore.Volume{
-		Kube: kube, VMs: backupstore.ProxmoxVMs(o.connect),
-		Log: slog.New(logr.ToSlogHandler(mgr.GetLogger().WithName("backup-volume"))),
+		return err
 	}
 	if err = mgr.Add(&backupstore.Sleeper{Volume: volume, Every: time.Minute}); err != nil {
 		return fmt.Errorf("the backup volume's sleeper: %w", err)
 	}
-	targets := &provisioner.ClusterTargets{
-		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, OpenStore: provisioner.OpenTarget,
-		CredentialNamespace: o.r.CredentialNamespace,
-		Volume:              volume,
-	}
+	targets := o.clusterTargets(mgr, volume)
 	dialer := &provisioner.EtcdDialer{Reader: mgr.GetAPIReader(), Remotes: remotes, Talos: provisioner.DialTalos}
 	snapshotter := &provisioner.EtcdSnapshotter{
 		Client:              mgr.GetClient(),
@@ -1001,21 +971,11 @@ func (o *controllerOptions) addEtcd(mgr manager.Manager, c *proxmox.Client, remo
 	if err := maintainer.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the etcd maintainer: %w", err)
 	}
-	restorer := &provisioner.EtcdRestorer{
-		Client:         mgr.GetClient(),
-		Reader:         mgr.GetAPIReader(),
-		ClassNamespace: o.r.ClassNamespace,
-		Targets:        targets,
-		Etcd:           snapshotter.Etcd,
-		Talos:          provisioner.DialTalos,
-		APIs:           remotes,
-		Workloads:      remotes,
-		ReceiverImage:  o.r.VolumeSnapshots.ProxyImage,
-		Events:         mgr.GetEventRecorder("kubehenge"),
-	}
+	restorer := o.newEtcdRestorer(mgr, targets, remotes)
+	restorer.Etcd, restorer.Locations = snapshotter.Etcd, o.locations
 	if o.etcdRestore {
 		restorer.Guests = &provisioner.JobGuests{Jobs: o.tokenJob(mgr, provisioner.GuestJobTemplate), Proxmox: c}
-		units := &provisioner.RKE2Units{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, Guests: restorer.Guests}
+		units := &provisioner.RKE2Units{Client: provisioner.ScopedClient(mgr.GetClient(), provisioner.FirstLocation), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, Guests: restorer.Guests}
 		if err := mgr.Add(units); err != nil {
 			return fmt.Errorf("the RKE2 unit repair: %w", err)
 		}
@@ -1041,21 +1001,15 @@ func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner
 	if err := mgr.Add(certificates); err != nil {
 		return fmt.Errorf("the certificate watch: %w", err)
 	}
-	vms := &provisioner.VMWatch{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Cache: mgr.GetCache(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
-		Proxmox: c, Workloads: remotes, Events: mgr.GetEventRecorder("kubehenge"),
-		Interval: vmWatchInterval, Holds: holds,
-	}
+	first := provisioner.ScopedClient(mgr.GetClient(), provisioner.FirstLocation)
+	vms := o.newVMWatch(mgr, first, c, remotes, holds)
 	if o.bootLogs {
 		vms.Files = &provisioner.ProxmoxGuestFiles{Client: c}
 	}
 	if err := mgr.Add(vms); err != nil {
 		return fmt.Errorf("the VM watch: %w", err)
 	}
-	etcd := &provisioner.EtcdWatch{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Cache: mgr.GetCache(), ClassNamespace: o.r.ClassNamespace, Proxmox: c, APIs: remotes, Workload: remotes.Workload,
-		Talos: provisioner.DialTalos, Events: mgr.GetEventRecorder("kubehenge"), Interval: etcdWatchInterval,
-	}
+	etcd := o.newEtcdWatch(mgr, first, c, remotes)
 	if err := mgr.Add(etcd); err != nil {
 		return fmt.Errorf("the etcd watch: %w", err)
 	}
@@ -1067,10 +1021,7 @@ func (o *controllerOptions) addWatches(mgr manager.Manager, remotes *provisioner
 	if err := mgr.Add(etcdLatency); err != nil {
 		return fmt.Errorf("the etcd latency watch: %w", err)
 	}
-	inventory := &provisioner.VMInventory{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), ClassNamespace: o.r.ClassNamespace, WorkloadPool: o.r.WorkloadPool,
-		Proxmox: c, Events: mgr.GetEventRecorder("kubehenge"), Interval: vmInventoryInterval,
-	}
+	inventory := o.newVMInventory(mgr, first, c)
 	if err := mgr.Add(inventory); err != nil {
 		return fmt.Errorf("the VM inventory: %w", err)
 	}
@@ -1083,6 +1034,7 @@ func (o *controllerOptions) addBootLogs(mgr manager.Manager, c *proxmox.Client) 
 		Reader:         mgr.GetAPIReader(),
 		ClassNamespace: o.r.ClassNamespace,
 		Talos:          provisioner.DialTalosLogs,
+		Locations:      o.locations,
 	}
 	if o.bootLogs {
 		r.Files = &provisioner.ProxmoxGuestFiles{Client: c}
@@ -1094,15 +1046,8 @@ func (o *controllerOptions) addBootLogs(mgr manager.Manager, c *proxmox.Client) 
 }
 
 func (o *controllerOptions) addHA(mgr manager.Manager, cloud *provisioner.Proxmox) error {
-	r := &provisioner.HAReconciler{
-		Client:         mgr.GetClient(),
-		Machines:       mgr.GetCache(),
-		ClassNamespace: o.r.ClassNamespace,
-		WorkloadPool:   o.r.WorkloadPool,
-		Proxmox:        cloud.Client,
-		Nodes:          cloud,
-		Events:         mgr.GetEventRecorder("kubehenge"),
-	}
+	r := o.newHAReconciler(mgr, mgr.GetClient(), cloud, o.r.WorkloadPool)
+	r.Locations = o.locations
 	if o.proxmoxHA {
 		r.HA = &provisioner.HAJobs{Jobs: o.tokenJob(mgr, provisioner.HAJobTemplate)}
 	}

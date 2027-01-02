@@ -134,7 +134,7 @@ func (v *ClusterValidator) checkSharedVMIDRange(ctx context.Context, reads *pveR
 	var others, sharing int64
 	for i := range clusters.Items {
 		o := &clusters.Items[i]
-		if o.Namespace == c.Namespace && o.Name == c.Name || !Owns(o, v.Hooks.ClassNamespace) || !o.DeletionTimestamp.IsZero() {
+		if o.Namespace == c.Namespace && o.Name == c.Name || !Owns(o, v.Hooks.ClassNamespace) || !o.DeletionTimestamp.IsZero() || !sameLocation(o, c) {
 			continue
 		}
 		theirs, ok, _ := optionalVariable[VMIDRange](o, VMIDRangeVariable)

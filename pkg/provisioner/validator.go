@@ -139,6 +139,9 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 const uncheckedChange = "Proxmox VE did not answer, so this change was not fully checked against it"
 
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
+	if at, err := v.Hooks.at(ctx, c); err == nil {
+		v = &ClusterValidator{Hooks: at}
+	}
 	errs := validateTopology(old, c)
 	topology := field.NewPath("spec", "topology")
 	pinned := v.validatePinned(ctx, old, c)
