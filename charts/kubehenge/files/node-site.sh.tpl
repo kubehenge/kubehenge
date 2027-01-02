@@ -39,6 +39,7 @@ kubeadm)
 {{ range $e := $m.endpoints }}[host."{{ $e }}"]
   capabilities = ["pull", "resolve"]
 {{ if dig "caBundle" "" $m }}  ca = "/etc/kubehenge/site/mirror-{{ $i }}.pem"
+{{ end }}{{ if dig "dialTimeout" "" $m }}  dial_timeout = "{{ $m.dialTimeout }}"
 {{ end }}{{ if (urlParse $e).path }}  override_path = true
 {{ end }}{{ end }}KUBEHENGE_HOSTS
 {{ end }}

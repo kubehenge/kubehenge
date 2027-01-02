@@ -138,7 +138,7 @@ func connected(t *testing.T, r *Reconciler, c *clusterv1.Cluster) (*Addons, *met
 	if err := r.Client.Get(t.Context(), client.ObjectKeyFromObject(c), got); err != nil {
 		t.Fatal(err)
 	}
-	return &addons, meta.FindStatusCondition(got.Status.Conditions, ServicesConnected)
+	return &addons, meta.FindStatusCondition(got.Status.Conditions, ServicesSending)
 }
 
 func TestAClusterSendsUnderItsOwnNameBesideItsOwnOutputs(t *testing.T) {
@@ -210,7 +210,7 @@ func TestAFailedServicesLookupKeepsTheLastConnectionAndRefusesNothing(t *testing
 	}
 	hooks, _ := hooksFor(t)
 	hooks.Reader = failingReader{kube}
-	if err := (&ClusterDefaulter{Hooks: hooks}).defaultSharedServices(t.Context(), sendingCluster("team-b", "")); err != nil {
+	if err := (&ClusterDefaulter{Hooks: hooks}).holdServiceMirrors(t.Context(), sendingCluster("team-b", "")); err != nil {
 		t.Errorf("a creation was refused: %v", err)
 	}
 }
@@ -258,10 +258,10 @@ func TestANewClusterIsConnectedAndKeepsItThroughALaterWrite(t *testing.T) {
 	}
 	d := &ClusterDefaulter{Hooks: hooks}
 	c := sendingCluster("team-a", "")
-	if err := d.defaultSharedServices(t.Context(), c); err != nil {
+	if err := d.holdServiceMirrors(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := SharedServicesOf(c); err != nil || !got.Metrics || !got.Logs {
+	if got, _, err := SharedServicesOf(c); err != nil || !got.Metrics || !got.Logs {
 		t.Fatalf("a new cluster got %+v, %v", got, err)
 	}
 	stored, err := json.Marshal(c)
@@ -272,10 +272,10 @@ func TestANewClusterIsConnectedAndKeepsItThroughALaterWrite(t *testing.T) {
 	update := admission.NewContextWithRequest(t.Context(), admission.Request{
 		Operation: admissionv1.Update, OldObject: runtime.RawExtension{Raw: stored},
 	})
-	if err := d.defaultSharedServices(update, later); err != nil {
+	if err := d.holdServiceMirrors(update, later); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := SharedServicesOf(later); err != nil || !got.Metrics || !got.Logs {
+	if got, _, err := SharedServicesOf(later); err != nil || !got.Metrics || !got.Logs {
 		t.Errorf("a later write without the variable left %+v, %v", got, err)
 	}
 }

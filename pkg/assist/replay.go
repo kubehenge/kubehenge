@@ -91,6 +91,7 @@ var (
 		"snapshot_management_cluster":     {method: http.MethodPost, pattern: "/api/appliance/etcd-backups/snapshots"},
 		ActionContinue:                    {method: http.MethodDelete, pattern: clusterPattern + "/talos-upgrade-failure"},
 		ActionContinue + "/addon-changes": {method: http.MethodPost, pattern: clusterPattern + "/addon-changes"},
+		ActionContinue + "/services":      {method: http.MethodPost, pattern: clusterPattern + "/services-apply"},
 		"reboot_machine":                  {method: http.MethodPost, pattern: machinePattern + "/reboot"},
 		ActionReplace:                     {method: http.MethodPut, pattern: machinePattern + "/replacement"},
 		ActionReplace + "/undo":           {method: http.MethodDelete, pattern: machinePattern + "/replacement"},

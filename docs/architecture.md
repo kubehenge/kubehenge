@@ -929,13 +929,22 @@ The controller keeps the address and the CA in the ConfigMap and Secret `kubehen
 
 With `servicesHost.gitops`, which needs GitOps on there with Argo CD, other clusters can choose the GitOps engine `shared`: that Argo CD then deploys to them, and they run none of their own. Each gets a ServiceAccount with cluster-admin in `kube-system`, and in the services cluster an AppProject that allows that cluster alone, its repository Secret, its Application and a cluster Secret holding a 30-day token, renewed daily. Argo CD's administrators can therefore deploy to every cluster that chooses it. Moving a cluster in or out keeps what was deployed: Applications are removed without their finalizer. A cluster whose own Argo CD holds Applications Kubehenge did not make keeps it. The cluster's `SharedArgoCDConnected` condition says how it stands.
 
-`kubehenge services status` and `kubehenge services credentials` show what the interface's API does:
+### Using the registry from other clusters
+
+A cluster's `sharedServices.registry` makes its nodes pull through the services cluster's registry. New clusters get it filled in. Other clusters are connected with the variable, `kubehenge cluster shared-registry NAME on` or the interface. A node tries the mirror first and the registry itself when the mirror does not answer. A cluster with its own mirror for a registry, or for `*`, keeps it. The services cluster and the management cluster do not use the mirror.
+
+- **Talos** nodes take the mirror while they run, without a reboot. A new or reset node gets it at the next resync.
+- **kubeadm, RKE2 and k3s** take it when their nodes are next replaced. It arrives with a node image or Kubernetes update, so the nodes are replaced once. The annotation `kubehenge.dev/apply-services`, or `kubehenge cluster apply-services NAME`, replaces them now, a few clusters at a time. On kubeadm a node waits up to 3 seconds for a mirror that does not answer at all. k3s and RKE2 have no such setting and can wait minutes for each pull.
+
+On kubeadm, RKE2 and k3s the controller writes the mirrors into `serviceMirrors` and puts other writes to it back. On Talos it applies them to the running nodes and writes no variable. Before it connects a cluster, it asks the registry from that cluster's control plane. The condition `ServicesConnected` gives the state and the reason. Switching off removes the mirror from Talos nodes at once. Other nodes keep it until they are next replaced.
+
+`kubehenge services status`, `kubehenge services plan` and `kubehenge services credentials` show what the interface's API does:
 
 ### Central metrics and logs
 
 With `metrics` or `logs` in its `servicesHost`, the services cluster's Prometheus or Loki also takes what other clusters send. Each needs that add-on, on both sides. Prometheus answers on port 32382 and Loki on 32383, and both take only a certificate from the services CA. Loki's volume is 20 GiB unless the `logs` variable sets another.
 
-A cluster sends what its `sharedServices` variable names, under the label `cluster="<namespace>.<name>"`. Its metrics go through one remote write and its logs through one log output, both beside your own. A services cluster that is down, slow or full holds nothing up: local metrics, alerts and logs carry on, and log lines it could not take are dropped after one retry. The `ServicesConnected` condition says what is sent, not what arrived.
+A cluster sends what its `sharedServices` variable names, under the label `cluster="<namespace>.<name>"`. Its metrics go through one remote write and its logs through one log output, both beside your own. A services cluster that is down, slow or full holds nothing up: local metrics, alerts and logs carry on, and log lines it could not take are dropped after one retry. The `ServicesSending` condition says what is sent, not what arrived.
 
 Whoever administers the services cluster reads everything sent to it. A cluster's certificate proves that it may send, not under which name: an administrator of one cluster can send under another's. Switching `metrics` or `logs` off keeps the volumes and what is on them.
 
@@ -944,6 +953,8 @@ Whoever administers the services cluster reads everything sent to it. A cluster'
 | `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`, `deleting`), `message`, `address`, `hostname`, `ca`, `registry` (`enabled`, `sizeGiB`, `address`), `metrics` and `logs` (`state`, `address`, `clients`), `argocd` (`offered`, and for each cluster you may see `namespace`, `name`, `state`, `lastError`) and the creation `defaults` |
 | `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
 | `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
+| `GET /api/services/plan` | may set up | each other cluster: `registry`, `state`, `message`, `live`, and `why` it cannot connect |
+| `POST /api/clusters/{namespace}/{name}/services-apply` | may change the cluster | replaces its nodes so that they take up the services |
 
 ## Cluster autoscaler
 

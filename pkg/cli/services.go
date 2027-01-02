@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -12,14 +13,21 @@ import (
 const servicesAPI = "/api/services"
 
 type servicesAnswer struct {
-	Exists   bool              `json:"exists"`
-	Cluster  *servicesHolder   `json:"cluster"`
-	State    string            `json:"state"`
-	Message  string            `json:"message"`
-	Address  string            `json:"address"`
-	Registry *servicesRegistry `json:"registry"`
-	Metrics  *servicesShared   `json:"metrics"`
-	Logs     *servicesShared   `json:"logs"`
+	Exists   bool                `json:"exists"`
+	Cluster  *servicesHolder     `json:"cluster"`
+	State    string              `json:"state"`
+	Message  string              `json:"message"`
+	Address  string              `json:"address"`
+	Registry *servicesRegistry   `json:"registry"`
+	Clients  []servicesClientRow `json:"clients"`
+	Metrics  *servicesShared     `json:"metrics"`
+	Logs     *servicesShared     `json:"logs"`
+	ArgoCD   *servicesArgoCD     `json:"argocd"`
+}
+
+type servicesArgoCD struct {
+	Offered bool             `json:"offered"`
+	Clients []servicesSender `json:"clients"`
 }
 
 type servicesShared struct {
@@ -32,6 +40,8 @@ type servicesSender struct {
 	Name      string `json:"name"`
 	Connected bool   `json:"connected"`
 	Message   string `json:"message"`
+	State     string `json:"state"`
+	LastError string `json:"lastError"`
 }
 
 type servicesHolder struct {
@@ -62,7 +72,7 @@ func newServicesCommand() *cobra.Command {
 Create it with "kubehenge cluster create" and the variable servicesHost. These commands use your
 sign-in from "kubehenge login".`,
 	}
-	cmd.AddCommand(newServicesStatusCommand(), newServicesCredentialsCommand(), newServicesForgetCommand())
+	cmd.AddCommand(newServicesStatusCommand(), newServicesPlanCommand(), newServicesCredentialsCommand(), newServicesForgetCommand())
 	return cmd
 }
 
@@ -106,10 +116,16 @@ func printServices(out io.Writer, answer *servicesAnswer) error {
 	if err == nil {
 		err = printShared(out, "logs", answer.Logs)
 	}
+	if err == nil {
+		err = printArgoCD(out, answer.ArgoCD)
+	}
 	if err == nil && answer.Message != "" {
 		_, err = fmt.Fprintf(out, "message   %s\n", answer.Message)
 	}
-	return wrapPrint(err)
+	if err != nil {
+		return wrapPrint(err)
+	}
+	return printServicesClients(out, answer.Clients)
 }
 
 func printShared(out io.Writer, name string, shared *servicesShared) error {
@@ -126,6 +142,24 @@ func printShared(out io.Writer, name string, shared *servicesShared) error {
 			state = c.Message
 		}
 		_, err = fmt.Fprintf(out, "  %s/%s: %s\n", c.Namespace, c.Name, state)
+	}
+	return wrapPrint(err)
+}
+
+func printArgoCD(out io.Writer, shared *servicesArgoCD) error {
+	if shared == nil {
+		return nil
+	}
+	state := "offered"
+	if !shared.Offered {
+		state = "not offered"
+	}
+	_, err := fmt.Fprintf(out, "%-9s %s\n", "argocd", state)
+	for _, c := range shared.Clients {
+		if err != nil {
+			break
+		}
+		_, err = fmt.Fprintf(out, "  %s/%s: %s\n", c.Namespace, c.Name, strings.TrimSpace(c.State+" "+c.LastError))
 	}
 	return wrapPrint(err)
 }

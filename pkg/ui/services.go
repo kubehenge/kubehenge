@@ -27,6 +27,7 @@ type servicesView struct {
 	Hostname string           `json:"hostname,omitempty"`
 	CA       string           `json:"ca,omitempty"`
 	Registry *registryView    `json:"registry,omitempty"`
+	Clients  []servicesClient `json:"clients,omitempty"`
 	Metrics  *sharedView      `json:"metrics,omitempty"`
 	Logs     *sharedView      `json:"logs,omitempty"`
 	ArgoCD   *sharedArgoCD    `json:"argocd,omitempty"`
@@ -95,6 +96,8 @@ func (s *Server) serviceRoutes(mux router) {
 	mux.HandleFunc("GET /api/services", s.managed(s.showServices))
 	mux.HandleFunc("GET /api/services/push", s.managed(s.showRegistryPush))
 	mux.HandleFunc("DELETE /api/services", s.managed(s.forgetServices))
+	mux.HandleFunc("GET /api/services/plan", s.managed(s.showServicesPlan))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/services-apply", s.managed(s.applyServices))
 }
 
 func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
@@ -118,14 +121,17 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 		view.State = provisioner.ServicesDeleting
 		view.Cluster = &servicesCluster{Namespace: going.Namespace, Name: going.Name}
 	}
-	if kept != nil {
-		view.Metrics = sharedOf(kept.Metrics, kept.MetricsURL(), clusters.Items, func(s provisioner.SharedServices) bool { return s.Metrics })
-		view.Logs = sharedOf(kept.Logs, kept.LogsURL(), clusters.Items, func(s provisioner.SharedServices) bool { return s.Logs })
-	}
-	if view.ArgoCD, err = s.sharedArgoCDOf(r.Context(), u, holder, clusters.Items); err != nil {
+	seen, err := s.seenClusters(r.Context(), u, clusters.Items)
+	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
 	}
+	view.Clients = servicesClients(seen)
+	if kept != nil {
+		view.Metrics = sharedOf(kept.Metrics, kept.MetricsURL(), seen, func(s provisioner.SharedServices) bool { return s.Metrics })
+		view.Logs = sharedOf(kept.Logs, kept.LogsURL(), seen, func(s provisioner.SharedServices) bool { return s.Logs })
+	}
+	view.ArgoCD = sharedArgoCDOf(holder, seen)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -136,11 +142,11 @@ func sharedOf(state, address string, clusters []clusterv1.Cluster, wants func(pr
 	view := &sharedView{State: state, Address: address, Clients: []sharedClient{}}
 	for i := range clusters {
 		c := &clusters[i]
-		if shared, err := provisioner.SharedServicesOf(c); err != nil || !wants(shared) {
+		if shared, _, err := provisioner.SharedServicesOf(c); err != nil || !wants(shared) {
 			continue
 		}
 		sender := sharedClient{Namespace: c.Namespace, Name: c.Name}
-		if condition := meta.FindStatusCondition(c.Status.Conditions, provisioner.ServicesConnected); condition != nil {
+		if condition := meta.FindStatusCondition(c.Status.Conditions, provisioner.ServicesSending); condition != nil {
 			sender.Connected, sender.Message = condition.Status == metav1.ConditionTrue, condition.Message
 		}
 		view.Clients = append(view.Clients, sender)
@@ -148,38 +154,45 @@ func sharedOf(state, address string, clusters []clusterv1.Cluster, wants func(pr
 	return view
 }
 
-func (s *Server) sharedArgoCDOf(ctx context.Context, u user, holder *clusterv1.Cluster, clusters []clusterv1.Cluster) (*sharedArgoCD, error) {
-	view := &sharedArgoCD{Offered: provisioner.OffersSharedArgoCD(holder)}
-	var chosen []clusterv1.Cluster
+// seenClusters keeps the lists of who uses a service to the clusters the user may see.
+func (s *Server) seenClusters(ctx context.Context, u user, clusters []clusterv1.Cluster) ([]clusterv1.Cluster, error) {
+	var using []clusterv1.Cluster
 	for i := range clusters {
-		if provisioner.ChoosesShared(&clusters[i]) {
-			chosen = append(chosen, clusters[i])
+		c := &clusters[i]
+		if shared, _, err := provisioner.SharedServicesOf(c); provisioner.ChoosesShared(c) || (err == nil && shared != (provisioner.SharedServices{})) ||
+			meta.FindStatusCondition(c.Status.Conditions, provisioner.ServicesConnectedCondition) != nil {
+			using = append(using, *c)
 		}
 	}
-	if len(chosen) == 0 {
-		if !view.Offered {
-			return nil, nil //nolint:nilnil // There is no shared Argo CD to show.
-		}
-		return view, nil
+	if len(using) == 0 {
+		return nil, nil
 	}
 	all, err := s.Accounts.AllPrivileges(ctx, u.ticket)
 	if err != nil {
 		return nil, fmt.Errorf("reading the user's rights: %w", err)
 	}
-	visible, err := s.visibleClusters(ctx, u, chosen, all)
+	visible, err := s.visibleClusters(ctx, u, using, all)
 	if err != nil {
 		return nil, err
 	}
-	seen := visibleKeys(visible)
-	for i := range chosen {
-		if c := &chosen[i]; seen[clusterKey(c.Namespace, c.Name)] {
+	keys := visibleKeys(visible)
+	return slices.DeleteFunc(using, func(c clusterv1.Cluster) bool { return !keys[clusterKey(c.Namespace, c.Name)] }), nil
+}
+
+func sharedArgoCDOf(holder *clusterv1.Cluster, clusters []clusterv1.Cluster) *sharedArgoCD {
+	view := &sharedArgoCD{Offered: provisioner.OffersSharedArgoCD(holder)}
+	for i := range clusters {
+		if c := &clusters[i]; provisioner.ChoosesShared(c) {
 			view.Clients = append(view.Clients, sharedClientOf(c))
 		}
+	}
+	if !view.Offered && len(view.Clients) == 0 {
+		return nil
 	}
 	slices.SortFunc(view.Clients, func(a, b sharedClient) int {
 		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
 	})
-	return view, nil
+	return view
 }
 
 func sharedClientOf(c *clusterv1.Cluster) sharedClient {

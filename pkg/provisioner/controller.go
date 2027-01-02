@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -68,6 +69,8 @@ type Reconciler struct {
 	ReleaseMirrorProblem string
 	Registrar            *Registrar
 	Remotes              *Remotes
+	TalosMirrors         TalosMirrorDialer
+	Reach                func(ctx context.Context, cluster *clusterv1.Cluster, address string) error
 	Events               events.EventRecorder
 	RancherKubernetes    KubernetesMinors
 	SysAuditGroup        string
@@ -75,7 +78,8 @@ type Reconciler struct {
 	StallAfter           time.Duration
 	Now                  func() time.Time
 
-	ids ciliumIDs
+	ids     ciliumIDs
+	reached sync.Map
 }
 
 func distributionOf(c *clusterv1.Cluster) templates.Distribution {
@@ -294,8 +298,9 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 		return false, err
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
+	mirrorWaiting, mirrorErr := r.reconcileServiceMirrors(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting, errors.Join(cisErr, meshErr, servicesErr, err)
+		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting || mirrorWaiting, errors.Join(cisErr, meshErr, servicesErr, mirrorErr, err)
 }
 
 func (r *Reconciler) removeRancherWhenFree(ctx context.Context, cluster *clusterv1.Cluster, with ...string) (bool, error) {

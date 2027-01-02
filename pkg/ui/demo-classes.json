@@ -347,6 +347,62 @@
                   "op": "add",
                   "path": "/spec",
                   "valueFrom": {
+                    "template": "{{ .registryMirrors }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-registryMirrors"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .serviceMirrors }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-serviceMirrors"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
                     "template": "{{ .servicesHost }}"
                   }
                 }
@@ -375,6 +431,34 @@
                   "op": "add",
                   "path": "/spec",
                   "valueFrom": {
+                    "template": "{{ .siteCAs }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-siteCAs"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
                     "template": "{{ .storage }}"
                   }
                 }
@@ -394,6 +478,34 @@
             }
           ],
           "name": "reach-storage"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .trustedCAs }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-trustedCAs"
         },
         {
           "definitions": [
@@ -3125,6 +3237,64 @@
           }
         },
         {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What the cluster uses of the services cluster. Absent means not used.",
+              "properties": {
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "serviceMirrors",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "The mirrors the controller gives a cluster that uses the shared registry.",
+              "items": {
+                "properties": {
+                  "caBundle": {
+                    "maxLength": 65536,
+                    "minLength": 64,
+                    "pattern": "^(-----BEGIN CERTIFICATE-----\\n([A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----\\n?)+$",
+                    "type": "string"
+                  },
+                  "endpoints": {
+                    "items": {
+                      "maxLength": 512,
+                      "pattern": "^https://[A-Za-z0-9.-]+:[0-9]{1,5}/v2/[A-Za-z0-9.:-]+$",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "registry": {
+                    "maxLength": 253,
+                    "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:[0-9]{1,5})?$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "registry",
+                  "endpoints",
+                  "caBundle"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "releaseMirror",
           "required": false,
           "schema": {
@@ -3491,6 +3661,90 @@
                   "op": "add",
                   "path": "/spec",
                   "valueFrom": {
+                    "template": "{{ .registryMirrors }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-registryMirrors"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .serviceMirrors }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-serviceMirrors"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .siteCAs }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-siteCAs"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
                     "template": "{{ .storage }}"
                   }
                 }
@@ -3510,6 +3764,34 @@
             }
           ],
           "name": "reach-storage"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .trustedCAs }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-trustedCAs"
         },
         {
           "definitions": [
@@ -6241,6 +6523,64 @@
           }
         },
         {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What the cluster uses of the services cluster. Absent means not used.",
+              "properties": {
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "serviceMirrors",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "The mirrors the controller gives a cluster that uses the shared registry.",
+              "items": {
+                "properties": {
+                  "caBundle": {
+                    "maxLength": 65536,
+                    "minLength": 64,
+                    "pattern": "^(-----BEGIN CERTIFICATE-----\\n([A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----\\n?)+$",
+                    "type": "string"
+                  },
+                  "endpoints": {
+                    "items": {
+                      "maxLength": 512,
+                      "pattern": "^https://[A-Za-z0-9.-]+:[0-9]{1,5}/v2/[A-Za-z0-9.:-]+$",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "registry": {
+                    "maxLength": 253,
+                    "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:[0-9]{1,5})?$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "registry",
+                  "endpoints",
+                  "caBundle"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            }
+          }
+        },
+        {
           "name": "cni",
           "required": true,
           "schema": {
@@ -6616,6 +6956,90 @@
                   "op": "add",
                   "path": "/spec",
                   "valueFrom": {
+                    "template": "{{ .registryMirrors }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-registryMirrors"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .serviceMirrors }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-serviceMirrors"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .siteCAs }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-siteCAs"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
                     "template": "{{ .storage }}"
                   }
                 }
@@ -6635,6 +7059,34 @@
             }
           ],
           "name": "reach-storage"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
+                    "template": "{{ .trustedCAs }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-trustedCAs"
         },
         {
           "definitions": [
@@ -9357,6 +9809,64 @@
                 "type": "string"
               },
               "maxItems": 1,
+              "type": "array"
+            }
+          }
+        },
+        {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What the cluster uses of the services cluster. Absent means not used.",
+              "properties": {
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "serviceMirrors",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "The mirrors the controller gives a cluster that uses the shared registry.",
+              "items": {
+                "properties": {
+                  "caBundle": {
+                    "maxLength": 65536,
+                    "minLength": 64,
+                    "pattern": "^(-----BEGIN CERTIFICATE-----\\n([A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----\\n?)+$",
+                    "type": "string"
+                  },
+                  "endpoints": {
+                    "items": {
+                      "maxLength": 512,
+                      "pattern": "^https://[A-Za-z0-9.-]+:[0-9]{1,5}/v2/[A-Za-z0-9.:-]+$",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "registry": {
+                    "maxLength": 253,
+                    "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:[0-9]{1,5})?$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "registry",
+                  "endpoints",
+                  "caBundle"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
               "type": "array"
             }
           }
@@ -12415,6 +12925,64 @@
                 "type": "string"
               },
               "maxItems": 1,
+              "type": "array"
+            }
+          }
+        },
+        {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What the cluster uses of the services cluster. Absent means not used.",
+              "properties": {
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "serviceMirrors",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "The mirrors the controller gives a cluster that uses the shared registry.",
+              "items": {
+                "properties": {
+                  "caBundle": {
+                    "maxLength": 65536,
+                    "minLength": 64,
+                    "pattern": "^(-----BEGIN CERTIFICATE-----\\n([A-Za-z0-9+/=]+\\n)+-----END CERTIFICATE-----\\n?)+$",
+                    "type": "string"
+                  },
+                  "endpoints": {
+                    "items": {
+                      "maxLength": 512,
+                      "pattern": "^https://[A-Za-z0-9.-]+:[0-9]{1,5}/v2/[A-Za-z0-9.:-]+$",
+                      "type": "string"
+                    },
+                    "maxItems": 1,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "registry": {
+                    "maxLength": 253,
+                    "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:[0-9]{1,5})?$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "registry",
+                  "endpoints",
+                  "caBundle"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
               "type": "array"
             }
           }

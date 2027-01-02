@@ -37,7 +37,7 @@ kubeconfig_of services
 before=$(central_memory)
 manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 3 5352 "${addons}" > "${work}/client.yaml"
 webhook_retried kubectl apply -f "${work}/client.yaml"
-kubectl -n "${ns}" wait --for=condition=ServicesConnected cluster/client --timeout=45m
+kubectl -n "${ns}" wait --for=condition=ServicesSending cluster/client --timeout=45m
 kubectl -n "${ns}" wait --for=condition=Available cluster/client --timeout=45m
 metrics_arrive() {
     seen=$(KUBECONFIG="${work}/services.kubeconfig" kubectl get --raw \

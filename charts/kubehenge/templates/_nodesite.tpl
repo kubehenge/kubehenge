@@ -72,6 +72,31 @@ pattern: '^(-----BEGIN CERTIFICATE-----\n([A-Za-z0-9+/=]+\n)+-----END CERTIFICAT
       description: The site CA the controller gives a cluster that sets no trustedCAs.
       items:
         {{- include "kubehenge.pemSchema" . | nindent 8 }}
+- name: serviceMirrors
+  required: false
+  schema:
+    openAPIV3Schema:
+      type: array
+      maxItems: 16
+      description: The mirrors the controller gives a cluster that uses the shared registry.
+      items:
+        type: object
+        required: [registry, endpoints, caBundle]
+        properties:
+          registry:
+            type: string
+            maxLength: 253
+            pattern: '^[a-z0-9]([-a-z0-9.]*[a-z0-9])?(:[0-9]{1,5})?$'
+          endpoints:
+            type: array
+            minItems: 1
+            maxItems: 1
+            items:
+              type: string
+              maxLength: 512
+              pattern: '^https://[A-Za-z0-9.-]+:[0-9]{1,5}/v2/[A-Za-z0-9.:-]+$'
+          caBundle:
+            {{- include "kubehenge.pemSchema" . | nindent 12 }}
 {{- end -}}
 
 {{/*
@@ -137,7 +162,8 @@ side's exceptions where its proxy applies and the exceptions the cluster lists.
 {{ $nodes := list }}
 {{ with (dig "network" "gateway" "" .) }}{{ $nodes = append $nodes (printf "%s/%d" . (int (dig "network" "prefix" 24 $))) }}{{ end }}
 {{ with (dig "network" "ipv6" "gateway" "" .) }}{{ $nodes = append $nodes (printf "%s/%d" . (int (dig "network" "ipv6" "prefix" 64 $))) }}{{ end }}
-{{ $noProxy := concat (list "localhost" "127.0.0.1" "::1" ".svc" ".cluster.local" (dig "controlPlaneEndpoint" "" .)) $nodes $pods $services $managementNoProxy (dig "egressProxy" "noProxy" (list) .) | uniq | join "," }}` }}
+{{ $mirrored := list }}{{ range (dig "serviceMirrors" (list) .) }}{{ range .endpoints }}{{ $mirrored = append $mirrored (urlParse .).hostname }}{{ end }}{{ end }}
+{{ $noProxy := concat (list "localhost" "127.0.0.1" "::1" ".svc" ".cluster.local" (dig "controlPlaneEndpoint" "" .)) $mirrored $nodes $pods $services $managementNoProxy (dig "egressProxy" "noProxy" (list) .) | uniq | join "," }}` }}
 {{- end -}}
 
 {{/* The node networks, as $nodes. */}}
@@ -150,7 +176,7 @@ side's exceptions where its proxy applies and the exceptions the cluster lists.
 {{/* The boot script of a kubeadm, RKE2 or k3s node, as the file Cluster API writes (call with the distribution and its ranges). */}}
 {{- define "kubehenge.nodeSiteFile" -}}
 {{ include "kubehenge.nodeProxy" . }}
-{{ `{{ $mirrors := dig "registryMirrors" (list) . }}{{ $cas := concat (or (dig "trustedCAs" (list) .) (dig "siteCAs" (list) .)) $managementCAs | uniq }}` }}
+{{ `{{ $mirrors := dig "registryMirrors" (list) . }}{{ $own := dict }}{{ range $mirrors }}{{ $_ := set $own .registry true }}{{ end }}{{ range $s := (dig "serviceMirrors" (list) .) }}{{ if not (or (hasKey $own $s.registry) (hasKey $own "*")) }}{{ $mirrors = append $mirrors (merge (dict "dialTimeout" "3s") $s) }}{{ end }}{{ end }}{{ $cas := concat (or (dig "trustedCAs" (list) .) (dig "siteCAs" (list) .)) $managementCAs | uniq }}` }}
 {{ include "kubehenge.nodeNoProxy" . }}
 path: /etc/kubehenge/node-site.sh
 owner: root:root
@@ -175,7 +201,7 @@ false
 
 {{/* The enabledIf of the patches: any of the three settings is set, or the management side's proxy applies. */}}
 {{- define "kubehenge.nodeSiteEnabled" -}}
-{{ printf `{{ if or (dig "siteCAs" (list) .) (dig "trustedCAs" (list) .) (dig "registryMirrors" (list) .) (dig "egressProxy" "url" "" .) %s }}true{{ end }}` (include "kubehenge.nodeDefaultProxyTest" .) | quote }}
+{{ printf `{{ if or .siteCAs .trustedCAs .registryMirrors .serviceMirrors (dig "egressProxy" "url" "" .) %s }}true{{ end }}` (include "kubehenge.nodeDefaultProxyTest" .) | quote }}
 {{- end -}}
 
 {{- define "kubehenge.nodeProxyEnabled" -}}

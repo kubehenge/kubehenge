@@ -5,28 +5,22 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 const (
-	SharedServicesVariable = "sharedServices"
-	ServicesConnected      = "ServicesConnected"
+	ServicesSending = "ServicesSending"
 
 	senderSecretSuffix = "-services-sender"
 	sharedOutput       = "services"
@@ -41,19 +35,6 @@ const (
 	senderMetricsKey = "metricsURL"
 	senderLogsKey    = "logsURL"
 )
-
-type SharedServices struct {
-	Metrics bool `json:"metrics"`
-	Logs    bool `json:"logs"`
-}
-
-func SharedServicesOf(c *clusterv1.Cluster) (SharedServices, error) {
-	shared, _, err := optionalVariable[SharedServices](c, SharedServicesVariable)
-	if HostsServices(c) {
-		return SharedServices{}, nil
-	}
-	return shared, err
-}
 
 // sharedSender is what a cluster sends to the services cluster with. A URL left empty sends nothing there.
 type sharedSender struct {
@@ -114,15 +95,12 @@ func (r *Reconciler) connectServices(ctx context.Context, cluster *clusterv1.Clu
 	if HostsServices(cluster) {
 		return r.receiveServices(ctx, cluster, addons)
 	}
-	wanted, err := SharedServicesOf(cluster)
+	wanted, _, err := SharedServicesOf(cluster)
 	if err != nil {
 		return err
 	}
 	if !wanted.Metrics && !wanted.Logs {
-		if meta.FindStatusCondition(cluster.Status.Conditions, ServicesConnected) == nil {
-			return nil
-		}
-		return r.markConnected(ctx, cluster, nil)
+		return r.markSharing(ctx, cluster, ServicesSending, nil)
 	}
 	sender, condition, err := r.lookUpServices(ctx, cluster, wanted, addons)
 	if err != nil {
@@ -134,7 +112,7 @@ func (r *Reconciler) connectServices(ctx context.Context, cluster *clusterv1.Clu
 		}
 	}
 	addons.send(sender)
-	return r.markConnected(ctx, cluster, condition)
+	return r.markSharing(ctx, cluster, ServicesSending, condition)
 }
 
 // lookUpServices says what the cluster sends to the services cluster now, and why not more.
@@ -234,13 +212,6 @@ func senderOf(cluster *clusterv1.Cluster, secret *corev1.Secret) *sharedSender {
 	}
 }
 
-func (r *Reconciler) markConnected(ctx context.Context, cluster *clusterv1.Cluster, condition *metav1.Condition) error {
-	if _, err := markCluster(ctx, r.Client, r.Reader, client.ObjectKeyFromObject(cluster), ServicesConnected, condition); err != nil {
-		return fmt.Errorf("marking what the cluster sends: %w", err)
-	}
-	return nil
-}
-
 func (r *Reconciler) keptServicesCA(ctx context.Context) (*meshCA, bool, error) {
 	s := &corev1.Secret{}
 	err := r.Client.Get(ctx, client.ObjectKey{Namespace: r.ClassNamespace, Name: ServicesName}, s)
@@ -287,52 +258,5 @@ func (r *Reconciler) receiveServices(ctx context.Context, cluster *clusterv1.Clu
 	}
 	addons.Monitoring.receives = host.Metrics && record.Metrics != ""
 	addons.Logs.receives = host.Logs && record.Logs != ""
-	return nil
-}
-
-// defaultSharedServices connects a new cluster to what the services cluster takes, and keeps what a cluster
-// uses when a later write leaves it out.
-func (d *ClusterDefaulter) defaultSharedServices(ctx context.Context, c *clusterv1.Cluster) error {
-	named := func(v clusterv1.ClusterVariable) bool { return v.Name == SharedServicesVariable }
-	if slices.ContainsFunc(c.Spec.Topology.Variables, named) {
-		return nil
-	}
-	if req, err := admission.RequestFromContext(ctx); err == nil && req.Operation == admissionv1.Update {
-		var old clusterv1.Cluster
-		if err = json.Unmarshal(req.OldObject.Raw, &old); err != nil {
-			return fmt.Errorf("reading the stored cluster: %w", err)
-		}
-		if i := slices.IndexFunc(old.Spec.Topology.Variables, named); i >= 0 {
-			c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, old.Spec.Topology.Variables[i])
-		}
-		return nil
-	}
-	if d.Hooks.Reader == nil || HostsServices(c) {
-		return nil
-	}
-	addons, err := addonsOf(c)
-	if err != nil {
-		return nil //nolint:nilerr // refused by the checks of the variables
-	}
-	record, found, err := ReadServices(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace)
-	if err != nil {
-		ctrl.LoggerFrom(ctx).Info("the shared services could not be looked up, so the new cluster sends nothing", "reason", err.Error())
-		return nil
-	}
-	if !found {
-		return nil
-	}
-	shared := SharedServices{
-		Metrics: record.Metrics != "" && addons.Monitoring.Enabled,
-		Logs:    record.Logs != "" && addons.logsOn(),
-	}
-	if !shared.Metrics && !shared.Logs {
-		return nil
-	}
-	raw, err := json.Marshal(shared)
-	if err != nil {
-		return fmt.Errorf("writing the shared services: %w", err)
-	}
-	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, clusterv1.ClusterVariable{Name: SharedServicesVariable, Value: apiextensionsv1.JSON{Raw: raw}})
 	return nil
 }
