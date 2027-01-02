@@ -115,7 +115,7 @@ sh install.sh
 
 The script checks everything it downloads against checksums it carries, creates the appliance container and prints its address. Sign in there with your Proxmox VE account. Set up the management cluster on the setup page it shows on first sign-in. The appliance looks after it from then on. Infrastructure-as-code users can create it with the same Terraform/OpenTofu module instead.
 
-Build the VM templates clusters are cloned from (**Administration**, **Templates**), then create clusters. Step by step: [docs/install.md](docs/install.md).
+Build the VM templates clusters are cloned from (**Administration > Templates**), then create clusters. Step by step: [docs/install.md](docs/install.md).
 
 ## Documentation
 

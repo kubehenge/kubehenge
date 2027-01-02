@@ -53,7 +53,7 @@ The controller never holds it. A short-lived Job holds it for each step that som
 
 ## Backup targets
 
-Each target is an S3 store and a bucket in it. Add one in the setup under **Services**, **Backup targets**, or later under **Administration**, **Backups**. Any S3-compatible store serves, such as AWS S3, MinIO, Ceph's RADOS Gateway, SeaweedFS and Garage. So does the S3 store a Proxmox Backup Server 4.2 or later keeps a datastore on. Then the clusters' backups and the Proxmox VE backups share one store.
+Each target is an S3 store and a bucket in it. Add one in the setup under **Services**, **Backup targets**, or later under **Administration > Backups**, **Backup targets**, where **Add to plan** stages a target and **Review plan**, then **Apply**, saves it. Any S3-compatible store serves, such as AWS S3, MinIO, Ceph's RADOS Gateway, SeaweedFS and Garage. So does the S3 store a Proxmox Backup Server 4.2 or later keeps a datastore on. Then the clusters' backups and the Proxmox VE backups share one store.
 
 The store should take server-side encryption with keys the client sends (SSE-C). Every cluster has Velero encrypt what it writes with it. AWS S3 now blocks SSE-C on new buckets, and on existing buckets in accounts that hold no SSE-C objects. Allow it on the bucket first ([AWS's steps](https://docs.aws.amazon.com/AmazonS3/latest/userguide/blocking-unblocking-s3-c-encryption-gpb.html)), or a backup fails with `AccessDenied`.
 
@@ -78,7 +78,7 @@ Either can be changed later. New backups then go to the target's other folder, `
 
 ### Keys
 
-Each target can hold one S3 access key. Once the management cluster runs, you enter it in **Add backup target** or **Edit** under **Administration**, **Backups**, and each target says **Key set** or **No key**. A key saved on its own takes effect at once. Make it in the store with the right to read, write, list and delete in the bucket or prefix. These use it unless they have a key of their own:
+Each target can hold one S3 access key. Once the management cluster runs, you enter it in **Add backup target** or **Edit** under **Administration > Backups**, and each target says **Key set** or **No key**. A key saved on its own takes effect at once. Make it in the store with the right to read, write, list and delete in the bucket or prefix. These use it unless they have a key of their own:
 
 - the etcd snapshots Kubehenge takes of every cluster.
 - the management cluster's etcd backups.
@@ -103,7 +103,7 @@ A snapshot holds every Secret of the management cluster, so the appliance encryp
 
 The key that opens the snapshots is kept in the target as `<prefix>/management/identity.age`, encrypted with the state's key. The appliance holds a copy, encrypted the same way, so that the key stays downloadable after the target is switched off.
 
-**Download snapshot key**, under **Administration, Backups**, or `kubehenge appliance etcd-backups key`, saves the keys as a file: the current target's, and the backup volume's. Keep it apart from the appliance and like a password. Each target has its own key, so download it again after changing the target. Should the appliance and its exports be lost, it opens the snapshots of that target and of the volume with age 1.3 or newer: `age -d -i kubehenge-snapshot-key.txt -o snapshot.db <snapshot>.db.age`.
+**Download snapshot key**, under **Administration > Backups**, or `kubehenge appliance etcd-backups key`, saves the keys as a file: the current target's, and the backup volume's. Keep it apart from the appliance and like a password. Each target has its own key, so download it again after changing the target. Should the appliance and its exports be lost, it opens the snapshots of that target and of the volume with age 1.3 or newer: `age -d -i kubehenge-snapshot-key.txt -o snapshot.db <snapshot>.db.age`.
 
 An appliance set up later on the same target with another state's key cannot open the key and is refused. Deleting `<prefix>/management` in the bucket starts afresh. The snapshots taken so far then stay unreadable.
 
@@ -113,7 +113,7 @@ A restore opens the state with the appliance's kept key, or asks for the passphr
 
 ### Export for a new appliance
 
-The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration, Backups**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase, with [age](https://age-encryption.org). The dialog fills in a generated one to copy, and stays open with it until you close it. `kubehenge appliance export` prints one on standard error when given none. You can set your own of 16 characters or more. Keep it, since the file opens only with it. It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
+The state, the settings and the target's access key live only in the appliance. **Export…** under **Administration > Backups**, or `kubehenge appliance export`, saves them in one file. The file is encrypted with an export passphrase, with [age](https://age-encryption.org). The dialog fills in a generated one to copy, and stays open with it until you close it. `kubehenge appliance export` prints one on standard error when given none. You can set your own of 16 characters or more. Keep it, since the file opens only with it. It holds the admin talosconfig, OpenTofu's state and its key, the applied settings, the apply count that lets the next apply go ahead, and the target with its access key. An install with only the backup volume has no target, so the file holds the volume's keys instead. The key is sealed where a passphrase is required.
 
 ### Restore from an export
 
@@ -270,7 +270,7 @@ Once the management cluster exists, and until a backup job includes the applianc
 
 The installer sets the container's protection, so Proxmox VE refuses to destroy it or restore a backup over it. Take it off with `pct set <ctid> --protection 0` first.
 
-Backups leave out the key of automatic upgrades. After a restore, the next sign-in of a user with the [setup privileges](install.md#who-may-set-it-up) renews their token. Where a passphrase is required, press **Renew token** under **Administration**, **Updates** ([details](upgrading.md#where-they-are-kept)).
+Backups leave out the key of automatic upgrades. After a restore, the next sign-in of a user with the [setup privileges](install.md#who-may-set-it-up) renews their token. Where a passphrase is required, press **Renew token** under **Administration > Updates** ([details](upgrading.md#where-they-are-kept)).
 
 ### Test a backup
 
@@ -291,7 +291,7 @@ Use this when the appliance's container is lost or broken. The management cluste
 1. Check that the management cluster's VMs run in Proxmox VE, and note the release the backup holds. A backup older than 30 days holds a token the management cluster refuses. The appliance gets a new one by itself. With a required passphrase, press **Reconnect…** ([Troubleshooting](troubleshooting.md#sign-in-and-permissions)).
 2. Where the container still exists, stop it and take its protection off with `pct set <ctid> --protection 0`, or restore to a new ID.
 3. Restore the backup with `pct restore <ctid> <backup> --storage <storage>`. On another node, give a storage and a bridge that exist there, since the installer's choice may have been on the lost node. Keep the old address, and keep the old container off.
-4. Start it and sign in, which renews the token of automatic upgrades. Where a passphrase is required, press **Renew token** under **Administration**, **Updates**.
+4. Start it and sign in, which renews the token of automatic upgrades. Where a passphrase is required, press **Renew token** under **Administration > Updates**.
 5. Expect a refusal that the state is older than the management cluster, and take over ([below](#a-state-older-than-the-management-cluster)).
 
 Without a backup or an [export](#export-for-a-new-appliance) the appliance's state is lost for good.
@@ -300,13 +300,13 @@ Without a backup or an [export](#export-for-a-new-appliance) the appliance's sta
 
 Each apply counts a generation up, kept with the appliance's state and in the management cluster. An apply or removal whose state is behind the cluster's is refused before it changes anything. A snapshot rollback, an older backup, a storage replica that took over after a crash or a second appliance leaves the state behind.
 
-The Administration page then offers **Take over…**. The next apply brings the management cluster to this state and undoes the newer changes. In the appliance's shell, run `kubehenge appliance take-over --overwrite`.
+**Administration > Management cluster** then offers **Take over…**. The next apply brings the management cluster to this state and undoes the newer changes. In the appliance's shell, run `kubehenge appliance take-over --overwrite`.
 
 While the management cluster does not answer, an administrator's apply goes ahead unchecked and its log says so. An automatic upgrade is refused.
 
 ## Back up the management cluster's etcd
 
-The management cluster's etcd holds every cluster's objects. **Administration, Backups** snapshots it into one of the [backup targets](#backup-targets) every 6 hours unless set otherwise. It keeps the newest 28.
+The management cluster's etcd holds every cluster's objects. **Administration > Backups** snapshots it into one of the [backup targets](#backup-targets) every 6 hours unless set otherwise. It keeps the newest 28.
 
 **Set up** takes the target and the schedule. It uses the target's key, or an S3 access key of the backups' own. The appliance keeps the last key it read, so a restore works while the management cluster is down. The first snapshot follows within a minute. **Take snapshot** takes one at once.
 
@@ -324,7 +324,7 @@ On node-local storage, or in a Proxmox VE cluster of one node, losing that node 
 
 The appliance keeps a copy of the latest snapshot, its export and its key, up to 1 GiB in all. A copy over that cap is not made, and the last copy that fit stays. The disk warning names the copy once it reaches 80 % of its cap, or once the disk has no room for the next one.
 
-**Administration, Backups**, the management cluster's Health and `kubehenge appliance etcd-backups` show where the backups are and the last one. A failed backup degrades Health until the next one succeeds.
+**Administration > Backups**, the management cluster's Health and `kubehenge appliance etcd-backups` show where the backups are and the last one. A failed backup degrades Health until the next one succeeds.
 
 Removing the management cluster stops these backups. **Delete the backup volume** deletes the appliance's copy too. Kept, the copy is never restored onto a management cluster set up later.
 
@@ -342,7 +342,7 @@ A restore counts as a run of the management cluster. It needs only the nodes' Ta
 
 ### The warning while backups are off
 
-While neither a target nor the backup volume takes the backups, a warning stands on **Administration, Backups** and above the cluster list. Every cluster's CAs, kubeconfigs and backup keys live only in this etcd.
+While neither a target nor the backup volume takes the backups, a warning stands on **Administration > Backups** and above the cluster list. Every cluster's CAs, kubeconfigs and backup keys live only in this etcd.
 
 An administrator can dismiss the warning for 30 days. The page records who did and when. Notifications repeat it weekly.
 
@@ -374,9 +374,9 @@ The appliance tells a webhook, an ntfy topic or an email address when something 
 - the management cluster not answering, one of its nodes not ready or a controller short of replicas
 - the management cluster's etcd backups failing, told once for the whole streak and again when one succeeds
 - a failed run: a setup, a template build, a backup, an etcd snapshot or an upgrade
-- the management cluster's admin credentials, or an interface certificate the installer made, running out within 30 days. Both repeat weekly until renewed: an apply in **Administration** renews the credentials, `install.sh --certificate` or a new certificate the interface's
+- the management cluster's admin credentials, or an interface certificate the installer made, running out within 30 days. Both repeat weekly until renewed: **Apply again** under **Administration > Management cluster** renews the credentials, `install.sh --certificate` or a new certificate the interface's
 
-**Administration, Notifications** sets each target and shows its last sending. **Send test** sends one to each. Both need `Sys.Modify` on `/`.
+**Administration > Notifications** saves each target at once and shows its last sending. **Send test** sends one to each. Both need `Sys.Modify` on `/`.
 
 | Target | Settings |
 | --- | --- |

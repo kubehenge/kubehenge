@@ -412,7 +412,7 @@ When a member's 99th percentile is above 25 ms, the cluster's Health shows **etc
 
 ##### Storage slow for etcd
 
-The management cluster's health on the Administration page shows **Storage slow for etcd** when over 1 % of the API server's etcd requests took longer than a second over at least the last minute. It reads that from the API server's metrics, and the management cluster's verdict turns Degraded. The interface's account on the management cluster may get `/metrics` for it. Slow requests time out and fail installs and changes. Move the management nodes' disks to faster storage, local SSD or NVMe where you can.
+The management cluster's health under **Administration > Management cluster** shows **Storage slow for etcd** when over 1 % of the API server's etcd requests took longer than a second over at least the last minute. It reads that from the API server's metrics, and the management cluster's verdict turns Degraded. The interface's account on the management cluster may get `/metrics` for it. Slow requests time out and fail installs and changes. Move the management nodes' disks to faster storage, local SSD or NVMe where you can.
 
 ### Add-ons
 
@@ -602,7 +602,7 @@ The nodes of a kubeadm, RKE2 or k3s cluster move to new builds of their VM templ
 
 ### Identity providers
 
-A section at the end of Policies. The OpenID Connect providers whose ID tokens the cluster's API server accepts, besides certificates and ServiceAccount tokens, which always work. The list starts with the providers set for every cluster on the Administration page. Keeping or dropping them needs no further privilege. Adding or changing one needs `Sys.Modify` on the workload pool, and without it the providers can only be removed. See [Signing in with OpenID Connect](#signing-in-with-openid-connect).
+A section at the end of Policies. The OpenID Connect providers whose ID tokens the cluster's API server accepts, besides certificates and ServiceAccount tokens, which always work. The list starts with the providers set for every cluster under **Administration > Access**. Keeping or dropping them needs no further privilege. Adding or changing one needs `Sys.Modify` on the workload pool, and without it the providers can only be removed. See [Signing in with OpenID Connect](#signing-in-with-openid-connect).
 
 ### Confirm
 
@@ -764,7 +764,7 @@ The status reads **Provisioning**, **Available**, **Upgrading**, **Reconciling**
 
 While Health finds something, every other view shows the most serious finding under the tabs. It adds how many more there are and the way to Health, and does the same when the cluster does not answer.
 
-When a read of the cluster's health or the fleet fails, the interface keeps the last reading greyed out and marked **Stale** until one succeeds. When it cannot read the clusters at all, the list counts down to its next try. **Try now** tries at once. Administrators also get the way to the management cluster's page in Administration, which works without it.
+When a read of the cluster's health or the fleet fails, the interface keeps the last reading greyed out and marked **Stale** until one succeeds. When it cannot read the clusters at all, the list counts down to its next try. **Try now** tries at once. Administrators also get the way to **Administration > Management cluster**, which works without it.
 
 ### What the controller reports
 
@@ -1129,7 +1129,7 @@ Changing the variable replaces every node it reaches, one at a time. The plan sa
 
 The nodes of kubeadm, RKE2 and k3s clusters are clones of a VM template of their node OS. The management cluster builds the template again every week with the node OS's updates ([templates.md](templates.md#the-weekly-build)).
 
-An administrator switches the weekly build on or off, and sets its day and time, under **Administration**, **Templates**. It is on by default.
+An administrator switches the weekly build on or off, and sets its day and time, under **Administration > Templates**, **Build settings**: **Change**, then **Review plan** and **Apply**. It is on by default.
 
 Once a new build is a day old, each cluster's nodes are replaced with clones of it, one at a time as in an upgrade. That happens inside the cluster's upgrade window, while the cluster is healthy and nothing else rolls out. It happens whether automatic Kubernetes upgrades are on or not.
 
@@ -1357,7 +1357,7 @@ Headlamp signs in with the first provider. kubectl does so through an OpenID Con
 
 On kubeadm the API server reaches the providers directly, even when the cluster has a proxy. Its nodes need a route to each issuer.
 
-**Providers for every cluster** are set under **Administration**, **Access**, Identity providers, or as `cluster_oidc` with Terraform/OpenTofu. Every new cluster trusts them unless it sets its own list, and a change applies to clusters created afterwards. Whoever runs a provider can issue a token for any name. So adding any other provider needs `Sys.Modify` on the pool, as the admin kubeconfig does. A cluster may keep or drop these with no further privilege.
+**Providers for every cluster** are set under **Administration > Access**, **Identity providers**, where **Add to plan** stages a provider and **Review plan**, then **Apply**, saves it. Or set them as `cluster_oidc` with Terraform/OpenTofu. Every new cluster trusts them unless it sets its own list, and a change applies to clusters created afterwards. Whoever runs a provider can issue a token for any name. So adding any other provider needs `Sys.Modify` on the pool, as the admin kubeconfig does. A cluster may keep or drop these with no further privilege.
 
 ## Routes through the Gateway API
 
@@ -1492,7 +1492,7 @@ The credential comes from one of three places, the first that applies:
 
 1. **`dns01.existingSecret`**: a Secret you create in the workload cluster's `cert-manager` namespace, with the credential under the key `token` (Akamai's under `clientToken`, `clientSecret` and `accessToken`).
    - Kubehenge never sees it.
-2. **`dns01.sharedCredential: true`**: the DNS-01 credential an administrator stored for every cluster under **Administration**, **Certificates**.
+2. **`dns01.sharedCredential: true`**: the DNS-01 credential an administrator stored for every cluster under **Administration > Certificates**.
    - Taking it needs `Sys.Modify` ([Who may do what](#who-may-do-what)).
 3. **The cluster's own**, typed in when creating the cluster or under **Options**.
    - The interface keeps it in the Secret `<cluster>.dns01` beside the Cluster and never shows it again.
@@ -2176,7 +2176,7 @@ The interface checks the signed-in user's Proxmox VE privileges on each cluster'
 | Trust identity providers beyond those set for every cluster | `Sys.Modify` | the workload pool when creating, the cluster's pool when changing |
 | Choose the repository GitOps syncs from | `Sys.Modify` | the workload pool when creating, the cluster's pool when changing |
 | Run a cluster's autoscaler on its own control planes | `VM.Audit` | the workload pool |
-| Use the Administration page | the [setup privileges](install.md#who-may-set-it-up) | `/` |
+| Use the Administration pages | the [setup privileges](install.md#who-may-set-it-up) | `/` |
 
 ### Roles and paths
 
@@ -2309,7 +2309,7 @@ kubehenge cluster delete web --yes
 
 Clusters are Kubernetes objects in the management cluster. Create and change them with kubectl, or keep them in Git with any GitOps tool.
 
-Get the management cluster's admin kubeconfig under **Administration**, **Management cluster**, **Admin credentials**, **Download admin kubeconfig**. Or get it with `tofu output -raw kubeconfig` if you applied it with Terraform/OpenTofu. Whoever holds it controls every cluster. Proxmox VE privileges do not apply to kubectl.
+Get the management cluster's admin kubeconfig under **Administration > Management cluster**, **Admin credentials**, **Download admin kubeconfig**. Or get it with `tofu output -raw kubeconfig` if you applied it with Terraform/OpenTofu. Whoever holds it controls every cluster. Proxmox VE privileges do not apply to kubectl.
 
 ### A Cluster
 

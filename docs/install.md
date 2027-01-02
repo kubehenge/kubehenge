@@ -177,7 +177,7 @@ To check the script itself before running it, see [Verifying a release](releasin
 | `--acme-directory-ca-file <file>`, `--acme-eab-key-id <id>`, `--acme-eab-hmac-key-file <file>`, `--acme-profile <name>` | | For an ACME server of your own: the CA of its certificate, its account binding and a certificate profile. |
 | `--proxmox-url <URL>` | chosen from the API's certificate ([below](#the-proxmox-ve-api)) | The Proxmox VE API as the appliance and the clusters' VMs reach it, such as `https://pve.example.org:8006`. The API's certificate must be valid for it. The installer stops unless the appliance gets an answer there. |
 | `--proxmox-ca <file>` | found by the installer ([below](#the-ca)) | The CA that signed the API's certificate, such as your organisation's where it replaced Proxmox VE's own. The file may be a whole trust store, and the appliance gets only the certificates the API's rests on. The installer stops before it creates anything unless this CA signed the API's certificate for the URL. |
-| `--proxmox-insecure` | off | Nothing checks the Proxmox VE API's certificate. That covers OpenTofu, Cluster API, Kubehenge's controller, the template builds and every cluster's cloud controller manager and CSI plugin. The Administration page shows that it is on. Not with `--proxmox-ca`. |
+| `--proxmox-insecure` | off | Nothing checks the Proxmox VE API's certificate. That covers OpenTofu, Cluster API, Kubehenge's controller, the template builds and every cluster's cloud controller manager and CSI plugin. **Administration > Proxmox VE** shows that it is on. Not with `--proxmox-ca`. |
 | `--trusted-proxy <address or CIDR>` | none | A reverse proxy in front of the interface, repeatable and also comma-separated ([details](architecture.md#behind-a-reverse-proxy)). It writes `KUBEHENGE_TRUSTED_PROXIES` into `/etc/kubehenge/appliance.env`. With `--upgrade` it replaces the list. |
 | `--no-trusted-proxy` | | With `--upgrade`, removes the list of trusted proxies. |
 | `--release <file>` | the published release the script names | Installs a release archive from a file instead, checked against `--sha256 <hex>`, or else the release's `kubehenge_<version>_SHA256SUMS` file beside it. An archive of the script's own release is checked against the checksum in `install.sh`. The file beside the archive catches a damaged download and is no proof of origin ([Verifying a release](releasing.md#verifying-a-release)). OpenTofu is still downloaded unless `--tofu` names it. |
@@ -295,7 +295,7 @@ A browser sign-in ends after 8 hours unused or 30 days in all. To change either,
 
 On first sign-in, an administrator sees the setup page. It creates the management cluster with the `management-cluster/` module and OpenTofu, inside the appliance.
 
-The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. Administration shows the same settings, each on the page it belongs to.
+The page goes through four steps: **Placement**, **Network**, **Clusters** and **Services**. A **Passphrase** step follows only where the state needs [one](#requiring-a-passphrase). A last **Review** step lists the nodes, storages and addresses before **Create management cluster**. Problems the check finds show beside the field that caused them. The [Administration pages](#administration) show the same settings, each on the page it belongs to.
 
 The steps are numbered and show a tick once done. What most sites leave alone sits in a closed group at the end of its step: **Images** (the Talos and cloud-init image storages), **Network details** (VLAN, MTU, search domains, time servers, the time zone, the VM ID range and the pod and Service ranges), **Cluster options**, **Headlamp** and **Restore**. A group opens by itself when one of its fields has a problem. A proxy, a Site CA and mirrors are in one **Company network** group on the Network step. Review lists the values you set under their step names, which link back to the step, and the defaults as one block, with the warnings first. Where every step is valid, **Skip to review** jumps there. After a failed run the page opens on Review with the settings kept.
 
@@ -328,6 +328,8 @@ The one exception is automatic upgrades of the management cluster, on unless swi
 #### Administration
 
 The same privileges open Administration later. Its pages are listed in three groups.
+
+A setting of the management cluster changes in one plan. Press **Change** on its box, change the fields, then **Review plan** and **Apply**. The plan collects changes across pages, and **Discard** drops them. Lists, such as backup targets and identity providers, take an entry with **Add to plan**. Other boxes, such as automatic upgrades, save at once with their own button.
 
 Platform:
 
@@ -440,7 +442,7 @@ An appliance set up by an earlier release asks for its passphrase once more. It 
 
 #### Requiring a passphrase
 
-Under **Administration**, **Management cluster**, **State passphrase**, **Set a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, admin credentials download, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
+Under **Administration > Management cluster**, **State passphrase**, **Set a passphrase** seals the key with a passphrase of at least 16 printable characters and deletes the kept copy. In the appliance's shell, run `kubehenge appliance state-passphrase --require`. Every apply, admin credentials download, restore and removal then asks for the passphrase, and a wrong one is refused. Automatic upgrades of the management cluster then store it. An export holds the sealed key. Switching it off asks for the passphrase once and keeps the key again.
 
 #### Losing the passphrase
 
@@ -448,13 +450,13 @@ A lost passphrase cannot be recovered. The management cluster and every cluster 
 
 ### The management cluster's credentials
 
-The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Apply the settings in **Administration** to renew them. Notifications and `kubehenge appliance status` tell the date too.
+The management cluster's admin kubeconfig and talosconfig hold client certificates that last a year. Only an apply in their last month renews them. The interface warns administrators 30 days before they run out. Press **Apply again** under **Administration > Management cluster** to renew them. Notifications and `kubehenge appliance status` tell the date too.
 
 ### While it runs
 
 Applying takes ten to twenty minutes. The page shows the step the run is at and follows its log. Closing it does not stop the run.
 
-**Cancel** stops it after a confirmation. OpenTofu finishes the calls it is making and saves its state, so applying again carries on from there and replaces nothing. In the appliance's shell, `kubehenge appliance cancel` does the same. **Copy log** and **Download log** keep the log for a bug report. The talosconfig is available from **Administration** once the run has ended.
+**Cancel** stops it after a confirmation. OpenTofu finishes the calls it is making and saves its state, so applying again carries on from there and replaces nothing. In the appliance's shell, `kubehenge appliance cancel` does the same. **Copy log** and **Download log** keep the log for a bug report. The talosconfig is available under **Administration > Management cluster** once the run has ended.
 
 If it fails, the page shows the error and the log, with the settings still filled in for another try. When it succeeds, the interface switches to the cluster list. Administrators get an **Administration** link in the top bar. [What the run creates](architecture.md#what-the-run-creates) lists the Proxmox VE objects and charts.
 
@@ -472,13 +474,13 @@ Every cluster's nodes are clones of a VM template that `kubehenge template creat
 | kubeadm | one per node OS and Kubernetes version: `kubehenge template create kubeadm --kubernetes-version v1.36.5 --node pve1` |
 | Talos | one per Talos release, Talos being its own OS: `kubehenge template create talos --node pve1`, for the default release or one named with `--talos-version` |
 
-In the interface, use **Build template** under **Administration**, **Templates** ([below](#building-from-the-interface)). One template is enough for a first cluster. `kubehenge` is not installed on the Proxmox VE node, so see [where the table's commands run](#building-from-the-command-line).
+In the interface, use **Build template** under **Administration > Templates** ([below](#building-from-the-interface)). One template is enough for a first cluster. `kubehenge` is not installed on the Proxmox VE node, so see [where the table's commands run](#building-from-the-command-line).
 
 Create them after the management cluster, which makes their pool, `kubehenge-templates`. A kubeadm cluster can only be created at, or upgraded to, a version that has a template on its node OS. A Talos cluster can only be created on a Talos release that has one.
 
 ### Building from the interface
 
-Under **Administration**, **Templates**, **VM templates** lists them, each with a cluster that clones from it. **Build template** makes one with your own Proxmox VE session, as the setup does:
+**Administration > Templates** lists them, each with a cluster that clones from it. **Build template** makes one with your own Proxmox VE session, as the setup does:
 
 | Field | What it is |
 | --- | --- |
@@ -497,7 +499,7 @@ Each node OS template keeps several builds, newest first with the time each was 
 
 ### Automatic builds
 
-Below the list, **Automatic builds** shows when the weekly build next runs and how its last run went, with its log. **Rebuild all**, in the **Build template** dialog, has the management cluster run it at once ([templates.md](templates.md#the-weekly-build)). After the first templates exist, the weekly build keeps them current. Only a kubeadm version no cluster runs yet needs a build by hand.
+Below the list, **Automatic builds** shows when the weekly build next runs and how its last run went, with its log. **Edit** there, or **Switch on**, sets its day and time, which **Review plan** and **Apply** save. **Rebuild all**, in the **Build template** dialog, has the management cluster run it at once ([templates.md](templates.md#the-weekly-build)). After the first templates exist, the weekly build keeps them current. Only a kubeadm version no cluster runs yet needs a build by hand.
 
 ### Building from the command line
 

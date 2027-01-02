@@ -26,7 +26,7 @@ Deleting the cluster that runs Rancher takes every cluster registered there out 
 
 ### In the appliance
 
-On the Administration page, **Remove Kubehenge** takes the word `remove`, and the state passphrase where one is required. It refuses while any cluster exists or a run of the management cluster is going on. A wrong passphrase stops it before anything is deleted. It then:
+Under **Administration > Management cluster**, **Remove Kubehenge** takes the word `remove`, and the state passphrase where one is required. It refuses while any cluster exists or a run of the management cluster is going on. A wrong passphrase stops it before anything is deleted. It then:
 
 - deletes the VM templates in the template pool, `kubehenge-templates`.
 - switches automatic upgrades of the management cluster off ([upgrading.md](upgrading.md#automatically-after-kubehenge)). It deletes what the appliance kept for them and the user `kubehenge-upgrader@pve` with its token.

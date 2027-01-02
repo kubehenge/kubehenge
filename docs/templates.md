@@ -1,6 +1,6 @@
 # VM templates
 
-Every cluster's nodes are clones of a Proxmox VE VM template. `kubehenge template create` makes the template a distribution needs, through the Proxmox VE API alone. It needs no SSH to the Proxmox VE host and no build tools beside the `kubehenge` command. In the appliance, administrators build and delete them on the Administration page instead, with their own session ([install.md](install.md#create-the-vm-templates)).
+Every cluster's nodes are clones of a Proxmox VE VM template. `kubehenge template create` makes the template a distribution needs, through the Proxmox VE API alone. It needs no SSH to the Proxmox VE host and no build tools beside the `kubehenge` command. In the appliance, administrators build and delete them under **Administration > Templates** instead, with their own session ([install.md](install.md#create-the-vm-templates)).
 
 | Distribution | Template | One per |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ An image-mode build takes `bootc-base-imagectl`, which composes the minimal syst
 
 ## Create
 
-Signed in with [`kubehenge login`](clusters.md#from-the-command-line), every `kubehenge template` command goes through the interface, as the Administration page does, with the login's rights and the page's checks. It needs no Proxmox VE token and no `KUBECONFIG`. `create` follows the build the interface runs to its end, and ending the command leaves it running there. Without a login the commands reach Proxmox VE with an API token, as below. That is how the appliance and automation use them. The flags the interface has no counterpart for (`--pool`, `--vm-id-range`, `--keep-on-failure`, several nodes in `--node`, `delete --roll-clusters`) take that way too. `kubehenge logout` goes back to it.
+Signed in with [`kubehenge login`](clusters.md#from-the-command-line), every `kubehenge template` command goes through the interface, as **Administration > Templates** does, with the login's rights and the page's checks. It needs no Proxmox VE token and no `KUBECONFIG`. `create` follows the build the interface runs to its end, and ending the command leaves it running there. Without a login the commands reach Proxmox VE with an API token, as below. That is how the appliance and automation use them. The flags the interface has no counterpart for (`--pool`, `--vm-id-range`, `--keep-on-failure`, several nodes in `--node`, `delete --roll-clusters`) take that way too. `kubehenge logout` goes back to it.
 
 ```sh
 export KUBEHENGE_PROXMOX_URL=https://pve.example.org:8006
@@ -141,7 +141,7 @@ Talos templates have no builds. Talos nodes take their updates by upgrading Talo
 
 A build records its kernel and a hash of its packages in the template's notes when it ends. The refresh compares each build with the previous one of its line. An older kernel means the build read an older copy of the repositories ([where packages come from](#where-packages-come-from)).
 
-Such a build is kept out of the builds clusters move to. The Administration page marks it "Skipped, older kernel". The controller asks for another build an hour later, up to 3 times. After the third, the build stays out until a newer one arrives. A build from before this check is never older.
+Such a build is kept out of the builds clusters move to. **Administration > Templates** marks it "Skipped, older kernel". The controller asks for another build an hour later, up to 3 times. After the third, the build stays out until a newer one arrives. A build from before this check is never older.
 
 ### Hardware of clones
 
@@ -196,7 +196,7 @@ While the management cluster's template refresh is on (the default), a CronJob i
 
 The run then deletes the builds nothing needs. Of each line it keeps the two newest and any older one that a cluster's machines run or a new machine will clone from. A kubeadm line no cluster runs or can upgrade to keeps only its newest build, and none once a newer patch release of the same minor version and node OS has one.
 
-A build that fails does not stop the others. The next run starts over. The Administration page shows the last run with its log. **Rebuild all**, under Build template, runs it again.
+A build that fails does not stop the others. The next run starts over. **Administration > Templates** shows the last run with its log. **Rebuild all**, under Build template, runs it again.
 
 ### Kubeadm patch releases
 
@@ -257,6 +257,6 @@ kubehenge template delete rke2 --build build-202610110100
 
 Both work in the template pool, `--pool` as for create. `--pool ''` covers every pool. Delete takes every build of a node OS template, `--node-os` as for create, or the one `--build` names.
 
-Delete refuses a build a cluster's machines are cloned from, as the Administration page does. It names the clusters. Signed in, the interface decides. Without a login it reads which clusters those are from the management cluster `KUBECONFIG` points at (`--class-namespace` if Kubehenge is not in `kubehenge-system`).
+Delete refuses a build a cluster's machines are cloned from, as **Administration > Templates** does. It names the clusters. Signed in, the interface decides. Without a login it reads which clusters those are from the management cluster `KUBECONFIG` points at (`--class-namespace` if Kubehenge is not in `kubehenge-system`).
 
 A build a cluster does not run yet is moved to by [`kubehenge template rollout`](upgrading.md#rolling-a-build-out-now). `--roll-clusters` deletes such a build anyway, for one found broken. The clusters that run it have their nodes replaced at once, outside their upgrade windows, with clones of the build before it. The last build of a template is never deleted while a cluster runs it.

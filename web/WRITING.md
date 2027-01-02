@@ -39,6 +39,17 @@ A value written into a string (`${name}`) counts as a word.
 - **Numbers and units over prose:** "7 days", "every 6 h", "2 of 3 ready", "412 MiB".
 - **Present tense, active voice.** "Deletes the VMs", not "the VMs will be deleted".
 
+## Saving
+
+| Use         | When                                                            |
+| ----------- | --------------------------------------------------------------- |
+| Save        | stores at once. The box or dialog says "Saved"                  |
+| Add to plan | stages a dialog's change. Nothing is stored yet                 |
+| Review plan | lists what is staged, and ends in Apply, which changes machines |
+| Discard     | drops what is staged or typed                                   |
+
+A box shows its values with Change, which opens its fields in place. Fields of the management cluster go into the plan as they are typed, so they need no button of their own. A box saves at once or joins the plan, never both.
+
 ## Errors, dialogs and empty states
 
 - **Errors** name what went wrong and the fix, without blame or apology. The server's message is shown as it is, so it follows these rules too.

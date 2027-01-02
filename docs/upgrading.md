@@ -2,7 +2,7 @@
 
 Kubehenge itself, the management cluster and the workload clusters are upgraded separately, in this order.
 
-1. **Kubehenge itself** is the appliance's software, upgraded from the Administration page or the Proxmox VE shell.
+1. **Kubehenge itself** is the appliance's software, upgraded from **Administration > Updates** or the Proxmox VE shell.
 2. **The management cluster** is Talos, Kubernetes, Cluster API and its providers, and Kubehenge's ClusterClasses and controller. Applying it again moves them to the versions the new release carries.
 3. **Workload clusters** upgrade Kubernetes by hand or automatically inside an upgrade window. Their nodes' operating system moves to each week's build of the VM templates inside the same window.
 
@@ -10,7 +10,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 ## Kubehenge
 
-### From the Administration page
+### From the Updates page
 
 **Administration** in the top bar opens **Updates**, for those with the [setup privileges](install.md#who-may-set-it-up) on `/`. Its **Kubehenge** box shows:
 
@@ -22,7 +22,7 @@ Before 1.0.0, any release may change behaviour, a patch release included. Read i
 
 ### Automatically
 
-**Automatic upgrades** in the same box:
+The **Automatic upgrades** box is saved at once with **Save**:
 
 | Setting | Upgrades to |
 | --- | --- |
@@ -84,7 +84,7 @@ After any of them, apply the management cluster again to carry the change to it 
 
 ### From the appliance's shell
 
-`kubehenge appliance` inside the appliance does what the Administration page does, as a client of its interface. It acts as the Proxmox VE user `kubehenge login` signed in ([signing in](clusters.md#signing-in-and-finding-clusters)), so the same privileges and refusals apply. Inside the appliance, `kubehenge login` trusts the certificate the interface serves without `--ca`.
+`kubehenge appliance` inside the appliance does what Administration does in the interface, as a client of its interface. It acts as the Proxmox VE user `kubehenge login` signed in ([signing in](clusters.md#signing-in-and-finding-clusters)), so the same privileges and refusals apply. Inside the appliance, `kubehenge login` trusts the certificate the interface serves without `--ca`.
 
 ```sh
 pct exec <ctid> -- kubehenge login https://127.0.0.1 --user root@pam --password-file /root/password
@@ -100,14 +100,14 @@ Each Kubehenge release pins the versions of Talos, Kubernetes, Cluster API, ever
 
 ### In the appliance
 
-On the Administration page, the **Management cluster** section shows the settings of the last run. **Apply again…** applies them as they are, with the state's key the appliance keeps. To change them, use **Change** on a box of any Administration page, then **Review plan**. Where a passphrase is [required](install.md#requiring-a-passphrase), both ask for it. Applying again:
+**Administration > Management cluster** shows the saved settings and the last run. **Apply again…** applies them as they are, with the state's key the appliance keeps. To change one, press **Change** on its box, on whichever page holds it, then **Review plan** and **Apply**. Where a passphrase is [required](install.md#requiring-a-passphrase), both ask for it. Applying again:
 
 - upgrades Talos node by node, each drained first when there are several
 - upgrades Kubernetes component by component
 - upgrades each Cluster API provider through the Cluster API Operator, and Kubehenge's ClusterClasses and controller
 - puts back anything that drifted from the settings
 
-The same page can add nodes to the management cluster, after the ones it has. A management node stays on the Proxmox VE node its VM is on. Two changes are accepted. One management node per apply, never the first, can move while running from a Proxmox VE node with several to one with none. A management node whose Proxmox VE node left the cluster is replaced ([steps](troubleshooting.md#a-proxmox-ve-node-of-the-management-cluster-is-gone)).
+**Change** on that page's **Placement** and **Network** boxes can add nodes to the management cluster, after the ones it has. A management node stays on the Proxmox VE node its VM is on. Two changes are accepted. One management node per apply, never the first, can move while running from a Proxmox VE node with several to one with none. A management node whose Proxmox VE node left the cluster is replaced ([steps](troubleshooting.md#a-proxmox-ve-node-of-the-management-cluster-is-gone)).
 
 #### Duration and failures
 
@@ -115,7 +115,7 @@ Applying again runs with your Proxmox VE session like the first run and takes ab
 
 #### When it is behind
 
-The section's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of **Administration**, **Management cluster** says `Running 0.1.0. 0.2.0 is ready.`
+The **Saved settings** box's **Version** is the Kubehenge release of the last apply. Once Kubehenge has been upgraded past it, the top of **Administration > Management cluster** says `Running 0.1.0. 0.2.0 is ready.`
 
 **Upgrade…** beside it lists the components whose versions change, from the old to the new (Kubehenge's ClusterClasses and controller by its chart's version). It then applies the settings as they are, as **Apply again…** does.
 
@@ -286,7 +286,7 @@ The files come from the release mirror set for the management cluster, or else f
 
 A stored pin stays in use after a later Kubehenge ships its own for the same release, so no node is replaced. If the two differ, **Release pins** says so. Once no cluster runs the release, unpin it to use the built-in one.
 
-An administrator can also add a pin beforehand from **Administration**, **Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
+An administrator can also add a pin beforehand from **Administration > Templates**, **Release pins**, or with `kubehenge release pin <version>`. Without `--yes` the command prints the digests, saves nothing and exits with an error.
 
 Signed in with `kubehenge login`, both commands go through the interface with the login's rights, and need no `KUBECONFIG`. Without a login they use the management cluster's `KUBECONFIG`, as on the appliance and in automation.
 
@@ -327,7 +327,7 @@ While a newer build waits for the window, the annotation `kubehenge.dev/node-ima
 
 #### Rolling a build out now
 
-Administration, **Templates**, **Roll out** on a build moves the clusters on its line to it at once, outside their windows and before the day's wait. Its dialog names the clusters. It is off while any cluster on the line is busy, and says which. Clusters with `nodeImages` off stay.
+**Administration > Templates**, **Roll out** on a build moves the clusters on its line to it at once, outside their windows and before the day's wait. Its dialog names the clusters. It is off while any cluster on the line is busy, and says which. Clusters with `nodeImages` off stay.
 
 ```sh
 kubehenge template rollout rke2 --build build-202610180100
@@ -420,7 +420,7 @@ Patch the nodes one at a time. A control plane needs a minute or two after its n
 
 Without `--node`, the command exits 0 only when every etcd member of the management cluster and of every cluster is healthy. With `--node`, it exits 0 when stopping that node's guests leaves every etcd a majority of healthy members. Members already down count as gone. A cluster that is degraded but has no member on the node does not hold it back. Otherwise the command prints the first blocker in one line, with the cluster, the member and the node. Where the node would stop several clusters, the line names them all.
 
-**Administration, Management cluster** shows the answer for each node under **Health**, at **Ready for reboot**, and names a degraded cluster that holds no node back. **etcd** there counts the management cluster's healthy members. A record the controller has not renewed for three minutes blocks every node.
+**Administration > Management cluster** shows the answer for each node under **Health**, at **Ready for reboot**, and names a degraded cluster that holds no node back. **etcd** there counts the management cluster's healthy members. A record the controller has not renewed for three minutes blocks every node.
 
 #### Start order
 
@@ -442,7 +442,7 @@ It restarts the interface and the shared Headlamp, then prints the new fingerpri
 
 ### From the interface
 
-Administrators change the certificate with no shell and no restart, under Administration, Certificates, Replace certificate. Open sessions and Headlamp keep working through a change.
+Administrators change the certificate with no shell and no restart, under **Administration > Certificates**, **Replace certificate**. Open sessions and Headlamp keep working through a change.
 
 - **Upload files** takes the files [`--cert` takes](#certificate-files), with the same checks. The certificate must be valid for the [public address](#the-public-address).
 - **ACME** orders one, as [below](#acme).
@@ -467,7 +467,7 @@ pct exec <ctid> -- kubehenge appliance certificate reset
 
 ### The public address
 
-The **Edit** button beside the address on the page, or `address`, changes the DNS name or IP address people open the interface at, with no restart:
+The **Edit** button beside the address under **Administration > Certificates**, or `address`, changes the DNS name or IP address people open the interface at, with no restart:
 
 ```sh
 pct exec <ctid> -- kubehenge appliance certificate address kubehenge.example.org

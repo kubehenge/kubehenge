@@ -35,11 +35,11 @@ For more in the journal, add `KUBEHENGE_LOG_LEVEL=debug` to `/etc/kubehenge/appl
 
 #### Last runs and health
 
-- **The last run of the management cluster** shows on the Administration page, with its error and log when it failed, also after a restart. The last template build shows under VM templates, kept the same way.
-- **The last weekly template build** shows under Automatic builds on the Administration page, with its log, from the ConfigMap `kubehenge-template-refresh` in `kubehenge-system`.
+- **The last run of the management cluster** shows under **Administration > Management cluster**, with its error and log when it failed, also after a restart. The last template build shows under **Administration > Templates**, kept the same way.
+- **The last weekly template build** shows under **Administration > Templates**, **Automatic builds**, with its log, from the ConfigMap `kubehenge-template-refresh` in `kubehenge-system`.
   - Each run is a Job of the CronJob of that name. Read the full run with `kubectl -n kubehenge-system logs job/<name>`.
   - "no API token" means the Secret `kubehenge-template-builder` is missing. A management cluster installed from the chart alone needs it made, or `templateRefresh.enabled` set to false.
-- **The last upgrade** shows on the Administration page, and with `kubehenge appliance upgrades` in the appliance's shell ([upgrading.md](upgrading.md#from-the-appliances-shell)). The updater keeps it in `/var/lib/kubehenge-update/status.json`.
+- **The last upgrade** shows under **Administration > Updates**, and with `kubehenge appliance upgrades` in the appliance's shell ([upgrading.md](upgrading.md#from-the-appliances-shell)). The updater keeps it in `/var/lib/kubehenge-update/status.json`.
 - **Whether the interface serves.** `pct exec <ctid> -- kubehenge appliance health` runs the upgrades' check. It passes when the interface answers over HTTPS within 2 minutes on the expected certificate, then stays up for 20 seconds. It shows each stage on standard error, with the time left, and prints the verdict on standard output:
 
   ```text
@@ -56,7 +56,7 @@ For more in the journal, add `KUBEHENGE_LOG_LEVEL=debug` to `/etc/kubehenge/appl
 
 ### The management cluster
 
-**Admin credentials**, under **Administration**, **Management cluster**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the [setup privileges](install.md#who-may-set-it-up), and the state passphrase only where one is [required](install.md#requiring-a-passphrase). It is refused while a run is going on. Every download is logged.
+**Admin credentials**, under **Administration > Management cluster**, hands administrators the management cluster's own credentials, for what the interface cannot do. It needs the [setup privileges](install.md#who-may-set-it-up), and the state passphrase only where one is [required](install.md#requiring-a-passphrase). It is refused while a run is going on. Every download is logged.
 
 - **Download admin kubeconfig** saves `management.kubeconfig`, for kubectl.
 - **Download admin talosconfig** saves `management.talosconfig`, for `talosctl`.
@@ -275,7 +275,7 @@ Buttons are disabled or missing in these cases:
 
 ### Setting up the management cluster fails
 
-The Administration page (or the setup page) shows the error and the run's log. Fix the cause and apply again. A run picks up from what exists.
+**Administration > Management cluster** (or the setup page) shows the error and the run's log. Fix the cause and apply again. A run picks up from what exists.
 
 A run needs these:
 
@@ -326,7 +326,7 @@ To replace the management node that was on the gone node:
 
 1. Power the old node off. A node removed while it still runs would keep the old VM alive beside the new one. The check refuses while that member is healthy in etcd, but it cannot see a VM that still runs behind a network split, so the power-off is required.
 2. Name a live node for it in **Proxmox VE nodes** on the setup page, or run `kubehenge appliance settings set --nodes <list>`. The list may name a node twice when no spare node is left, such as `a,a,c`. The page warns which management node is made again. Apply.
-3. The run forgets what OpenTofu holds on the gone node, makes the VM on the live node with the same name and address, and Talos joins it to etcd again. Both other members must be healthy for that. With fewer than two of three, or a single node, there is no quorum to keep. The apply says etcd has lost its majority. Use **Administration, Backups, Recreate** or **Recover**, which take the same node list.
+3. The run forgets what OpenTofu holds on the gone node, makes the VM on the live node with the same name and address, and Talos joins it to etcd again. Both other members must be healthy for that. With fewer than two of three, or a single node, there is no quorum to keep. The apply says etcd has lost its majority. Use **Administration > Backups**, **Recreate** or **Recover**, which take the same node list.
 4. If the first node was the gone one, its backup volume is made again, empty, on the new node. A volume on node-local storage is lost with the node.
 5. Remove what Proxmox VE keeps for the node that left. It holds the old VM's configuration under `/etc/pve/nodes/<node>/qemu-server/<id>.conf`, and the run's log names the file. Delete the file, then `/etc/pve/nodes/<node>` itself, before a new host joins under the same name, or it would adopt the file. An old disk on shared storage stays as a volume of the old VM ID until you delete it. To keep it, move the configuration file to a live node first, as Proxmox VE's own recovery says. The VM then runs on that node, nothing is forgotten, and the list names that node. Remove a leftover HA resource of the old VM ID too.
 
@@ -334,7 +334,7 @@ When two management nodes share a host, move one to a Proxmox VE node that holds
 
 ### Backups onto the backup volume fail
 
-The management cluster's Health shows the failure, and **Administration, Backups** gives its error. The appliance tries again after 15 minutes.
+The management cluster's Health shows the failure, and **Administration > Backups** gives its error. The appliance tries again after 15 minutes.
 
 | Problem | Cause and fix |
 | --- | --- |
@@ -353,8 +353,8 @@ The management cluster's Health shows the failure, and **Administration, Backups
 
 A new cluster whose template the controller does not find in the template pool is refused, also through kubectl. A cluster whose template was deleted after it was made has machines that stay provisioning. The cluster's **Machines** view shows under each what it waits for, such as `VM template not found`.
 
-- RKE2 and k3s need a build of their distribution's template for every node OS the clusters' `nodeOS` names. Build it with **Build template** on the Administration page (Distribution: RKE2 or k3s, with that Node OS), or `kubehenge template create rke2 --node <Proxmox VE node> --node-os <node OS>` (`almalinux-10` unless set).
-- A cluster whose Health shows "Template refresh off" (condition `TemplateMissing`, reason `RefreshOff`) waits for a template the pool has no build of, and the template refresh that would build it is switched off. Build it with **Build template** on the Administration page or the `kubehenge template create` command below, for the template named in the message.
+- RKE2 and k3s need a build of their distribution's template for every node OS the clusters' `nodeOS` names. Build it with **Build template** under **Administration > Templates** (Distribution: RKE2 or k3s, with that Node OS), or `kubehenge template create rke2 --node <Proxmox VE node> --node-os <node OS>` (`almalinux-10` unless set).
+- A cluster whose Health shows "Template refresh off" (condition `TemplateMissing`, reason `RefreshOff`) waits for a template the pool has no build of, and the template refresh that would build it is switched off. Build it with **Build template** under **Administration > Templates** or the `kubehenge template create` command below, for the template named in the message.
 - kubeadm needs a build of the template of the cluster's exact Kubernetes version on its node OS, to create the cluster and to upgrade it (`kubehenge template create kubeadm --node <Proxmox VE node> --kubernetes-version <version> --node-os <node OS>`).
 - Talos needs the template of the release in the cluster's `kubehenge.dev/talos-image` annotation (**Build template**, Distribution: Talos, or `kubehenge template create talos --node <Proxmox VE node> --talos-version <release>`).
   - The weekly build keeps every release a cluster boots or upgrades to. A missing one was deleted by hand or never made.
@@ -376,7 +376,7 @@ Cluster API's Proxmox VE provider selects the template that carries all of a mac
 
 Cluster API's Proxmox VE provider clones every VM through its template's node. While that node is down, scaling, rolling updates and replacements stay at cloning, with a 595 from Proxmox VE in the machine's message.
 
-The Templates list on the Administration page names each such template (`Template <name> is on node <node>, which is down.`).
+The list under **Administration > Templates** names each such template (`Template <name> is on node <node>, which is down.`).
 
 - A new cluster whose machines would clone from such a template is refused with the same sentence.
 - An existing cluster has the condition `TemplateNodeDown`, shown under **Nodes** as **Template node down**. It goes when the node is back.
@@ -395,12 +395,12 @@ If the mirror stays behind, the build stays out until a newer one arrives. **Reb
 A kubeadm cluster is offered only versions with a template. The weekly build makes the template of the newest patch release of its minor version and of the next minor version ([templates.md](templates.md#kubeadm-patch-releases)). If none appears, one of these holds:
 
 - `template_refresh.kubeadm_patches` is `false`.
-- The refresh could not read `dl.k8s.io/release/stable-1.<minor>.txt`, as its log on the Administration page says. The other minor versions go on.
+- The refresh could not read `dl.k8s.io/release/stable-1.<minor>.txt`, as its log under **Administration > Templates** says. The other minor versions go on.
 - The last run failed, or has not run yet. **Rebuild all** runs it.
 
 ### Template build fails
 
-The error and the run's log are on the Administration page ([where to look](#the-appliance)). `kubehenge template create` prints them. A failed run removes the VM it made, unless `--keep-on-failure` kept it.
+The error and the run's log are under **Administration > Templates** ([where to look](#the-appliance)). `kubehenge template create` prints them. A failed run removes the VM it made, unless `--keep-on-failure` kept it.
 
 A build from the interface or the weekly build is tried three times, 2 and then 8 minutes apart, each failure in the log. A try that would meet the same failure is skipped. That covers a VM already of that name, a CPU too old, or a key other than the known one. A weekly build that still fails records a `TemplateBuildFailed` warning event on the ConfigMap `kubehenge-template-refresh`, with the error. Read it with `kubectl -n kubehenge-system get events --field-selector reason=TemplateBuildFailed`.
 
@@ -753,7 +753,7 @@ Kubehenge's controller holds a cluster's backups back, neither installing nor re
 | `BackupTargetMissing`, "backup target … does not exist" | An administrator removed or renamed it. Choose another under the cluster's **Options**, or have an administrator add it again ([install-settings.md](install-settings.md#backup-targets)). What the cluster already runs stays meanwhile. |
 | `BackupsInvalid` | The backup settings are ones Velero would not take, such as a schedule it cannot read. The event says which. Correct them under **Options**, or in the `backups` variable. |
 | `BackupCredentialMissing`, `"no access key of the cluster's own for the backup target: type one in for it, or set backups.sharedCredential to take the target's"` | Store the cluster's own key, or take the target's. Backups wait until then. |
-| `BackupCredentialMissing`, `"backup target … has no key: set one on the target"` | Store the key under **Administration**, **Backups**, **Edit** on the target. Backups wait until then. |
+| `BackupCredentialMissing`, `"backup target … has no key: set one on the target"` | Store the key under **Administration > Backups**, **Edit** on the target. A key saved on its own takes effect at once. Backups wait until then. |
 | "Secret … holds no accessKeyID and secretAccessKey" | The credential named lacks one or both of its keys. Store it again. |
 | Condition `BackupKeysGone` | The cluster's `<cluster>-backup-keys` Secret was deleted after the keys were made. Kubehenge makes no new ones, since its backups and etcd snapshots could not be read with them, and writes no new data meanwhile. Put the Secret back, from the cluster's stored spec with `kubehenge cluster restore-secrets --from <file>` ([clusters.md](clusters.md#putting-back-a-lost-secret)). The spec's values are sealed, so applying it with kubectl or GitOps does not restore them. Use the command, or apply the Secret from your own copy. The condition clears on the next reconcile. |
 | Condition `EncryptionKeyGone` or `IngressCAGone` | The Secret `<cluster>-encryption` or `<cluster>.ingress-ca` was deleted, or its content is unreadable. Restore it the same way. With the reason `SecretUnreadable`, which `BackupKeysGone` can have too, restore it the same way: the controller marks the Secret `kubehenge.dev/unreadable` and the restore puts its value back. |
@@ -865,7 +865,7 @@ kubectl -n <namespace> get cluster <name> -o jsonpath='{.status.conditions[?(@.t
 
 ### An RKE2 or k3s release is refused
 
-RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. A release Kubehenge does not ship is pinned on its first use, and refused when its checksums cannot be read. The interface and automatic upgrades then stay on the newest pinned patch. An administrator can also add the pin under **Administration**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
+RKE2 and k3s nodes install only releases whose checksum file and install script are pinned. A release Kubehenge does not ship is pinned on its first use, and refused when its checksums cannot be read. The interface and automatic upgrades then stay on the newest pinned patch. An administrator can also add the pin under **Administration > Templates**, **Release pins**, or with `kubehenge release pin <version>` ([upgrading.md](upgrading.md#releases-kubehenge-does-not-pin)).
 
 - **"not an RKE2 or k3s release"** or **"has no usable checksum file"** means the version does not exist or its release has no checksum file. Check its spelling against the release page.
 - **"did not answer in time"** or a connection error means the management cluster does not reach the address named. Check its proxy, or the release mirror. A read that is only slow goes on, so try again first.
@@ -1230,24 +1230,24 @@ kubectl -n <namespace> get events --field-selector reason=LeftBehind
 | --- | --- |
 | The appliance's upgrades show "Check failed" | The reason follows it, and **Check again** tries once more. The appliance could not fetch the release index from kubehenge.dev, or its signature did not check out. Check that the container reaches kubehenge.dev. |
 | "The release list is from …, over 14 days old" | The index it reached was not signed again within two weeks, so newer releases may be missing. Upgrades still work. With a mirror (`KUBEHENGE_RELEASE_INDEX`), copy the index and its signatures to it again. A clock far ahead makes a fresh index look old too. `timedatectl` in the container shows it. |
-| The last upgrade failed | The reason is on the Administration page, and in `journalctl -u kubehenge-update` inside the appliance. The release installed before runs again in every case but one, below. |
+| The last upgrade failed | The reason is under **Administration > Updates**, and in `journalctl -u kubehenge-update` inside the appliance. The release installed before runs again in every case but one, below. |
 | `"release … did not start: …; rolled back to …"` | The new release was installed, but its interface did not answer within 2 minutes, or stopped and was restarted soon after. The updater, or `install.sh --upgrade`, put the old release back. `journalctl -u kubehenge` shows why the new one did not start. Report it with that log ([below](#reporting-a-problem)). |
 | `"…. Rolling back to … failed too"`, or the interface does not come back after an upgrade | Neither release serves. See `journalctl -u kubehenge`, and upgrade or reinstall the release from the shell with `install.sh --upgrade` ([upgrading.md](upgrading.md#from-the-proxmox-ve-shell)). |
 | "Appliance disk N % full", "the upgrade needs M MiB" or "OpenTofu needs M MiB" | The container's disk is too small. Grow it on the Proxmox VE node with `pct resize <id> rootfs +4G`, while it runs. |
-| "Distribution: not installed on the management cluster" or "Cluster class … has no setting …" when creating a cluster | The upgraded appliance offers a distribution or setting whose ClusterClass the management cluster does not have yet. Apply the management cluster again (**Upgrade…** under **Administration**, **Management cluster**) to install the new release's ClusterClasses ([upgrading.md](upgrading.md#in-the-appliance)). |
+| "Distribution: not installed on the management cluster" or "Cluster class … has no setting …" when creating a cluster | The upgraded appliance offers a distribution or setting whose ClusterClass the management cluster does not have yet. Apply the management cluster again (**Upgrade…** under **Administration > Management cluster**) to install the new release's ClusterClasses ([upgrading.md](upgrading.md#in-the-appliance)). |
 
 ### Management cluster etcd backups
 
-**Administration, Backups** shows the last snapshot's error, as does `kubehenge appliance etcd-backups` in the appliance's shell. After a failure the appliance tries again 15 minutes later. `journalctl -u kubehenge` inside the appliance logs each one.
+**Administration > Backups** shows the last snapshot's error, as does `kubehenge appliance etcd-backups` in the appliance's shell. After a failure the appliance tries again 15 minutes later. `journalctl -u kubehenge` inside the appliance logs each one.
 
 - **"reaching etcd: … etcd snapshot: …"** or **"reaching the Talos API of …"** means no control-plane node's Talos API (port 50000), or etcd behind it, answered. Check that the VMs run and that port 50000 is open from the appliance.
-- **"the snapshots' talosconfig: …"** or a refusal by the Talos API means the talosconfig kept for snapshots expired or no longer matches the management cluster's CA. Apply the management cluster again, which makes a new one, or **Change** the backups.
+- **"the snapshots' talosconfig: …"** or a refusal by the Talos API means the talosconfig kept for snapshots expired or no longer matches the management cluster's CA. Apply the management cluster again, which makes a new one, or **Change** the backups and **Save**.
 - **"target …: …"** or **"deleting older snapshots: …"** means the target refused the access key, or the key may not delete there. In the second case the snapshot counts as taken, the next follows at the usual interval and only the removal of the oldest failed.
 - **"the passphrase does not open the target's key for the management cluster's snapshots"** means the target holds a key stored under another state's passphrase. See [details](install-settings.md#management-cluster-etcd-backups).
 
 #### A restore of the management cluster fails
 
-Its run's log on Administration says at which node and step.
+Its run's log under **Administration > Management cluster** says at which node and step.
 
 - "Leaving … out" names a node whose Talos API did not answer, which keeps the etcd from before.
   - Once it runs, wipe that with `talosctl -n <address> reset --system-labels-to-wipe EPHEMERAL --reboot --graceful=false` and the admin talosconfig (**Management cluster**, **Admin credentials**). It then joins the restored one.
@@ -1275,7 +1275,7 @@ The warning clears at the next test.
 
 The three Talos VMs or their datastore are gone, or someone deleted the pool `kubehenge-management`. The appliance and its state are intact. The target holds snapshots.
 
-**Administration, Backups, Recreate…** on a snapshot, or `kubehenge appliance etcd-backups recreate <snapshot>`, does it in one run:
+**Administration > Backups**, **Recreate…** on a snapshot, or `kubehenge appliance etcd-backups recreate <snapshot>`, does it in one run:
 
 1. It opens the snapshot and checks its checksum. A wrong passphrase or a damaged snapshot stops it before anything is made.
 2. It applies the module for the VMs and the nodes' configuration only. Bootstrap and health steps wait, as they cannot finish on an empty etcd.
@@ -1325,7 +1325,7 @@ The module's Proxmox VE API tokens have no expiry. To revoke a leaked one, delet
 
 The copy opens the management cluster until its certificate expires, up to a year after the last apply. The state's passphrase and the Proxmox VE privileges guard only the download, not a copy. Kubehenge does not rotate the management cluster's CAs itself. The module creates them once, so applying again renews the certificates but keeps the CA.
 
-Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Take the talosconfig from **Administration**, **Admin credentials**. Kubehenge has not been tested against a rotated CA, so check that the interface still reaches the management cluster afterwards. Rebuilding the management cluster is the other full cure.
+Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos ([Talos CA rotation](https://docs.siderolabs.com/talos/v1.14/security/ca-rotation)). Take the talosconfig from **Administration > Management cluster**, **Admin credentials**. Kubehenge has not been tested against a rotated CA, so check that the interface still reaches the management cluster afterwards. Rebuilding the management cluster is the other full cure.
 
 ### The interface is unreachable
 
@@ -1341,7 +1341,7 @@ Rotate the CAs yourself with `talosctl`, as for a workload cluster running Talos
   - **Refused the credential:** it expired or was replaced. Use **Admin credentials** or apply it again.
   - **Denied the account:** its RBAC lacks a right. Reinstall the controller chart.
   - **Timed out:** check that its VMs run and the appliance reaches them.
-  - Otherwise use **Admin credentials**, or apply the management cluster again from the Administration page.
+  - Otherwise use **Admin credentials**, or press **Apply again** under **Administration > Management cluster**.
 
 ## Reporting a problem
 

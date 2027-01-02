@@ -151,7 +151,7 @@ If the interface is down, delete its token in Proxmox VE under **Datacenter**, *
 
 If it may hold your password, token or session, change the password, delete the tokens and end your sessions in Proxmox VE.
 
-An assistant has no end date unless you pick one with **End date**. **New key** replaces a key and keeps its switches. **Administration**, **Activity** lists connections, changes and approvals for [90 days](architecture.md#activity).
+An assistant has no end date unless you pick one with **End date**. **New key** replaces a key and keeps its switches. **Administration > Activity** lists connections, changes and approvals for [90 days](architecture.md#activity).
 
 ## When a connection stops working
 

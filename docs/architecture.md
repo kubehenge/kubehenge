@@ -107,7 +107,7 @@ The controller may only change the providers' replica count, through the Deploym
 
 The appliance backs up the management cluster's etcd from outside it. A restore then does not depend on what it restores.
 
-On the schedule set under **Administration, Backups**, it asks a control-plane node's Talos API for a snapshot with a talosconfig of the `os:etcd:backup` role. It checks etcd's own checksum at the end of the stream. It encrypts the snapshot to an age key and uploads it to the chosen backup target. The key's private half is stored only in the target, encrypted with the state's key.
+On the schedule saved under **Administration > Backups**, it asks a control-plane node's Talos API for a snapshot with a talosconfig of the `os:etcd:backup` role. It checks etcd's own checksum at the end of the stream. It encrypts the snapshot to an age key and uploads it to the chosen backup target. The key's private half is stored only in the target, encrypted with the state's key.
 
 A restore downloads and decrypts the snapshot on the appliance and checks it against the SHA-256 recorded with it. With the admin talosconfig from the state, it wipes etcd on every control-plane node. It then uploads the snapshot to the first node, bootstraps etcd from it and waits for the others to join ([install-settings.md](install-settings.md#back-up-the-management-clusters-etcd)).
 
@@ -395,7 +395,7 @@ Each distribution boots from a different VM template:
 | Talos | a disk baked on the host from Sidero's imager, installer base and QEMU guest agent, each pinned by digest. Talos is its own OS, so no node OS is chosen |
 | RKE2, k3s | the cluster's node OS with the distribution's SELinux policy. The distribution installs at boot from checked files |
 
-`kubehenge template create`, or the appliance's Administration page with an administrator's session, fetches the image. It boots the image once where it needs preparing. It then turns the image into a template `capmox` selects by its tags. All of it goes through the Proxmox VE API ([templates.md](templates.md)).
+`kubehenge template create`, or **Administration > Templates** with an administrator's session, fetches the image. It boots the image once where it needs preparing. It then turns the image into a template `capmox` selects by its tags. All of it goes through the Proxmox VE API ([templates.md](templates.md)).
 
 ### Node OSes
 
@@ -1204,7 +1204,7 @@ A Talos node's log is read through its Talos API with the cluster's talosconfig.
 
 The interface logs each sign-in and change with its user. Each such line also goes into `activity.jsonl` in the appliance's folder, which the Activity pages read. It keeps 90 days and stays under 8 MiB by dropping its older half.
 
-**Administration, Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. A change names each setting's old and new values. A long or multi-line value is behind **Show**, and so is all of node customisation, however short. `kubehenge appliance activity` prints these below the list. Each side is cut to 2000 bytes and an entry keeps 16 KiB of them, then says how many more settings there are. A secret is left out or marked `[REDACTED]`, but a bare password written in a file or command may stay. In **Administration, Activity** the values show only to those with `VM.Audit` on the cluster's pool, and for a deleted cluster only to those who may set up the appliance. Others see which settings changed. The journal and support bundles name the settings only. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
+**Administration > Activity** lists who did what through the interface, newest first, over the last day to 90 days. That covers sign-ins, refused sign-ins and every change, with the cluster it touched. An action that ended in an error is marked failed. A change names each setting's old and new values. A long or multi-line value is behind **Show**, and so is all of node customisation, however short. `kubehenge appliance activity` prints these below the list. Each side is cut to 2000 bytes and an entry keeps 16 KiB of them, then says how many more settings there are. A secret is left out or marked `[REDACTED]`, but a bare password written in a file or command may stay. In **Administration > Activity** the values show only to those with `VM.Audit` on the cluster's pool, and for a deleted cluster only to those who may set up the appliance. Others see which settings changed. The journal and support bundles name the settings only. Below it are the management cluster's events of the last day. It needs `Sys.Audit` on `/`.
 
 Each cluster's **Activity** view lists what was done to that cluster, for everyone who sees it ([clusters.md](clusters.md#the-cluster-page)). Changes made with kubectl or through the management cluster's API show only when **kubectl changes** is on ([details](install-settings.md#kubectl-changes)).
 
@@ -1337,7 +1337,7 @@ The appliance (`appliance/install.sh`) checks everything it downloads against ch
 
 Its first-run page runs the `management-cluster/` module with OpenTofu on the administrator's session, whose ticket and CSRF token reach OpenTofu through its environment only. OpenTofu installs the module's providers from the release archive alone, checked against the module's lock file. The state is encrypted with a random key the appliance makes and keeps beside it, readable by root alone. An administrator may require a passphrase instead, which seals the key and deletes the kept copy.
 
-The management cluster's admin kubeconfig and talosconfig stay inside that state. An administrator can open the state on the Administration page, and every download is logged.
+The management cluster's admin kubeconfig and talosconfig stay inside that state. An administrator can download them under **Administration > Management cluster**, and every download is logged.
 
 ### What the installer does
 
@@ -1418,7 +1418,7 @@ Every cluster accepts client certificates and ServiceAccount tokens, as Kubernet
 
 ### Who sets the providers
 
-- **The appliance-wide default.** Providers set on the Administration page, or as the module's `cluster_oidc` (the chart's `clusterOIDC`), are the variable's default.
+- **The appliance-wide default.** Providers set under **Administration > Access**, or as the module's `cluster_oidc` (the chart's `clusterOIDC`), are the variable's default.
   - Every new cluster trusts them unless it sets its own list, and the create wizard starts from them. A change applies to clusters created afterwards.
 - **Who may choose.** Keeping or dropping the default's providers needs no extra privilege.
   - Adding any other provider needs `Sys.Modify`, as the admin kubeconfig does. That is on the workload pool for a new cluster, and on the cluster's own for a change.
@@ -1431,7 +1431,7 @@ Every cluster accepts client certificates and ServiceAccount tokens, as Kubernet
 
 ### Kubehenge itself
 
-**Administration, Updates** shows the installed release and newer ones, and upgrades with a button. By default it also upgrades once a day at a chosen hour, to patch releases that rebuild no cluster machine, which the signed release index marks. It can be set to every patch release, or off.
+**Administration > Updates** shows the installed release and newer ones, and upgrades with a button. By default it also upgrades once a day at a chosen hour, to patch releases that rebuild no cluster machine, which the signed release index marks. It can be set to every patch release, or off, and **Save** stores the choice.
 
 `install.sh --upgrade` does the same, with `kubehenge appliance health` of the new binary as the check. The CLI in the appliance (`kubehenge appliance`) is a client of the interface, signed in as a Proxmox VE user. Its upgrades and etcd backups therefore pass the interface's privilege checks and validation.
 
