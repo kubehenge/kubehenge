@@ -183,7 +183,7 @@ With the iptables firewall, a bridge behind NAT needs the conntrack zone rule fr
 
 #### IPv6 and dual-stack
 
-A cluster has IPv4, IPv6, or both. Dual-stack is tested in CI on every distribution, on each of its CNIs in turn, with IPv4 primary. IPv6 alone is not supported until an end-to-end test passes with it, and IPv6 as the primary family is not tested in the nightly run.
+A cluster has IPv4, IPv6, or both. Dual-stack is tested in CI on every distribution, on each of its CNIs in turn, with either family primary. IPv6 alone is not supported until an end-to-end test passes with it.
 
 - **The primary family** comes first. The API address, the Services' first range and each node's first address are of it.
 - **Pod and service ranges** come one per family, in the same order. An IPv6 pod range is a /48 to /63, a Service range a /112 to /120.
