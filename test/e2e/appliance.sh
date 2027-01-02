@@ -1056,6 +1056,9 @@ spec_cluster_gone() {
     [ "${got}" = 404 ]
 }
 until_true 300 "the cluster gone" spec_cluster_gone
+pvesh get /pools --output-format json < /dev/null > "${work}/pools"
+jq -e 'all(.[]; .poolid != "kubehenge/clusters.e2e-spec")' "${work}/pools" > /dev/null ||
+    fail "the deleted cluster left its Proxmox VE pool kubehenge/clusters.e2e-spec behind"
 qm destroy "${spec_vmid}" --purge > /dev/null
 spec_vmid=
 

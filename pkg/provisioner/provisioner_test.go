@@ -131,6 +131,7 @@ func TestNamesForRejectsWhatAPoolCannotHold(t *testing.T) {
 func cluster(variables ...clusterv1.ClusterVariable) *clusterv1.Cluster {
 	return &clusterv1.Cluster{
 		Name: "web", Namespace: "team-a",
+		Finalizers: []string{clusterv1.ClusterFinalizer},
 		Spec: clusterv1.ClusterSpec{Topology: clusterv1.Topology{
 			ClassRef:  clusterv1.ClusterClassRef{Name: "kubehenge-rke2", Namespace: "kubehenge-system"},
 			Version:   "v1.37.1+rke2r1",

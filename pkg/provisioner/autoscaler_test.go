@@ -436,9 +436,7 @@ func TestAutoscalerFinalizerOutlivesAControllerDown(t *testing.T) {
 		t.Fatalf("the cluster's finalizers are %v, want %s", held.Finalizers, AutoscalerFinalizer)
 	}
 
-	if err := f.kube.Delete(ctx, held); err != nil {
-		t.Fatal(err)
-	}
+	deleteOnceClusterAPILetGo(t, f.kube, held)
 	if err := f.kube.Get(ctx, key, held); err != nil {
 		t.Fatalf("the cluster went with its autoscaler's objects still there: %v", err)
 	}

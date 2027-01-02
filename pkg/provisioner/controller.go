@@ -150,6 +150,9 @@ func (r *Reconciler) reconcileCluster(ctx context.Context, cluster *clusterv1.Cl
 	if RestoreInProgress(cluster) {
 		return ctrl.Result{RequeueAfter: etcdSnapshotWait}, nil
 	}
+	if !heldByClusterAPI(cluster) {
+		return ctrl.Result{RequeueAfter: clusterFinalizerWait}, nil
+	}
 	if err := r.addFinalizer(ctx, cluster); err != nil {
 		return ctrl.Result{}, err
 	}
