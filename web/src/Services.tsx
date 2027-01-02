@@ -1,14 +1,16 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { createNeeds, GateButton, Submit } from "./blocked";
+import { changeRefusal, createNeeds, GateButton, Submit } from "./blocked";
 import { clusterPath } from "./cluster-paths";
+import { useFleet } from "./fleet";
 import { Link, navigate } from "./router";
-import type { SharedServices, ServicesState, Session, RegistryPush } from "./types";
+import type { Cluster, SharedServices, ServicesState, Session, RegistryPush } from "./types";
 import {
   Copy,
   Dialog,
   ErrorBox,
+  Field,
   ReadError,
   Skeleton,
   Status,
@@ -16,9 +18,11 @@ import {
   pollIdle,
   pollRunning,
   saveFile,
+  useChange,
   usePoll,
   type Health,
 } from "./ui";
+import { record } from "./values";
 
 const states: Record<ServicesState, { state: Health | "idle"; text: string }> = {
   settingUp: { state: "progress", text: "Setting up" },
@@ -89,14 +93,17 @@ function Shown({
               <dt>Address</dt>
               <dd>
                 <code>{address}</code> <Copy text={address} label="Copy" ariaLabel="Copy address" />
-                {!lost && s.state !== "off" && <p className="muted">Anyone on the network can pull.</p>}
+                {!lost && s.state !== "off" && <div className="hint">Anyone on the network can pull.</div>}
               </dd>
             </>
           )}
           {registry?.sizeGiB !== undefined && registry.enabled && (
             <>
               <dt>Disk size</dt>
-              <dd>{registry.sizeGiB} GiB</dd>
+              <dd>
+                {registry.sizeGiB} GiB{" "}
+                <Resize named={cluster} sizeGiB={registry.sizeGiB} full={s.state === "full"} reload={reload} />
+              </dd>
             </>
           )}
           <dt>Cluster</dt>
@@ -126,6 +133,97 @@ function Shown({
         <Push address={address} maySetUp={session.canUseTargetKeys} />
       )}
     </>
+  );
+}
+
+const largestGiB = 16_384;
+
+function Resize({
+  named,
+  sizeGiB,
+  full,
+  reload,
+}: {
+  named: { namespace: string; name: string };
+  sizeGiB: number;
+  full: boolean;
+  reload: () => Promise<void>;
+}): JSX.Element | null {
+  const cluster = useFleet()?.clusters?.find((c) => c.namespace === named.namespace && c.name === named.name);
+  const [asking, setAsking] = useState(false);
+  if (cluster === undefined) {
+    return null;
+  }
+  const why = changeRefusal(cluster) ?? cluster.blocked?.["options"]?.why;
+  return (
+    <>
+      <GateButton className={full ? "primary" : ""} reason={why} onClick={() => setAsking(true)}>
+        Change
+      </GateButton>
+      {why !== undefined && <span className="action-reason">{why}</span>}
+      {asking && (
+        <ResizeDialog
+          cluster={cluster}
+          sizeGiB={sizeGiB}
+          onClose={() => {
+            setAsking(false);
+            void reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function ResizeDialog({
+  cluster,
+  sizeGiB,
+  onClose,
+}: {
+  cluster: Cluster;
+  sizeGiB: number;
+  onClose: () => void;
+}): JSX.Element {
+  const [typed, setTyped] = useState("");
+  const { busy, error, send } = useChange(cluster, onClose);
+  const next = Number(typed);
+  const fits = Number.isInteger(next) && next > sizeGiB && next <= largestGiB;
+  const host = record(cluster.variables["servicesHost"]);
+  return (
+    <Dialog
+      title="Change disk size"
+      consequence="The disk cannot shrink again."
+      onClose={onClose}
+      onSubmit={() => {
+        void send({
+          variables: { servicesHost: { ...host, registry: { ...record(host["registry"]), sizeGiB: next } } },
+        });
+      }}
+      actions={
+        <>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <Submit busy={busy} write problem={fits ? undefined : `Enter ${sizeGiB + 1} to ${largestGiB} GiB`}>
+            Change
+          </Submit>
+        </>
+      }
+    >
+      <Field label="New size, GiB">
+        {(id) => (
+          <input
+            id={id}
+            type="number"
+            min={sizeGiB + 1}
+            max={largestGiB}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+        )}
+      </Field>
+      <ErrorBox message={error} />
+    </Dialog>
   );
 }
 

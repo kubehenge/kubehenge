@@ -172,6 +172,9 @@ func (h *Hooks) checkServices(ctx context.Context, old, c *clusterv1.Cluster) (s
 	if old != nil && HostsServices(old) != HostsServices(c) {
 		return "", errors.New("the services cluster is chosen when a cluster is created, and cannot change")
 	}
+	if old != nil && registryShrinks(old, c) {
+		return "", errors.New("the registry's volume only grows")
+	}
 	if old != nil && (HostsServices(c) || !addressesChanged(old, c)) {
 		return "", nil
 	}
@@ -182,6 +185,12 @@ func (h *Hooks) checkServices(ctx context.Context, old, c *clusterv1.Cluster) (s
 		return h.checkNewServices(ctx, c)
 	}
 	return "", h.checkReservedAddress(ctx, c)
+}
+
+func registryShrinks(old, c *clusterv1.Cluster) bool {
+	was, _, wasErr := ServicesOf(old)
+	is, _, isErr := ServicesOf(c)
+	return wasErr == nil && isErr == nil && was.Registry.Enabled && is.Registry.Enabled && is.Registry.GiB() < was.Registry.GiB()
 }
 
 func (h *Hooks) checkNewServices(ctx context.Context, c *clusterv1.Cluster) (string, error) {

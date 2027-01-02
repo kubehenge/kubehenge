@@ -550,7 +550,9 @@ const distributionInfo =
 function ServicesFields({ form, set, shown }: StepProps): JSX.Element {
   return (
     <>
-      <p className="warning">Name and address are hard to change.</p>
+      <p className="warning">
+        Other clusters keep using its name and address. Changing them later means changing every cluster.
+      </p>
       <label className="check">
         <input type="checkbox" checked={form.registry} onChange={(e) => set("registry", e.target.checked)} /> Registry
       </label>

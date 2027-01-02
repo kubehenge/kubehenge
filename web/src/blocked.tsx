@@ -12,6 +12,13 @@ export const reasonOf = (blocked: Blocked | undefined, action: string): string |
 
 export const headerActions = ["scale", "upgrade", "pause", "resume", "delete"];
 
+export function changeRefusal(c: Cluster): string | undefined {
+  if (c.deleting) {
+    return "Being deleted";
+  }
+  return c.allowed.change ? undefined : `Changes need VM.Allocate on pool ${c.pool.replace(/^\/pool\//u, "")}`;
+}
+
 export function ownBlock(c: Cluster, action: "upgrade" | "scale"): Block | undefined {
   const block = c.blocked?.[action];
   if (block === undefined || c.deleting || (action === "upgrade" && c.paused === true)) {

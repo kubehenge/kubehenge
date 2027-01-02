@@ -8,7 +8,7 @@ import { ReadOnlyMark } from "./AssistantAccess";
 import type { MarkedCluster } from "./assistants-api";
 import { AutoscalerDialog, ScaleDialog, autoscalerText, poolText } from "./Autoscaling";
 import { BackupsDialog, BackupsView, backupsOf, useClassTargets } from "./Backups";
-import { GateButton, Reason, Submit, headerActions, ownBlock, reasonOf, Unable } from "./blocked";
+import { GateButton, Reason, Submit, changeRefusal, headerActions, ownBlock, reasonOf, Unable } from "./blocked";
 import { saveCA } from "./Certificates";
 import {
   attentionFix,
@@ -321,10 +321,7 @@ function whyNot(c: Cluster, unread: boolean): string | undefined {
   if (unread) {
     return noConnection;
   }
-  if (c.deleting) {
-    return "Being deleted";
-  }
-  return c.allowed.change ? undefined : `Changes need VM.Allocate on pool ${poolName(c.pool)}`;
+  return changeRefusal(c);
 }
 
 function pageNote(c: Cluster, unread: boolean): Block | undefined {

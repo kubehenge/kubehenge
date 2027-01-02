@@ -172,6 +172,10 @@ func TestTheServicesMarkAndAddressAreChecked(t *testing.T) {
 	if _, err := hooks.checkServices(ctx, nil, other); err == nil || !strings.Contains(err.Error(), "there is only one") {
 		t.Errorf("a second services cluster: %v", err)
 	}
+	smaller := servicesCluster("services", "10.0.0.5", strings.Replace(markedHost, "10", "5", 1), 1)
+	if _, err := hooks.checkServices(ctx, holder, smaller); err == nil || !strings.Contains(err.Error(), "only grows") {
+		t.Errorf("a smaller registry: %v", err)
+	}
 	if _, err := hooks.checkServices(ctx, holder, servicesCluster("services", "10.0.0.5", "", 1)); err == nil {
 		t.Error("the mark was taken off a cluster")
 	}

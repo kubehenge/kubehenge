@@ -88,6 +88,48 @@ describe("the Services page", () => {
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("DELETE /api/services"));
   });
 
+  it("grows a full registry, and only grows it", async () => {
+    const holder = {
+      namespace: "clusters",
+      name: "services",
+      class: "kubehenge-talos",
+      distribution: "talos",
+      version: "v1.37.1",
+      generation: 3,
+      created: new Date().toISOString(),
+      deleting: false,
+      phase: "Provisioned",
+      available: true,
+      conditions: [],
+      controlPlane: { desired: 1, ready: 1, available: 1, upToDate: 1 },
+      workers: { desired: 0, ready: 0, available: 0, upToDate: 0 },
+      workerPools: [],
+      variables: { servicesHost: { registry: { enabled: true, sizeGiB: 50 } } },
+      pool: "/pool/kubehenge/clusters.services",
+      allowed: { change: true, kubeconfig: false },
+    };
+    const { calls, container } = open({
+      "GET /api/services": { body: { ...ready, state: "full" } },
+      "GET /api/clusters": { body: [holder] },
+      "PATCH /api/clusters/clusters/services": { body: holder },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Change" }));
+    const dialog = screen.getByRole("dialog");
+    const size = within(dialog).getByLabelText("New size, GiB");
+    await user.type(size, "50");
+    expect(dialog).toHaveTextContent("Enter 51 to 16384 GiB");
+    await user.clear(size);
+    await user.type(size, "100");
+    await expectNoViolations(container, "services, change disk size");
+    await user.click(within(dialog).getByRole("button", { name: "Change" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.key === "PATCH /api/clusters/clusters/services")?.body).toStrictEqual({
+        variables: { servicesHost: { registry: { enabled: true, sizeGiB: 100 } } },
+      }),
+    );
+  });
+
   it("offers Retry when the read fails", async () => {
     open({ "GET /api/services": { status: 500, body: { error: "no answer" } } });
     await expect(screen.findByRole("button", { name: "Try now" })).resolves.toBeInTheDocument();
