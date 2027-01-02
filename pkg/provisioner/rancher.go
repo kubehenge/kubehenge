@@ -54,7 +54,6 @@ func ParseKubernetesMinors(s string) (KubernetesMinors, error) {
 	return m, nil
 }
 
-// RancherRange says which Kubernetes the Rancher of a cluster runs on; nil holds no cluster.
 type RancherRange func(context.Context, *clusterv1.Cluster) KubernetesMinors
 
 func (f RancherRange) of(ctx context.Context, cluster *clusterv1.Cluster) KubernetesMinors {

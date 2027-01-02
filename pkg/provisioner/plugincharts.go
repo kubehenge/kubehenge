@@ -28,11 +28,10 @@ type pluginAddon struct {
 }
 
 const (
-	certManagerKey = "certManager"
-	logsPlugin     = "logs"
-	lokiKey        = "loki"
-	alloyKey       = "alloy"
-	// fluxOperatorKey is the pins' key; the plugin and its release are named fluxOperator.
+	certManagerKey      = "certManager"
+	logsPlugin          = "logs"
+	lokiKey             = "loki"
+	alloyKey            = "alloy"
 	fluxOperatorKey     = "fluxOperator"
 	loadBalancerRelease = "load-balancer"
 )
