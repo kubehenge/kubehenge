@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -154,7 +155,10 @@ size replaces the pool's nodes, one at a time, and a disk can only grow.`,
 	return cmd
 }
 
-const confirmKey = "confirm"
+const (
+	confirmKey        = "confirm"
+	acceptRefusedFlag = "accept-refused-pods"
+)
 
 type updateFlags struct {
 	cis            *bool
@@ -195,7 +199,7 @@ func updateRequest(f updateFlags) (map[string]any, error) {
 }
 
 func (o *clusterOptions) updateCommand() *cobra.Command {
-	var cis, yes bool
+	var cis, yes, acceptRefused bool
 	var grace int
 	var labels, taints []string
 	custom := &nodeCustomFlags{}
@@ -207,7 +211,8 @@ func (o *clusterOptions) updateCommand() *cobra.Command {
 --cis switches CIS hardening on for a cluster. It enforces the restricted Pod
 Security level, the runtime's seccomp profile and, on RKE2, its CIS profile, and it replaces the
 control plane and the workers, one node at a time. --cis=false switches it off again: every machine
-is rebuilt and the cluster gets weaker. It asks first, unless --yes is given.
+is rebuilt and the cluster gets weaker. It asks first, unless --yes is given. Where running pods
+would be refused, it is refused unless --accept-refused-pods is given.
 
 --` + graceFlag + ` sets how long a machine on a host that is offline or in maintenance
 waits before it is replaced.
@@ -238,11 +243,15 @@ file, command and flag the cluster should keep. The nodes it reaches are replace
 				}
 				req[confirmKey] = args[0]
 			}
+			if acceptRefused {
+				req[assist.ArgumentRefusedPods] = true
+			}
 			return o.change(cmd.Context(), cmd.OutOrStdout(), args[0], req)
 		},
 	}
 	update.Flags().BoolVar(&cis, "cis", false, "switch CIS hardening on or off, which replaces every node")
 	update.Flags().BoolVar(&yes, "yes", false, "switch CIS hardening off without asking")
+	update.Flags().BoolVar(&acceptRefused, acceptRefusedFlag, false, "go on although running pods would be refused")
 	update.Flags().IntVar(&grace, graceFlag, 0, graceHelp())
 	update.Flags().StringArrayVar(&labels, "label", nil, "a worker label as KEY=VALUE, such as team=a, repeated for more")
 	update.Flags().StringArrayVar(&taints, "taint", nil, "a worker taint as KEY=VALUE:EFFECT or KEY:EFFECT, such as dedicated=db:NoSchedule, repeated for more")

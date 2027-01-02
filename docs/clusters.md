@@ -1234,7 +1234,9 @@ The sections below cover the add-ons and sign-in.
 - **Pod security:** choose the level Pod Security Admission and Kyverno each enforce.
   - On a cluster hardened to the CIS benchmark, Pod Security Admission's stays `restricted`.
   - A new Pod Security Admission level replaces the control-plane nodes one at a time. Switching Kyverno off uninstalls its policies, then Kyverno.
-  - A change that makes Pod Security Admission's level stricter warns of the running pods it would refuse, in **Review plan** and in `kubectl`. It is not refused. Where the cluster cannot be asked, the warning is that running pods were not checked.
+  - A change that makes Pod Security Admission's level stricter warns of the running pods it would refuse, in **Review plan** and in `kubectl`.
+    - **Apply** then needs **Accept refused pods**. The CLI needs `--accept-refused-pods`, and an assistant asks you. `kubectl` and GitOps only warn.
+    - Where the cluster cannot be asked, the warning is that running pods were not checked, and nothing needs accepting.
 - **Identity providers:** change them.
   - Saving replaces the control-plane nodes one at a time, as any change of the API server's configuration does.
   - Adding or changing a provider needs `Sys.Modify` on the cluster's pool, unless the cluster's list or those set for every cluster already hold it.

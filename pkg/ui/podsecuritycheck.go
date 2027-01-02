@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	psapi "k8s.io/pod-security-admission/api"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -35,6 +36,32 @@ func (s *Server) exemptNamespaces(ctx context.Context, kube client.Client) ([]st
 		exempt = append(exempt, listed...)
 	}
 	return exempt, nil
+}
+
+func (s *Server) refusedPods(ctx context.Context, u user, before, after *clusterv1.Cluster) string {
+	level, tightens := provisioner.Tightens(before, after)
+	if !tightens {
+		return ""
+	}
+	exempt, err := s.exemptNamespaces(ctx, u.kube)
+	var reached *Workload
+	var why string
+	if err == nil {
+		reached, why, err = s.healthWorkload(ctx, u.kube, before, provisioner.IdentityHealth)
+	}
+	var check provisioner.PodSecurityCheck
+	if err == nil && why == "" {
+		bounded, cancel := context.WithTimeout(ctx, healthDeadline)
+		defer cancel()
+		check, err = provisioner.CheckPods(bounded, reached.Kube, level, exempt)
+	}
+	switch {
+	case err != nil:
+		s.Log.InfoContext(ctx, "the running pods were not checked against the new Pod Security level", "why", err.Error())
+	case len(check.Refused) > 0:
+		return check.Summary()
+	}
+	return ""
 }
 
 func (s *Server) checkPodSecurity(w http.ResponseWriter, r *http.Request, u user) {

@@ -1419,6 +1419,7 @@ type changeRequest struct {
 	Variables            map[string]json.RawMessage  `json:"variables"`
 	ControlPlaneTimeouts *provisioner.NodeTimeouts   `json:"controlPlaneTimeouts"`
 	Confirm              string                      `json:"confirm,omitempty"`
+	AcceptRefusedPods    bool                        `json:"acceptRefusedPods,omitempty"`
 }
 
 type changed struct {
@@ -1537,6 +1538,11 @@ func (s *Server) changeCluster(w http.ResponseWriter, r *http.Request, u user) {
 	ch, ok := s.writeChange(ctx, w, r, u, func(ctx context.Context, ch *changed) error {
 		if provisioner.SwitchesCISOff(ch.before, ch.c) && ch.req.Confirm != ch.c.Name {
 			return apierrors.NewBadRequest(fmt.Sprintf("%s Confirm with the cluster's name, %q", provisioner.CISSwitchedOff, ch.c.Name))
+		}
+		if !ch.req.AcceptRefusedPods {
+			if refused := s.refusedPods(ctx, u, ch.before, ch.c); refused != "" {
+				return apierrors.NewBadRequest(refused + ". To go on, set " + assist.ArgumentRefusedPods)
+			}
 		}
 		changes, err := plannedOf(ctx, u, ch)
 		if err != nil {

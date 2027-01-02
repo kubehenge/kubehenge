@@ -15,7 +15,7 @@ export interface Staging {
   stage: (req: ChangeRequest) => Promise<void>;
   remove: (setting: string) => Promise<void>;
   discard: () => void;
-  apply: () => Promise<boolean>;
+  apply: (accepted?: ChangeRequest) => Promise<boolean>;
 }
 
 export const stageLabel = "Add to plan";

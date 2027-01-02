@@ -43,6 +43,7 @@ const (
 	warnPlan        = "plan"
 	warnNotRestored = "not-restored"
 	warnCISOff      = "cis-off"
+	warnRefusedPods = "refused-pods"
 )
 
 type preview struct {

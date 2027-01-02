@@ -832,6 +832,9 @@ func (s *Server) previewChangeCluster(ctx context.Context, u user, key client.Ob
 		return nil, nil, no
 	}
 	p.costs(ch)
+	if refused := s.refusedPods(ctx, u, ch.before, ch.c); refused != "" {
+		p.note(warnRefusedPods, refused)
+	}
 	if action != "pause_or_resume_cluster" {
 		plan := planned(ch, provisioner.VariableReach(class))
 		p.machineEffect(ch, plan)

@@ -171,14 +171,14 @@ export function StagingProvider({
     stage: (req) => replan(merged(staged?.req ?? {}, req), staged),
     remove: (setting) => (staged === undefined ? Promise.resolve() : replan(withoutRow(staged.req, setting), staged)),
     discard: () => replaceStaged(undefined),
-    apply: async () => {
+    apply: async (accepted) => {
       if (staged === undefined) {
         return true;
       }
       let current = staged;
       return sendAgain(async () => {
         try {
-          await api.change({ ...c, generation: current.generation }, current.req);
+          await api.change({ ...c, generation: current.generation }, { ...current.req, ...accepted });
         } catch (err) {
           if (!outdated(err)) {
             throw err;
@@ -291,6 +291,33 @@ function planWarnings(warnings: string[], checks: Check[]): string[] {
   return warnings.filter((w) => !said.some((start) => w.startsWith(start)));
 }
 
+function useRefusedPods(checks: Check[]): {
+  reading: boolean;
+  waits: boolean;
+  sent: ChangeRequest | undefined;
+  tick: JSX.Element | null;
+} {
+  const [acceptedPods, setAcceptedPods] = useState<string>();
+  const pods = checks.find((ch) => ch.what === "Pods");
+  const reading = pods?.state === "progress";
+  if (pods?.text.endsWith("would be refused") !== true) {
+    return { reading, waits: false, sent: undefined, tick: null };
+  }
+  const refused = pods.detail?.join("\n") ?? pods.text;
+  const accepted = acceptedPods === refused;
+  const tick = (
+    <label className="accept">
+      <input
+        type="checkbox"
+        checked={accepted}
+        onChange={(e) => setAcceptedPods(e.target.checked ? refused : undefined)}
+      />
+      Accept refused pods
+    </label>
+  );
+  return { reading, waits: !accepted, sent: { acceptRefusedPods: true }, tick };
+}
+
 function PlanDialog({
   cluster: c,
   staging,
@@ -314,8 +341,10 @@ function PlanDialog({
     void load();
   }, [className]);
   const { staged } = staging;
-  const checks = useChecks({ before: c, after: staged?.plan.cluster ?? c, version: staged?.req.version });
+  const [failed, setFailed] = useState(0);
+  const checks = useChecks({ before: c, after: staged?.plan.cluster ?? c, version: staged?.req.version, failed });
   const [acceptedFor, setAcceptedFor] = useState<string>();
+  const pods = useRefusedPods(checks);
   if (staged === undefined) {
     return null;
   }
@@ -327,9 +356,10 @@ function PlanDialog({
     .join("\n");
   const accepted = acceptedFor === answers;
   const risky = needsAccepting(checks);
-  const stopped = stillChecking(checks) || blocked(checks) || (risky && !accepted);
+  const checking = stillChecking(checks) || pods.reading;
+  const stopped = checking || blocked(checks) || (risky && !accepted) || pods.waits;
   let notYet: string | undefined;
-  if (stillChecking(checks)) {
+  if (checking) {
     notYet = "Checks are running";
   } else if (blocked(checks)) {
     notYet = "Fix what is marked above";
@@ -354,10 +384,11 @@ function PlanDialog({
     setBusy(true);
     setError(undefined);
     try {
-      if (await staging.apply()) {
+      if (await staging.apply(pods.sent)) {
         onClose();
       }
     } catch (err) {
+      setFailed((n) => n + 1);
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -452,6 +483,7 @@ function PlanDialog({
           setAcceptedFor(yes ? answers : undefined);
         }}
       />
+      {pods.tick}
       <ErrorBox message={error} />
     </Dialog>
   );

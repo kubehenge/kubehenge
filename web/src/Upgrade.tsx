@@ -310,6 +310,7 @@ export function useChecks({
   read,
   change = false,
   on = true,
+  failed = 0,
 }: {
   before: Cluster;
   after?: Cluster;
@@ -317,6 +318,7 @@ export function useChecks({
   read?: PlanRead | undefined;
   change?: boolean;
   on?: boolean;
+  failed?: number;
 }): Check[] {
   const found = useUpgradeChecks(before, on ? version : undefined);
   const [health, setHealth] = useState<ClusterHealth | string>();
@@ -356,7 +358,7 @@ export function useChecks({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- tries asks for the reads again
   }, [namespace, name, on, tries]);
   const tightened = useTightensTo(before, after);
-  const pods = usePods(before, on ? tightened : undefined, tries);
+  const pods = usePods(before, on ? tightened : undefined, tries + failed);
   const backups = useBackups(before, on && version !== undefined, tries);
   const optional = (check: Check | undefined): Check[] => (check === undefined ? [] : [check]);
   const again = (): void => {

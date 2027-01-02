@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	"github.com/kubehenge/kubehenge/pkg/assist"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/ui"
 )
@@ -1183,7 +1184,10 @@ func (o *clusterOptions) change(ctx context.Context, out io.Writer, name string,
 	}
 	said = o.warnOf(ctx, path, req, said)
 	body, err := o.call(ctx, http.MethodPatch, path, req)
-	if err != nil {
+	switch {
+	case err != nil && strings.Contains(err.Error(), assist.ArgumentRefusedPods):
+		return fmt.Errorf("%w: add --%s", err, acceptRefusedFlag)
+	case err != nil:
 		return err
 	}
 	o.sayWarnings(body, said)

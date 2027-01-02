@@ -1512,6 +1512,7 @@ export interface ChangeRequest {
   controlPlaneTimeouts?: NodeTimeouts;
   variables?: Record<string, unknown>;
   confirm?: string;
+  acceptRefusedPods?: boolean;
 }
 
 export type Effect = "none" | "scales" | "control-plane" | "workers" | "all";

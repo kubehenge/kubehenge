@@ -111,7 +111,8 @@ func settings(poolSchema schema) change {
 		path: clusterArguments(),
 		body: schema{
 			"pools": byName(poolSchema), argVariables: variables(), "autoscaling": byName(nullable(bounds())),
-			"controlPlaneTimeouts": timeouts(),
+			"controlPlaneTimeouts":     timeouts(),
+			assist.ArgumentRefusedPods: described(boolean(), "Only once the person accepted that the named pods are refused"),
 		},
 	}
 }

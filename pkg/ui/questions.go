@@ -558,6 +558,9 @@ func (s *Server) consequences(ctx context.Context, u user, action string, a *ass
 	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Code == warnFindings }); i >= 0 {
 		return acceptOrStop(a, "findings", "The upgrade checks found this: "+p.Warnings[i].Text+" Go on?")
 	}
+	if i := slices.IndexFunc(p.Warnings, func(w previewWarning) bool { return w.Code == warnRefusedPods }); i >= 0 {
+		return askRefusedPods(a, p.Warnings[i].Text)
+	}
 	c := theCluster(ctx, u, a)
 	if c == nil {
 		return nil
@@ -602,6 +605,23 @@ func (s *Server) askBackup(ctx context.Context, u user, c *clusterv1.Cluster, a 
 		options = append([]assist.Option{option(assist.BackupTakeFirst, "Back up first, as part of this request")}, options...)
 	}
 	return mustAnswer(a, assist.AnswerBackup, question, options...)
+}
+
+func askRefusedPods(a *assist.Args, refused string) error {
+	var body map[string]any
+	if len(a.Body) > 0 && json.Unmarshal(a.Body, &body) != nil {
+		return nil //nolint:nilerr // the preview says what is wrong with it
+	}
+	switch body[assist.ArgumentRefusedPods] {
+	case true:
+		return nil
+	case false:
+		return errStopped
+	}
+	return &assist.Question{
+		Argument: assist.ArgumentRefusedPods, Question: refused + ". Accept refused pods?",
+		Options: []assist.Option{option("true", "Accept refused pods"), option("false", "Change nothing")},
+	}
 }
 
 func askSnapshots(c *clusterv1.Cluster, a *assist.Args, p *preview) error {

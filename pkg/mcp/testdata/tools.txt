@@ -6,10 +6,10 @@ build_template changes answers cpuType discard distribution importStorage ioThre
 change_access changes answers api_token cluster namespace read_only reason right
 change_certificate changes answers certificate directory directoryCA dnsCredentials dnsProvider email encrypted externalAccountBinding name profile proof reason resolvers step
 change_credential changes answers cluster keys namespace purpose reason target undo
-change_lossy_settings loses answers autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
+change_lossy_settings loses acceptRefusedPods answers autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
 change_management_cluster changes answers bundle reason required settings settingsStamp step
-change_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
-change_trusted_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
+change_settings changes acceptRefusedPods answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
+change_trusted_settings changes acceptRefusedPods answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
 check_cluster_health reads cluster namespace view
 check_upgrade reads cluster namespace version
 continue_upgrade changes answers cluster namespace reason step version

@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -57,6 +60,30 @@ func TestPoolSetRefusesWhatTheServerWould(t *testing.T) {
 		if _, err := runCluster(t, srv.URL, token, c.args...); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: %v, want %q", c.args, err, c.want)
 		}
+	}
+}
+
+func TestClusterUpdateNamesTheFlagThatAcceptsRefusedPods(t *testing.T) {
+	t.Parallel()
+	fake := &fakeClusterAPI{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Method == http.MethodPatch && !strings.Contains(string(body), `"acceptRefusedPods":true`) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"error":"Pods: 1 would be refused: a/b. To go on, set acceptRefusedPods"}`)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	const token = "dev@pve!ci=secret" //nolint:gosec // the fake interface's own
+
+	if _, err := runCluster(t, srv.URL, token, "update", "web", "--cis"); err == nil || !strings.Contains(err.Error(), "add --accept-refused-pods") {
+		t.Errorf("refusal: %v", err)
+	}
+	if out, err := runCluster(t, srv.URL, token, "update", "web", "--cis", "--accept-refused-pods"); err != nil || out != "cluster web changed\n" {
+		t.Errorf("accepted = %q, %v", out, err)
 	}
 }
 

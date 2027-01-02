@@ -119,8 +119,36 @@ func enforcedLevel(c *clusterv1.Cluster) psapi.Level {
 	return psapi.Level(cmp.Or(p.Admission, string(psapi.LevelPrivileged)))
 }
 
+func Tightens(old, c *clusterv1.Cluster) (psapi.Level, bool) {
+	level := enforcedLevel(c)
+	return level, psapi.CompareLevels(level, enforcedLevel(old)) > 0
+}
+
+func (c *PodSecurityCheck) Summary() string {
+	n := len(c.Refused)
+	names := make([]string, 0, warnedPods)
+	for _, p := range c.Refused[:min(n, warnedPods)] {
+		names = append(names, p.Namespace+"/"+p.Name)
+	}
+	count, more := strconv.Itoa(n), ""
+	if c.Truncated {
+		count += " or more"
+	}
+	if n > warnedPods {
+		more = fmt.Sprintf(" and %d more", n-warnedPods)
+	}
+	if c.Unread {
+		more += "; the rest were not checked"
+	}
+	return fmt.Sprintf("Pods: %s would be refused: %s%s", count, strings.Join(names, ", "), more)
+}
+
 func (h *Hooks) tighteningWarnings(ctx context.Context, old, c *clusterv1.Cluster) admission.Warnings {
-	if old == nil || psapi.CompareLevels(enforcedLevel(c), enforcedLevel(old)) <= 0 {
+	if old == nil {
+		return nil
+	}
+	level, tightens := Tightens(old, c)
+	if !tightens {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, podCheckTimeout)
@@ -128,32 +156,17 @@ func (h *Hooks) tighteningWarnings(ctx context.Context, old, c *clusterv1.Cluste
 	kube, err := healthClient(ctx, h.Reader, c, h.now(), podCheckTimeout, "kubehenge-admission")
 	var check PodSecurityCheck
 	if err == nil {
-		check, err = CheckPods(ctx, kube, enforcedLevel(c), append(h.PodSecurityExempt.all(), metav1.NamespaceSystem))
+		check, err = CheckPods(ctx, kube, level, append(h.PodSecurityExempt.all(), metav1.NamespaceSystem))
 	}
 	if err != nil {
 		ctrl.LoggerFrom(ctx).Info("the running pods were not checked against the new Pod Security level", "why", err.Error())
 		return admission.Warnings{"Running pods were not checked"}
 	}
-	n := len(check.Refused)
-	if n == 0 {
+	if len(check.Refused) == 0 {
 		if check.Unread {
 			return admission.Warnings{fmt.Sprintf("Running pods were not checked in full: none of the %d checked would be refused", check.Checked)}
 		}
 		return nil
 	}
-	names := make([]string, 0, warnedPods)
-	for _, p := range check.Refused[:min(n, warnedPods)] {
-		names = append(names, p.Namespace+"/"+p.Name)
-	}
-	count, more := strconv.Itoa(n), ""
-	if check.Truncated {
-		count += " or more"
-	}
-	if n > warnedPods {
-		more = fmt.Sprintf(" and %d more", n-warnedPods)
-	}
-	if check.Unread {
-		more += "; the rest were not checked"
-	}
-	return admission.Warnings{fmt.Sprintf("Pods: %s would be refused: %s%s", count, strings.Join(names, ", "), more)}
+	return admission.Warnings{check.Summary()}
 }

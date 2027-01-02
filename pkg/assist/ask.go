@@ -19,4 +19,6 @@ const (
 	AnswerAskedAgain = "asked_again"
 	BackupTakeFirst  = "take_first"
 	BackUpFirst      = "back_up_first"
+
+	ArgumentRefusedPods = "acceptRefusedPods"
 )
