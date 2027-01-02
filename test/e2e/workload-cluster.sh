@@ -4249,10 +4249,12 @@ EOF
         new_namespace wl e2e-dns
         agnhost_pod e2e-dns client pause
         wl -n e2e-dns wait --for=condition=Ready pod/client --timeout=5m
+        # The kubernetes Service has one address, of the cluster's first family.
+        case ${ip_families} in IPv6,*) dns_record=AAAA ;; *) dns_record=A ;; esac
         cluster_dns_answers() {
             # shellcheck disable=SC2310 # polled; a failed query is a no.
-            seen=$(wl -n e2e-dns exec client -- dig +short kubernetes.default.svc.cluster.local 2>&1) &&
-                printf '%s' "${seen}" | grep -q '^[0-9]'
+            seen=$(wl -n e2e-dns exec client -- dig +short kubernetes.default.svc.cluster.local "${dns_record}" 2>&1) &&
+                printf '%s' "${seen}" | grep -qE '^[0-9a-f]+[.:]'
         }
         until_true 120 "a pod of its own namespace resolving a name through cluster DNS" cluster_dns_answers
         wl delete namespace e2e-dns --wait=false
