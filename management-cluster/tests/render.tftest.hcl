@@ -2863,7 +2863,7 @@ run "fallback_endpoints_put_the_relay_beside_capmox" {
   assert {
     condition = alltrue([
       for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
-      anytrue([for op in yamldecode(p.spec.patches[0].patch) : op.path == "/spec/template/spec/initContainers" && op.value[0].restartPolicy == "Always" && op.value[0].args[0] == "pve-proxy" && contains(op.value[0].args, "--proxmox-fallback-urls=https://pve2.example.org:8006")]) &&
+      anytrue([for op in yamldecode(p.spec.patches[0].patch) : op.path == "/spec/template/spec/initContainers" && op.value[0].restartPolicy == "Always" && op.value[0].args[0] == "pve-proxy" && contains(op.value[0].args, "--proxmox-fallback-urls=https://pve2.example.org:8006") && contains(op.value[0].args, "--errors-as-500")]) &&
       yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data.PROXMOX_URL == "http://127.0.0.1:8006"
       if p.name == "proxmox"
     ])
