@@ -251,7 +251,9 @@ jobs:
         if: env.E2E_RUN == 'true'
         env:
           LAST: ${{ inputs.last }}
-          KUBEHENGE_E2E_IPV6: ${{ (contains(inputs.test, '+dual-stack') || contains(inputs.test, '+ipv6-first')) && '1' || '' }}
+          KUBEHENGE_E2E_IPV6: >-
+            ${{ (contains(inputs.test, '+dual-stack')
+            || contains(inputs.test, '+ipv6-first')) && '1' || '' }}
           KUBEHENGE_E2E_PVE_MEMORY_MIB: ${{ contains(inputs.test, '+dead-host') && '15872' || '' }}
           KUBEHENGE_E2E_PVE_VERSION: ${{ steps.pve.outputs.version }}
         run: |
@@ -267,11 +269,13 @@ jobs:
       - name: Keep Proxmox VE's image
         if: >-
           env.E2E_RUN == 'true' && github.event_name == 'schedule'
-          && (contains(format(',{0},', inputs.test), ',management-cluster,') || contains(inputs.test, ',management-cluster+'))
+          && (contains(format(',{0},', inputs.test), ',management-cluster,')
+          || contains(inputs.test, ',management-cluster+'))
         run: docker save kubehenge-e2e-pve | zstd -T0 -q -o "$RUNNER_TEMP/pve-image.tar.zst"
       - if: >-
           env.E2E_RUN == 'true' && github.event_name == 'schedule'
-          && (contains(format(',{0},', inputs.test), ',management-cluster,') || contains(inputs.test, ',management-cluster+'))
+          && (contains(format(',{0},', inputs.test), ',management-cluster,')
+          || contains(inputs.test, ',management-cluster+'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/pve-image.tar.zst
@@ -421,7 +425,8 @@ jobs:
           pve() { docker exec kubehenge-e2e-pve "$@"; }
           pve journalctl -b --no-pager > "$out/proxmox-journal.txt" || true
           pve nft list ruleset > "$out/proxmox-nftables.txt" 2>&1 || true
-          pve sh -c 'sysctl net.ipv6.conf.all.forwarding; ip -6 route; ip -6 neigh' > "$out/proxmox-ipv6.txt" 2>&1 || true
+          pve sh -c 'sysctl net.ipv6.conf.all.forwarding; ip -6 route; ip -6 neigh' \
+            > "$out/proxmox-ipv6.txt" 2>&1 || true
           pve2_journal="$out/proxmox-journal-pve2.txt"
           docker exec kubehenge-e2e-pve2 journalctl -b --no-pager > "$pve2_journal" 2>/dev/null ||
             rm -f "$pve2_journal"
