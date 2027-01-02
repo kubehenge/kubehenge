@@ -15,7 +15,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **RKE2 on AlmaLinux and Rocky Linux** starts again after a node reboots. Kubehenge repairs running nodes by itself where etcd restores are on, the appliance's default.
 - **Automatic upgrades** of Kubehenge and of the management cluster no longer get in each other's way.
 - **Backups:** when Velero refuses a backup before it starts, the page now says why.
-- **Proxmox VE errors:** an error answered by a proxy is no longer taken for success, which could leave a VM behind.
+- **Proxmox VE errors:** with several Proxmox VE nodes, an error such as a proxy's 503 is no longer taken for success, which could leave a VM behind.
 
 ### Fixed
 
@@ -25,12 +25,12 @@ Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 a minor
 - **Blocked buttons:** only one tip shows at a time. Hovering another blocked button hides the focused one's tip until the pointer leaves.
 - **Review plan:** upgrade windows name the site's time zone, not UTC, when they name none of their own.
 - **Automatic upgrades:** the management cluster's upgrade now waits while Kubehenge upgrades itself. Before, Kubehenge's own upgrade could be lost for that night.
-- **Notifications:** after a restart, a slow release index no longer reports a waiting release as resolved and then warns of it again.
+- **Notifications:** after a restart with a slow release index, a waiting release is no longer reported as resolved and then announced again.
 - **Upgrades:** while the first check for releases is still running, the page shows **Checking** instead of **Check failed**.
 - **AI assistants:** the list of etcd snapshots now says why a snapshot was not taken. Before, the request vanished without a reason.
 - **Start from:** picking a cluster while the page was still loading could give the new cluster schedules in UTC, not the site's time zone.
 - **Backups:** a backup that Velero refuses before it starts now shows why, on the page, in the API and to AI assistants.
-- **Proxmox VE errors:** with several nodes, Cluster API could take an error such as a proxy's 503 for success, and leave a VM behind. It now sees a failure and tries again.
+- **Proxmox VE errors:** with several Proxmox VE nodes, Cluster API could take an error such as a proxy's 503 for success, and leave a VM behind. It now sees a failure and tries again.
 - **Log outputs:** a Loki output that is down or overloaded no longer delays the cluster's own logs by up to ten minutes. Once its queue is full, that output loses lines.
 - **Monitoring:** Grafana has ten minutes for its first start. On a slow or busy node it could be restarted before it was up, over and over.
 - **Grafana sidecars:** each now has its own health port, so neither logs that port 8080 is taken.
