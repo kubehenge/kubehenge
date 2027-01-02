@@ -95,7 +95,7 @@ runs() { kubectl -n "${ns}" get "helmchartproxy/$1-headlamp" -o json | jq -r '.m
 cluster_runs() { [ "$(runs "$1")" = "$2" ]; }
 release_ready() {
     kubectl -n "${ns}" get helmreleaseproxies -l "cluster.x-k8s.io/cluster-name=$1" -o json |
-        jq -e '[.items[] | select(.spec.releaseName == "headlamp") | .status.conditions[]? | select(.type == "Ready" and .status == "True")] | length == 1' > /dev/null
+        jq -e --arg r "${2:-headlamp}" '[.items[] | select(.spec.releaseName == $r) | .status.conditions[]? | select(.type == "Ready" and .status == "True")] | length == 1' > /dev/null
 }
 # window CLUSTER HOURS puts the upgrade window HOURS from now: 0 is closed (the zone is 12 h ahead), 12 open.
 window() {
@@ -211,6 +211,56 @@ look_again
 until_true 120 "the status says why" plugin_says .status.look signature
 { cluster_runs east 1.0.1 && cluster_runs west 1.0.1; } || fail "an index with a wrong signature changed a cluster"
 
+step "a plugin from an index of its own, with a setting"
+outside=e2e.web
+chart_version=$(sed -n 's/^    version: //p' "${repo}/charts/kubehenge/plugins/headlamp.yaml")
+image_tag=$(sed -n 's/^        tag: //p' "${repo}/charts/kubehenge/plugins/headlamp.yaml")
+cat > "${work}/site/web.yaml" << EOF
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: ${outside}
+version: 1.0.0
+requires: ">=0.1.0"
+title: E2E web
+description: A second web page.
+license: Apache-2.0
+addon:
+  charts:
+    - release: e2e-web
+      namespace: e2e-web
+      repository: https://kubernetes-sigs.github.io/headlamp
+      chart: headlamp
+      version: ${chart_version}
+      values:
+        image:
+          tag: ${image_tag}
+  settings:
+    type: object
+    properties:
+      replicaCount: {type: integer, minimum: 1, maximum: 2}
+EOF
+{
+    printf 'apiVersion: kubehenge.dev/v1beta1\nkind: PluginIndexFile\nserial: 1\nexpires: 2099-01-01T00:00:00Z\n'
+    printf 'plugins:\n  - name: %s\n    publisher: e2e\n    publicKey: %s\n    versions:\n' "${outside}" "${public_key}"
+    printf '      - {version: 1.0.0, url: "%s/web.yaml", sha256: %s}\n' "${index_url}" "$(sha256sum "${work}/site/web.yaml" | cut -d ' ' -f 1)"
+} > "${work}/site/outside.yaml"
+{ printf 'kubehenge.dev/plugin\n' && cat "${work}/site/outside.yaml"; } > "${work}/signed"
+openssl pkeyutl -sign -rawin -inkey "${work}/index.key" -in "${work}/signed" | base64 -w0 > "${work}/site/outside.yaml.sig"
+"${kubehenge}" plugin index add e2e "${index_url}/outside.yaml" --key "${public_key}"
+offered() { "${kubehenge}" plugin index list | grep -q "${outside}"; }
+until_true 600 "the index offers ${outside}" offered
+SSL_CERT_FILE="${work}/tls.crt" "${kubehenge}" plugin install "${outside}" --index e2e
+# plugins CLUSTER JSON writes the cluster's plugins variable.
+plugins() {
+    vars=$(kubectl -n "${ns}" get "cluster/$1" -o json |
+        jq -c --argjson p "$2" '[.spec.topology.variables[] | select(.name != "plugins")] + [{name: "plugins", value: $p}]')
+    webhook_retried kubectl -n "${ns}" patch "cluster/$1" --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}" > /dev/null
+}
+until_true 600 "east takes ${outside}" plugins east "{\"${outside}\":{\"settings\":{\"replicaCount\":2}}}"
+until_true 900 "east's ${outside} is Ready" release_ready east e2e-web
+kubectl -n "${ns}" get helmchartproxy/east.e2e-web -o jsonpath='{.spec.valuesTemplate}' | grep -q 'replicaCount: 2' ||
+    fail "the setting did not reach the release"
+
 step "the index and the files vanish, and the releases stay"
 rm "${work}"/site/*
 look_again
@@ -221,6 +271,15 @@ sleep 90
 for c in east west; do
     { cluster_runs "${c}" 1.0.1 && release_ready "${c}"; } || fail "${c}'s Headlamp did not stay as it was"
 done
+release_ready east e2e-web || fail "east's ${outside} did not stay"
+
+step "taking the key out removes the outside plugin"
+if "${kubehenge}" plugin remove "${outside}"; then fail "a plugin in use was removed"; fi
+plugins east '{}'
+web_gone() { ! kubectl -n "${ns}" get helmchartproxy/east.e2e-web > /dev/null 2>&1; }
+until_true 900 "east's ${outside} is removed" web_gone
+"${kubehenge}" plugin remove "${outside}"
+"${kubehenge}" plugin index remove e2e
 
 step "the command and kubectl hold a version alike"
 "${kubehenge}" plugin hold headlamp "${before}"

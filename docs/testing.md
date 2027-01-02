@@ -470,7 +470,7 @@ Also the [shared settings](#shared-settings) and the [backup store](#teste2eback
 
 ### `test/e2e/plugins.sh`
 
-Also the [shared settings](#shared-settings).
+Official Headlamp's versions on two clusters, then one plugin from an index of its own on the first: installed, given a setting and removed. Also the [shared settings](#shared-settings).
 
 | Variable | Meaning | Default |
 | --- | --- | --- |

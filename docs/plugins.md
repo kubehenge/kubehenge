@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin file is one YAML file that describes an add-on: its Helm charts, each pinned by digest, and the settings it asks for. Its publisher signs it. You can write, check and sign plugin files with the `kubehenge` command. Kubehenge does not install your own yet. Its official plugins get newer versions without a Kubehenge release ([below](#official-plugins-and-their-versions)).
+A plugin file is one YAML file that describes an add-on: its Helm charts, each pinned by digest, and the settings it asks for. Its publisher signs it. You can write, check and sign plugin files with the `kubehenge` command. Kubehenge installs plugins [from outside](#plugins-from-outside), from an index or a signed file. Its official plugins get newer versions without a Kubehenge release ([below](#official-plugins-and-their-versions)).
 
 ## Start a file
 
@@ -63,6 +63,76 @@ kubehenge plugin sign --key-file plugin.key
 ```
 
 The command makes the offline check, writes the signature to `plugin.yaml.sig` and prints your public key. Publish the file and its signature together. `--key-file -` reads the key from standard input.
+
+## Plugins from outside
+
+A plugin from outside reaches you from an index, or as one signed file with its publisher's public key. Before it installs, one page shows its publisher and source, its namespaces, the cluster-wide roles and privileged pods it brings and the hosts it downloads from. Its charts get full rights in each cluster you switch it on for, so install only what you trust.
+
+Installing, removing and adding an index need the rights that set up the management cluster.
+
+### Install in the web interface
+
+On **Plugins**, **Install from file** takes `plugin.yaml`, its signature and the publisher's public key. **Add index** takes a name, the index's `https://` address and its public key, and lists what the index offers. **Remove** takes out a plugin that no cluster uses.
+
+Switch an installed plugin on under **Add-ons**, in the new cluster form or on a cluster's **Options** tab. Kubehenge draws the settings form from the plugin's schema. Settings the form cannot show, such as maps and lists of objects, are set with `kubectl`.
+
+### Install with commands
+
+The commands use the management cluster's kubeconfig in `KUBECONFIG`.
+
+```sh
+kubehenge plugin index add acme https://plugins.example.com/index.yaml --key PUBLIC_KEY
+kubehenge plugin index list
+kubehenge plugin install acme.podview --index acme
+kubehenge plugin install plugin.yaml --key PUBLIC_KEY
+kubehenge plugin remove acme.podview
+kubehenge plugin index remove acme
+```
+
+`install FILE` reads the signature from `plugin.yaml.sig` beside the file. Removing an index keeps what you installed from it, without new versions.
+
+To switch an add-on on for a cluster, change its settings and take it off again:
+
+```sh
+kubehenge cluster plugin add web acme.podview --settings settings.yaml
+kubehenge cluster plugin remove web acme.podview
+```
+
+To try a file on one cluster while you write it, signed or not:
+
+```sh
+kubehenge plugin try plugin.yaml --cluster default/web --settings settings.yaml
+```
+
+Run it again to apply a changed file. Removing the plugin from the cluster removes its add-on and the file.
+
+### Choose with kubectl or GitOps
+
+A cluster names its plugins and their settings in the `plugins` variable, without a version:
+
+```yaml
+- name: plugins
+  value:
+    acme.podview:
+      settings:
+        replicaCount: 2
+```
+
+The settings become values of the plugin's charts. Settings that do not fit the schema are refused and named, as are two plugins with one release name. Taking the key out removes the add-on. Nothing else does: when the index or a file can no longer be read, clusters keep the releases they run.
+
+### Secret settings
+
+A setting marked `x-kubehenge-secret: true` in the schema takes the name of a stored credential, never the value. For `token: demo`, store the credential `plugin-demo`:
+
+```sh
+kubehenge cluster credential set web plugin-demo --from-file token=token.txt
+```
+
+Its keys may be `secret`, `username`, `password` and `token`. Kubehenge copies it into a Secret named `demo` in each of the plugin's namespaces, and a changed value reaches the cluster within ten minutes. The Secret stays in the cluster after the add-on is removed.
+
+### Newer versions
+
+A newer minor or patch version installs by itself, one cluster first and in its upgrade window, [as for official plugins](#official-plugins-and-their-versions). A major version waits for you. A chart that a newer version no longer lists stays until you remove the add-on.
 
 ## Official plugins and their versions
 
