@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -113,13 +114,55 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	if err != nil {
 		record.State, record.Message = ServicesSettingUp, err.Error()
 	}
+	if cerr := r.offerCentral(ctx, cluster, &record, &host, ca, addons); cerr != nil && err == nil {
+		r.Remotes.forget(cluster)
+		err = cerr
+	}
 	if werr := r.writeServicesRecord(ctx, &record); werr != nil {
 		return false, werr
 	}
 	if merr := r.markServicesState(ctx, cluster, &record); merr != nil {
 		return false, merr
 	}
-	return record.State == ServicesSettingUp, err
+	return slices.Contains([]string{record.State, record.Metrics, record.Logs}, ServicesSettingUp), err
+}
+
+// A service is offered once its certificate is written, and stays offered while the cluster does not answer.
+func (r *Reconciler) offerCentral(ctx context.Context, cluster *clusterv1.Cluster, record *ServicesRecord, host *ServicesHost,
+	ca *meshCA, addons *Addons,
+) error {
+	before, _, err := ReadServices(ctx, liveOr(r.Reader, r.Client), r.ClassNamespace)
+	if err != nil {
+		return err
+	}
+	if before.Cluster == record.Cluster {
+		record.Metrics, record.Logs = before.Metrics, before.Logs
+	}
+	workload, found, err := r.Remotes.get(ctx, cluster)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, s := range []struct {
+		store centralStore
+		on    bool
+		state *string
+	}{
+		{centralMetrics, host.Metrics && addons.Monitoring.Enabled, &record.Metrics},
+		{centralLogs, host.Logs && addons.logsOn(), &record.Logs},
+	} {
+		switch {
+		case !s.on:
+			*s.state = ""
+		case found:
+			state, err := s.store.offer(ctx, workload, ca, record)
+			if state != "" {
+				*s.state = state
+			}
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func registryChecked(cluster *clusterv1.Cluster) bool {
@@ -128,6 +171,9 @@ func registryChecked(cluster *clusterv1.Cluster) bool {
 }
 
 func (r *Reconciler) markServicesState(ctx context.Context, cluster *clusterv1.Cluster, record *ServicesRecord) error {
+	if record.State == ServicesOff && (record.Metrics == ServicesReady || record.Logs == ServicesReady) {
+		return r.markServices(ctx, cluster, metav1.ConditionTrue, "Ready", "the shared services answer")
+	}
 	switch record.State {
 	case ServicesReady:
 		return r.markServices(ctx, cluster, metav1.ConditionTrue, "Ready", "the registry answers at "+record.Registry())
@@ -504,16 +550,23 @@ func registryFull(ctx context.Context, workload client.Client, config *rest.Conf
 	if i < 0 {
 		return false, nil
 	}
+	return podDiskFull(ctx, config, &pods.Items[i], registryApp)
+}
+
+func podDiskFull(ctx context.Context, config *rest.Config, pod *corev1.Pod, claim string) (bool, error) {
+	if config == nil {
+		return false, nil
+	}
 	cs, err := kubernetes.NewForConfig(config)
 	if err != nil {
 		return false, fmt.Errorf("reaching the services cluster: %w", err)
 	}
-	summary, err := cs.CoreV1().RESTClient().Get().Resource("nodes").Name(pods.Items[i].Spec.NodeName).
+	summary, err := cs.CoreV1().RESTClient().Get().Resource("nodes").Name(pod.Spec.NodeName).
 		SubResource("proxy").Suffix("stats", "summary").DoRaw(ctx)
 	if err != nil {
-		return false, fmt.Errorf("reading the registry's disk: %w", err)
+		return false, fmt.Errorf("reading the disk of %s: %w", claim, err)
 	}
-	return volumeFull(summary, registryNamespace, registryApp)
+	return volumeFull(summary, pod.Namespace, claim)
 }
 
 type kubeletSummary struct {

@@ -193,6 +193,9 @@ func (s *monitoringState) prometheusData(m *Monitoring) map[string][]byte {
 	if s.externalOn(m) && m.ExternalAlertmanagers.auth() != authNone {
 		data[externalAlertKey] = s.value(purposeExternalAlertmanager, secretKey)
 	}
+	if sender := m.sender; sender != nil {
+		data[senderCAKey], data[senderCertKey], data[senderKeyKey] = sender.ca, sender.cert, sender.key
+	}
 	return data
 }
 
@@ -276,8 +279,15 @@ func prometheusSpec(m *Monitoring, state *monitoringState) map[string]any {
 		"scrapeConfigSelectorNilUsesHelmValues":   false,
 		"ruleSelectorNilUsesHelmValues":           false,
 	}
+	var writes []any
 	if state.remoteWriteOn(m) {
-		spec["remoteWrite"] = []any{remoteWriteConfig(m.RemoteWrite)}
+		writes = append(writes, remoteWriteConfig(m.RemoteWrite))
+	}
+	if m.sender != nil {
+		writes = append(writes, m.sender.remoteWrite())
+	}
+	if writes != nil {
+		spec["remoteWrite"] = writes
 	}
 	if state.externalOn(m) {
 		spec["additionalAlertManagerConfigs"] = externalConfigs(m.ExternalAlertmanagers)

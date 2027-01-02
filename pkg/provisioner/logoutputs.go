@@ -26,6 +26,8 @@ type LogOutput struct {
 	CABundle string   `json:"caBundle,omitempty"`
 	Streams  []string `json:"streams,omitempty"`
 	Auth     string   `json:"auth,omitempty"`
+	// sender marks the output the controller owns, to the services cluster.
+	sender *sharedSender
 }
 
 const (
@@ -83,6 +85,9 @@ func (o *LogOutput) takes(stream string) bool {
 }
 
 func (o *LogOutput) id() string {
+	if o.sender != nil {
+		return sharedOutput
+	}
 	return "out_" + strings.ReplaceAll(o.Name, "-", "_")
 }
 
@@ -230,6 +235,11 @@ func logOutputSecretData(outputs []LogOutput, stored map[string]map[string][]byt
 			data[o.Name+"."+k] = values[k]
 		}
 	}
+	for _, o := range outputs {
+		if s := o.sender; s != nil {
+			data[senderCAKey], data[senderCertKey], data[senderKeyKey] = s.ca, s.cert, s.key
+		}
+	}
 	return data, ""
 }
 
@@ -270,6 +280,9 @@ func (o *LogOutput) receiver() string {
 func (o *LogOutput) alloy() string {
 	var b strings.Builder
 	b.WriteString("\n")
+	if o.sender != nil {
+		return "\n" + o.sender.lokiWrite()
+	}
 	u, _ := o.endpointURL()
 	bundle, _ := normalisedBundle(o.CABundle)
 	b.WriteString(o.secretFiles())
@@ -370,7 +383,7 @@ func usesSyslog(outputs []LogOutput) bool {
 }
 
 func outputVolume(outputs []LogOutput) ([]any, []any) {
-	if len(needsCredentials(outputs)) == 0 {
+	if len(needsCredentials(outputs)) == 0 && !slices.ContainsFunc(outputs, func(o LogOutput) bool { return o.sender != nil }) {
 		return nil, nil
 	}
 	optional := true
@@ -382,6 +395,11 @@ func (r *Reconciler) logOutputsWait(ctx context.Context, cluster *clusterv1.Clus
 	stored, versions, err := r.logOutputCredentials(ctx, cluster, logs.Outputs)
 	if err != nil {
 		return "", "", err
+	}
+	for _, o := range logs.Outputs {
+		if o.sender != nil {
+			versions = append(versions, o.sender.version())
+		}
 	}
 	data, missing := logOutputSecretData(logs.Outputs, stored)
 	if missing != "" {

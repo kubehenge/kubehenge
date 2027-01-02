@@ -53,7 +53,7 @@ const (
 		"backups* etcdSnapshots* podSecurity* namespaceLabels* istio* clusterMesh* loadBalancer* rancher* certificates* " +
 		"gitops{enabled engine repository* auth existingSecret knownHosts hostname tlsSecret admins signIn* ui*} " +
 		"securityGroups* firewall* egressProxy* registryMirrors* trustedCAs* siteCAs* releaseMirror* oidc* cis* etcd* workerNodes* " +
-		"nodeCustomisation* nodeCustomisationRevision* nodeOS upgrades* autoscaler* cni talosVersion servicesHost*}"
+		"nodeCustomisation* nodeCustomisationRevision* nodeOS upgrades* autoscaler* cni talosVersion servicesHost* sharedServices*}"
 
 	clusterSpec = summarySpec + " created autoUpgraded conditions[type status reason ~message since expected] endpoint pods services " +
 		"workerPools[name label class replicas autoscaling{min max} machine* timeouts* nodes*] " + variablesSpec + " pool allowed! blocked! " +
@@ -190,7 +190,8 @@ var reads = map[string][]view{
 		{name: "acme_providers", path: "/api/appliance/certificate/acme/providers", spec: "providers variablesListed"},
 		{
 			name: "shared_services", path: "/api/services",
-			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address}",
+			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address} " +
+				"metrics{state address clients[namespace name connected ~message]} logs{state address clients[namespace name connected ~message]}",
 		},
 		{name: "api_tokens", path: "/api/tokens", spec: "user readOnly tokens[name ~comment expires privsep]"},
 	},

@@ -302,6 +302,7 @@ export interface Form {
   cis: boolean;
   etcdQuotaGiB: number;
   istio: boolean;
+  sharedServices: boolean;
   clusterMesh: boolean;
   meshPeers: string[];
   rancherInstall: boolean;
@@ -1003,6 +1004,7 @@ export const newForm = (): Form => ({
   cis: false,
   etcdQuotaGiB: defaultEtcdQuotaGiB,
   istio: false,
+  sharedServices: true,
   clusterMesh: false,
   meshPeers: [],
   rancherInstall: false,
@@ -1184,6 +1186,10 @@ function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Reco
   Object.assign(variables, hardeningVariables(form, c, defined));
   if (form.istio && defined.has("istio")) {
     variables["istio"] = { enabled: true };
+  }
+  // Left out, the webhook connects the cluster to what the services cluster takes.
+  if (!form.sharedServices && defined.has("sharedServices")) {
+    variables["sharedServices"] = {};
   }
   if (meshChosen(form)) {
     variables["clusterMesh"] = { enabled: true, peers: form.meshPeers.toSorted() };
@@ -1777,6 +1783,9 @@ function addOnRows(form: Form, c: ClusterClass, defined: Set<string>): [string, 
   rows.push(...hardeningRows(form, defined));
   if (defined.has("istio")) {
     rows.push(["Istio", istioText(form.istio)]);
+  }
+  if (!form.sharedServices && defined.has("sharedServices")) {
+    rows.push(["Shared services", "Off"]);
   }
   if (defined.has("clusterMesh") && form.cni === "cilium") {
     rows.push(["Cluster Mesh", meshChoice(form)]);

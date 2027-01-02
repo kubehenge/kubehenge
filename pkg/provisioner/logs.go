@@ -22,6 +22,7 @@ type Logs struct {
 	RetentionDays int         `json:"retentionDays,omitempty"`
 	SizeGiB       int         `json:"sizeGiB,omitempty"`
 	Outputs       []LogOutput `json:"outputs,omitempty"`
+	receives      bool
 }
 
 const (
@@ -131,7 +132,7 @@ func lokiValues(proxy Image, logs Logs) map[string]any {
 	probe := func(path string) map[string]any {
 		return map[string]any{"httpGet": map[string]any{"path": path, "port": "http-metrics", "scheme": "HTTPS"}}
 	}
-	return map[string]any{
+	values := map[string]any{
 		"deploymentMode": "Monolithic",
 		"loki": map[string]any{
 			"auth_enabled": false,
@@ -183,6 +184,13 @@ func lokiValues(proxy Image, logs Logs) map[string]any {
 		"write":             map[string]any{"replicas": 0},
 		"extraObjects":      lokiManifests(logs),
 	}
+	if logs.receives {
+		single, _ := values["singleBinary"].(map[string]any)
+		single["extraContainers"] = []any{lokiProxyContainer(proxy), senderProxy(proxy, logsReceiverPort, lokiPort, logsReceive)}
+		volumes, _ := single["extraVolumes"].([]any)
+		single["extraVolumes"] = append(volumes, sendersCertVolume())
+	}
+	return values
 }
 
 func lokiProxyContainer(image Image) corev1.Container {
@@ -225,7 +233,17 @@ func lokiManifests(logs Logs) []any {
 			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{appName: name}},
 		}
 	}
-	return []any{
+	ingress := []networkingv1.NetworkPolicyIngressRule{{
+		From: []networkingv1.NetworkPolicyPeer{
+			from(logsNamespace, alloyRelease), from(logsNodeNamespace, alloyRelease), from(monitoringAddon, "grafana"),
+		},
+		Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: new(intstr.FromInt32(lokiPort))}},
+	}}
+	var receiving []any
+	if logs.receives {
+		ingress, receiving = append(ingress, logsReceiverIngress()), logsReceiverManifests()
+	}
+	return append([]any{
 		&corev1.PersistentVolumeClaim{
 			APIVersion: "v1", Kind: "PersistentVolumeClaim", Name: lokiStorage, Namespace: logsNamespace,
 			Annotations: map[string]string{"helm.sh/resource-policy": "keep"},
@@ -265,15 +283,10 @@ func lokiManifests(logs Logs) []any {
 			Spec: networkingv1.NetworkPolicySpec{
 				PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{appName: lokiRelease, appComponent: "single-binary"}},
 				PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-				Ingress: []networkingv1.NetworkPolicyIngressRule{{
-					From: []networkingv1.NetworkPolicyPeer{
-						from(logsNamespace, alloyRelease), from(logsNodeNamespace, alloyRelease), from(monitoringAddon, "grafana"),
-					},
-					Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: new(intstr.FromInt32(lokiPort))}},
-				}},
+				Ingress:     ingress,
 			},
 		},
-	}
+	}, receiving...)
 }
 
 func lokiClient(namespace, user string) map[string]any {

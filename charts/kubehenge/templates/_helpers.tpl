@@ -1018,8 +1018,15 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         Makes this the services cluster, which other clusters can share. There is at most one, and
         it is chosen when the cluster is created. Its registry keeps own images under local/ and
         caches public ones. Anyone on the network can pull from it, and pushing needs its password.
+        Whoever administers it can read every metric and log other clusters send it.
       required: [registry]
       properties:
+        metrics:
+          type: boolean
+          description: Its Prometheus takes the other clusters' metrics. Needs the monitoring add-on.
+        logs:
+          type: boolean
+          description: Its Loki takes the other clusters' logs. Needs the logs add-on.
         registry:
           type: object
           required: [enabled]
@@ -1036,6 +1043,23 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           maxLength: 253
           pattern: "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
           description: A DNS name for the services cluster's API address. It is hard to change later.
+- name: sharedServices
+  required: false
+  schema:
+    openAPIV3Schema:
+      type: object
+      description: >-
+        What this cluster sends to the services cluster, on top of what it keeps itself. Left out,
+        it sends nothing. One that is down or full holds nothing up on this cluster.
+      properties:
+        metrics:
+          type: boolean
+          default: false
+          description: Send its metrics. Needs the monitoring add-on.
+        logs:
+          type: boolean
+          default: false
+          description: Send its logs. Needs the logs add-on.
 - name: clusterMesh
   required: false
   schema:

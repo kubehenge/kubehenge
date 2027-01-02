@@ -34,10 +34,17 @@ const (
 	servicesPortKey      = "registryPort"
 	servicesStateKey     = "state"
 	servicesMessageKey   = "message"
+
+	servicesMetricsKey     = "metricsState"
+	servicesMetricsPortKey = "metricsPort"
+	servicesLogsKey        = "logsState"
+	servicesLogsPortKey    = "logsPort"
 )
 
 type ServicesHost struct {
 	Registry RegistryService `json:"registry"`
+	Metrics  bool            `json:"metrics,omitempty"`
+	Logs     bool            `json:"logs,omitempty"`
 	Hostname string          `json:"hostname,omitempty"`
 }
 
@@ -91,14 +98,29 @@ type ServicesRecord struct {
 	CA       string
 	State    string
 	Message  string
+	// Metrics and Logs hold the state of a service the cluster offers, and are empty for one it does not.
+	Metrics string
+	Logs    string
 }
 
 func (s *ServicesRecord) Registry() string {
+	return s.at(RegistryPort)
+}
+
+func (s *ServicesRecord) at(port int) string {
 	host := s.Hostname
 	if host == "" {
 		host = s.Address
 	}
-	return net.JoinHostPort(host, strconv.Itoa(RegistryPort))
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func (s *ServicesRecord) MetricsURL() string {
+	return "https://" + s.at(MetricsPort) + metricsReceive
+}
+
+func (s *ServicesRecord) LogsURL() string {
+	return "https://" + s.at(LogsPort) + logsReceive
 }
 
 func (s *ServicesRecord) data() map[string]string {
@@ -106,11 +128,18 @@ func (s *ServicesRecord) data() map[string]string {
 	if s.Hostname != "" {
 		addresses += "," + s.Hostname
 	}
-	return map[string]string{
+	data := map[string]string{
 		servicesClusterKey: s.Cluster.Namespace + "/" + s.Cluster.Name, servicesAddressesKey: addresses,
 		servicesSegmentKey: s.Segment, servicesPortKey: strconv.Itoa(RegistryPort), meshCAKey: s.CA,
 		servicesStateKey: s.State, servicesMessageKey: s.Message,
 	}
+	if s.Metrics != "" {
+		data[servicesMetricsPortKey], data[servicesMetricsKey] = strconv.Itoa(MetricsPort), s.Metrics
+	}
+	if s.Logs != "" {
+		data[servicesLogsPortKey], data[servicesLogsKey] = strconv.Itoa(LogsPort), s.Logs
+	}
+	return data
 }
 
 func ReadServices(ctx context.Context, reader client.Reader, namespace string) (ServicesRecord, bool, error) {
@@ -127,6 +156,7 @@ func ReadServices(ctx context.Context, reader client.Reader, namespace string) (
 	record.Address, record.Hostname, _ = strings.Cut(cm.Data[servicesAddressesKey], ",")
 	record.Segment, record.CA = cm.Data[servicesSegmentKey], cm.Data[meshCAKey]
 	record.State, record.Message = cm.Data[servicesStateKey], cm.Data[servicesMessageKey]
+	record.Metrics, record.Logs = cm.Data[servicesMetricsKey], cm.Data[servicesLogsKey]
 	return record, true, nil
 }
 
@@ -159,18 +189,49 @@ func (e ServicesInUseError) Error() string {
 	return "delete the services cluster " + e.Cluster.String() + " first"
 }
 
-const servicesDeletionLoss = "its registry's images are deleted with it. Push them again to get them back"
+const (
+	registryDeletionLoss = "its registry's images are deleted with it. Push them again to get them back"
+	historyDeletionLoss  = "the metrics and logs of the other clusters it holds are deleted with it"
+)
 
 func ServicesDeletionLoss(c *clusterv1.Cluster) string {
-	if host, set, err := ServicesOf(c); err != nil || !set || !host.Registry.Enabled {
+	host, set, err := ServicesOf(c)
+	if err != nil || !set {
 		return ""
 	}
-	return servicesDeletionLoss
+	var losses []string
+	if host.Registry.Enabled {
+		losses = append(losses, registryDeletionLoss)
+	}
+	if host.Metrics || host.Logs {
+		losses = append(losses, historyDeletionLoss)
+	}
+	return strings.Join(losses, ", and ")
+}
+
+func checkServiceAddons(c *clusterv1.Cluster) error {
+	host, set, err := ServicesOf(c)
+	if err != nil || !set {
+		return nil //nolint:nilerr // refused by the checks of the variables
+	}
+	addons, err := addonsOf(c)
+	switch {
+	case err != nil:
+		return nil //nolint:nilerr // the same
+	case host.Metrics && !addons.Monitoring.Enabled:
+		return errors.New("shared metrics need the monitoring add-on on this cluster")
+	case host.Logs && !addons.logsOn():
+		return errors.New("shared logs need the logs add-on on this cluster")
+	}
+	return nil
 }
 
 func (h *Hooks) checkServices(ctx context.Context, old, c *clusterv1.Cluster) (string, error) {
 	if old != nil && HostsServices(old) != HostsServices(c) {
 		return "", errors.New("the services cluster is chosen when a cluster is created, and cannot change")
+	}
+	if err := checkServiceAddons(c); err != nil {
+		return "", err
 	}
 	if old != nil && (HostsServices(c) || !addressesChanged(old, c)) {
 		return "", nil

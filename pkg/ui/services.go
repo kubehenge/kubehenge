@@ -5,6 +5,8 @@ import (
 	"net/http"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -19,6 +21,8 @@ type servicesView struct {
 	Address  string           `json:"address,omitempty"`
 	Hostname string           `json:"hostname,omitempty"`
 	Registry *registryView    `json:"registry,omitempty"`
+	Metrics  *sharedView      `json:"metrics,omitempty"`
+	Logs     *sharedView      `json:"logs,omitempty"`
 	Defaults servicesDefaults `json:"defaults"`
 }
 
@@ -31,6 +35,19 @@ type registryView struct {
 	Enabled bool   `json:"enabled"`
 	SizeGiB int    `json:"sizeGiB,omitempty"`
 	Address string `json:"address,omitempty"`
+}
+
+type sharedView struct {
+	State   string         `json:"state"`
+	Address string         `json:"address"`
+	Clients []sharedClient `json:"clients"`
+}
+
+type sharedClient struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Connected bool   `json:"connected"`
+	Message   string `json:"message,omitempty"`
 }
 
 type servicesDefaults struct {
@@ -81,7 +98,31 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 	if found {
 		kept = &record
 	}
-	writeJSON(w, http.StatusOK, servicesOf(provisioner.ServicesHolder(clusters.Items, s.ClassNamespace), kept))
+	view := servicesOf(provisioner.ServicesHolder(clusters.Items, s.ClassNamespace), kept)
+	if kept != nil {
+		view.Metrics = sharedOf(kept.Metrics, kept.MetricsURL(), clusters.Items, func(s provisioner.SharedServices) bool { return s.Metrics })
+		view.Logs = sharedOf(kept.Logs, kept.LogsURL(), clusters.Items, func(s provisioner.SharedServices) bool { return s.Logs })
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func sharedOf(state, address string, clusters []clusterv1.Cluster, wants func(provisioner.SharedServices) bool) *sharedView {
+	if state == "" {
+		return nil
+	}
+	view := &sharedView{State: state, Address: address, Clients: []sharedClient{}}
+	for i := range clusters {
+		c := &clusters[i]
+		if shared, err := provisioner.SharedServicesOf(c); err != nil || !wants(shared) {
+			continue
+		}
+		sender := sharedClient{Namespace: c.Namespace, Name: c.Name}
+		if condition := meta.FindStatusCondition(c.Status.Conditions, provisioner.ServicesConnected); condition != nil {
+			sender.Connected, sender.Message = condition.Status == metav1.ConditionTrue, condition.Message
+		}
+		view.Clients = append(view.Clients, sender)
+	}
+	return view
 }
 
 func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) servicesView {

@@ -1459,13 +1459,21 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
                   "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
                   "type": "string"
+                },
+                "logs": {
+                  "description": "Its Loki takes the other clusters' logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "description": "Its Prometheus takes the other clusters' metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
                 },
                 "registry": {
                   "properties": {
@@ -1488,6 +1496,28 @@
               "required": [
                 "registry"
               ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. Left out, it sends nothing. One that is down or full holds nothing up on this cluster.",
+              "properties": {
+                "logs": {
+                  "default": false,
+                  "description": "Send its logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "default": false,
+                  "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                }
+              },
               "type": "object"
             }
           }
@@ -4540,13 +4570,21 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
                   "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
                   "type": "string"
+                },
+                "logs": {
+                  "description": "Its Loki takes the other clusters' logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "description": "Its Prometheus takes the other clusters' metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
                 },
                 "registry": {
                   "properties": {
@@ -4569,6 +4607,28 @@
               "required": [
                 "registry"
               ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. Left out, it sends nothing. One that is down or full holds nothing up on this cluster.",
+              "properties": {
+                "logs": {
+                  "default": false,
+                  "description": "Send its logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "default": false,
+                  "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                }
+              },
               "type": "object"
             }
           }
@@ -7630,13 +7690,21 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
                   "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
                   "type": "string"
+                },
+                "logs": {
+                  "description": "Its Loki takes the other clusters' logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "description": "Its Prometheus takes the other clusters' metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
                 },
                 "registry": {
                   "properties": {
@@ -7659,6 +7727,28 @@
               "required": [
                 "registry"
               ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. Left out, it sends nothing. One that is down or full holds nothing up on this cluster.",
+              "properties": {
+                "logs": {
+                  "default": false,
+                  "description": "Send its logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "default": false,
+                  "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                }
+              },
               "type": "object"
             }
           }
@@ -10698,13 +10788,21 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
                   "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
                   "type": "string"
+                },
+                "logs": {
+                  "description": "Its Loki takes the other clusters' logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "description": "Its Prometheus takes the other clusters' metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
                 },
                 "registry": {
                   "properties": {
@@ -10727,6 +10825,28 @@
               "required": [
                 "registry"
               ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "sharedServices",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. Left out, it sends nothing. One that is down or full holds nothing up on this cluster.",
+              "properties": {
+                "logs": {
+                  "default": false,
+                  "description": "Send its logs. Needs the logs add-on.",
+                  "type": "boolean"
+                },
+                "metrics": {
+                  "default": false,
+                  "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                }
+              },
               "type": "object"
             }
           }

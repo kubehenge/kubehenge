@@ -514,6 +514,9 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 	if addons.monitoringFound, err = r.monitoringCredentials(ctx, cluster, &addons.Monitoring); err != nil {
 		return addons, "", err
 	}
+	if err = r.connectServices(ctx, cluster, &addons); err != nil {
+		return addons, "", err
+	}
 	return addons, refused, nil
 }
 

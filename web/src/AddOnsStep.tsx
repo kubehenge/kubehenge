@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from "react";
 
 import { AlertingFields } from "./Alerting";
+import { api } from "./api";
 import {
   BackupFieldset,
   BackupSourcesField,
@@ -66,6 +67,7 @@ import {
   headlampViewLabel,
   istioHint,
   registerHint,
+  useOnce,
 } from "./ui";
 import { AdvancedGroup } from "./WizardGroup.tsx";
 
@@ -591,6 +593,28 @@ function MonitoringAddOn({
   );
 }
 
+function SharedServicesCard({ form, set }: Pick<StepProps, "form" | "set">): JSX.Element | null {
+  const { data } = useOnce(api.services);
+  if (data?.metrics === undefined && data?.logs === undefined) {
+    return null;
+  }
+  return (
+    <AddonCard mib={0} on={form.sharedServices}>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.sharedServices}
+          onChange={(e) => set("sharedServices", e.target.checked)}
+        />{" "}
+        Shared services
+      </label>
+      <Info about="shared services">
+        The services cluster gets its metrics and logs. Whoever administers that cluster reads them.
+      </Info>
+    </AddonCard>
+  );
+}
+
 function MeshAddOn({
   form,
   set,
@@ -701,6 +725,7 @@ function AddonCards({
           <CertificatesAddOn form={form} set={set} canTrust={canTrust} showAll={showAll} />
         </AddonCard>
       )}
+      {variable(cls, "sharedServices") && <SharedServicesCard form={form} set={set} />}
       {variable(cls, "gitops") && (
         <AddonCard mib={cost(form.gitops.engine === "flux" ? "flux" : "argocd")} on={form.gitops.engine !== ""} corner>
           <GitOpsChoices form={form} set={set} shown={shown} canTrust={canTrust} />

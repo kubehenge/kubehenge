@@ -24,6 +24,8 @@ type Monitoring struct {
 	AlertReceivers        []AlertReceiver        `json:"alertReceivers,omitempty"`
 	RemoteWrite           *RemoteWrite           `json:"remoteWrite,omitempty"`
 	ExternalAlertmanagers *ExternalAlertmanagers `json:"externalAlertmanagers,omitempty"`
+	sender                *sharedSender
+	receives              bool
 }
 
 const (
@@ -89,6 +91,7 @@ func (i Image) String() string {
 
 func monitoringValues(distribution templates.Distribution, proxy Image, addons *Addons) map[string]any {
 	m := addons.Monitoring
+	spec := prometheusSpec(&addons.Monitoring, &addons.monitoringFound)
 	values := map[string]any{
 		"kubelet":               map[string]any{"serviceMonitor": map[string]any{"tlsConfig": map[string]any{"insecureSkipVerify": false}}},
 		"kubeControllerManager": proxied(controllerMetrics, controllerMetricsPort, "https", true),
@@ -118,7 +121,7 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 			"resources":                reserved("50m", memory64Mi),
 			"prometheusConfigReloader": map[string]any{"resources": reserved(cpu10m, "16Mi")},
 		},
-		prometheus:           map[string]any{"prometheusSpec": prometheusSpec(&addons.Monitoring, &addons.monitoringFound)},
+		prometheus:           map[string]any{"prometheusSpec": spec},
 		"alertmanager":       alertmanagerValues(&addons.Monitoring, &addons.monitoringFound),
 		"kube-state-metrics": map[string]any{"resources": reserved(cpu10m, memory64Mi)},
 		"extraManifests":     metricsManifests(distribution, proxy, addons),
@@ -155,6 +158,10 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 		grafana["extraSecretMounts"] = []any{grafanaLokiMount()}
 	}
 	values["grafana"] = grafana
+	if m.receives {
+		metricsReceiver(values, spec, proxy)
+		grafana["sidecar"].(map[string]any)["dashboards"] = map[string]any{"multicluster": map[string]any{"global": map[string]any{"enabled": true}}}
+	}
 	return values
 }
 
