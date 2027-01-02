@@ -2,9 +2,10 @@ import { Fragment, useEffect, useState, type JSX } from "react";
 
 import { adminPath, targetKeyAnchor } from "./admin-views";
 import { ApiError, api } from "./api";
+import { GateButton } from "./blocked";
 import { keyWaitText, type Room, type Step } from "./create-form";
 import type { CreateCheck, CreateRequest } from "./types";
-import { Status, bytes, errorMessage } from "./ui";
+import { CopyRefused, Status, bytes, errorMessage, useCopy } from "./ui";
 
 export interface CheckRead {
   check?: CreateCheck;
@@ -313,22 +314,18 @@ function SummaryList({ label, rows }: { label: string; rows: [string, string][] 
 }
 
 export function CopyYAML({ manifest }: { manifest: string | undefined }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  async function copy(text: string): Promise<void> {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-  }
+  const { copied, refused, copy } = useCopy();
   return (
-    <button
-      type="button"
-      disabled={manifest === undefined}
-      onClick={() => {
-        if (manifest !== undefined) {
-          void copy(manifest);
-        }
-      }}
-    >
-      {copied ? "Copied" : "Copy as YAML"}
-    </button>
+    <>
+      <GateButton
+        reason={manifest === undefined ? "Checking the request" : undefined}
+        onClick={() => {
+          void copy(manifest ?? "");
+        }}
+      >
+        {copied ? "Copied" : "Copy as YAML"}
+      </GateButton>
+      <CopyRefused refused={refused} />
+    </>
   );
 }

@@ -3,19 +3,12 @@ import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { targetKeyAnchor } from "./admin-views";
 import { api } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, type TargetKeys } from "./BackupTargets";
-import { blockOf, GateButton, Reason } from "./blocked";
-import { OIDCProviders, cleanProviders, oidcProblems } from "./OIDCProviders";
-import { ApplyDialog } from "./Setup";
-import type { BackupTarget, ManagementSettings, SetupStatus, TargetKeyChanges } from "./types";
-import { ErrorBox, errorMessage, useUnchangedSince } from "./ui";
-
-const without = (s: ManagementSettings, key: "backupTargets" | "clusterOIDC"): ManagementSettings => {
-  const rest = { ...s };
-  delete rest[key];
-  return rest;
-};
-
-const listed = (list: BackupTarget[]): string => JSON.stringify(cleanTargets(list));
+import { OIDCProviders, oidcProblems } from "./OIDCProviders";
+import { typedInto, type Plan } from "./plan";
+import { usePlanStore, writePlan } from "./plan-store";
+import { formOf, type SetupForm } from "./setup-form";
+import type { SetupStatus, TargetKeyChanges } from "./types";
+import { ErrorBox, errorMessage, Clashed } from "./ui";
 
 async function storeKey(name: string, values: TargetKeyChanges[string]): Promise<string> {
   if (values === null) {
@@ -29,76 +22,43 @@ async function storeKey(name: string, values: TargetKeyChanges[string]): Promise
 function ListSection({
   id,
   title,
-  status,
-  settings,
-  merge,
+  list,
   problem,
-  held = false,
-  unchanged,
-  onStarted,
-  targetKeys,
   children,
 }: {
   id: string;
   title: string;
-  status: SetupStatus;
-  settings: ManagementSettings;
-  merge: (newest: ManagementSettings) => ManagementSettings;
+  list: "backupTargets" | "clusterOIDC";
   problem: string | undefined;
-  held?: boolean;
-  unchanged: boolean;
-  onStarted: () => void;
-  targetKeys?: TargetKeyChanges | undefined;
   children: ReactNode;
 }): JSX.Element {
-  const [applying, setApplying] = useState(false);
   useEffect(() => {
     if (window.location.hash === `#${id}`) {
       document.querySelector(`#${id}`)?.scrollIntoView();
     }
   }, [id]);
-  const block = blockOf(status.blocked, "apply");
-  let why = block;
-  if (problem !== undefined && !held) {
-    why = { why: problem };
-  }
   return (
-    <div className="box" id={id}>
+    <div className="box setup-manage" id={id}>
       <h3>{title}</h3>
       {children}
-      {!unchanged && (
-        <div className="actions">
-          <GateButton
-            type="button"
-            className="primary"
-            disabled={held}
-            reason={why?.why}
-            onClick={() => setApplying(true)}
-          >
-            Apply
-          </GateButton>
-          <Reason block={why} />
-        </div>
-      )}
-      {applying && (
-        <ApplyDialog
-          title={`Apply ${title.toLowerCase()}`}
-          action="Apply"
-          settings={settings}
-          merge={merge}
-          busy={status.busyClusters}
-          targetKeys={targetKeys}
-          onClose={() => setApplying(false)}
-          onStarted={() => {
-            setApplying(false);
-            onStarted();
-          }}
-        >
-          <p>Saves the list and applies the management cluster. Clusters keep running.</p>
-        </ApplyDialog>
-      )}
+      <Clashed of={list} />
+      {problem !== undefined && <p className="muted">{problem}</p>}
     </div>
   );
+}
+
+const put = (status: SetupStatus, update: (f: SetupForm) => SetupForm): ((plan: Plan) => Plan) => {
+  const form = formOf(status.settings, status.etcdRestoreLeftOff);
+  return (plan) => typedInto(plan, { form, settings: status.settings }, update);
+};
+
+function useShown(plan: Plan, status: SetupStatus, held: boolean): string {
+  const now = `${plan.rev ?? 0}:${status.settingsStamp ?? ""}`;
+  const [shown, setShown] = useState(now);
+  if (!held && shown !== now) {
+    setShown(now);
+  }
+  return shown;
 }
 
 export function BackupTargetsSection({
@@ -109,71 +69,51 @@ export function BackupTargetsSection({
   onStarted: () => void;
 }): JSX.Element | null {
   const saved = status.settings;
-  const [targets, setTargets] = useState(saved?.backupTargets ?? []);
+  const plan = usePlanStore();
   const [editing, setEditing] = useState(false);
-  const [pending, setPending] = useState<TargetKeyChanges>({});
+  const shown = useShown(plan, status, editing);
   const [refused, setRefused] = useState<string>();
   const [error, setError] = useState<string>();
-  const unchangedSince = useUnchangedSince(
-    cleanTargets(saved?.backupTargets ?? []),
-    "Backup targets changed meanwhile. Apply again to keep yours.",
-  );
   if (saved === undefined) {
     return null;
   }
-  const cleaned = cleanTargets(targets);
+  const stored = cleanTargets(saved.backupTargets ?? []);
+  const targets = plan.typed.backupTargets ?? stored;
   const store = async (changes: TargetKeyChanges): Promise<void> => {
     setError(undefined);
     setRefused(undefined);
     try {
       const answers = await Promise.all(Object.entries(changes).map(async ([name, values]) => storeKey(name, values)));
       setRefused(answers.find((name) => name !== ""));
-      setPending({});
+      writePlan((p) => ({ ...p, keys: {} }));
     } catch (err) {
       setError(errorMessage(err));
     }
     onStarted();
   };
+  const unchanged = (list: typeof targets): boolean => JSON.stringify(cleanTargets(list)) === JSON.stringify(stored);
   const keys: TargetKeys = {
     state: status.targetKeys ?? {},
-    pending,
+    pending: plan.keys,
+    savesNow: unchanged,
     change: (name, values, list) => {
-      const changes = { ...pending, [name]: values };
-      setPending(changes);
-      if (listed(list) === listed(saved.backupTargets ?? [])) {
-        void store(changes);
+      const changed = { ...plan.keys, [name]: values };
+      writePlan((p) => ({ ...p, keys: changed, opened: p.opened ?? saved }));
+      if (unchanged(list)) {
+        void store(changed);
       }
     },
   };
-  const unapplied = Object.fromEntries(Object.entries(pending).filter(([n]) => cleaned.some((t) => t.name === n)));
-  const put = (s: ManagementSettings): ManagementSettings =>
-    cleaned.length === 0 ? without(s, "backupTargets") : { ...s, backupTargets: cleaned };
   return (
-    <ListSection
-      id={targetKeyAnchor}
-      title="Backup targets"
-      status={status}
-      settings={saved}
-      merge={(newest) => {
-        unchangedSince(cleanTargets(newest.backupTargets ?? []), cleaned);
-        return put(newest);
-      }}
-      problem={targetProblems(targets)[0]}
-      unchanged={
-        editing || (listed(targets) === listed(saved.backupTargets ?? []) && Object.keys(unapplied).length === 0)
-      }
-      targetKeys={Object.keys(unapplied).length === 0 ? undefined : unapplied}
-      onStarted={() => {
-        setPending({});
-        onStarted();
-      }}
-    >
+    <ListSection id={targetKeyAnchor} title="Backup targets" list="backupTargets" problem={targetProblems(targets)[0]}>
       <BackupTargets
+        key={shown}
         initial={targets}
         usedBy={status.targetUsers}
         keys={keys}
+        planned
         onForm={setEditing}
-        onChange={setTargets}
+        onChange={(list) => writePlan(put(status, (f) => ({ ...f, backupTargets: unchanged(list) ? stored : list })))}
       />
       {refused !== undefined && (
         <p>
@@ -185,41 +125,27 @@ export function BackupTargetsSection({
   );
 }
 
-export function IdentityProvidersSection({
-  status,
-  onStarted,
-}: {
-  status: SetupStatus;
-  onStarted: () => void;
-}): JSX.Element | null {
+export function IdentityProvidersSection({ status }: { status: SetupStatus }): JSX.Element | null {
   const saved = status.settings;
-  const [providers, setProviders] = useState(saved?.clusterOIDC ?? []);
-  const unchangedSince = useUnchangedSince(
-    cleanProviders(saved?.clusterOIDC ?? []),
-    "Identity providers changed meanwhile. Apply again to keep yours.",
-  );
+  const plan = usePlanStore();
+  const shown = useShown(plan, status, false);
   if (saved === undefined) {
     return null;
   }
-  const cleaned = cleanProviders(providers);
-  const put = (s: ManagementSettings): ManagementSettings =>
-    cleaned.length === 0 ? without(s, "clusterOIDC") : { ...s, clusterOIDC: cleaned };
+  const providers = plan.typed.clusterOIDC ?? saved.clusterOIDC ?? [];
+  const blank = providers.some((p) => p.issuerURL === "" && p.clientID === "" && Object.keys(p).length === 2);
   return (
     <ListSection
       id="identity-providers"
       title="Identity providers"
-      status={status}
-      settings={saved}
-      merge={(newest) => {
-        unchangedSince(cleanProviders(newest.clusterOIDC ?? []), cleaned);
-        return put(newest);
-      }}
-      problem={oidcProblems(providers)[0]}
-      held={providers.some((p) => p.issuerURL === "" && p.clientID === "" && Object.keys(p).length === 2)}
-      unchanged={JSON.stringify(cleaned) === JSON.stringify(cleanProviders(saved.clusterOIDC ?? []))}
-      onStarted={onStarted}
+      list="clusterOIDC"
+      problem={blank ? undefined : oidcProblems(providers)[0]}
     >
-      <OIDCProviders initial={providers} onChange={setProviders} />
+      <OIDCProviders
+        key={shown}
+        initial={providers}
+        onChange={(list) => writePlan(put(status, (f) => ({ ...f, clusterOIDC: list })))}
+      />
     </ListSection>
   );
 }

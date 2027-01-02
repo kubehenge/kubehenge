@@ -1581,9 +1581,9 @@ function RancherDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () 
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="danger" disabled={busy || typed !== c.name}>
+            <Submit busy={busy} problem={typed === c.name ? undefined : "Type the name first"} className="danger">
               Uninstall Rancher
-            </button>
+            </Submit>
           </>
         }
       >

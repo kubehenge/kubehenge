@@ -123,6 +123,7 @@ export interface TargetKeys {
   state: Record<string, TargetKeyState>;
   pending: TargetKeyChanges;
   change: (name: string, values: TargetKeyChanges[string], targets: BackupTarget[]) => void;
+  savesNow?: (targets: BackupTarget[]) => boolean;
 }
 
 type KeyDraft = TargetKeyChanges[string] | undefined;
@@ -259,15 +260,30 @@ function TargetList({
   );
 }
 
+const keyChanged = (k: KeyDraft): k is TargetKeyChanges[string] =>
+  k === null || (k !== undefined && k.accessKeyID !== "");
+
+const targetAction = (planned: boolean, added: boolean, keyNow: KeyDraft): string => {
+  if (keyChanged(keyNow)) {
+    return keyNow === null ? "Remove key" : "Save key";
+  }
+  if (planned) {
+    return "Add to plan";
+  }
+  return added ? "Add target" : "Update target";
+};
+
 export function BackupTargets({
   initial,
   showAll = false,
   usedBy,
   keys,
+  planned = false,
   onForm,
   onChange,
 }: {
   initial: BackupTarget[];
+  planned?: boolean;
   showAll?: boolean;
   usedBy?: Record<string, string[]> | undefined;
   keys?: TargetKeys | undefined;
@@ -302,11 +318,14 @@ export function BackupTargets({
   const found = draft === undefined ? {} : (fieldProblemsOf([...others, draft])[others.length] ?? {});
   const complete = draft !== undefined && Object.keys(found).length === 0 && !halfTyped(key);
   const missing = halfTyped(key) ? "Enter both parts of the key" : "Enter a name and a bucket";
+  const withDraft = (added: BackupTarget): BackupTarget[] =>
+    editing === undefined ? [...targets, added] : targets.map((t) => (t.name === editing ? added : t));
+  const savesKeyNow = draft !== undefined && keys?.savesNow?.(withDraft(draft)) === true;
   const add = () => {
     if (draft !== undefined && complete) {
-      const next = editing === undefined ? [...targets, draft] : targets.map((t) => (t.name === editing ? draft : t));
+      const next = withDraft(draft);
       change(next);
-      if (key === null || (key !== undefined && key.accessKeyID !== "")) {
+      if (keyChanged(key)) {
         keys?.change(draft.name, key, next);
       }
       close();
@@ -457,7 +476,7 @@ export function BackupTargets({
               Cancel
             </button>
             <GateButton reason={complete ? undefined : missing} onClick={add}>
-              {editing === undefined ? "Add target" : "Update target"}
+              {targetAction(planned, editing === undefined, savesKeyNow ? key : undefined)}
             </GateButton>
             {!complete && <span className="action-reason">{missing}</span>}
           </div>

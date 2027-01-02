@@ -8,6 +8,7 @@ import { actions, grant, listing } from "./assistants-fixtures";
 import { expectNoViolations } from "./axe";
 import { fakeServer, type Route } from "./fake-server";
 import { ManagementBackups } from "./ManagementBackups";
+import { PlanScope } from "./ManagementPlan";
 import { minimalSettings } from "./settings-fixture";
 import { ScheduleEdit } from "./TemplateSchedule";
 
@@ -1162,11 +1163,11 @@ const cases: Case[] = [
   },
   {
     name: "guest agent restores",
-    path: "/administration/management",
+    path: "/administration/backups",
     routes: admin,
     ready: loaded,
     walk: async (check, user) => {
-      await user.click(await screen.findByRole("button", { name: "Edit" }));
+      await user.click(await screen.findByRole("button", { name: "Change etcd in clusters" }));
       const restores = await screen.findByLabelText("Restore through guest agent");
       await user.click(restores);
       await user.click(restores);
@@ -1807,9 +1808,9 @@ describe("accessibility", { timeout: 120_000 }, () => {
     const user = userEvent.setup({ delay: null });
     const status = { appliance: true, ready: true, allowed: true, settings: minimalSettings };
     const view = render(
-      <ScheduleEdit status={status} onStarted={vi.fn<() => void>()}>
-        Every Sunday
-      </ScheduleEdit>,
+      <PlanScope status={status} reload={() => Promise.resolve()}>
+        <ScheduleEdit status={status}>Every Sunday</ScheduleEdit>
+      </PlanScope>,
     );
     await user.click(await screen.findByRole("button", { name: "Switch on" }));
     await expect(expectNoViolations(view.container, "Edit build schedule")).resolves.toBeUndefined();

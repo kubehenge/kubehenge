@@ -66,7 +66,7 @@ describe("api tokens", () => {
     });
     render(<ApiTokens />);
     await expect(screen.findByText(/Sign in with a password/u)).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create token…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Revoke ci" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create token…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Revoke ci" })).toHaveAttribute("aria-disabled", "true");
   });
 });

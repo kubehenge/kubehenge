@@ -1,7 +1,7 @@
 import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
-import { anyBlocked, Reason, blockOf, GateButton } from "./blocked";
+import { anyBlocked, Reason, blockOf, GateButton, Submit } from "./blocked";
 import { undone } from "./consequences";
 import { useNotAnswering } from "./fleet";
 import { choosable, cpuNote, defaultNodeOS, findNodeOS, forDistribution, nodeOSKey, nodeOSLabel } from "./node-os";
@@ -52,10 +52,10 @@ const kubernetesVersion = /^v1\.\d+\.\d+$/u;
 
 const unreadTemplates = "Templates not read.";
 
-export function Templates({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
+export function Templates({ status }: { status: SetupStatus }): JSX.Element {
   return (
     <>
-      <TemplatesBox status={status} onStarted={onStarted} />
+      <TemplatesBox status={status} />
       <ReleasePins />
     </>
   );
@@ -73,6 +73,16 @@ const rebuildState = (d: TemplatesRead | undefined): boolean | undefined =>
 
 const buildOff = (d: TemplatesRead | undefined, building: boolean): boolean =>
   !d || (building && rebuildState(d) !== false);
+
+function offReason(d: TemplatesRead | undefined, building: boolean, unread: boolean): string | undefined {
+  if (!buildOff(d, building)) {
+    return undefined;
+  }
+  if (d !== undefined) {
+    return "Build running";
+  }
+  return unread ? unreadTemplates : "Reading the templates";
+}
 
 const noTemplates = (d: TemplatesRead | undefined): boolean => d?.templates.length === 0;
 
@@ -112,7 +122,7 @@ function LeftOutTemplates({
   );
 }
 
-function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: () => void }): JSX.Element {
+function TemplatesBox({ status }: { status: SetupStatus }): JSX.Element {
   const read = usePoll(api.templates, templatesPace);
   const { data, reload } = read;
   const [creating, setCreating] = useState(false);
@@ -132,8 +142,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
           type="button"
           className="primary"
           disabled={buildOff(data, building)}
-          title={!data && filled(read.error) ? unreadTemplates : undefined}
-          reason={why}
+          reason={why ?? offReason(data, building, filled(read.error))}
           onClick={() => setCreating(true)}
         >
           Build template
@@ -148,7 +157,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
       )}
       {job && <BuildJob job={job} outcome={builtOutcome(data)} />}
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
-      {data && <AutomaticBuilds status={status} onStarted={onStarted} refresh={data.refresh} />}
+      {data && <AutomaticBuilds status={status} refresh={data.refresh} />}
       {creating && (
         <BuildDialog
           nodeOSes={data?.nodeOSes ?? []}
@@ -284,7 +293,11 @@ function TemplateTable({
                       </>
                     ) : (
                       !filled(t.inUse) && (
-                        <GateButton disabled={building} ariaLabel={`Delete ${t.name}`} onClick={() => onDelete(t)}>
+                        <GateButton
+                          reason={building ? "Build running" : undefined}
+                          ariaLabel={`Delete ${t.name}`}
+                          onClick={() => onDelete(t)}
+                        >
                           Delete
                         </GateButton>
                       )
@@ -348,18 +361,16 @@ function lastRun(last: NonNullable<TemplateRefresh["last"]>): string {
 
 function AutomaticBuilds({
   status,
-  onStarted,
   refresh,
 }: {
   status: SetupStatus;
-  onStarted: () => void;
   refresh?: TemplateRefresh | undefined;
 }): JSX.Element {
   if (refresh === undefined) {
     return (
       <section aria-label="Automatic builds">
         <h4>Automatic builds</h4>
-        <ScheduleEdit status={status} onStarted={onStarted}>
+        <ScheduleEdit status={status}>
           <span className="muted">Off</span>
         </ScheduleEdit>
       </section>
@@ -378,7 +389,7 @@ function AutomaticBuilds({
       <dl className="summary">
         <dt>Schedule</dt>
         <dd>
-          <ScheduleEdit status={status} refresh={refresh} onStarted={onStarted}>
+          <ScheduleEdit status={status} refresh={refresh}>
             Every {weekdayName(refresh.weekday)}, {refresh.time} {refresh.timeZone}
           </ScheduleEdit>
         </dd>
@@ -729,19 +740,19 @@ function BuildDialog({
             Cancel
           </button>
           {waits !== undefined && (
-            <button
-              type="button"
-              disabled={busy || waits}
+            <GateButton
+              disabled={busy}
+              reason={waits ? "Build running" : undefined}
               onClick={() => {
                 void start(api.refreshTemplates);
               }}
             >
               Rebuild all
-            </button>
+            </GateButton>
           )}
-          <button type="submit" className="primary" disabled={busy || building || Object.keys(problems).length > 0}>
+          <Submit busy={busy} problem={building ? "Build running" : Object.keys(problems).length > 0}>
             Build
-          </button>
+          </Submit>
         </>
       }
     >
@@ -968,9 +979,9 @@ function DeleteDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={busy || !confirmed}>
+          <Submit busy={busy} problem={confirmed ? undefined : "Type the VMID first"} className="danger">
             Delete
-          </button>
+          </Submit>
         </>
       }
     >

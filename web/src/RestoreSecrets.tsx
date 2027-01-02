@@ -1,6 +1,7 @@
 import { useRef, useState, type JSX } from "react";
 
 import { ApiError, api } from "./api";
+import { Submit } from "./blocked";
 import type { ClusterRef, Condition } from "./types";
 import { Dialog, ErrorBox, Field, errorMessage, useOnce } from "./ui";
 
@@ -172,9 +173,9 @@ export function RestoreDialog({
             <button type="button" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="primary" data-write="" disabled={busy || !ready}>
+            <Submit busy={busy} problem={ready ? undefined : "Choose a file first"} write>
               {earlier === "" ? "Restore" : "Restore anyway"}
-            </button>
+            </Submit>
           </>
         ) : (
           <button type="submit" className="primary">

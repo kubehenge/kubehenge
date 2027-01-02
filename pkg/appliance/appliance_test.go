@@ -3,11 +3,14 @@ package appliance
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1339,6 +1342,150 @@ func TestApplyFromRefusesSettingsSavedOverSinceTheStamp(t *testing.T) {
 		t.Fatalf("ApplyFrom with the current stamp: %v", err)
 	}
 	waitFor(t, a)
+}
+
+func TestTheStampIgnoresWhatARunWorksOutItself(t *testing.T) {
+	t.Parallel()
+	c := newInspected(t)
+	issuer := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(issuer.Close)
+	a, ready := newAppliance(t)
+	apply := func(hosts map[string][]*x509.Certificate) string {
+		t.Helper()
+		a.SiteChains, a.sitePublic = fakeChains(hosts), x509.NewCertPool()
+		s := settings("pve1")
+		s.SiteCA, s.ClusterOIDC = c.root.pem(), []OIDCProvider{{IssuerURL: issuer.URL, ClientID: "k8s"}}
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(_ context.Context, k []byte) error { ready <- k; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, a)
+		<-ready
+		return a.SettingsStamp()
+	}
+	apply(nil)
+	seeded := a.SavedSettings()
+	seeded.ClusterOIDC[0].PublicIssuer = true
+	if err := writeJSONFile(filepath.Join(a.workdir(), "settings.json"), seeded); err != nil {
+		t.Fatal(err)
+	}
+	before := a.SettingsStamp()
+	after := apply(map[string][]*x509.Certificate{"ghcr.io": certs(c.leaf, c.intermediate)})
+	if saved := a.SavedSettings(); saved.SiteBundle == "" || saved.ClusterOIDC[0].PublicIssuer {
+		t.Fatalf("the second run worked out bundle %q and public issuer %v, so it proves nothing", saved.SiteBundle, saved.ClusterOIDC[0].PublicIssuer)
+	}
+	if after != before {
+		t.Errorf("the stamp moved from %s to %s in a run that changed nothing a person set", before, after)
+	}
+}
+
+func TestTheStampStaysOverAnUpgradeThatDropsTheControllerImage(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	apply := func(s *Settings) {
+		t.Helper()
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if j := waitFor(t, a); j.State != "succeeded" {
+			t.Fatalf("job = %+v", j)
+		}
+	}
+	a.Release = "0.8.0"
+	s := settings("pve1")
+	s.ControllerImage = "registry.example/controller:mine"
+	apply(s)
+	before := a.SettingsStamp()
+	a.Release = "0.9.0"
+	for _, when := range []string{"the upgrade", "the run that follows it"} {
+		if got := a.SavedSettings().ControllerImage; got != "" {
+			t.Errorf("after %s the image of the older release is still used: %s", when, got)
+		}
+		if got := a.SettingsStamp(); got != before {
+			t.Errorf("%s moved the stamp from %s to %s", when, before, got)
+		}
+		apply(a.SavedSettings())
+	}
+	changed := a.SavedSettings()
+	changed.ControllerImage = "registry.example/controller:other"
+	apply(changed)
+	if a.SettingsStamp() == before {
+		t.Error("an image a person set did not move the stamp")
+	}
+}
+
+func TestSettingsAreUnappliedAfterARunThatStoredThemAndFailed(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	apply := func(s *Settings, state string) {
+		t.Helper()
+		if err := a.Apply(s, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if j := waitFor(t, a); j.State != state {
+			t.Fatalf("job = %+v", j)
+		}
+	}
+	apply(settings("pve1"), "succeeded")
+	changed, failing := settings("pve1"), settings("pve1")
+	changed.DNSServers, failing.ControllerImage = []string{"10.0.0.2"}, "fail"
+	a.NextID = func(context.Context, *pve.Ticket) (pve.NextID, error) {
+		return pve.NextID{}, errors.New("no answer")
+	}
+	apply(changed, "failed")
+	if a.SettingsUnapplied() {
+		t.Error("a run that failed before it stored the settings left them shown as unapplied")
+	}
+	a.NextID = nil
+	apply(failing, "failed")
+	if !a.SettingsUnapplied() {
+		t.Error("a run that stored the settings and failed left them shown as applied")
+	}
+	apply(settings("pve1"), "succeeded")
+	if a.SettingsUnapplied() {
+		t.Error("settings still unapplied after a run that got through")
+	}
+	if err := os.WriteFile(a.appliedPath(), []byte(`{"release":"0.1.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a.SettingsUnapplied() {
+		t.Error("a record without a stamp counts as unapplied")
+	}
+}
+
+func TestTheFirstRunsSettingsAreUnappliedWhenItFailsAfterStoringThem(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	failing := settings("pve1")
+	failing.ControllerImage = "fail"
+	if err := a.Apply(failing, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != StateFailed {
+		t.Fatalf("job = %+v", j)
+	}
+	if !a.SettingsUnapplied() {
+		t.Error("a first run that stored the settings and failed left them shown as applied")
+	}
+}
+
+func TestSettingsAreUnappliedByNoRecordOfAnEarlierRelease(t *testing.T) {
+	t.Parallel()
+	a, _ := newAppliance(t)
+	if a.SettingsUnapplied() {
+		t.Error("an appliance that never ran shows its settings as not applied")
+	}
+	failing := settings("pve1")
+	failing.ControllerImage = "fail"
+	if err := a.Apply(failing, nil, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, a)
+	if err := os.WriteFile(a.appliedPath(), []byte(`{"release":"v0.8.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if a.SettingsUnapplied() {
+		t.Error("a record without a settings stamp shows the settings as not applied")
+	}
 }
 
 func TestATruncatedStateIsNamedNotBlamedOnThePassphrase(t *testing.T) {

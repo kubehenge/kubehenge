@@ -252,7 +252,7 @@ func (s *Server) storeSecrets(ctx context.Context, u user, q *assist.Request, re
 func enterSecrets(rep *assist.Replay, entered map[string]string, credentials map[string]map[string]string) (bool, error) {
 	body := map[string]any{}
 	switch {
-	case rep.Route == "POST /api/setup" || rep.Route == routeCreateCluster || rep.Route == routeCreateFromSpec:
+	case rep.Route == routeSetup || rep.Route == routeCreateCluster || rep.Route == routeCreateFromSpec:
 		return true, addSecrets(rep, entered, credentials)
 	case credentialRoute(rep.Route):
 		values := credentials[purposeOf(rep)]

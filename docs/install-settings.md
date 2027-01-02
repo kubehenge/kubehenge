@@ -4,6 +4,10 @@ What each opt-in setting of the management cluster grants and risks. Backups, no
 
 An apply sets all the settings from the form it was made in. If another administrator has applied settings since the form opened, the apply is refused with "the management settings changed meanwhile. Reload and try again", and the form keeps what was typed. A script request without the `X-Kubehenge-Settings` header, the stamp of the settings it read, is not checked.
 
+An assistant reads the settings' version and sends it with its change. If someone saved meanwhile, it reads again. An assistant's change that waits for approval keeps what others saved meanwhile. It needs asking again only if the same setting changed. `kubehenge appliance settings set` and `apply` read once more and repeat the change, so the values in a file win. Upgrade settings and management backup settings carry a version too, and a save that names an older one is refused.
+
+If a run stores the settings and then fails, `kubehenge appliance settings` says `Saved, not applied` until a run gets through.
+
 ## Proxmox VE HA
 
 Proxmox VE lets only `Sys.Console` on `/` create HA resources and rules. So this setting creates a user of its own, `kubehenge-ha@pve`, with an API token holding `Sys.Audit` and `Sys.Console` on `/`. With the setting on, every node that runs an HA resource arms Proxmox VE's watchdog and restarts itself when it loses quorum.

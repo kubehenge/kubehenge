@@ -18,11 +18,12 @@ import {
 } from "react";
 
 import { ApiError, httpUnauthorised, api, referenceMark } from "./api";
+import { Submit } from "./blocked";
 import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache, timesEmptied } from "./poll-cache";
 import { useStaging } from "./staging-context";
-import type { ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
+import type { ActivityEntry, ChangeRequest, Cluster, ClusterClass, Silence, Usage, ManagementSettings } from "./types";
 import { useWriteSinceMount } from "./writes";
 
 export const minPassphrase = 16;
@@ -30,6 +31,13 @@ export const minPassphrase = 16;
 export const StatePassphrase = createContext(true);
 
 export const useStatePassphrase = (): boolean => useContext(StatePassphrase);
+
+export function passphraseWhy(passphrase: string): string | undefined {
+  if (passphrase === "") {
+    return "Enter the state passphrase";
+  }
+  return passphraseShort(passphrase) ? `Use at least ${minPassphrase} characters` : undefined;
+}
 
 export const passphraseMissing = (ask: boolean, passphrase: string): boolean => ask && passphraseShort(passphrase);
 
@@ -350,7 +358,7 @@ export function BreakableText({ text }: { text: string }): JSX.Element {
   );
 }
 
-export function Status({ state, text }: { state: Health | "idle" | "warning"; text: string }): JSX.Element {
+export function Status({ state, text }: { state: Health | "idle" | "warning" | "changed"; text: string }): JSX.Element {
   return <span className={`status status-${state}`}>{text}</span>;
 }
 
@@ -436,9 +444,9 @@ export function PassphraseDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || invalid}>
+          <Submit busy={busy} problem={passphraseWhy(passphrase)}>
             {action}
-          </button>
+          </Submit>
         </>
       }
     >
@@ -472,24 +480,53 @@ export function Copy({
   ariaLabel?: string;
   onCopied?: () => void;
 }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    onCopied?.();
-  };
+  const { copied, refused, copy } = useCopy();
   return (
-    <button
-      type="button"
-      className={className}
-      aria-label={ariaLabel}
-      onClick={() => {
-        void copy();
-      }}
-    >
-      {copied ? "Copied" : label}
-    </button>
+    <>
+      <button
+        type="button"
+        className={className}
+        aria-label={ariaLabel}
+        onClick={() => {
+          void copy(text, onCopied);
+        }}
+      >
+        {copied ? "Copied" : label}
+      </button>
+      <CopyRefused refused={refused} />
+    </>
   );
+}
+
+export function useCopy(): {
+  copied: boolean;
+  refused: boolean;
+  copy: (text: string, then?: () => void) => Promise<void>;
+  reset: () => void;
+} {
+  const [state, setState] = useState<"copied" | "refused">();
+  return {
+    copied: state === "copied",
+    refused: state === "refused",
+    copy: async (text, then) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        setState("copied");
+        then?.();
+      } catch {
+        setState("refused");
+      }
+    },
+    reset: () => setState(undefined),
+  };
+}
+
+export function CopyRefused({ refused }: { refused: boolean }): JSX.Element | null {
+  return refused ? (
+    <div className="error" role="alert">
+      The browser refused to copy.
+    </div>
+  ) : null;
 }
 
 const hasSteps = (p: Problem): boolean =>
@@ -1516,6 +1553,8 @@ export const useSwitched = (): { on: boolean } | null => useContext(SwitchedCont
 
 const noCleanup = (): void => undefined;
 
+const untyped = new Set(["checkbox", "radio", "file", "search"]);
+
 export function Dialog({
   title,
   onClose,
@@ -1535,6 +1574,29 @@ export function Dialog({
   const titleId = useId();
   const docs = docsLink(title);
   const busy = useWriteSinceMount();
+  const [asking, setAsking] = useState(false);
+  const typed = (): HTMLElement | null => ref.current?.querySelector<HTMLElement>("[data-typed]") ?? null;
+  const keep = (): void => {
+    setAsking(false);
+    typed()?.focus();
+  };
+  const close = (): void => {
+    if (busy) {
+      return;
+    }
+    if (asking) {
+      keep();
+    } else if (typed() === null) {
+      onClose();
+    } else {
+      setAsking(true);
+    }
+  };
+  useEffect(() => {
+    if (asking) {
+      ref.current?.querySelector<HTMLButtonElement>(".dialog-actions button")?.focus();
+    }
+  }, [asking]);
   useEffect(() => {
     if (!busy) {
       return noCleanup;
@@ -1561,14 +1623,24 @@ export function Dialog({
     return () => giveFocusBack(opener, d);
   }, []);
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a dialog takes Escape and backdrop clicks itself
     <dialog
       ref={ref}
       className="dialog"
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) {
-          onClose();
+        close();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.defaultPrevented && typed() !== null) {
+          e.preventDefault();
+          close();
+        }
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && typed() !== null) {
+          close();
         }
       }}
     >
@@ -1579,40 +1651,167 @@ export function Dialog({
             Docs
           </a>
         )}
-        <button type="button" className="dialog-close" aria-label="Close" disabled={busy} onClick={onClose}>
+        <button type="button" className="dialog-close" aria-label="Close" disabled={busy} onClick={close}>
           ×
         </button>
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSubmit?.();
-          showFirstError(ref.current);
+          if (!asking) {
+            onSubmit?.();
+            showFirstError(ref.current);
+          }
+        }}
+        onInput={(e) => {
+          const t = e.target;
+          if (t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && !untyped.has(t.type))) {
+            t.dataset["typed"] = "";
+          }
         }}
       >
         <div className="dialog-body">{children}</div>
         {consequence !== undefined && <output className="warning consequence">{consequence}</output>}
-        <div className="dialog-actions">{actions}</div>
+        <div className="dialog-actions">
+          {asking ? (
+            <>
+              <span className="action-reason">Discard changes?</span>
+              <button type="button" onClick={keep}>
+                Keep editing
+              </button>
+              <button type="button" className="danger" onClick={onClose}>
+                Discard
+              </button>
+            </>
+          ) : (
+            actions
+          )}
+        </div>
       </form>
     </dialog>
   );
 }
 
 export { stageLabel } from "./staging-context";
+export { Submit } from "./blocked";
 
-export function useUnchangedSince(read: unknown, clash: string): (theirs: unknown, mine: unknown) => void {
-  const known = useRef([JSON.stringify(read)]);
-  return (theirs, mine) => {
-    const [now, next] = [JSON.stringify(theirs), JSON.stringify(mine)];
-    const seen = now === next || known.current.includes(now);
-    known.current = [now, next];
-    if (!seen) {
-      throw new Error(clash);
-    }
-  };
+const pageLoaded = Date.now();
+const clockSlack = 60_000;
+
+function useWho(what: string, cluster?: Cluster): ActivityEntry | undefined {
+  const [found, setFound] = useState<ActivityEntry>();
+  const ns = cluster?.namespace;
+  const name = cluster?.name;
+  useEffect(() => {
+    const read = async (): Promise<void> => {
+      try {
+        const { entries } =
+          ns === undefined || name === undefined ? await api.activity(1) : await api.clusterActivity(ns, name, 1);
+        const since = pageLoaded - clockSlack;
+        setFound(entries.find((e) => e.what === what && e.failed !== true && Date.parse(e.at) >= since));
+      } catch {
+        setFound(undefined);
+      }
+    };
+    void read();
+  }, [what, ns, name]);
+  return found;
 }
 
-function replacedBy(c: Cluster, req: ChangeRequest): string {
+const shortWords = 2;
+
+function Clash({ text, use, onUse }: { text: string; use: string; onUse: () => void }): JSX.Element {
+  const said = useId();
+  return (
+    <p className="theirs">
+      <span id={said} role="alert">
+        {text}
+      </span>
+      <button type="button" aria-describedby={said} onClick={onUse}>
+        {use}
+      </button>
+    </p>
+  );
+}
+
+export const Clashing = createContext<ReadonlyMap<keyof ManagementSettings, JSX.Element>>(new Map());
+
+export function Clashed({ of, name }: { of: keyof ManagementSettings; name?: string }): JSX.Element | null {
+  const clash = useContext(Clashing).get(of);
+  if (clash === undefined || name === undefined) {
+    return clash ?? null;
+  }
+  return (
+    <div>
+      <strong>{name}</strong>
+      {clash}
+    </div>
+  );
+}
+
+function ChangedTo({ value, what, onUse }: { value: string; what: string; onUse: () => void }): JSX.Element {
+  const by = useWho(what);
+  const shown = value === "" ? "none" : value;
+  return (
+    <Clash
+      text={by === undefined ? `Changed to ${shown} meanwhile` : `${by.user} set ${shown} ${age(by.at)} ago`}
+      use={shown.split(" ").length > shortWords ? "Use theirs" : `Use ${shown}`}
+      onUse={onUse}
+    />
+  );
+}
+
+export function Theirs({
+  value,
+  what,
+  onUse,
+}: {
+  value: string | undefined;
+  what: string;
+  onUse: () => void;
+}): JSX.Element | null {
+  return value === undefined ? null : <ChangedTo value={value} what={what} onUse={onUse} />;
+}
+
+export function EntryTheirs({
+  name,
+  change,
+  what,
+  onUse,
+}: {
+  name: string;
+  change: "added" | "changed" | "removed";
+  what: string;
+  onUse: () => void;
+}): JSX.Element {
+  const by = useWho(what);
+  return (
+    <Clash
+      text={by === undefined ? `${name} was ${change} meanwhile` : `${by.user} ${change} ${name} ${age(by.at)} ago`}
+      use="Use theirs"
+      onUse={onUse}
+    />
+  );
+}
+
+export function PlanTheirs({ cluster, onUse }: { cluster: Cluster; onUse: () => void }): JSX.Element {
+  const by = useWho("changed cluster", cluster);
+  return (
+    <Clash
+      text={by === undefined ? "Changed meanwhile" : `Changed by ${by.user} ${age(by.at)} ago`}
+      use="Use theirs"
+      onUse={onUse}
+    />
+  );
+}
+
+export const settingsWrites = {
+  apply: "management cluster apply started",
+  backups: "management cluster backups set up",
+  upgrades: "appliance upgrade policy set",
+};
+
+export function replacedBy(c: Cluster, req: ChangeRequest): string {
   const pools = new Set([req.pools, req.workerPools, req.autoscaling].flatMap((p) => Object.keys(p ?? {})));
   return JSON.stringify([
     req.version === undefined ? null : c.version,

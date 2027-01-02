@@ -943,6 +943,7 @@ export interface ManagementBackupSettings {
 }
 
 export interface ManagementBackups {
+  settingsStamp?: string;
   specWarning?: string;
   specsUnstored?: SpecsUnstored;
   unreadableSpecs?: string[];
@@ -1175,6 +1176,7 @@ export interface SetupStatus {
   blocked?: Blocked;
   settings?: ManagementSettings;
   settingsStamp?: string;
+  settingsUnapplied?: boolean;
   etcdRestoreOff?: boolean;
   etcdRestoreLeftOff?: boolean;
   backup?: boolean;
@@ -1494,6 +1496,7 @@ export interface Upgrades {
   checked?: string;
   steps: string[];
   settings: { policy: UpgradePolicy; hour: number; timeZone: string };
+  settingsStamp?: string;
   status?: {
     state: "updating" | "succeeded" | "current" | "failed";
     from?: string;

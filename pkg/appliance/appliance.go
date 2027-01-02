@@ -114,22 +114,23 @@ func (a *Appliance) HasState() bool {
 }
 
 func (a *Appliance) SavedSettings() *Settings {
-	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
-	if err != nil {
-		return nil
-	}
-	var s Settings
-	if json.Unmarshal(raw, &s) != nil {
-		return nil
-	}
-	if s.ControllerImageRelease != a.Release {
+	s := a.storedSettings()
+	if s != nil && s.ControllerImageRelease != a.Release {
 		s.ControllerImage, s.ControllerImageRelease = "", ""
 	}
-	return &s
+	return s
 }
 
 func (a *Appliance) SettingsStamp() string {
-	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	s := a.storedSettings()
+	if s == nil {
+		return ""
+	}
+	return Stamp(s.withoutWorkedOut())
+}
+
+func Stamp(v any) string {
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return ""
 	}
@@ -176,7 +177,7 @@ func (a *Appliance) Apply(settings *Settings, placed []string, passphrase string
 	return a.ApplyFrom("", settings, placed, passphrase, ticket, ready)
 }
 
-func (a *Appliance) ApplyFrom(stamp string, settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
+func (a *Appliance) ApplyFrom(stamp string, settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error, ended ...func(ctx context.Context)) error {
 	if a.removalUnfinished() {
 		return ErrRemovalUnfinished
 	}
@@ -212,6 +213,11 @@ func (a *Appliance) ApplyFrom(stamp string, settings *Settings, placed []string,
 		return nil
 	}
 	return a.startChecked(&a.job, sessionRunner(ticket), "apply", nil, same, func(ctx context.Context, j *Job) error {
+		defer func() {
+			for _, f := range ended {
+				f(context.WithoutCancel(ctx))
+			}
+		}()
 		noteSite(j, &s, unchecked, kept)
 		if len(silent) > 0 {
 			j.Add("Kept the saved public-issuer check of " + strings.Join(silent, ", ") + ". They did not answer.")
@@ -688,4 +694,16 @@ var writeAtomicFrom = atomicfile.Write
 
 func WriteFileAtomic(path string, data []byte) error {
 	return writeAtomicFrom(path, bytes.NewReader(data), privateFile)
+}
+
+func (a *Appliance) storedSettings() *Settings {
+	raw, err := os.ReadFile(filepath.Join(a.workdir(), "settings.json"))
+	if err != nil {
+		return nil
+	}
+	var s Settings
+	if json.Unmarshal(raw, &s) != nil {
+		return nil
+	}
+	return &s
 }

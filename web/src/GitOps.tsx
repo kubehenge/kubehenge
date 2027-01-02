@@ -1,7 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { Submit } from "./blocked";
+import { Submit, GateButton } from "./blocked";
 import { CredentialField } from "./CredentialField";
 import { told } from "./live";
 import { oidcProviders } from "./OIDCProviders";
@@ -18,6 +18,8 @@ import {
   useChange,
   useSwitched,
   usePoll,
+  CopyRefused,
+  useCopy,
 } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
@@ -553,15 +555,15 @@ function NewHostKeys({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
       ))}
       <ErrorBox message={error} />
       <div className="actions">
-        <button
-          type="button"
-          disabled={busy || !c.allowed.kubeconfig}
+        <GateButton
+          disabled={busy}
+          reason={c.allowed.kubeconfig ? undefined : "Needs Sys.Modify on the pool"}
           onClick={() => {
             void trust();
           }}
         >
           Trust new key
-        </button>
+        </GateButton>
       </div>
     </div>
   );
@@ -576,23 +578,19 @@ function DeployKeyPanel({ cluster: c }: { cluster: Cluster }): JSX.Element {
     (d) => (d?.state === "waiting" ? keyWaitPoll : pollIdle),
   );
   const { put } = read;
-  const [copied, setCopied] = useState(false);
+  const { copied, refused, copy, reset } = useCopy();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const deployKey = read.data?.deployKey ?? c.gitops?.deployKey ?? "";
   const fingerprint = read.data?.deployKeyFingerprint ?? c.gitops?.deployKeyFingerprint;
-  const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(deployKey);
-    setCopied(true);
-  };
   const replace = async (): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
       const made = await api.rotateDeployKey(c.namespace, c.name);
       put(() => made);
-      setCopied(false);
+      reset();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -618,11 +616,12 @@ function DeployKeyPanel({ cluster: c }: { cluster: Cluster }): JSX.Element {
         <button
           type="button"
           onClick={() => {
-            void copy();
+            void copy(deployKey);
           }}
         >
           {copied ? "Copied" : "Copy deploy key"}
         </button>
+        <CopyRefused refused={refused} />
         {confirming ? (
           <>
             <button
@@ -645,15 +644,14 @@ function DeployKeyPanel({ cluster: c }: { cluster: Cluster }): JSX.Element {
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            disabled={!c.allowed.kubeconfig}
+          <GateButton
+            reason={c.allowed.kubeconfig ? undefined : "Needs Sys.Modify on the pool"}
             onClick={() => {
               setConfirming(true);
             }}
           >
             New key
-          </button>
+          </GateButton>
         )}
       </div>
     </>

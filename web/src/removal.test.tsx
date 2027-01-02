@@ -79,12 +79,12 @@ describe("removing Kubehenge", () => {
       </FleetProvider>,
     );
     await expect(screen.findByText("Delete 2 clusters first")).resolves.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("offers no removal while a run is going on", () => {
     fakeServer({});
     render(<DangerZone running onStarted={vi.fn<() => void>()} />);
-    expect(screen.getByRole("button", { name: "Remove…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove…" })).toHaveAttribute("aria-disabled", "true");
   });
 });

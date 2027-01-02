@@ -28,6 +28,7 @@ type Applied struct {
 	CredentialsExpire time.Time         `json:"credentialsExpire,omitzero"`
 	SiteTrust         string            `json:"siteTrust,omitempty"`
 	EtcdRestore       *bool             `json:"etcdRestore,omitempty"`
+	SettingsStamp     string            `json:"settingsStamp,omitempty"`
 }
 
 func (a *Appliance) keepEtcdRestoreOff(s *Settings) {
@@ -115,7 +116,7 @@ func (a *Appliance) LastApplied() *Applied {
 }
 
 func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) error {
-	raw, err := json.MarshalIndent(Applied{Release: a.Release, Versions: a.ModuleVersions(), Time: time.Now(), CredentialsExpire: credentialsExpire, SiteTrust: siteTrustDigest(s), EtcdRestore: new(s.RestoresEtcd())}, "", "  ")
+	raw, err := json.MarshalIndent(Applied{Release: a.Release, Versions: a.ModuleVersions(), Time: time.Now(), CredentialsExpire: credentialsExpire, SiteTrust: siteTrustDigest(s), EtcdRestore: new(s.RestoresEtcd()), SettingsStamp: a.SettingsStamp()}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encoding what the apply ran: %w", err)
 	}
@@ -123,6 +124,17 @@ func (a *Appliance) recordApplied(credentialsExpire time.Time, s *Settings) erro
 		return err
 	}
 	return WriteFileAtomic(a.appliedPath(), raw)
+}
+
+func (a *Appliance) SettingsUnapplied() bool {
+	ap, j := a.LastApplied(), a.Current()
+	switch {
+	case j != nil && j.State == StateRunning:
+		return false
+	case ap == nil:
+		return j != nil && j.State == StateFailed && a.SavedSettings() != nil
+	}
+	return ap.SettingsStamp != "" && ap.SettingsStamp != a.SettingsStamp()
 }
 
 func (a *Appliance) ModuleVersions() map[string]string {

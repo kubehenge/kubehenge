@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { EtcdDialog } from "./EtcdSize";
-import { acceptProblems, applyStaged, fakeServer, type Route } from "./fake-server";
+import { acceptProblems, fakeServer, type Route } from "./fake-server";
 import { merged } from "./Staging";
 import type { Cluster, Effect, Plan } from "./types";
 import { record } from "./values";
@@ -79,6 +79,43 @@ describe("a cluster changed while a dialog is open", () => {
   });
 });
 
+const meanwhile = async (
+  theirs: Partial<Cluster>,
+): Promise<{ calls: ReturnType<typeof fakeServer>; user: ReturnType<typeof userEvent.setup> }> => {
+  window.history.replaceState(null, "", "/clusters/clusters/web/options");
+  let shown = cluster;
+  let patches = 0;
+  const routes: Record<string, Route> = {
+    "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
+    "GET /api/runs": { body: [] },
+    "GET /api/clusters": { body: [] },
+    "GET /api/classes": { body: [] },
+    "GET /api/fleet/health": { body: [] },
+    [`GET ${path}`]: () => ({ body: shown }),
+    [`POST ${path}/plan`]: planned,
+    [`PATCH ${path}`]: () => {
+      patches++;
+      return patches > 1
+        ? { body: shown }
+        : { status: 412, body: { error: "the cluster changed meanwhile; reload and try again" } };
+    },
+  };
+  const calls = fakeServer(routes);
+  const user = userEvent.setup({ delay: null });
+  render(<App />);
+
+  await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
+  await user.click(
+    within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
+  );
+  await screen.findByRole("region", { name: "Plan" });
+  shown = { ...cluster, ...theirs, generation: 2 };
+  await user.click(screen.getByRole("button", { name: "Review plan" }));
+  await acceptProblems(user);
+  await user.click(within(screen.getByRole("dialog", { name: "Review plan" })).getByRole("button", { name: "Apply" }));
+  return { calls, user };
+};
+
 describe("staged changes", () => {
   it("wait in the bar until their plan is reviewed and applied together", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/options");
@@ -115,7 +152,7 @@ describe("staged changes", () => {
     expect(plan.getByRole("row", { name: /^Monitoring/u })).toHaveTextContent(
       "MonitoringOffOnReplaces workers one by one",
     );
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     await acceptProblems(user);
     await user.click(plan.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument());
@@ -127,48 +164,19 @@ describe("staged changes", () => {
     expect([...against(`POST ${path}/plan`), ...against(`PATCH ${path}`)]).toStrictEqual(["1", "1", "1"]);
   });
 
-  it("are dropped, and the cluster read again, once someone else changed it meanwhile", async () => {
-    window.history.replaceState(null, "", "/clusters/clusters/web/options");
-    let shown = cluster;
-    const routes: Record<string, Route> = {
-      "GET /api/session": { body: { user: "dev@pve", csrf: "c" } },
-      "GET /api/runs": { body: [] },
-      "GET /api/clusters": { body: [] },
-      "GET /api/classes": { body: [] },
-      "GET /api/fleet/health": { body: [] },
-      [`GET ${path}`]: () => ({ body: shown }),
-      [`POST ${path}/plan`]: planned,
-      [`PATCH ${path}`]: {
-        status: 412,
-        body: { error: "the cluster changed meanwhile; reload and try again" },
-      },
-    };
-    const calls = fakeServer(routes);
-    const user = userEvent.setup({ delay: null });
-    render(<App />);
+  it("are applied without a word when someone else changed another setting", async () => {
+    const { calls } = await meanwhile({ paused: true });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument());
+    expect(patched(calls)).toStrictEqual(["1", "2"]);
+  });
 
-    await user.click(await screen.findByRole("switch", { name: "Headlamp" }));
-    await user.click(
-      within(await screen.findByRole("dialog", { name: "Edit Headlamp" })).getByRole("button", { name: "Add to plan" }),
-    );
-    await screen.findByRole("region", { name: "Plan" });
-    shown = { ...cluster, generation: 2, variables: { headlamp: { enabled: true } } };
-    const reads = calls.filter((c) => c.key === `GET ${path}`).length;
-    await applyStaged(user);
-
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "Someone changed the cluster meanwhile, so the plan is gone.",
-    );
-    expect(screen.queryByRole("region", { name: "Plan" })).not.toBeInTheDocument();
-    await waitFor(() => expect(calls.filter((c) => c.key === `GET ${path}`).length).toBeGreaterThan(reads));
-    await waitFor(() => expect(screen.getByRole("switch", { name: "Headlamp" })).toBeChecked());
-
-    await user.click(screen.getByRole("switch", { name: "Monitoring" }));
-    const monitoring = within(screen.getByRole("dialog", { name: "Edit monitoring" }));
-    await user.click(monitoring.getByRole("button", { name: "Add to plan" }));
-    await screen.findByRole("region", { name: "Plan" });
-    expect(calls.findLast((c) => c.key === `POST ${path}/plan`)?.headers.get("X-Kubehenge-Generation")).toBe("2");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  it("stay, and show theirs, when someone else changed the same setting", async () => {
+    const { calls, user } = await meanwhile({ variables: { headlamp: { enabled: false, ingress: true } } });
+    const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
+    await expect(plan.findByRole("button", { name: "Use theirs" })).resolves.toBeEnabled();
+    expect(patched(calls)).toStrictEqual(["1"]);
+    await user.click(plan.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(patched(calls)).toStrictEqual(["1", "2"]));
   });
 
   it("are dropped by Discard without a change made", async () => {
@@ -239,9 +247,9 @@ describe("staged changes", () => {
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
     await plan.findByText("In use");
     expect(plan.getByText("1 problem")).toBeInTheDocument();
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     await user.click(plan.getByRole("checkbox", { name: "Upgrade despite Nodes, Removed APIs and Health" }));
-    expect(plan.getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(plan.getByRole("button", { name: "Apply" })).not.toHaveAttribute("aria-disabled");
     await user.click(plan.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain(`PATCH ${path}`));
   });
@@ -339,7 +347,7 @@ describe("staged changes", () => {
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const plan = within(screen.getByRole("dialog", { name: "Review plan" }));
     await expect(plan.findByText(/^None spare/u)).resolves.toHaveClass("status-error");
-    expect(plan.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(plan.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("merge, a later change of a setting winning", () => {

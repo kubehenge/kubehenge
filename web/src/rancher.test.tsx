@@ -68,7 +68,7 @@ describe("rancher", () => {
     await user.click(screen.getByRole("button", { name: "Uninstall Rancher" }));
     const dialog = screen.getByRole("dialog", { name: "Uninstall Rancher" });
     const confirm = within(dialog).getByRole("button", { name: "Uninstall Rancher" });
-    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("Confirm name"), "rancher");
     await user.click(confirm);
     await applyStaged(user);

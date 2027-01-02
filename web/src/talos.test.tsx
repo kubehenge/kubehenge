@@ -372,7 +372,7 @@ describe("talos clusters", () => {
       },
     });
     render(<App />);
-    await expect(screen.findByRole("button", { name: "Try again" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Try again" })).resolves.toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: "Talosconfig" })).not.toBeInTheDocument();
   });
 });

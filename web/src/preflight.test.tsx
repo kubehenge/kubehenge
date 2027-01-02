@@ -1,7 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { AdvancedFields, PreflightFindings, formOf, missingContent } from "./Setup";
+import { PreflightFindings } from "./Setup";
+import { missingContent } from "./setup-draft";
+import { AdvancedFields } from "./setup-fields-network";
+import { formOf } from "./setup-form";
 import type { Storage } from "./types";
 
 const none: string[] = [];

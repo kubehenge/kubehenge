@@ -1,6 +1,7 @@
 import { useRef, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { GateButton } from "./blocked";
 import type { BootLog, ClusterRef, Machine } from "./types";
 import { dateTime, Dialog, ErrorBox, errorMessage, filled, pollIdle, pollRunning, usePoll, ReadError } from "./ui";
 
@@ -46,15 +47,14 @@ export function BootLogDialog({
       onClose={onClose}
       actions={
         <>
-          <button
-            type="button"
-            disabled={data?.asked !== false}
+          <GateButton
+            reason={data?.asked === false ? undefined : "Reading the log"}
             onClick={() => {
               void readAgain();
             }}
           >
             Read again
-          </button>
+          </GateButton>
           <button type="button" onClick={onClose}>
             Close
           </button>

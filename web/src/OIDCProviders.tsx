@@ -1,5 +1,6 @@
 import { useId, useState, type JSX } from "react";
 
+import { GateButton } from "./blocked";
 import type { OIDCProvider } from "./types";
 import { Field, filled, revealed } from "./ui";
 import { records, text, texts } from "./values";
@@ -279,10 +280,10 @@ export function OIDCProviders({
         </p>
       )}
       {value.length < maxProviders && (
-        <button
-          type="button"
-          disabled={fixed}
-          aria-describedby={fixed ? fixedHint : undefined}
+        <GateButton
+          quiet
+          reason={fixed ? "Needs Sys.Modify on the pool" : undefined}
+          describedBy={fixed ? fixedHint : undefined}
           onClick={() => {
             const fresh = entry({ issuerURL: "", clientID: "" }, true);
             setAdded(fresh.key);
@@ -290,7 +291,7 @@ export function OIDCProviders({
           }}
         >
           Add identity provider
-        </button>
+        </GateButton>
       )}
     </div>
   );

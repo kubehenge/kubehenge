@@ -53,6 +53,7 @@ type Request struct {
 	Person    string            `json:"person"`
 	Action    string            `json:"action"`
 	Args      json.RawMessage   `json:"args"`
+	Opened    json.RawMessage   `json:"opened,omitempty"`
 	Reason    string            `json:"reason,omitempty"`
 	Clusters  []string          `json:"clusters,omitempty"`
 	Preview   json.RawMessage   `json:"preview"`
@@ -86,7 +87,7 @@ func (r *Request) Open() bool { return r.pending() || r.State == Acting }
 
 func (r *Request) clone() Request {
 	c := *r
-	c.Args, c.Preview = slices.Clone(r.Args), slices.Clone(r.Preview)
+	c.Args, c.Preview, c.Opened = slices.Clone(r.Args), slices.Clone(r.Preview), slices.Clone(r.Opened)
 	c.Clusters, c.Secrets = slices.Clone(r.Clusters), slices.Clone(r.Secrets)
 	c.Answers = maps.Clone(r.Answers)
 	return c

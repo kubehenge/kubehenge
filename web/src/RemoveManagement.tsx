@@ -1,10 +1,17 @@
 import { useState, type JSX } from "react";
 
 import { api } from "./api";
-import { GateButton } from "./blocked";
+import { GateButton, Submit } from "./blocked";
 import { managementRemoved } from "./consequences";
 import { useFleet } from "./fleet";
-import { Dialog, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase } from "./ui";
+import { Dialog, ErrorBox, Field, errorMessage, passphraseShort, useStatePassphrase, passphraseWhy } from "./ui";
+
+function offReason(running: boolean, clusters: number | undefined, note: string): string | undefined {
+  if (clusters !== 0) {
+    return note;
+  }
+  return running ? "Wait for the running change to end" : undefined;
+}
 
 export function DangerZone({
   running,
@@ -39,7 +46,7 @@ export function DangerZone({
             type="button"
             className="danger"
             disabled={running || clusters !== 0}
-            reason={why}
+            reason={why ?? offReason(running, clusters, note)}
             onClick={() => setOpen(true)}
           >
             Remove…
@@ -95,9 +102,13 @@ export function RemoveDialog({ onClose, onStarted }: { onClose: () => void; onSt
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="danger" disabled={!ready}>
+          <Submit
+            busy={busy}
+            problem={typed === "remove" ? ask && passphraseWhy(passphrase) : "Type remove first"}
+            className="danger"
+          >
             Remove
-          </button>
+          </Submit>
         </>
       }
     >

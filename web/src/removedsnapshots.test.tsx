@@ -33,7 +33,7 @@ describe("a removed cluster's etcd snapshots", () => {
     await user.click(await screen.findByRole("button", { name: "Delete old's snapshots" }));
     const dialog = screen.getByRole("dialog", { name: "Delete old's snapshots" });
     const confirm = within(dialog).getByRole("button", { name: "Delete snapshots" });
-    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("Confirm name"), "old");
     await user.click(confirm);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -47,7 +47,7 @@ describe("a removed cluster's etcd snapshots", () => {
     await user.click(await screen.findByRole("button", { name: "Delete old's snapshots" }));
     const dialog = screen.getByRole("dialog", { name: "Delete old's snapshots" });
     await user.type(within(dialog).getByLabelText("Confirm name"), "web");
-    expect(within(dialog).getByRole("button", { name: "Delete snapshots" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Delete snapshots" })).toHaveAttribute("aria-disabled", "true");
     await user.keyboard("{Enter}");
     expect(calls.map((c) => c.key)).not.toContain(deleted);
   });

@@ -130,9 +130,9 @@ describe("the Scale dialog", () => {
     await user.click(await screen.findByRole("button", { name: "Review plan" }));
     const review = within(screen.getByRole("dialog", { name: "Review plan" }));
     await expect(review.findByText("None left")).resolves.toBeInTheDocument();
-    expect(review.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(review.getByRole("button", { name: "Apply" })).toHaveAttribute("aria-disabled", "true");
     await user.click(review.getByLabelText(acceptBox));
-    expect(review.getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(review.getByRole("button", { name: "Apply" })).not.toHaveAttribute("aria-disabled");
   });
 
   it("warns when an autoscaled pool may need more memory than is free", async () => {

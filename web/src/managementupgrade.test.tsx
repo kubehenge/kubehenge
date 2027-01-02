@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { ApplianceUpgrades } from "./ApplianceUpgrades";
 import { fakeServer, type Answer, type Route } from "./fake-server";
+import { PlanScope } from "./ManagementPlan";
+import { offered } from "./settings-fixture";
 import { ApplyDialog } from "./Setup";
 import { ScheduleEdit } from "./TemplateSchedule";
 import type { SetupStatus } from "./types";
@@ -50,6 +52,7 @@ const administrationPage = (setup: unknown): Record<string, Route> => ({
 
 const savedSince = (settings: unknown) =>
   fakeServer({
+    ...offered,
     "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings, settingsStamp: "b" } },
     "POST /api/setup": {
       status: 202,
@@ -80,22 +83,24 @@ describe("settings saved by someone else meanwhile", () => {
     const user = userEvent.setup({ delay: null });
     render(
       <StatePassphrase value={false}>
-        <ScheduleEdit status={status} onStarted={none}>
-          Off
-        </ScheduleEdit>
+        <PlanScope status={status} reload={() => Promise.resolve()}>
+          <ScheduleEdit status={status}>Off</ScheduleEdit>
+        </PlanScope>
       </StatePassphrase>,
     );
     await user.click(screen.getByRole("button", { name: "Switch on" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.selectOptions(screen.getByLabelText("Day"), "Sat");
+    await user.click(screen.getByRole("button", { name: "Review plan" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }));
     return user;
   };
-  const refresh = { enabled: true, weekday: "Sun", time: "01:00" };
+  const refresh = { enabled: true, weekday: "Sat", time: "01:00" };
 
-  it("stay when the refresh schedule is saved", async () => {
+  it("stay when the refresh schedule is applied", async () => {
     const calls = savedSince({ ...saved, mtu: 1450 });
     await schedule();
     await waitFor(() =>
-      expect(sentBy(calls)?.body).toStrictEqual({
+      expect(sentBy(calls)?.body).toMatchObject({
         settings: { ...saved, mtu: 1450, templateRefresh: refresh },
         passphrase: "",
       }),
@@ -103,14 +108,13 @@ describe("settings saved by someone else meanwhile", () => {
     expect(sentBy(calls)?.headers.get("X-Kubehenge-Settings")).toBe("b");
   });
 
-  it("stop a save over another schedule once", async () => {
+  it("stop an apply over another schedule once", async () => {
     const calls = savedSince({ ...saved, templateRefresh: { ...refresh, weekday: "Mon" } });
     const user = await schedule();
-    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
-      "The schedule changed meanwhile. Save again to keep yours.",
-    );
+    const review = within(screen.getByRole("dialog"));
+    await expect(review.findByText(/^Changed to Mon/u)).resolves.toBeVisible();
     expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(review.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(sentBy(calls)?.body).toMatchObject({ settings: { templateRefresh: refresh } }));
   });
 });
@@ -143,7 +147,7 @@ describe("the management cluster behind the appliance", () => {
     const talos = dialog.getByRole("row", { name: "Talos v1.14.4 v1.15.0" });
     expect(talos).toBeInTheDocument();
     expect(dialog.getByRole("row", { name: "Cluster API v1.14.3 v1.15.0" })).toBeInTheDocument();
-    expect(dialog.getByRole("button", { name: "Upgrade" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Upgrade" })).toHaveAttribute("aria-disabled", "true");
 
     await user.type(dialog.getByLabelText("State passphrase"), "correct horse battery staple");
     await user.click(dialog.getByRole("button", { name: "Upgrade" }));
@@ -246,14 +250,17 @@ describe("automatic upgrades of the management cluster", () => {
     expect(screen.queryByLabelText("Hour")).not.toBeInTheDocument();
 
     await user.selectOptions(select, "on");
-    expect(screen.getByRole("button", { name: "Switch on" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-disabled", "true");
     await user.selectOptions(select, "off");
     expect(screen.queryByLabelText("State passphrase")).not.toBeInTheDocument();
     expect(calls.map((c) => c.key)).not.toContain("PUT /api/appliance/upgrades/management");
 
     await user.selectOptions(select, "on");
     await user.type(screen.getByLabelText("State passphrase"), "correct horse battery staple");
-    await user.click(screen.getByRole("button", { name: "Switch on" }));
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving).toHaveProperty("defaultPrevented", true);
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "PUT /api/appliance/upgrades/management")?.body).toStrictEqual({
         passphrase: "correct horse battery staple",
@@ -273,6 +280,8 @@ describe("automatic upgrades of the management cluster", () => {
     expect(screen.getByLabelText("Hour")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Management cluster"), "off");
+    expect(calls.map((c) => c.key)).not.toContain("DELETE /api/appliance/upgrades/management");
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.map((c) => c.key)).toContain("DELETE /api/appliance/upgrades/management"));
     await waitFor(() => expect(screen.getByLabelText("Management cluster")).toHaveValue("off"));
   });
@@ -289,6 +298,7 @@ describe("automatic upgrades of the management cluster", () => {
       </StatePassphrase>,
     );
     await user.selectOptions(await screen.findByLabelText("Management cluster"), "on");
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(calls.find((c) => c.key === "PUT /api/appliance/upgrades/management")?.body).toStrictEqual({
         passphrase: "",
@@ -309,10 +319,12 @@ describe("automatic upgrades of the management cluster", () => {
     render(<ApplianceUpgrades />);
     await user.selectOptions(await screen.findByLabelText("Management cluster"), "on");
     await user.type(screen.getByLabelText("State passphrase"), "the wrong passphrase entirely");
-    await user.click(screen.getByRole("button", { name: "Switch on" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await expect(
       screen.findByText("the passphrase does not open the management cluster's state", { exact: false }),
     ).resolves.toBeInTheDocument();
+    expect(screen.getByLabelText("Management cluster")).toHaveValue("on");
+    expect(screen.getByLabelText("State passphrase")).toHaveValue("the wrong passphrase entirely");
   });
 
   it("say why an apply could not switch them on", async () => {
@@ -398,7 +410,10 @@ describe("automatic upgrades of the management cluster", () => {
       ),
     });
     render(<ApplianceUpgrades />);
-    await expect(screen.findByRole("button", { name: "Renew token" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Renew token" })).resolves.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.getByText("The management cluster is being applied or removed.")).toBeInTheDocument();
   });
 

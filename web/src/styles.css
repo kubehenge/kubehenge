@@ -1170,6 +1170,12 @@ button.go {
   color: var(--error);
 }
 
+.status-changed::before {
+  transform: scale(0.65);
+  border-radius: 50%;
+  color: var(--accent);
+}
+
 .status-warning::before,
 .dot-warning {
   --icon: var(--icon-warning);
@@ -1686,6 +1692,10 @@ button.go {
 }
 
 @media (width < 900px) {
+  .staged-effect {
+    grid-column: 1 / -1;
+  }
+
   .staged-lines {
     flex-direction: column;
     gap: 2px;
@@ -1841,6 +1851,10 @@ button.go {
   inline-size: min(920px, 96vi);
 }
 
+.scroll:has(> .grid.plan) {
+  margin-block-end: 12px;
+}
+
 .grid th {
   padding: 7px 10px;
   border-block-end: 1px solid var(--line);
@@ -1906,6 +1920,14 @@ button.go {
   font-size: 13.5px;
   color: var(--text);
   white-space: nowrap;
+}
+
+.grid.plan tr.clashed {
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+}
+
+.setup-run > .toolbar {
+  flex-wrap: wrap;
 }
 
 .grid.plan td.plan-replaces {
@@ -3569,6 +3591,21 @@ button.info-toggle[aria-expanded="true"] {
   --label: 140px;
 }
 
+.theirs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+
+  margin: -6px 0 12px;
+
+  overflow-wrap: anywhere;
+}
+
+.grid.plan .theirs {
+  margin: 4px 0 0;
+}
+
 .appliance-grid h3 {
   display: flex;
   align-items: center;
@@ -3628,7 +3665,6 @@ details.detail[open] > summary::before {
   transform: rotate(90deg);
 }
 
-details.settings-fold > summary,
 details.fold > summary,
 details.values > summary,
 details.plugin-error > summary {
@@ -3712,7 +3748,8 @@ fieldset.choices .check + .info-toggle + .info-text + .hint {
   margin-block-start: 0;
 }
 
-.preflight dd > .info-toggle {
+.preflight dd > .info-toggle,
+.preflight dd > .retry {
   margin-inline-start: 8px;
 }
 
@@ -5146,11 +5183,6 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
   gap: 8px 24px;
   align-items: flex-start;
   justify-content: space-between;
-}
-
-.settings-fold {
-  display: block;
-  margin-block-start: 12px;
 }
 
 .health-counts {

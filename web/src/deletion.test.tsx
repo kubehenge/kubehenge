@@ -91,7 +91,7 @@ describe("a cluster being deleted", () => {
     const dialog = screen.getByRole("dialog", { name: "Abandon web's deletion" });
     expect(within(dialog).getByRole("list", { name: "May be left behind" })).toHaveTextContent("VM 101 on pve1");
     const abandon = within(dialog).getByRole("button", { name: "Abandon" });
-    expect(abandon).toBeDisabled();
+    expect(abandon).toHaveAttribute("aria-disabled", "true");
     await user.type(within(dialog).getByLabelText("Confirm name"), "web");
     await user.click(abandon);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -133,6 +133,6 @@ describe("a cluster being deleted", () => {
       "GET /api/clusters/clusters/web": { body: { ...deleting, allowed: { change: false, kubeconfig: false } } },
     });
     render(<App />);
-    await expect(screen.findByRole("button", { name: "Abandon…" })).resolves.toBeDisabled();
+    await expect(screen.findByRole("button", { name: "Abandon…" })).resolves.toHaveAttribute("aria-disabled", "true");
   });
 });

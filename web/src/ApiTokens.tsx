@@ -1,6 +1,7 @@
 import { Fragment, useState, type JSX, type ReactNode } from "react";
 
 import { api } from "./api";
+import { GateButton, Submit } from "./blocked";
 import { docsHome } from "./cluster-paths";
 import type { ApiToken, CreatedApiToken } from "./types";
 import {
@@ -59,14 +60,13 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                             <td data-label="Expires">{filled(t.expires) ? dateOnly(t.expires) : "Never"}</td>
                             <td data-label="Privileges">{t.privsep ? "Own" : "Same as user"}</td>
                             <td className="row-action">
-                              <button
-                                type="button"
-                                aria-label={`Revoke ${t.name}`}
-                                disabled={filled(data.readOnly)}
+                              <GateButton
+                                ariaLabel={`Revoke ${t.name}`}
+                                reason={filled(data.readOnly) ? data.readOnly : undefined}
                                 onClick={() => setRevoking(t)}
                               >
                                 Revoke
-                              </button>
+                              </GateButton>
                             </td>
                           </tr>
                         ))}
@@ -76,14 +76,13 @@ export function ApiTokens({ embedded = false }: { embedded?: boolean }): JSX.Ele
                 )}
                 {data.tokens.length === 0 && <p className="muted">No tokens yet, for scripts and CI</p>}
                 <div className="actions">
-                  <button
-                    type="button"
+                  <GateButton
                     className="primary"
-                    disabled={filled(data.readOnly)}
+                    reason={filled(data.readOnly) ? data.readOnly : undefined}
                     onClick={() => setCreating(Date.now())}
                   >
                     Create token…
-                  </button>
+                  </GateButton>
                   {filled(data.readOnly) && <span className="action-reason">{data.readOnly}</span>}
                 </div>
               </>
@@ -173,13 +172,12 @@ function CreateDialog({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy || name === "" || problems.name !== undefined || problems.days !== undefined}
+          <Submit
+            busy={busy}
+            problem={name === "" ? "Name the token first" : (problems.name ?? problems.days) !== undefined}
           >
             Create
-          </button>
+          </Submit>
         </>
       }
     >

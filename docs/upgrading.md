@@ -100,7 +100,7 @@ Each Kubehenge release pins the versions of Talos, Kubernetes, Cluster API, ever
 
 ### In the appliance
 
-On the Administration page, the **Management cluster** section shows the settings of the last run. **Apply again…** applies them as they are, with the state's key the appliance keeps. **Edit settings** opens them for changes first. Where a passphrase is [required](install.md#requiring-a-passphrase), both ask for it. Applying again:
+On the Administration page, the **Management cluster** section shows the settings of the last run. **Apply again…** applies them as they are, with the state's key the appliance keeps. To change them, use **Change** on a box of any Administration page, then **Review plan**. Where a passphrase is [required](install.md#requiring-a-passphrase), both ask for it. Applying again:
 
 - upgrades Talos node by node, each drained first when there are several
 - upgrades Kubernetes component by component

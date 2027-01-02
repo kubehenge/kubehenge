@@ -174,6 +174,7 @@ type Server struct {
 	specFailures  specFailures
 	followMu      sync.Mutex
 	finishMu      sync.Mutex
+	backupsSaving sync.Mutex
 	finishing     sync.WaitGroup
 	renewFailed   atomic.Pointer[time.Time]
 	etcdSeen      provisioner.EtcdHealthSeen
