@@ -283,17 +283,21 @@ type familyNet struct {
 }
 
 func (s *Settings) Validate() error {
-	return validateSettings(s, time.Now())
+	return validateSettings(s, time.Now(), nil)
 }
 
 func (s *Settings) ValidateAgainst(saved *Settings) error {
-	if saved != nil && saved.SiteCA != "" && strings.TrimSpace(saved.SiteCA) == strings.TrimSpace(s.SiteCA) {
-		return validateSettings(s, time.Time{})
+	if saved == nil {
+		return s.Validate()
 	}
-	return s.Validate()
+	siteCANow := time.Now()
+	if saved.SiteCA != "" && strings.TrimSpace(saved.SiteCA) == strings.TrimSpace(s.SiteCA) {
+		siteCANow = time.Time{}
+	}
+	return validateSettings(s, siteCANow, saved.BackupTargets)
 }
 
-func validateSettings(s *Settings, siteCANow time.Time) error {
+func validateSettings(s *Settings, siteCANow time.Time, savedTargets []BackupTarget) error {
 	var p problems
 	families := s.checkFamilies(&p)
 	s.checkNodes(&p)
@@ -318,7 +322,7 @@ func validateSettings(s *Settings, siteCANow time.Time) error {
 	if err := provisioner.ValidOIDC(s.ClusterOIDC); err != nil {
 		p.addf("Identity providers: %s", err)
 	}
-	if err := ValidBackupTargets(s.BackupTargets); err != nil {
+	if err := ValidBackupTargets(s.BackupTargets, savedTargets...); err != nil {
 		p.addf("Backup targets: %s", err)
 	}
 	if s.TemplateRefresh != nil {

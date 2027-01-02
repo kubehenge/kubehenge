@@ -4,13 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"net"
 	"net/url"
 	"slices"
 	"strconv"
@@ -47,6 +45,9 @@ const (
 	registryReadAction  = "read"
 	ghcrRegistry        = "ghcr.io"
 	registryUnpulled    = "720h"
+	registryFullReason  = "RegistryFull"
+	storeFullReason     = "BackupStoreFull"
+	appNameLabel        = "app.kubernetes.io/name"
 	repositoriesKey     = "repositories"
 	ownRepositories     = "local/**"
 
@@ -88,14 +89,14 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	}
 	record := ServicesRecord{
 		Cluster: client.ObjectKeyFromObject(cluster), Address: address, Hostname: host.Hostname, Segment: own.segment,
-		CA: string(ca.certPEM), State: ServicesSettingUp,
+		CA: string(ca.certPEM), State: ServicesSettingUp, StoreState: ServicesSettingUp,
 	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil {
 		return false, err
 	}
 	if found {
-		err = r.settleRegistry(ctx, cluster, workload, &record, &host, ca, secret, addons)
+		err = r.settleRegistry(ctx, cluster, workload, &record, &host, ca, secret, addons, StoreClients(clusters.Items, r.ClassNamespace, record.Cluster))
 	}
 	if err != nil {
 		r.Remotes.forget(cluster)
@@ -109,8 +110,9 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	switch {
 	case held:
 		record.State, record.Message = before.State, before.Message
+		record.StoreState, record.StoreMessage = before.StoreState, before.StoreMessage
 	case err != nil:
-		record.State, record.Message = ServicesSettingUp, err.Error()
+		record.State, record.Message, record.StoreState = ServicesSettingUp, err.Error(), ServicesSettingUp
 	}
 	record.keepOffered(&before)
 	if cerr := r.offerCentral(ctx, cluster, &record, &host, ca, addons); cerr != nil && err == nil {
@@ -130,16 +132,19 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 }
 
 func (r *Reconciler) settleRegistry(ctx context.Context, cluster *clusterv1.Cluster, workload remote, record *ServicesRecord,
-	host *ServicesHost, ca *meshCA, secret *corev1.Secret, addons *Addons,
+	host *ServicesHost, ca *meshCA, secret *corev1.Secret, addons *Addons, storeClients []*clusterv1.Cluster,
 ) error {
+	var registry, store serviceState
+	var err error
 	if !host.Registry.Enabled {
-		record.State = ServicesOff
-		return removeRegistry(ctx, workload.client)
+		registry.state, err = ServicesOff, removeRegistry(ctx, workload.client)
+	} else if err = r.applyRegistry(ctx, cluster, workload.client, record, host, ca, secret, addons); err == nil {
+		registry, err = registryState(ctx, workload)
 	}
-	err := r.applyRegistry(ctx, cluster, workload.client, record, host, ca, secret, addons)
 	if err == nil {
-		record.State, record.Message, err = registryState(ctx, workload)
+		store, err = r.serveStore(ctx, workload, record, host.Backups, ca, storeClients)
 	}
+	record.combine(registry, store)
 	return err
 }
 
@@ -182,7 +187,52 @@ func (r *Reconciler) offerCentral(ctx context.Context, cluster *clusterv1.Cluste
 
 func registryChecked(cluster *clusterv1.Cluster) bool {
 	have := meta.FindStatusCondition(cluster.Status.Conditions, ServicesCondition)
-	return have != nil && (have.Reason == "Ready" || have.Reason == "RegistryFull")
+	return have != nil && (have.Reason == "Ready" || have.Reason == registryFullReason || have.Reason == storeFullReason)
+}
+
+type serviceState struct {
+	state, message string
+}
+
+func (s *ServicesRecord) combine(registry, store serviceState) {
+	s.StoreState, s.StoreMessage = store.state, store.message
+	s.RegistryOn = registry.state != ServicesOff
+	switch {
+	case registry.state == ServicesFull:
+		s.State, s.Message = ServicesFull, registry.message
+	case store.state == ServicesFull:
+		s.State, s.Message = ServicesFull, store.message
+	case registry.state == ServicesSettingUp || store.state == ServicesSettingUp:
+		s.State, s.Message = ServicesSettingUp, ""
+	case registry.state == ServicesOff && store.state == ServicesOff:
+		s.State, s.Message = ServicesOff, ""
+	default:
+		s.State, s.Message = ServicesReady, ""
+	}
+}
+
+func (s *ServicesRecord) answers() string {
+	var parts []string
+	if s.RegistryOn {
+		parts = append(parts, "the registry answers at "+s.Registry())
+	}
+	if s.StoreState != ServicesOff {
+		parts = append(parts, "the backup store answers at "+s.Store())
+	}
+	return strings.Join(parts, " and ")
+}
+
+func (r *Reconciler) serveStore(ctx context.Context, workload remote, record *ServicesRecord, store StoreService, ca *meshCA,
+	clients []*clusterv1.Cluster,
+) (serviceState, error) {
+	if !store.Enabled {
+		return serviceState{state: ServicesOff}, removeStore(ctx, workload.client)
+	}
+	if err := r.applyStore(ctx, workload.client, record, store.GiB(), ca, clients); err != nil {
+		return serviceState{state: ServicesSettingUp}, err
+	}
+	return serviceStateOf(ctx, workload, storeApp,
+		"the backup store's disk is full, so new backups fail. Give the backup store a larger disk")
 }
 
 func (r *Reconciler) markServicesState(ctx context.Context, cluster *clusterv1.Cluster, record *ServicesRecord) error {
@@ -191,15 +241,19 @@ func (r *Reconciler) markServicesState(ctx context.Context, cluster *clusterv1.C
 	}
 	switch record.State {
 	case ServicesReady:
-		return r.markServices(ctx, cluster, metav1.ConditionTrue, "Ready", "the registry answers at "+record.Registry())
+		return r.markServices(ctx, cluster, metav1.ConditionTrue, "Ready", record.answers())
 	case ServicesFull:
-		return r.markServices(ctx, cluster, metav1.ConditionFalse, "RegistryFull", record.Message)
+		reason := registryFullReason
+		if record.Message == record.StoreMessage {
+			reason = storeFullReason
+		}
+		return r.markServices(ctx, cluster, metav1.ConditionFalse, reason, record.Message)
 	case ServicesOff:
-		return r.markServices(ctx, cluster, metav1.ConditionFalse, "RegistryOff", "the registry is switched off. Its volume is kept")
+		return r.markServices(ctx, cluster, metav1.ConditionFalse, "ServicesOff", "the shared services are switched off. Their volumes are kept")
 	}
 	message := record.Message
 	if message == "" {
-		message = "the registry is being set up"
+		message = "the shared services are being set up"
 	}
 	return r.markServices(ctx, cluster, metav1.ConditionFalse, "SettingUp", message)
 }
@@ -216,7 +270,7 @@ func (r *Reconciler) markServices(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	if r.Events != nil && newlyMarked(before, cond) {
 		kind := corev1.EventTypeNormal
-		if reason == "RegistryFull" || reason == "AnotherServicesCluster" {
+		if reason == registryFullReason || reason == storeFullReason || reason == "AnotherServicesCluster" {
 			kind = corev1.EventTypeWarning
 		}
 		r.Events.Eventf(cluster, nil, kind, reason, "SetUpServices", "%s", message)
@@ -280,15 +334,6 @@ func newServicesSecret(key client.ObjectKey, now time.Time) (*corev1.Secret, err
 	}, nil
 }
 
-func registryCert(record *ServicesRecord) meshCert {
-	cert := meshCert{secret: registryApp, commonName: registryApp, usage: x509.ExtKeyUsageServerAuth}
-	cert.ips = []net.IP{net.ParseIP(record.Address)}
-	if record.Hostname != "" {
-		cert.dns = []string{record.Hostname}
-	}
-	return cert
-}
-
 func (r *Reconciler) applyRegistry(ctx context.Context, cluster *clusterv1.Cluster, workload client.Client, record *ServicesRecord,
 	host *ServicesHost, ca *meshCA, kept *corev1.Secret, addons *Addons,
 ) error {
@@ -311,7 +356,7 @@ func (r *Reconciler) applyRegistry(ctx context.Context, cluster *clusterv1.Clust
 	env := registryEnv(addons.viaProxy, bundle)
 	secret := &corev1.Secret{Namespace: registryNamespace, Name: registryApp}
 	_, err = controllerutil.CreateOrUpdate(ctx, workload, secret, func() error {
-		cert := registryCert(record)
+		cert := serviceCert(record, registryApp)
 		if !ca.current(secret, &cert, time.Now()) {
 			certPEM, keyPEM, issueErr := ca.issue(&cert, time.Now())
 			if issueErr != nil {
@@ -331,7 +376,7 @@ func (r *Reconciler) applyRegistry(ctx context.Context, cluster *clusterv1.Clust
 	if _, err := controllerutil.CreateOrUpdate(ctx, workload, envSecret, func() error { envSecret.Data = env; return nil }); err != nil {
 		return fmt.Errorf("writing the registry's environment: %w", err)
 	}
-	if err := applyRegistryVolume(ctx, workload, host.Registry.GiB()); err != nil {
+	if err := applyServiceVolume(ctx, workload, registryApp, host.Registry.GiB()); err != nil {
 		return err
 	}
 	return applyRegistryPods(ctx, workload, r.Charts.Registry.String(), registryHash(secret.Data, env))
@@ -451,8 +496,8 @@ func registryConfig(mirrors []RegistryMirror) ([]byte, error) {
 	return config, nil
 }
 
-func applyRegistryVolume(ctx context.Context, workload client.Client, sizeGiB int) error {
-	claim := &corev1.PersistentVolumeClaim{Namespace: registryNamespace, Name: registryApp}
+func applyServiceVolume(ctx context.Context, workload client.Client, app string, sizeGiB int) error {
+	claim := &corev1.PersistentVolumeClaim{Namespace: registryNamespace, Name: app}
 	want := *resource.NewQuantity(int64(sizeGiB)<<registryGiBShift, resource.BinarySI)
 	_, err := controllerutil.CreateOrUpdate(ctx, workload, claim, func() error {
 		if claim.CreationTimestamp.IsZero() {
@@ -464,40 +509,42 @@ func applyRegistryVolume(ctx context.Context, workload client.Client, sizeGiB in
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("applying the registry's volume: %w", err)
+		return fmt.Errorf("applying the volume of %s: %w", app, err)
 	}
 	return nil
 }
 
-func applyRegistryPods(ctx context.Context, workload client.Client, image, hash string) error {
-	labels := map[string]string{"app.kubernetes.io/name": registryApp}
-	deployment := &appsv1.Deployment{Namespace: registryNamespace, Name: registryApp}
+func applyServiceDeployment(ctx context.Context, workload client.Client, app, hash string, pod *corev1.PodSpec) error {
+	labels := map[string]string{appNameLabel: app}
+	deployment := &appsv1.Deployment{Namespace: registryNamespace, Name: app}
 	_, err := controllerutil.CreateOrUpdate(ctx, workload, deployment, func() error {
 		deployment.Spec.Replicas = new(int32(1))
 		deployment.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}
 		deployment.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
 		deployment.Spec.Template.ObjectMeta = metav1.ObjectMeta{Labels: labels, Annotations: map[string]string{registryHashKey: hash}}
-		deployment.Spec.Template.Spec = registryPod(image)
+		deployment.Spec.Template.Spec = *pod
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("applying the registry: %w", err)
-	}
-	service := &corev1.Service{Namespace: registryNamespace, Name: registryApp}
-	_, err = controllerutil.CreateOrUpdate(ctx, workload, service, func() error {
-		service.Spec.Type, service.Spec.Selector = corev1.ServiceTypeNodePort, labels
-		service.Spec.Ports = []corev1.ServicePort{{
-			Port: registryContainer, TargetPort: intstr.FromInt32(registryContainer), NodePort: RegistryPort, Protocol: corev1.ProtocolTCP,
-		}}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("applying the registry's port: %w", err)
+		return fmt.Errorf("applying %s: %w", app, err)
 	}
 	return nil
 }
 
-func registryPod(image string) corev1.PodSpec {
+func applyServicePort(ctx context.Context, workload client.Client, app string, port, nodePort int32) error {
+	service := &corev1.Service{Namespace: registryNamespace, Name: app}
+	_, err := controllerutil.CreateOrUpdate(ctx, workload, service, func() error {
+		service.Spec.Type, service.Spec.Selector = corev1.ServiceTypeNodePort, map[string]string{appNameLabel: app}
+		service.Spec.Ports = []corev1.ServicePort{{Port: port, TargetPort: intstr.FromInt32(port), NodePort: nodePort, Protocol: corev1.ProtocolTCP}}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("applying the port of %s: %w", app, err)
+	}
+	return nil
+}
+
+func servicePod(app string, port int32) corev1.PodSpec {
 	return corev1.PodSpec{
 		AutomountServiceAccountToken: new(false),
 		SecurityContext: &corev1.PodSecurityContext{
@@ -505,72 +552,94 @@ func registryPod(image string) corev1.PodSpec {
 			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 		},
 		Containers: []corev1.Container{{
-			Name: registryApp, Image: image, Args: []string{"serve", registryConfigDir + "config.json"},
-			EnvFrom:        []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{Name: registryEnvSecret}}},
-			Ports:          []corev1.ContainerPort{{ContainerPort: registryContainer}},
-			ReadinessProbe: &corev1.Probe{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(registryContainer)}},
-			Resources: corev1.ResourceRequirements{
-				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("128Mi")},
-				Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("768Mi")},
-			},
+			Name:           app,
+			Ports:          []corev1.ContainerPort{{ContainerPort: port}},
+			ReadinessProbe: &corev1.Probe{TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(port)}},
 			SecurityContext: &corev1.SecurityContext{
 				AllowPrivilegeEscalation: new(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 			},
-			VolumeMounts: []corev1.VolumeMount{
-				{Name: "config", MountPath: registryConfigDir, ReadOnly: true},
-				{Name: registryStoreVolume, MountPath: registryStoreDir},
-				{Name: "tmp", MountPath: "/tmp"},
-			},
+			VolumeMounts: []corev1.VolumeMount{{Name: "tmp", MountPath: "/tmp"}},
 		}},
 		Volumes: []corev1.Volume{
-			{Name: "config", Secret: &corev1.SecretVolumeSource{SecretName: registryApp}},
-			{Name: registryStoreVolume, PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: registryApp}},
+			{Name: "config", Secret: &corev1.SecretVolumeSource{SecretName: app}},
+			{Name: registryStoreVolume, PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: app}},
 			{Name: "tmp", EmptyDir: &corev1.EmptyDirVolumeSource{}},
 		},
 	}
 }
 
+func applyRegistryPods(ctx context.Context, workload client.Client, image, hash string) error {
+	if err := applyServiceDeployment(ctx, workload, registryApp, hash, new(registryPod(image))); err != nil {
+		return err
+	}
+	return applyServicePort(ctx, workload, registryApp, registryContainer, RegistryPort)
+}
+
+func registryPod(image string) corev1.PodSpec {
+	pod := servicePod(registryApp, registryContainer)
+	container := &pod.Containers[0]
+	container.Image, container.Args = image, []string{"serve", registryConfigDir + "config.json"}
+	container.EnvFrom = []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{Name: registryEnvSecret}}}
+	container.Resources = corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("128Mi")},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("768Mi")},
+	}
+	container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: "config", MountPath: registryConfigDir, ReadOnly: true},
+		corev1.VolumeMount{Name: registryStoreVolume, MountPath: registryStoreDir})
+	return pod
+}
+
 func removeRegistry(ctx context.Context, workload client.Client) error {
-	for _, o := range []client.Object{&appsv1.Deployment{}, &corev1.Service{}} {
+	return removeService(ctx, workload, registryApp, &appsv1.Deployment{}, &corev1.Service{})
+}
+
+func removeService(ctx context.Context, workload client.Client, app string, objects ...client.Object) error {
+	for _, o := range objects {
 		o.SetNamespace(registryNamespace)
-		o.SetName(registryApp)
+		o.SetName(app)
 		if err := workload.Delete(ctx, o); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("removing the registry: %w", err)
+			return fmt.Errorf("removing %s: %w", app, err)
 		}
 	}
 	return nil
 }
 
-func registryState(ctx context.Context, workload remote) (string, string, error) {
-	deployment := &appsv1.Deployment{}
-	if err := workload.client.Get(ctx, client.ObjectKey{Namespace: registryNamespace, Name: registryApp}, deployment); err != nil {
-		return ServicesSettingUp, "", fmt.Errorf("reading the registry: %w", err)
-	}
-	full, err := registryFull(ctx, workload.client, workload.config)
-	switch {
-	case err != nil:
-		return ServicesSettingUp, "", err
-	case full:
-		return ServicesFull, "the registry's disk is full, so pushes fail and nothing new is cached. Give the registry a larger disk", nil
-	case deployment.Status.AvailableReplicas == 0:
-		return ServicesSettingUp, "", nil
-	}
-	return ServicesReady, "", nil
+func registryState(ctx context.Context, workload remote) (serviceState, error) {
+	return serviceStateOf(ctx, workload, registryApp,
+		"the registry's disk is full, so pushes fail and nothing new is cached. Give the registry a larger disk")
 }
 
-func registryFull(ctx context.Context, workload client.Client, config *rest.Config) (bool, error) {
+func serviceStateOf(ctx context.Context, workload remote, app, full string) (serviceState, error) {
+	setting := serviceState{state: ServicesSettingUp}
+	deployment := &appsv1.Deployment{}
+	if err := workload.client.Get(ctx, client.ObjectKey{Namespace: registryNamespace, Name: app}, deployment); err != nil {
+		return setting, fmt.Errorf("reading %s: %w", app, err)
+	}
+	out, err := serviceDiskFull(ctx, workload.client, workload.config, app)
+	switch {
+	case err != nil:
+		return setting, err
+	case out:
+		return serviceState{state: ServicesFull, message: full}, nil
+	case deployment.Status.AvailableReplicas == 0:
+		return setting, nil
+	}
+	return serviceState{state: ServicesReady}, nil
+}
+
+func serviceDiskFull(ctx context.Context, workload client.Client, config *rest.Config, app string) (bool, error) {
 	if config == nil {
 		return false, nil
 	}
 	pods := &corev1.PodList{}
-	if err := workload.List(ctx, pods, client.InNamespace(registryNamespace)); err != nil {
-		return false, fmt.Errorf("listing the registry's pods: %w", err)
+	if err := workload.List(ctx, pods, client.InNamespace(registryNamespace), client.MatchingLabels{appNameLabel: app}); err != nil {
+		return false, fmt.Errorf("listing the pods of %s: %w", app, err)
 	}
 	i := slices.IndexFunc(pods.Items, func(p corev1.Pod) bool { return p.Status.Phase == corev1.PodRunning })
 	if i < 0 {
 		return false, nil
 	}
-	return podDiskFull(ctx, config, &pods.Items[i], registryApp)
+	return podDiskFull(ctx, config, &pods.Items[i], app)
 }
 
 func podDiskFull(ctx context.Context, config *rest.Config, pod *corev1.Pod, claim string) (bool, error) {

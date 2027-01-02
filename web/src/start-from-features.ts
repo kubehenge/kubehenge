@@ -106,7 +106,9 @@ export function settingsOf(
     vmIDRange: vmIDRangeOf(v["vmIDRange"]),
     backups: backups?.enabled ?? base.backups,
     backupFields:
-      backups === undefined ? base.backupFields : { ...backupFieldsOf(backups, base.siteZone, inEffect), readFrom: [] },
+      backups === undefined
+        ? base.backupFields
+        : { ...backupFieldsOf(backups, base.siteZone, inEffect), readFrom: [], secondTarget: "" },
     upgradeMode: upgrades === undefined ? base.upgradeMode : (upgrades.mode ?? "off"),
     nodeImages: upgrades === undefined ? base.nodeImages : refreshesNodes(upgrades),
     upgradeWindow: upgrades === undefined ? base.upgradeWindow : windowOf(upgrades.window, base.siteZone, inEffect),

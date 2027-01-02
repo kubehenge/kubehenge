@@ -33,6 +33,9 @@ const (
 	servicesAddressesKey = "addresses"
 	servicesSegmentKey   = "segment"
 	servicesPortKey      = "registryPort"
+	servicesStorePortKey = "storePort"
+	servicesStoreKey     = "storeState"
+	servicesStoreSaidKey = "storeMessage"
 	servicesStateKey     = "state"
 	servicesMessageKey   = "message"
 
@@ -47,6 +50,7 @@ type ServicesHost struct {
 	Metrics  bool            `json:"metrics,omitempty"`
 	Logs     bool            `json:"logs,omitempty"`
 	GitOps   bool            `json:"gitops,omitempty"`
+	Backups  StoreService    `json:"backups"`
 	Hostname string          `json:"hostname,omitempty"`
 }
 
@@ -103,13 +107,16 @@ func olderCluster(a, b *clusterv1.Cluster) bool {
 }
 
 type ServicesRecord struct {
-	Cluster  client.ObjectKey
-	Address  string
-	Hostname string
-	Segment  string
-	CA       string
-	State    string
-	Message  string
+	Cluster      client.ObjectKey
+	Address      string
+	Hostname     string
+	Segment      string
+	CA           string
+	State        string
+	Message      string
+	StoreState   string
+	StoreMessage string
+	RegistryOn   bool
 	// Metrics and Logs hold the state of a service the cluster offers, and are empty for one it does not.
 	Metrics string
 	Logs    string
@@ -144,6 +151,7 @@ func (s *ServicesRecord) data() map[string]string {
 		servicesClusterKey: s.Cluster.Namespace + "/" + s.Cluster.Name, servicesAddressesKey: addresses,
 		servicesSegmentKey: s.Segment, servicesPortKey: strconv.Itoa(RegistryPort), meshCAKey: s.CA,
 		servicesStateKey: s.State, servicesMessageKey: s.Message,
+		servicesStorePortKey: strconv.Itoa(StorePort), servicesStoreKey: s.StoreState, servicesStoreSaidKey: s.StoreMessage,
 	}
 	if s.Metrics != "" {
 		data[servicesMetricsPortKey], data[servicesMetricsKey] = strconv.Itoa(MetricsPort), s.Metrics
@@ -169,6 +177,7 @@ func ReadServices(ctx context.Context, reader client.Reader, namespace string) (
 	record.Segment, record.CA = cm.Data[servicesSegmentKey], cm.Data[meshCAKey]
 	record.State, record.Message = cm.Data[servicesStateKey], cm.Data[servicesMessageKey]
 	record.Metrics, record.Logs = cm.Data[servicesMetricsKey], cm.Data[servicesLogsKey]
+	record.StoreState, record.StoreMessage = cm.Data[servicesStoreKey], cm.Data[servicesStoreSaidKey]
 	return record, true, nil
 }
 
@@ -213,6 +222,7 @@ func (e ServicesInUseError) Error() string {
 const (
 	registryDeletionLoss = "its registry's images are deleted with it. Push them again to get them back"
 	historyDeletionLoss  = "the metrics and logs of the other clusters it holds are deleted with it"
+	storeDeletionLoss    = "its backup store is deleted with it. Backups without a second copy are gone"
 )
 
 func ServicesDeletionLoss(c *clusterv1.Cluster) string {
@@ -227,7 +237,10 @@ func ServicesDeletionLoss(c *clusterv1.Cluster) string {
 	if host.Metrics || host.Logs {
 		losses = append(losses, historyDeletionLoss)
 	}
-	return strings.Join(losses, ", and ")
+	if host.Backups.Enabled {
+		losses = append(losses, storeDeletionLoss)
+	}
+	return strings.Join(losses, ". Also, ")
 }
 
 func checkServiceAddons(c *clusterv1.Cluster) error {

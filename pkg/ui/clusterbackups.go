@@ -56,6 +56,7 @@ const (
 	veleroPartiallyFailed = "PartiallyFailed"
 	veleroInvalid         = "FailedValidation"
 	veleroProcessed       = "Processed"
+	locationAvailable     = "Available"
 )
 
 func veleroFinished(phase string) bool {
@@ -87,6 +88,7 @@ type backupView struct {
 	Failure      string     `json:"failure,omitempty"`
 	Refused      []string   `json:"refused,omitempty"`
 	From         string     `json:"from,omitempty"`
+	Target       string     `json:"target,omitempty"`
 	Deleting     bool       `json:"deleting,omitempty"`
 	DeleteErrors []string   `json:"deleteErrors,omitempty"`
 
@@ -126,6 +128,11 @@ type sourceView struct {
 }
 
 type backupsView struct {
+	SecondTarget          string     `json:"secondTarget,omitempty"`
+	SecondLocation        string     `json:"secondLocation,omitempty"`
+	SecondLocationMessage string     `json:"secondLocationMessage,omitempty"`
+	SecondLastBackup      *time.Time `json:"secondLastBackup,omitempty"`
+
 	Enabled         bool             `json:"enabled"`
 	Target          string           `json:"target,omitempty"`
 	Reachable       bool             `json:"reachable"`
@@ -142,7 +149,8 @@ type backupsView struct {
 	CanRestore      bool             `json:"canRestore"`
 	Blocked         map[string]block `json:"blocked,omitempty"`
 
-	schedule *unstructured.Unstructured
+	schedule       *unstructured.Unstructured
+	secondSchedule *unstructured.Unstructured
 }
 
 func (s *Server) velero(ctx context.Context, u user, c *clusterv1.Cluster, id provisioner.Identity) (dynamic.Interface, string, error) {
@@ -188,7 +196,7 @@ func (s *Server) clusterBackups(w http.ResponseWriter, r *http.Request, u user) 
 	}
 	b := backupsOf(c)
 	view := backupsView{
-		Enabled: b.Enabled, Target: b.Target,
+		Enabled: b.Enabled, Target: b.Target, SecondTarget: b.SecondTarget,
 		Backups: []backupView{}, Restores: []restoreView{}, Sources: []sourceView{}, Attention: []attentionView{},
 	}
 	if !b.Enabled {
@@ -225,7 +233,12 @@ func (s *Server) clusterBackups(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	view.Reachable = true
-	view.Attention = append(view.Attention, backupsAttention(view.schedule, view.Backups, s.now())...)
+	if err := s.noteMissingSecondKey(ctx, u.kube, c, &view); err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
+	nameTargets(&b, view.Backups)
+	view.Attention = append(view.Attention, targetsAttention(&b, view.schedule, view.secondSchedule, view.Backups, s.now())...)
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -382,7 +395,7 @@ func veleroBlocks(c *clusterv1.Cluster, message string) map[string]block {
 
 func backupCredentialStored(ctx context.Context, kube client.Client, keys string, c *clusterv1.Cluster) (bool, error) {
 	b := backupsOf(c)
-	if b.ExistingSecret != "" {
+	if b.ExistingSecret != "" || b.Target == provisioner.ServicesTargetName {
 		return true, nil
 	}
 	namespace, name := c.Namespace, provisioner.ClusterBackupCredentialName(c.Name)
@@ -408,13 +421,9 @@ func backupsOf(c *clusterv1.Cluster) provisioner.Backups {
 }
 
 func readBackupRuns(ctx context.Context, v dynamic.Interface) (*unstructured.Unstructured, []backupView, error) {
-	ns := provisioner.VeleroNamespace
-	schedule, err := v.Resource(veleroSchedule).Namespace(ns).Get(ctx, provisioner.VeleroSchedule, metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		schedule = nil
-	case err != nil:
-		return nil, nil, fmt.Errorf("reading the schedule: %w", err)
+	schedule, err := readSchedule(ctx, v, provisioner.VeleroSchedule)
+	if err != nil {
+		return nil, nil, err
 	}
 	backups, err := listBackups(ctx, v)
 	if err != nil {
@@ -450,20 +459,21 @@ func newest(a, b *time.Time, an, bn string) int {
 	return strings.Compare(bn, an)
 }
 
-func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) error {
-	ns := provisioner.VeleroNamespace
-	locations, err := v.Resource(veleroLocation).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
-	if err != nil {
-		return fmt.Errorf("listing the backup locations: %w", err)
-	}
+func readLocations(locations []unstructured.Unstructured, view *backupsView) map[string]string {
 	sources := map[string]string{}
-	for i := range locations.Items {
-		l := &locations.Items[i]
+	for i := range locations {
+		l := &locations[i]
 		phase, _, _ := unstructured.NestedString(l.Object, "status", "phase")
 		message, _, _ := unstructured.NestedString(l.Object, "status", "message")
 		source := l.GetAnnotations()[provisioner.BackupSourceAnnotation]
 		if source == "" {
 			current, _, _ := unstructured.NestedBool(l.Object, "spec", "default")
+			if provisioner.SecondBackupLocation(l.GetName()) {
+				if view.SecondLocation == "" || phase != locationAvailable {
+					view.SecondLocation, view.SecondLocationMessage = phase, message
+				}
+				continue
+			}
 			if provisioner.OwnBackupLocation(l.GetName()) && (current || view.Location == "") {
 				view.Location, view.LocationMessage = phase, message
 			}
@@ -479,6 +489,31 @@ func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) err
 		})
 	}
 	slices.SortFunc(view.Sources, func(a, b sourceView) int { return strings.Compare(a.Cluster, b.Cluster) })
+	return sources
+}
+
+func readSecondSchedule(ctx context.Context, v dynamic.Interface, view *backupsView) error {
+	if view.SecondTarget == "" {
+		return nil
+	}
+	schedule, err := readSchedule(ctx, v, provisioner.VeleroSecondSchedule)
+	if err != nil {
+		return err
+	}
+	view.secondSchedule = schedule
+	if schedule != nil {
+		view.SecondLastBackup = timeAt(schedule, "status", "lastBackup")
+	}
+	return nil
+}
+
+func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) error {
+	ns := provisioner.VeleroNamespace
+	locations, err := v.Resource(veleroLocation).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
+	if err != nil {
+		return fmt.Errorf("listing the backup locations: %w", err)
+	}
+	sources := readLocations(locations.Items, view)
 	schedule, backups, err := readBackupRuns(ctx, v)
 	if err != nil {
 		return err
@@ -486,6 +521,9 @@ func readVelero(ctx context.Context, v dynamic.Interface, view *backupsView) err
 	view.schedule = schedule
 	if schedule != nil {
 		view.LastBackup = timeAt(schedule, "status", "lastBackup")
+	}
+	if err = readSecondSchedule(ctx, v, view); err != nil {
+		return err
 	}
 	deletions, err := v.Resource(veleroDeletions).Namespace(ns).List(ctx, metav1.ListOptions{Limit: veleroListLimit})
 	if err != nil {
@@ -690,19 +728,37 @@ func (s *Server) backUp(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
+	made, err := backUpNow(ctx, v, schedule, u.ticket.Username)
+	if err != nil {
+		s.veleroError(w, r, c, err)
+		return
+	}
+	if backupsOf(c).SecondTarget != "" {
+		second, err := readSchedule(ctx, v, provisioner.VeleroSecondSchedule)
+		if err == nil && second != nil {
+			_, err = backUpNow(ctx, v, second, u.ticket.Username)
+		}
+		if err != nil {
+			s.veleroError(w, r, c, err)
+			return
+		}
+	}
+	s.Log.InfoContext(r.Context(), "started a backup", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "backup", made.GetName())
+	writeJSON(w, http.StatusCreated, backupOf(made))
+}
+
+func backUpNow(ctx context.Context, v dynamic.Interface, schedule *unstructured.Unstructured, by string) (*unstructured.Unstructured, error) {
 	template, _, _ := unstructured.NestedMap(schedule.Object, "spec", "template")
 	backup := &unstructured.Unstructured{Object: map[string]any{"spec": template}}
 	backup.SetAPIVersion(veleroBackups.GroupVersion().String())
 	backup.SetKind("Backup")
 	backup.SetGenerateName("kubehenge-")
-	backup.SetAnnotations(map[string]string{requestedBy: u.ticket.Username})
+	backup.SetAnnotations(map[string]string{requestedBy: by})
 	made, err := v.Resource(veleroBackups).Namespace(provisioner.VeleroNamespace).Create(ctx, backup, metav1.CreateOptions{})
 	if err != nil {
-		s.veleroError(w, r, c, err)
-		return
+		return nil, fmt.Errorf("starting the backup: %w", err)
 	}
-	s.Log.InfoContext(r.Context(), "started a backup", "user", u.ticket.Username, "cluster", c.Namespace+"/"+c.Name, "backup", made.GetName())
-	writeJSON(w, http.StatusCreated, backupOf(made))
+	return made, nil
 }
 
 type deleteRequest struct {

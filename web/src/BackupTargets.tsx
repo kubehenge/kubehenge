@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 
+import { storeTarget } from "./Backups";
 import { GateButton } from "./blocked";
 import type { BackupTarget, TargetKeyChanges, TargetKeyState } from "./types";
 import { Field, filled, revealed, sentence } from "./ui";
@@ -236,6 +237,9 @@ function TargetList({
             <span>
               {targetSummary(target)}
               {users !== undefined && <span className="muted"> Used by {users}</span>}
+              {target.name === storeTarget && (
+                <span className="muted"> Reserved name. Add it again under another.</span>
+              )}
               {keys !== undefined && (
                 <>
                   <br />

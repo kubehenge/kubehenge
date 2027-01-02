@@ -163,6 +163,7 @@ func (s *Server) classes(w http.ResponseWriter, r *http.Request, u user) {
 			views = append(views, v)
 		}
 	}
+	s.offerStore(r.Context(), u, views)
 	slices.SortFunc(views, func(a, b classView) int { return strings.Compare(a.Name, b.Name) })
 	writeJSON(w, http.StatusOK, views)
 }

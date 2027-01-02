@@ -35,7 +35,7 @@ func (v *ClusterValidator) ValidateUpdate(ctx context.Context, old, c *clusterv1
 	return v.validate(ctx, old, c)
 }
 
-func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
+func (v *ClusterValidator) ValidateDelete(ctx context.Context, c *clusterv1.Cluster) (admission.Warnings, error) {
 	if !Owns(c, v.Hooks.ClassNamespace) || !c.DeletionTimestamp.IsZero() {
 		return nil, nil
 	}
@@ -43,7 +43,7 @@ func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluste
 		return nil, apierrors.NewForbidden(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), c.Name, errors.New(BusyRefusal(why))) //nolint:wrapcheck // made here, not passed on
 	}
 	if loss := ServicesDeletionLoss(c); loss != "" {
-		return admission.Warnings{loss}, nil
+		return admission.Warnings{loss + v.Hooks.onlyInStore(ctx, c)}, nil
 	}
 	return nil, nil
 }
@@ -153,7 +153,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
+	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class), cniMemoryWarnings(old, c, class))
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))
@@ -171,7 +171,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	if err := checkLogs(c); err != nil {
 		errs = append(errs, field.Forbidden(topology.Child("variables").Key(logsAddon), err.Error()))
 	}
-	if err := checkBackups(old, c, class); err != nil {
+	if err := v.Hooks.checkClusterBackups(ctx, old, c, class); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
@@ -188,6 +188,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, validateEtcd(old, c, class, v.Hooks.now())...)
 	errs = append(errs, v.validateAddressesAndTalos(ctx, old, c)...)
 	errs = append(errs, v.validateGrants(old, c, class)...)
+	warnings = append(warnings, storeOnlyWarnings(old, c)...)
 	replaced, err := v.Hooks.checkServices(ctx, old, c)
 	if err != nil {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "topology", "variables").Key(ServicesHostVariable), err.Error()))

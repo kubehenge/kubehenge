@@ -350,6 +350,11 @@ func (s *Server) readHealth(ctx context.Context, kube client.Client, c *clusterv
 	if m.deploymentsErr == nil && m.hasAutoscaledPool() {
 		m.autoscalerDown = autoscalerDown(ctx, kube, c, &wl, s.now())
 	}
+	missing, err := provisioner.StoreMissing(ctx, kube, s.ClassNamespace, c)
+	if err != nil {
+		s.Log.ErrorContext(ctx, "reading a cluster's health", "cluster", c.Namespace+"/"+c.Name, "what", "the backup store", "error", err)
+	}
+	m.storeMissing = missing
 	for what, err := range m.failures() {
 		s.Log.ErrorContext(ctx, "reading a cluster's health", "cluster", c.Namespace+"/"+c.Name, "what", what, "error", err)
 	}
@@ -377,8 +382,12 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		v.Alerts = &alerts
 	}
 	if wl.velero {
-		a = append(a, backupsAttention(wl.veleroSchedule, wl.veleroBackups, now)...)
+		b := backupsOf(c)
+		a = append(a, targetsAttention(&b, wl.veleroSchedule, wl.veleroSecond, wl.veleroBackups, now)...)
 		v.backups = &fleetBackups{Last: timeAt(wl.veleroSchedule, "status", "lastBackup")}
+	}
+	if m.storeMissing != "" {
+		a = append(a, attentionView{Severity: severityError, Section: sectionBackups, What: "Backup target missing", Message: m.storeMissing})
 	}
 	watchAttention(c, &a)
 	etcdAttention(c, &a)

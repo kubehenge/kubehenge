@@ -21,12 +21,9 @@ func (ts *ClusterTargets) VeleroDownload(ctx context.Context, cluster *clusterv1
 	if err != nil {
 		return nil, err
 	}
-	target, found, err := classTarget(ctx, ts.Client, ts.ClassNamespace, cluster, b.Target)
+	target, err := ts.downloadTarget(ctx, cluster, &b, of, link)
 	if err != nil {
 		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("backup target %q is not one an administrator set", b.Target)
 	}
 	if !target.serves(link) {
 		return nil, fmt.Errorf("velero's link does not lead to target %s", target.Name)

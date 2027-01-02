@@ -9,6 +9,10 @@ import {
 import {
   backupKeys,
   backupProblems,
+  chooseTarget,
+  keyTarget,
+  needsKey,
+  outsideTargets,
   backupsText,
   backupsVariable,
   classTargets,
@@ -715,7 +719,10 @@ export const hasTargetKey = (f: Form, target: string): boolean =>
 const keyTyped = (f: Form): boolean => !takesTargetKey(f) && backupKeys.some((k) => filled(f.backupKey[k.key]));
 
 export const backupsWait = (f: Form, c: ClusterClass | undefined): boolean =>
-  backupsChosen(f, c) && (takesTargetKey(f) ? !hasTargetKey(f, f.backupFields.target) : !keyTyped(f));
+  backupsKeyed(f, c) && (takesTargetKey(f) ? !hasTargetKey(f, keyTarget(f.backupFields)) : !keyTyped(f));
+
+export const backupsKeyed = (f: Form, c: ClusterClass | undefined): boolean =>
+  backupsChosen(f, c) && needsKey(f.backupFields);
 
 export const etcdOffered = (c: ClusterClass | undefined): boolean => variable(c, "etcdSnapshots") !== undefined;
 
@@ -724,7 +731,7 @@ export const etcdChosen = (f: Form, c: ClusterClass | undefined): boolean => f.e
 const etcdToTarget = (f: Form, c: ClusterClass | undefined): boolean =>
   etcdChosen(f, c) && toTarget(f.etcdFields.target);
 
-export const keyNeeded = (f: Form, c: ClusterClass | undefined): boolean => backupsChosen(f, c) || etcdToTarget(f, c);
+export const keyNeeded = (f: Form, c: ClusterClass | undefined): boolean => backupsKeyed(f, c) || etcdToTarget(f, c);
 
 export const keyRequired = (f: Form, c: ClusterClass | undefined): boolean => !takesTargetKey(f) && uploadChosen(f, c);
 
@@ -740,13 +747,14 @@ export const keyWaitText = "Needs a storage access key";
 
 export function withBackupChoices(f: Form, c: ClusterClass | undefined, canTrust: boolean | undefined): Form {
   const targets = classTargets(c);
+  const outside = outsideTargets(targets);
   const backupFields = filled(f.backupFields.target)
     ? f.backupFields
-    : { ...f.backupFields, target: targets[0]?.name ?? "" };
+    : chooseTarget(f.backupFields, (outside[0] ?? targets[0])?.name ?? "", targets);
   return {
     ...f,
     backupFields,
-    etcdFields: withEtcdTarget(f.etcdFields, targets, f.backups ? backupFields.target : undefined),
+    etcdFields: withEtcdTarget(f.etcdFields, outside, f.backups ? backupFields.target : undefined),
     storeBackupKey: f.storeBackupKey && canTrust !== false,
   };
 }
@@ -1269,7 +1277,7 @@ function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Reco
   } else if (!form.rancherRegister) {
     variables["rancher"] = { register: false };
   }
-  const shared = takesTargetKey(form) && (backupsChosen(form, c) || uploadChosen(form, c));
+  const shared = takesTargetKey(form) && (backupsKeyed(form, c) || uploadChosen(form, c));
   if (backupsChosen(form, c)) {
     variables["backups"] = backupsVariable(form.backupFields, undefined, shared);
   } else if (shared) {
@@ -1832,7 +1840,9 @@ function backupRows(form: Form, c: ClusterClass, defined: Set<string>): [string,
   if (defined.has("backups")) {
     rows.push([
       "Backups",
-      backupsChosen(form, c) ? `${backupsText(backupsVariable(form.backupFields))}, ${key}` : "Off",
+      backupsChosen(form, c)
+        ? `${backupsText(backupsVariable(form.backupFields))}${needsKey(form.backupFields) ? `, ${key}` : ""}`
+        : "Off",
     ]);
   }
   if (etcdOffered(c)) {
@@ -2404,6 +2414,19 @@ export function addonRoomProblem(form: Form, c: ClusterClass | undefined): strin
   return undefined;
 }
 
+export function cniMemoryWarning(form: Form, c: ClusterClass | undefined): string | undefined {
+  const cni = quantity(classFigures(c, "kubehenge.dev/cni-memory")[form.cni]) ?? 0;
+  const { mib } = addonMemory(form, c);
+  if (cni === 0 || mib === 0 || form.workerReplicas <= 0) {
+    return undefined;
+  }
+  const own =
+    quantity(classFigures(c, "kubehenge.dev/node-memory")["worker"]) ?? plainLeast(form, c, "workerMachine").memoryMiB;
+  const room = form.workerReplicas * Math.max(form.workerMachine.memoryMiB - own, 0);
+  const short = Math.min(mib + cni - room, mib);
+  return short > 0 ? `${cniName(form.cni)}'s pods leave the add-ons ${short} MiB short on the workers` : undefined;
+}
+
 function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {
   const p: Problems = {};
   if (form.rancherInstall) {
@@ -2521,7 +2544,7 @@ function etcdSnapshotsProblems(form: Form, c: ClusterClass | undefined): Problem
   if (!etcdChosen(form, c)) {
     return p;
   }
-  const e = etcdProblems(form.etcdFields, classTargets(c), {
+  const e = etcdProblems(form.etcdFields, outsideTargets(classTargets(c)), {
     ...(backupsChosen(form, c) && { backups: form.backupFields.target }),
   });
   for (const [key, found] of [

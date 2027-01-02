@@ -102,12 +102,13 @@ export interface BackupsValue {
   existingSecret?: string;
   sharedCredential?: boolean;
   readFrom?: string[];
+  secondTarget?: string;
 }
 
 export function backupsOf(v: unknown): BackupsValue {
   const r = record(v);
   const out: BackupsValue = { enabled: r["enabled"] === true };
-  for (const k of ["target", "schedule", "timeZone", "existingSecret"] as const) {
+  for (const k of ["target", "schedule", "timeZone", "existingSecret", "secondTarget"] as const) {
     const s = text(r[k]);
     if (filled(s)) {
       out[k] = s;
@@ -263,6 +264,7 @@ export interface BackupFields {
   retention: string;
   volumes: BackupVolumes;
   readFrom: string[];
+  secondTarget: string;
 }
 
 export const newBackupFields = (zone = browserZone()): BackupFields => ({
@@ -272,6 +274,7 @@ export const newBackupFields = (zone = browserZone()): BackupFields => ({
   retention: String(defaultRetentionDays),
   volumes: "all",
   readFrom: [],
+  secondTarget: "",
 });
 
 export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect = "UTC"): BackupFields {
@@ -282,13 +285,54 @@ export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect =
     retention: String(b.retentionDays ?? defaultRetentionDays),
     volumes: b.volumes ?? "all",
     readFrom: b.readFrom ?? [],
+    secondTarget: b.secondTarget ?? "",
   };
 }
 
-export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFields =>
-  filled(f.target) ? f : { ...f, target: sole(targets.map((t) => t.name)) ?? "" };
+export const storeTarget = "services";
 
-export type BackupField = "target" | "schedule" | "timeZone" | "retention";
+export const outsideTargets = (targets: OfferedTarget[]): OfferedTarget[] =>
+  targets.filter((t) => t.name !== storeTarget);
+
+export const needsKey = (f: BackupFields): boolean => f.target !== storeTarget || filled(f.secondTarget);
+
+export const keyTarget = (f: BackupFields): string => (f.target === storeTarget ? f.secondTarget : f.target);
+
+export function chooseTarget(f: BackupFields, target: string, targets: OfferedTarget[]): BackupFields {
+  if (target === storeTarget) {
+    return { ...f, target, secondTarget: sole(outsideTargets(targets).map((t) => t.name)) ?? "" };
+  }
+  return { ...f, target, secondTarget: f.target === storeTarget ? "" : f.secondTarget };
+}
+
+export function withTarget(f: BackupFields, targets: OfferedTarget[]): BackupFields {
+  if (filled(f.target)) {
+    return f;
+  }
+  const outside = outsideTargets(targets);
+  const offered = outside.length > 0 ? outside : targets;
+  return chooseTarget(f, sole(offered.map((t) => t.name)) ?? "", targets);
+}
+
+export function StoreOnlyWarning({ value, off = false }: { value: BackupFields; off?: boolean }): JSX.Element | null {
+  return off || needsKey(value) ? null : <p className="warning">Losing the services cluster loses these backups</p>;
+}
+
+export type BackupField = "target" | "secondTarget" | "schedule" | "timeZone" | "retention";
+
+function sameBucket(targets: OfferedTarget[], first: string, second: string): boolean {
+  const places = new Map(
+    targets.map((t) => [
+      t.name,
+      JSON.stringify([
+        (t.endpoint ?? "").toLowerCase().replace(/\/+$/u, ""),
+        t.bucket,
+        (t.prefix ?? "").replaceAll(/^\/+|\/+$/gu, ""),
+      ]),
+    ]),
+  );
+  return places.has(first) && places.get(first) === places.get(second);
+}
 
 export function backupProblems(
   f: BackupFields,
@@ -299,8 +343,13 @@ export function backupProblems(
   const target = targetProblem(f.target, targets, held.kept);
   if (target !== undefined) {
     p.target = target;
-  } else if (filled(held.snapshots) && f.target !== held.snapshots) {
+  } else if (filled(held.snapshots) && f.target !== held.snapshots && f.target !== storeTarget) {
     p.target = "Use the snapshots' target";
+  }
+  if (filled(f.secondTarget) && f.secondTarget === f.target) {
+    p.secondTarget = "Choose another target";
+  } else if (sameBucket(targets, f.target, f.secondTarget)) {
+    p.secondTarget = "Same bucket as the first target";
   }
   const schedule = scheduleProblem(f.schedule);
   if (schedule !== undefined) {
@@ -348,6 +397,10 @@ export function backupsVariable(f: BackupFields, existingSecret?: string, shared
   if (f.readFrom.length > 0) {
     v.readFrom = f.readFrom.toSorted();
   }
+  // Left out, the server picks the second target for the store's backups, and empty says none.
+  if (filled(f.secondTarget) || f.target === storeTarget) {
+    v.secondTarget = f.secondTarget;
+  }
   return v;
 }
 
@@ -359,7 +412,8 @@ export function backupsText(b: BackupsValue, inEffect = "UTC"): string {
   }
   const f = backupFieldsOf(b, undefined, inEffect);
   const reads = f.readFrom.length > 0 ? `, reading those of ${f.readFrom.join(", ")}` : "";
-  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, kept ${daysText(Number(f.retention))}, to ${f.target}${reads}`;
+  const to = filled(f.secondTarget) ? `${f.target} and ${f.secondTarget}` : f.target;
+  return `${scheduleText(f.schedule)}${f.timeZone === "" ? "" : ` (${f.timeZone})`}, kept ${daysText(Number(f.retention))}, to ${to}${reads}`;
 }
 
 export function BackupSourcesField({
@@ -391,7 +445,7 @@ export function BackupSourcesField({
   }, []);
   const backingUp = (clusters ?? []).filter((c) => {
     const b = backupsOf(c.variables["backups"]);
-    return c.namespace === namespace && c.name !== self && b.enabled && b.target === target;
+    return c.namespace === namespace && c.name !== self && b.enabled && [b.target, b.secondTarget].includes(target);
   });
   const offered = new Set(backingUp.map((c) => c.name));
   const names = [...new Set([...offered, ...value])].toSorted();
@@ -569,7 +623,12 @@ export function BackupFieldset({
   targets: OfferedTarget[];
   problems: Partial<Record<BackupField, string | undefined>>;
 }): JSX.Element {
-  const update = (patch: Partial<BackupFields>): void => onChange({ ...value, ...patch });
+  const update = (patch: Partial<BackupFields>): void => {
+    const next = { ...value, ...patch };
+    onChange(
+      patch.target === undefined ? next : chooseTarget({ ...next, target: value.target }, patch.target, targets),
+    );
+  };
   return (
     <>
       <TargetScheduleFields value={value} update={update} targets={targets} problems={problems} />
@@ -614,7 +673,7 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
         <BackupsForm
           cluster={c}
           zone={siteZone(classes)}
-          targets={classTargets(classes.find((x) => x.name === c.class))}
+          targets={offeredTo(c, classTargets(classes.find((x) => x.name === c.class)))}
           classesRead={read}
           onClose={onClose}
         />
@@ -623,8 +682,17 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   );
 }
 
-function submitReason(s: { enabled: boolean; stored: boolean; keySet: boolean | undefined }): string | undefined {
-  return s.enabled && !s.stored && s.keySet === false ? "Store the access key first" : undefined;
+const offeredTo = (c: Cluster, targets: OfferedTarget[]): OfferedTarget[] =>
+  c.variables["servicesHost"] === undefined ? targets : outsideTargets(targets);
+
+function submitReason(s: {
+  enabled: boolean;
+  target: string;
+  stored: boolean;
+  keySet: boolean | undefined;
+}): string | undefined {
+  const wanted = s.enabled && s.target !== storeTarget && !s.stored;
+  return wanted && s.keySet === false ? "Store the access key first" : undefined;
 }
 
 function BackupsMaster({
@@ -698,7 +766,7 @@ function BackupsForm({
   const { busy, error, send } = useChange(c, onClose);
   const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
-  const access = useSharedKey(current, fields.target, keySet);
+  const access = useSharedKey(current, keyTarget(fields), keySet);
   const kept = current.enabled ? current.target : undefined;
   const etcd = record(c.variables["etcdSnapshots"]);
   const snapshots = etcd["enabled"] === true && fields.target !== kept ? text(etcd["target"]) : undefined;
@@ -711,7 +779,12 @@ function BackupsForm({
     : current;
   const changed = JSON.stringify(next) !== JSON.stringify(before);
   const none = targets.length === 0 && !current.enabled;
-  const gateReason = submitReason({ enabled, stored: filled(current.existingSecret), keySet: access.keySet });
+  const gateReason = submitReason({
+    enabled,
+    target: fields.target,
+    stored: filled(current.existingSecret),
+    keySet: access.keySet,
+  });
   return (
     <Dialog
       title={current.enabled ? "Edit backups" : "Set up backups"}
@@ -731,11 +804,11 @@ function BackupsForm({
       }
     >
       {switched === null && <BackupsMaster checked={enabled} none={none} onChange={setEnabled} />}
-      {enabled && (
+      {enabled && needsKey(fields) && (
         <BackupKey
           cluster={c}
           existingSecret={current.existingSecret}
-          target={targets.find((t) => t.name === fields.target)}
+          target={targets.find((t) => t.name === keyTarget(fields))}
           onRead={(read, set) => setKeySet(read ? set : undefined)}
           shared={access.shared}
           typing={access.typingOwn}
@@ -744,6 +817,16 @@ function BackupsForm({
         />
       )}
       {enabled && <BackupFieldset value={fields} onChange={setTyped} targets={targets} problems={problems} />}
+      {enabled && (
+        <SecondTargetFields
+          cluster={c}
+          value={fields}
+          targets={targets}
+          shared={access.shared}
+          problem={problems.secondTarget}
+          onChange={setTyped}
+        />
+      )}
       {enabled && filled(fields.target) && (
         <BackupSourcesField
           namespace={c.namespace}
@@ -754,7 +837,8 @@ function BackupsForm({
           onChange={(readFrom) => setTyped({ ...fields, readFrom })}
         />
       )}
-      {current.enabled && !enabled && <p className="warning">Removes Velero. Backups stay in the target.</p>}
+      <StoreOnlyWarning value={fields} off={!enabled} />
+      <RemovalWarning current={current} enabled={enabled} second={fields.secondTarget} />
       <ReadError read={classesRead} />
       <ErrorBox message={error} />
     </Dialog>
@@ -817,6 +901,79 @@ function BackupKey({
         </div>
       )}
     </div>
+  );
+}
+
+function RemovalWarning({
+  current,
+  enabled,
+  second,
+}: {
+  current: BackupsValue;
+  enabled: boolean;
+  second: string;
+}): JSX.Element | null {
+  if (current.enabled && !enabled) {
+    return <p className="warning">Removes Velero. Backups stay in the target.</p>;
+  }
+  const removed = current.secondTarget;
+  return enabled && filled(removed) && removed !== second ? (
+    <p className="warning">Stops the schedule to {removed}. Its stored backups stay and no longer expire.</p>
+  ) : null;
+}
+
+function SecondTargetFields({
+  cluster: c,
+  value,
+  targets,
+  shared,
+  problem,
+  onChange,
+}: {
+  cluster: Cluster;
+  value: BackupFields;
+  targets: OfferedTarget[];
+  shared: boolean;
+  problem: string | undefined;
+  onChange: (f: BackupFields) => void;
+}): JSX.Element | null {
+  const second = value.secondTarget;
+  const ownKey = filled(second) && second !== storeTarget && value.target !== storeTarget;
+  const offered = targets.map((t) => t.name).filter((name) => name !== value.target);
+  const names = [...new Set([...offered, ...(filled(second) ? [second] : [])])];
+  if (names.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <Field label="Second target" error={problem}>
+        {(id) => (
+          <select id={id} value={second} onChange={(e) => onChange({ ...value, secondTarget: e.target.value })}>
+            <option value="">None</option>
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {ownKey && shared && <Field label="Second access key">{() => <span className="muted">Target's key</span>}</Field>}
+      {ownKey && !shared && (
+        <CredentialField
+          label="Second access key"
+          purpose="backup-second"
+          cluster={c}
+          keys={backupKeys}
+          hint={backupCredentialHint(
+            c.namespace,
+            c.name,
+            targets.find((t) => t.name === second),
+          )}
+          setLabel="Set key"
+        />
+      )}
+    </>
   );
 }
 
@@ -950,16 +1107,19 @@ export function BackupsView({
         <ReadError read={read} />
       </div>
 
-      <BackupsTable
-        title="Backups"
-        view={v}
-        backups={own}
-        restoreBlock={restoreBlock}
-        deleteBlock={deleteBlock}
-        unread={error !== undefined}
-        onRestore={openRestore}
-        onDelete={setDeleting}
-      />
+      {ownTables(v, own).map((t) => (
+        <BackupsTable
+          key={t.title}
+          title={t.title}
+          view={v}
+          backups={t.backups}
+          restoreBlock={restoreBlock}
+          deleteBlock={deleteBlock}
+          unread={error !== undefined}
+          onRestore={openRestore}
+          onDelete={setDeleting}
+        />
+      ))}
       {v.sources.map((s) => (
         <BackupsTable
           key={s.cluster}
@@ -1003,6 +1163,16 @@ export function BackupsView({
   );
 }
 
+function ownTables(v: ClusterBackups, own: BackupRun[]): { title: string; backups: BackupRun[] }[] {
+  if (!filled(v.secondTarget)) {
+    return [{ title: "Backups", backups: own }];
+  }
+  return [v.target, v.secondTarget].map((target) => ({
+    title: `Backups in ${target ?? ""}`,
+    backups: own.filter((b) => b.target === target),
+  }));
+}
+
 function refusals(
   v: ClusterBackups,
   pool: string,
@@ -1041,56 +1211,143 @@ function BackupsSummary({
   const read = useClasses();
   const inEffect = zoneInEffect(read);
   const zone = settings.timeZone ?? (read.data === undefined ? undefined : siteZone(read.data).inEffect);
-  let last = v.reachable && !unread ? "None yet" : "Unknown";
-  if (v.lastBackup !== undefined) {
-    last = `${scheduleTime(v.lastBackup, zone)} (${age(v.lastBackup)} ago)`;
-  }
-  const location = v.location === "Available" ? "Reachable" : (v.location ?? "Not checked yet");
-  return (
-    <dl className="summary">
-      <dt>Target</dt>
-      <dd>{v.target ?? ""}</dd>
+  const seen = v.reachable && !unread;
+  const last = (at: string | undefined): string => {
+    if (at !== undefined) {
+      return `${scheduleTime(at, zone)} (${age(at)} ago)`;
+    }
+    return seen ? "None yet" : "Unknown";
+  };
+  const schedule = (
+    <>
       <dt>Schedule</dt>
       <dd>{backupsText(settings, inEffect)}</dd>
-      <dt>Target status</dt>
-      <dd>
-        {v.reachable && !unread ? (
-          <Status state={v.location === "Available" ? "ok" : "error"} text={location} />
-        ) : (
-          <Status state="idle" text="Unknown" />
+    </>
+  );
+  const two = filled(v.secondTarget);
+  return (
+    <>
+      {two && (
+        <>
+          <dl className="summary">{schedule}</dl>
+          <dl className="summary backup-target">
+            <TargetRows
+              target={v.target}
+              statusLabel="Status"
+              seen={seen}
+              location={v.location}
+              message={v.locationMessage}
+              last={last(v.lastBackup)}
+            />
+          </dl>
+          <dl className="summary backup-target">
+            <TargetRows
+              target={v.secondTarget}
+              statusLabel="Status"
+              seen={seen}
+              location={v.secondLocation}
+              message={v.secondLocationMessage}
+              last={last(v.secondLastBackup)}
+            />
+          </dl>
+        </>
+      )}
+      <dl className="summary">
+        {!two && (
+          <TargetRows
+            target={v.target}
+            statusLabel="Target status"
+            seen={seen}
+            location={v.location}
+            message={v.locationMessage}
+            last={last(v.lastBackup)}
+          >
+            {schedule}
+          </TargetRows>
         )}
-        {filled(v.locationMessage) && <Detail>{sentence(v.locationMessage)}</Detail>}
+        {v.sources.length > 0 && (
+          <>
+            <dt>Reads the backups of</dt>
+            <dd>
+              {v.sources.map((s) => (
+                <div key={s.cluster}>
+                  <Status state={sourceState(s)} text={s.cluster} />
+                  <span className="muted">
+                    {" "}
+                    {s.volumeData ? "with their volumes' data" : "their resources only, not their volumes' data"}
+                  </span>
+                  {filled(s.message) && (
+                    <div className="hint message">
+                      <Said text={sentence(s.message)} />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </dd>
+          </>
+        )}
+        {readers.length > 0 && (
+          <>
+            <dt>Read by</dt>
+            <dd>{readers.join(", ")}</dd>
+          </>
+        )}
+      </dl>
+    </>
+  );
+}
+
+function TargetRows({
+  target,
+  statusLabel,
+  seen,
+  location,
+  message,
+  last,
+  children,
+}: {
+  target: string | undefined;
+  statusLabel: string;
+  seen: boolean;
+  location: string | undefined;
+  message: string | undefined;
+  last: string;
+  children?: JSX.Element;
+}): JSX.Element {
+  return (
+    <>
+      <dt>Target</dt>
+      <dd>{target ?? ""}</dd>
+      {children}
+      <dt>{statusLabel}</dt>
+      <dd>
+        <TargetStatus read={seen} location={location} message={message} />
       </dd>
       <dt>Last scheduled backup</dt>
       <dd>{last}</dd>
-      {v.sources.length > 0 && (
-        <>
-          <dt>Reads the backups of</dt>
-          <dd>
-            {v.sources.map((s) => (
-              <div key={s.cluster}>
-                <Status state={sourceState(s)} text={s.cluster} />
-                <span className="muted">
-                  {" "}
-                  {s.volumeData ? "with their volumes' data" : "their resources only, not their volumes' data"}
-                </span>
-                {filled(s.message) && (
-                  <div className="hint message">
-                    <Said text={sentence(s.message)} />
-                  </div>
-                )}
-              </div>
-            ))}
-          </dd>
-        </>
+    </>
+  );
+}
+
+function TargetStatus({
+  read,
+  location,
+  message,
+}: {
+  read: boolean;
+  location: string | undefined;
+  message: string | undefined;
+}): JSX.Element {
+  const state = location === "Available" ? "Reachable" : (location ?? "Not checked yet");
+  return (
+    <>
+      {read ? (
+        <Status state={location === "Available" ? "ok" : "error"} text={state} />
+      ) : (
+        <Status state="idle" text="Unknown" />
       )}
-      {readers.length > 0 && (
-        <>
-          <dt>Read by</dt>
-          <dd>{readers.join(", ")}</dd>
-        </>
-      )}
-    </dl>
+      {filled(message) && <Detail>{sentence(message)}</Detail>}
+    </>
   );
 }
 

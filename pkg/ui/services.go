@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -31,6 +32,7 @@ type servicesView struct {
 	Metrics  *sharedView      `json:"metrics,omitempty"`
 	Logs     *sharedView      `json:"logs,omitempty"`
 	ArgoCD   *sharedArgoCD    `json:"argocd,omitempty"`
+	Backups  *storeView       `json:"backups,omitempty"`
 	Defaults servicesDefaults `json:"defaults"`
 }
 
@@ -48,6 +50,15 @@ type registryView struct {
 	Enabled bool   `json:"enabled"`
 	SizeGiB int    `json:"sizeGiB,omitempty"`
 	Address string `json:"address,omitempty"`
+}
+
+type storeView struct {
+	Enabled bool              `json:"enabled"`
+	SizeGiB int               `json:"sizeGiB,omitempty"`
+	State   string            `json:"state,omitempty"`
+	Message string            `json:"message,omitempty"`
+	Address string            `json:"address,omitempty"`
+	Clients []servicesCluster `json:"clients,omitempty"`
 }
 
 type sharedView struct {
@@ -72,6 +83,7 @@ type servicesDefaults struct {
 	MemoryMiB    int    `json:"memoryMiB"`
 	Cores        int    `json:"cores"`
 	RegistryGiB  int    `json:"registryGiB"`
+	BackupsGiB   int    `json:"backupsGiB"`
 }
 
 type registryPushView struct {
@@ -90,6 +102,7 @@ const (
 
 var defaultServices = servicesDefaults{
 	Name: "services", Distribution: "talos", Nodes: 1, MemoryMiB: servicesMemoryMiB, Cores: servicesCores, RegistryGiB: provisioner.DefaultRegistryGiB,
+	BackupsGiB: provisioner.DefaultStoreGiB,
 }
 
 func (s *Server) serviceRoutes(mux router) {
@@ -132,6 +145,12 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 		view.Logs = sharedOf(kept.Logs, kept.LogsURL(), seen, func(s provisioner.SharedServices) bool { return s.Logs })
 	}
 	view.ArgoCD = sharedArgoCDOf(holder, seen)
+	if view.Backups != nil && view.Cluster != nil {
+		key := client.ObjectKey{Namespace: view.Cluster.Namespace, Name: view.Cluster.Name}
+		for _, c := range provisioner.StoreClients(seen, s.ClassNamespace, key) {
+			view.Backups.Clients = append(view.Backups.Clients, servicesCluster{Namespace: c.Namespace, Name: c.Name})
+		}
+	}
 	writeJSON(w, http.StatusOK, view)
 }
 
@@ -159,7 +178,7 @@ func (s *Server) seenClusters(ctx context.Context, u user, clusters []clusterv1.
 	var using []clusterv1.Cluster
 	for i := range clusters {
 		c := &clusters[i]
-		if shared, _, err := provisioner.SharedServicesOf(c); provisioner.ChoosesShared(c) || (err == nil && shared != (provisioner.SharedServices{})) ||
+		if shared, _, err := provisioner.SharedServicesOf(c); provisioner.ChoosesShared(c) || (err == nil && shared != (provisioner.SharedServices{})) || provisioner.UsesStore(c) ||
 			meta.FindStatusCondition(c.Status.Conditions, provisioner.ServicesConnectedCondition) != nil {
 			using = append(using, *c)
 		}
@@ -216,6 +235,7 @@ func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) s
 		view.State, view.Message = record.State, record.Message
 		view.Address, view.Hostname, view.CA = record.Address, record.Hostname, record.CA
 		view.Registry = &registryView{Enabled: record.State != provisioner.ServicesOff, Address: record.Registry()}
+		view.Backups = storeOf(record)
 	}
 	if holder == nil {
 		if record != nil {
@@ -232,8 +252,56 @@ func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) s
 			view.Registry = &registryView{}
 		}
 		view.Registry.Enabled, view.Registry.SizeGiB = host.Registry.Enabled, host.Registry.GiB()
+		if view.Backups == nil {
+			view.Backups = &storeView{}
+		}
+		view.Backups.Enabled, view.Backups.SizeGiB = host.Backups.Enabled, host.Backups.GiB()
 	}
 	return view
+}
+
+func (s *Server) offerStore(ctx context.Context, u user, views []classView) {
+	clusters := &clusterv1.ClusterList{}
+	record, found, err := provisioner.ReadServices(ctx, u.kube, s.ClassNamespace)
+	if err != nil || !found || u.kube.List(ctx, clusters) != nil {
+		return
+	}
+	if provisioner.StoreHolder(clusters.Items, s.ClassNamespace) == nil {
+		return
+	}
+	for i := range views {
+		var targets []provisioner.BackupTarget
+		if raw := views[i].Annotations[provisioner.BackupTargetsAnnotation]; raw != "" && json.Unmarshal([]byte(raw), &targets) != nil {
+			continue
+		}
+		if slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name == provisioner.ServicesTargetName }) {
+			continue
+		}
+		raw, err := json.Marshal(append(targets, record.Target()))
+		if err != nil {
+			continue
+		}
+		if views[i].Annotations == nil {
+			views[i].Annotations = map[string]string{}
+		}
+		views[i].Annotations[provisioner.BackupTargetsAnnotation] = string(raw)
+	}
+}
+
+func (s *Server) storeExists(ctx context.Context, u user) bool {
+	clusters := &clusterv1.ClusterList{}
+	if u.kube.List(ctx, clusters) != nil {
+		return false
+	}
+	return provisioner.StoreHolder(clusters.Items, s.ClassNamespace) != nil
+}
+
+func storeOf(record *provisioner.ServicesRecord) *storeView {
+	store := &storeView{State: record.StoreState, Message: record.StoreMessage}
+	if record.StoreState != "" && record.StoreState != provisioner.ServicesOff {
+		store.Enabled, store.Address = true, record.Store()
+	}
+	return store
 }
 
 func (s *Server) showRegistryPush(w http.ResponseWriter, r *http.Request, u user) {

@@ -116,6 +116,7 @@ func (s *Server) backupGate(ctx context.Context, u user, q *assist.Request, rep 
 
 var secretFields = []struct{ field, purpose string }{
 	{"backups.", runBackup},
+	{"backups.secondTarget", secondBackupPurpose},
 	{"etcdSnapshots.", runBackup},
 	{"certificates.dns01.", "dns01"},
 	{"certificates.acme.", "acme-eab"},
@@ -154,7 +155,7 @@ func secretNames(field string) []string {
 }
 
 func mayStayEmpty(name string, keyLater bool) bool {
-	return name == cardProxyLogin || keyLater && strings.HasPrefix(name, "backup.")
+	return name == cardProxyLogin || strings.HasPrefix(name, secondBackupPurpose+".") || keyLater && strings.HasPrefix(name, "backup.")
 }
 
 func unfitSecrets(names []string, values map[string]string) string {

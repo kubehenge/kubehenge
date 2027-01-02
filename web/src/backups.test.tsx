@@ -4,7 +4,18 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { namespaceProblem, newRestoreFields, restoreProblems, restoreRequest, restoreScope } from "./backup-runs";
-import { backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
+import {
+  backupFieldsOf,
+  backupProblems,
+  backupsText,
+  backupsVariable,
+  chooseTarget,
+  dailyTime,
+  needsKey,
+  scheduleProblem,
+  scheduleText,
+  withTarget,
+} from "./Backups";
 import { fieldProblems, newForm, pendingCredentials, request, summary, withBackupChoices } from "./create-form";
 import { applyStaged, fakeServer, held, type Route } from "./fake-server";
 import type { ClusterBackups, ClusterClass, RestoreRun } from "./types";
@@ -22,6 +33,20 @@ const k3s: ClusterClass = {
   annotations: { "kubehenge.dev/backup-targets": targets, "kubehenge.dev/addon-memory": '{"backups":384}' },
   variables: [{ name: "backups", required: false, schema: { type: "object" } }],
 };
+
+const offered = (prefix: string) => [
+  { name: "store", bucket: "backups", endpoint: "https://s3.example.org" },
+  { name: "nas", bucket: "backups", endpoint: "https://S3.example.org/", prefix },
+];
+
+describe("two backup targets", () => {
+  const chosen = backupFieldsOf({ enabled: true, target: "store", secondTarget: "nas" });
+
+  it("refuses the first one's bucket under another name, not another prefix", () => {
+    expect(backupProblems(chosen, offered("")).secondTarget).toBe("Same bucket as the first target");
+    expect(backupProblems(chosen, offered("copy")).secondTarget).toBeUndefined();
+  });
+});
 
 const cluster = {
   namespace: "clusters",
@@ -647,5 +672,29 @@ describe("a restore", () => {
 describe("a schedule that names no zone", () => {
   it("is said in the site's zone", () => {
     expect(backupsText({ enabled: true, target: "store" }, "Europe/Zurich")).toContain("(Europe/Zurich)");
+  });
+});
+
+const withStore = [
+  { name: "services", bucket: "backups", endpoint: "https://192.0.2.9:32381" },
+  { name: "aws", bucket: "aws-backups" },
+];
+
+describe("the services cluster's backup store", () => {
+  const fields = backupFieldsOf({ enabled: false });
+
+  it("leaves the outside target the default", () => {
+    expect(withTarget(fields, withStore).target).toBe("aws");
+  });
+
+  it("copies to the one outside target, and says none where that is switched off", () => {
+    const chosen = chooseTarget(fields, "services", withStore);
+    expect(chosen.secondTarget).toBe("aws");
+    expect(backupsVariable({ ...chosen, secondTarget: "" }).secondTarget).toBe("");
+  });
+
+  it("is the default alone, with no key to type", () => {
+    const only = withTarget(fields, withStore.slice(0, 1));
+    expect([only.target, needsKey(only)]).toStrictEqual(["services", false]);
   });
 });

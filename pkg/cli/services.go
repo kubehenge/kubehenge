@@ -23,6 +23,7 @@ type servicesAnswer struct {
 	Metrics  *servicesShared     `json:"metrics"`
 	Logs     *servicesShared     `json:"logs"`
 	ArgoCD   *servicesArgoCD     `json:"argocd"`
+	Backups  *servicesStore      `json:"backups"`
 }
 
 type servicesArgoCD struct {
@@ -42,6 +43,12 @@ type servicesSender struct {
 	Message   string `json:"message"`
 	State     string `json:"state"`
 	LastError string `json:"lastError"`
+}
+
+type servicesStore struct {
+	Enabled bool             `json:"enabled"`
+	Address string           `json:"address"`
+	Clients []servicesHolder `json:"clients"`
 }
 
 type servicesHolder struct {
@@ -76,6 +83,17 @@ sign-in from "kubehenge login".`,
 	return cmd
 }
 
+func forgotten(before *servicesAnswer) string {
+	if before.Backups == nil || len(before.Backups.Clients) == 0 {
+		return "forgotten"
+	}
+	names := make([]string, len(before.Backups.Clients))
+	for i, c := range before.Backups.Clients {
+		names[i] = c.Namespace + "/" + c.Name
+	}
+	return "forgotten. Still set to back up to the backup store: " + strings.Join(names, ", ")
+}
+
 func askServices(cmd *cobra.Command, method, path string, out any) error {
 	c, err := openInterface(cmd.Context())
 	if err != nil {
@@ -88,7 +106,7 @@ func askServices(cmd *cobra.Command, method, path string, out any) error {
 func newServicesStatusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "status",
-		Short:   "Show the services cluster, its address and the registry's state",
+		Short:   "Show the services cluster, its address and its state",
 		Example: "  kubehenge services status",
 		Args:    noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -118,6 +136,9 @@ func printServices(out io.Writer, answer *servicesAnswer) error {
 	}
 	if err == nil {
 		err = printArgoCD(out, answer.ArgoCD)
+	}
+	if err == nil && answer.Backups != nil && answer.Backups.Enabled {
+		_, err = fmt.Fprintf(out, "backups   %s\n", answer.Backups.Address)
 	}
 	if err == nil && answer.Message != "" {
 		_, err = fmt.Fprintf(out, "message   %s\n", answer.Message)
@@ -207,10 +228,14 @@ still does. Afterwards a new one gets new ones.`,
 			if !yes {
 				return errors.New("this cannot be undone: add --yes")
 			}
+			var before servicesAnswer
+			if err := askServices(cmd, http.MethodGet, servicesAPI, &before); err != nil {
+				return err
+			}
 			if err := askServices(cmd, http.MethodDelete, servicesAPI, nil); err != nil {
 				return err
 			}
-			return say(cmd, "forgotten")
+			return say(cmd, forgotten(&before))
 		},
 	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the removal, which cannot be undone")

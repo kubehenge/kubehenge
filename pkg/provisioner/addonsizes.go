@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 const AddonMemoryAnnotation = "kubehenge.dev/addon-memory"
@@ -27,6 +28,8 @@ const AddonMemoryRequestsAnnotation = "kubehenge.dev/addon-memory-requests"
 const NodeMemoryRequestsAnnotation = "kubehenge.dev/node-memory-requests"
 
 const CNIMemoryRequestsAnnotation = "kubehenge.dev/cni-memory-requests"
+
+const CNIMemoryAnnotation = "kubehenge.dev/cni-memory"
 
 const (
 	certManagerFigure  = "certManager"
@@ -157,6 +160,29 @@ func checkRoomFor(r *addonResource, old, cluster *clusterv1.Cluster, class *clus
 			room.ControlPlaneNeed, r.unit, r.name, cniCounted(r, cluster, class), addons, room.ControlPlaneHave, r.unit)
 	}
 	return nil
+}
+
+func cniMemoryWarnings(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) admission.Warnings {
+	withCNI := *addonMemory
+	withCNI.once = CNIMemoryAnnotation
+	f, ok, err := addonFigures(&withCNI, class)
+	if err != nil || !ok {
+		return nil
+	}
+	cni, _, err := optionalVariable[string](c, "cni")
+	if err != nil || f.once[cni] == 0 {
+		return nil
+	}
+	room, err := addonRoomOf(&withCNI, c, class)
+	if err != nil || room.Need == 0 || room.WithoutWorkers || room.Autoscaled || room.short() <= 0 {
+		return nil
+	}
+	if old != nil {
+		if was, err := addonRoomOf(&withCNI, old, class); err != nil || room.short() <= was.short() {
+			return nil
+		}
+	}
+	return admission.Warnings{fmt.Sprintf("%s's pods leave the add-ons %d MiB short on the workers", cmp.Or(cniNames[cni], cni), room.short())}
 }
 
 func classFigures(class *clusterv1.ClusterClass, annotation string) (map[string]int, bool, error) {

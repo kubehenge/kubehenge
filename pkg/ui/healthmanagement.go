@@ -47,6 +47,7 @@ type managementRead struct {
 	events          []corev1.Event
 	eventsErr       error
 	autoscalerDown  string
+	storeMissing    string
 }
 
 func (m *managementRead) failures() map[string]error {

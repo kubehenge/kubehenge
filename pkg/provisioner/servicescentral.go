@@ -115,7 +115,7 @@ func (s centralStore) offer(ctx context.Context, workload remote, ca *meshCA, re
 	if err := workload.client.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
 		return "", fmt.Errorf("creating the %s namespace: %w", s.namespace, err)
 	}
-	cert := registryCert(record)
+	cert := serviceCert(record, registryApp)
 	cert.secret, cert.commonName = sendersTLS, sendersRole
 	secret := &corev1.Secret{Namespace: s.namespace, Name: sendersTLS}
 	_, err := controllerutil.CreateOrUpdate(ctx, workload.client, secret, func() error {

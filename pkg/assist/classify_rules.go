@@ -177,7 +177,7 @@ func fieldRules() map[string]rule {
 		storageClasses.name storageClasses.storage upgrades.mode upgrades.nodeImages upgrades.window.durationMinutes
 		upgrades.window.monthDays upgrades.window.start upgrades.window.timeZone upgrades.window.weekdays vmIDRange.end
 		vmIDRange.start workerMachine.cores workerMachine.diskGiB workerMachine.memoryMiB workerNodes.labels.key
-		workerNodes.labels.value servicesHost.gitops servicesHost.hostname servicesHost.registry.enabled servicesHost.registry.sizeGiB servicesHost.metrics servicesHost.logs sharedServices.metrics sharedServices.logs workerNodes.taints.effect workerNodes.taints.key workerNodes.taints.value`)
+		workerNodes.labels.value servicesHost.backups.enabled servicesHost.backups.sizeGiB servicesHost.gitops servicesHost.hostname servicesHost.registry.enabled servicesHost.registry.sizeGiB servicesHost.metrics servicesHost.logs sharedServices.metrics sharedServices.logs workerNodes.taints.effect workerNodes.taints.key workerNodes.taints.value`)
 	class(upgrade, "nodeOS.family nodeOS.release talosVersion")
 	class(trusted, `
 		backups.existingSecret backups.readFrom backups.sharedCredential certificates.acme.email
@@ -220,7 +220,7 @@ func fieldRules() map[string]rule {
 
 	class(sends(authenticates), "logs.outputs.endpoint monitoring.remoteWrite.url monitoring.externalAlertmanagers.urls")
 	class(sends(func(parent, _ map[string]any) bool { return parent["username"] != nil }), "monitoring.alertReceivers.smarthost")
-	class(sends(always), `backups.target etcdSnapshots.target certificates.dns01.provider certificates.dns01.acmeDNS.host
+	class(sends(always), `backups.target backups.secondTarget etcdSnapshots.target certificates.dns01.provider certificates.dns01.acmeDNS.host
 		certificates.dns01.rfc2136.nameserver`)
 	class(sends(func(_, v map[string]any) bool {
 		return valueAt(v, "certificates", "acme", "externalAccountBinding") != nil

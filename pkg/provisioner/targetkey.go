@@ -18,17 +18,28 @@ const BackupTargetLabel = "kubehenge.dev/backup-target"
 
 func TargetKeySecretName(target string) string { return "kubehenge-backup-target-" + target }
 
-const TargetKeyHandedAnnotation = "kubehenge.dev/target-key-handed"
+const (
+	TargetKeyHandedAnnotation       = "kubehenge.dev/target-key-handed"
+	secondTargetKeyHandedAnnotation = "kubehenge.dev/second-target-key-handed"
+)
 
 const credentialVersion = "resourceVersion"
 
 func (r *Reconciler) noteTargetKey(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, creds map[string][]byte) error {
+	return r.noteHandedKey(ctx, cluster, b, creds, TargetKeyHandedAnnotation)
+}
+
+func (r *Reconciler) noteSecondTargetKey(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, creds map[string][]byte) error {
+	return r.noteHandedKey(ctx, cluster, b, creds, secondTargetKeyHandedAnnotation)
+}
+
+func (r *Reconciler) noteHandedKey(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, creds map[string][]byte, annotation string) error {
 	version := string(creds[credentialVersion])
-	if !b.SharedCredential || version == "" || cluster.Annotations[TargetKeyHandedAnnotation] == version {
+	if !b.SharedCredential || version == "" || cluster.Annotations[annotation] == version {
 		return nil
 	}
 	marked := cluster.DeepCopy()
-	metav1.SetMetaDataAnnotation(&marked.ObjectMeta, TargetKeyHandedAnnotation, version)
+	metav1.SetMetaDataAnnotation(&marked.ObjectMeta, annotation, version)
 	if err := r.Client.Patch(ctx, marked, client.MergeFrom(cluster)); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("recording the target's key: %w", err)
 	}
@@ -41,8 +52,15 @@ func HandedTargetKey(c *clusterv1.Cluster, target string) bool {
 		return false
 	}
 	s, err := EtcdSnapshotsOf(c)
-	return b.Enabled && b.ExistingSecret == "" && b.Target == target ||
+	return b.Enabled && (b.ExistingSecret == "" && b.Target == target || b.SecondTarget == target) ||
 		err == nil && s.Enabled && s.DistributionUpload && s.Target == target
+}
+
+func HandedKeyVersion(c *clusterv1.Cluster, target string) string {
+	if b, _, err := optionalVariable[Backups](c, backupsVariable); err == nil && b.SecondTarget == target {
+		return c.Annotations[secondTargetKeyHandedAnnotation]
+	}
+	return c.Annotations[TargetKeyHandedAnnotation]
 }
 
 func NewTargetKeys(old, c *clusterv1.Cluster) ([]string, error) {
@@ -51,7 +69,9 @@ func NewTargetKeys(old, c *clusterv1.Cluster) ([]string, error) {
 		if err != nil || !b.SharedCredential {
 			return nil, err
 		}
-		return BackupTargetsInUse(c)
+		targets, err := BackupTargetsInUse(c)
+		// the controller makes the services cluster's keys itself
+		return slices.DeleteFunc(targets, func(t string) bool { return t == ServicesTargetName }), err
 	}
 	now, err := taken(c)
 	if err != nil || old == nil {

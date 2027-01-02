@@ -275,6 +275,10 @@ kubeVip: ghcr.io/kube-vip/kube-vip:v1.3.3@sha256:6ffacb684a7931640c402e41c027e3a
 # renovate: datasource=docker depName=ghcr.io/project-zot/zot
 servicesRegistry: ghcr.io/project-zot/zot:v2.1.24@sha256:d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030
 
+# SeaweedFS, the backup store of a services cluster.
+# renovate: datasource=docker depName=docker.io/chrislusf/seaweedfs
+servicesStore: docker.io/chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+
 # The management cluster's API as workload clusters reach it, such as https://192.0.2.10:6443; the
 # management cluster's module sets it. Without it, no cluster's autoscaler can run inside the
 # cluster (the autoscaler variable's placement workload).

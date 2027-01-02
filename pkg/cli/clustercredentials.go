@@ -76,7 +76,8 @@ func (o *clusterOptions) credentialSetCommand() *cobra.Command {
 		Short: "Set or replace a cluster's credential, reading each value from a file or standard input",
 		Long: `Set or replace a cluster's credential as a whole. Each value comes from a file, or from standard
 input where the file is -, never from a flag. KEY names the value. It may be left out for a purpose
-that holds one value. The purposes and their keys: backup holds accessKeyID and secretAccessKey,
+that holds one value. The purposes and their keys: backup and
+backup-second hold accessKeyID and secretAccessKey,
 dns01 token, gitops username and password, oidc-client clientSecret, bgp password. The interface
 checks the values.`,
 		Example: `  kubehenge cluster credential set web dns01 --from-file token.txt

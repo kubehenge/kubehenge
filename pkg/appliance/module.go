@@ -142,7 +142,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 		return nil, err
 	}
 	a.keepTalosconfig(ctx, j, env, passphrase)
-	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change); err != nil {
+	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change, a.moveCheck(j, ticket, s, was, change)); err != nil {
 		return nil, err
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
@@ -174,9 +174,9 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	return kubeconfig, nil
 }
 
-func (a *Appliance) applyWatched(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket) error {
+func (a *Appliance) applyWatched(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket, check moveCheck) error {
 	stopWatch := a.watchCertificates(ctx, j, env, s)
-	err := a.applyPlanned(ctx, j, env, ticket)
+	err := a.applyPlanned(ctx, j, env, ticket, check)
 	stopWatch()
 	if err != nil {
 		return a.explainApply(ctx, j, env, s, ticket, err)

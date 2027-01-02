@@ -212,6 +212,9 @@ func (d *ClusterDefaulter) Default(ctx context.Context, c *clusterv1.Cluster) er
 	if err := d.holdServiceMirrors(ctx, c); err != nil {
 		return err
 	}
+	if err := d.defaultSecondCopy(ctx, c); err != nil {
+		return err
+	}
 	if req, err := admission.RequestFromContext(ctx); err == nil && req.Operation == admissionv1.Update {
 		return keepRanges(req.OldObject.Raw, c)
 	}

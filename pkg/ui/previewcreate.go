@@ -117,6 +117,7 @@ func (s *Server) triedCreate(ctx context.Context, u user, req *createRequest) (p
 
 func (s *Server) askedSecrets(ctx context.Context, c *clusterv1.Cluster) []string {
 	targets, err := provisioner.BackupTargetsInUse(c)
+	targets = slices.DeleteFunc(targets, func(t string) bool { return t == provisioner.ServicesTargetName })
 	if err != nil || len(targets) == 0 || backupsOf(c).SharedCredential {
 		return nil
 	}

@@ -280,6 +280,8 @@ func (s *Server) backupList(ctx context.Context, u user, c *clusterv1.Cluster) (
 		return nil, errors.New(why)
 	}
 	_, all, err := readBackupRuns(ctx, v)
+	b := backupsOf(c)
+	nameTargets(&b, all)
 	return slices.DeleteFunc(all, func(b backupView) bool { return b.Phase != veleroCompleted }), err
 }
 
@@ -301,7 +303,11 @@ func (s *Server) settleBackup(ctx context.Context, u user, c *clusterv1.Cluster,
 	}
 	var options []assist.Option
 	for i := range list {
-		options = append(options, option(list[i].Name, dated(list[i].Started)))
+		label := dated(list[i].Started)
+		if list[i].Target != "" {
+			label += " to " + list[i].Target
+		}
+		options = append(options, option(list[i].Name, label))
 	}
 	if err := picked(&name, runBackup, "Restore which backup of "+c.Name+"?", options); err != nil {
 		return err

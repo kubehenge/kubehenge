@@ -334,6 +334,15 @@ func (s *Server) proposeBackups(ctx context.Context, u user, p *proposal, zone s
 	if i := slices.IndexFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && t.Bucket != "" }); i >= 0 {
 		target = targets[i].Name
 	}
+	if target == "" && p.variable("backups") != nil && s.storeExists(ctx, u) {
+		p.set("backups", provisioner.DefaultBackups(provisioner.ServicesTargetName, zone, false))
+		p.choose("backups", provisioner.ServicesTargetName, "on by default")
+		if p.variable("etcdSnapshots") != nil {
+			p.set("etcdSnapshots", provisioner.DefaultEtcdSnapshots("", zone))
+			p.choose("etcdSnapshots", "backup volume", "on by default")
+		}
+		return
+	}
 	const onByDefault, needsKey = "on by default", "Needs a storage access key"
 	stored := s.targetKeys(ctx)
 	if target != "" && p.variable("backups") != nil {

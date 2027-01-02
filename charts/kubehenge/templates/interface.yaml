@@ -482,7 +482,7 @@ spec:
         variables.own || (variables.cluster == ''
         ? (variables.target != '' ? variables.purpose == 'backup'
           : variables.purpose in ['dns01', 'notify-webhook', 'notify-ntfy', 'notify-email'])
-        : variables.purpose in ['backup', 'dns01', 'acme-eab', 'bgp', 'gitops', 'oidc-client',
+        : variables.purpose in ['backup', 'backup-second', 'dns01', 'acme-eab', 'bgp', 'gitops', 'oidc-client',
           'alerts-email', 'alerts-webhook', 'alerts-slack', 'alerts-teams',
           'remote-write', 'external-alertmanager']
           || variables.purpose.matches('^log-[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$'))

@@ -141,7 +141,7 @@ const EtcdSnapshotWaitingForEtcd = "WaitingForEtcd"
 
 func checkSharedTarget(old, c *clusterv1.Cluster, s *EtcdSnapshots) error {
 	b, _, _ := optionalVariable[Backups](c, backupsVariable)
-	if !b.Enabled || b.Target == "" || b.Target == s.Target {
+	if !b.Enabled || b.Target == "" || b.Target == ServicesTargetName || b.Target == s.Target {
 		return nil
 	}
 	if old != nil {

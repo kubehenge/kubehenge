@@ -1407,6 +1407,12 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sharedCredential": {
                   "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
                   "type": "boolean"
@@ -1571,8 +1577,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "gitops": {
                   "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
                   "type": "boolean"
@@ -1621,7 +1644,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster takes, and a later change without it keeps what was set. {} sends nothing. One that is down or full holds nothing up on this cluster.",
+              "description": "What this cluster uses of the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster offers and its add-ons allow, and a later change without it keeps what was set. {} uses nothing. One that is down or full holds nothing up.",
               "properties": {
                 "logs": {
                   "default": false,
@@ -1631,6 +1654,10 @@
                 "metrics": {
                   "default": false,
                   "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                },
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
                   "type": "boolean"
                 }
               },
@@ -3237,22 +3264,6 @@
           }
         },
         {
-          "name": "sharedServices",
-          "required": false,
-          "schema": {
-            "openAPIV3Schema": {
-              "description": "What the cluster uses of the services cluster. Absent means not used.",
-              "properties": {
-                "registry": {
-                  "description": "Pull images through the services cluster's registry.",
-                  "type": "boolean"
-                }
-              },
-              "type": "object"
-            }
-          }
-        },
-        {
           "name": "serviceMirrors",
           "required": false,
           "schema": {
@@ -4693,6 +4704,12 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sharedCredential": {
                   "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
                   "type": "boolean"
@@ -4857,8 +4874,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "gitops": {
                   "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
                   "type": "boolean"
@@ -4907,7 +4941,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster takes, and a later change without it keeps what was set. {} sends nothing. One that is down or full holds nothing up on this cluster.",
+              "description": "What this cluster uses of the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster offers and its add-ons allow, and a later change without it keeps what was set. {} uses nothing. One that is down or full holds nothing up.",
               "properties": {
                 "logs": {
                   "default": false,
@@ -4917,6 +4951,10 @@
                 "metrics": {
                   "default": false,
                   "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                },
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
                   "type": "boolean"
                 }
               },
@@ -6523,22 +6561,6 @@
           }
         },
         {
-          "name": "sharedServices",
-          "required": false,
-          "schema": {
-            "openAPIV3Schema": {
-              "description": "What the cluster uses of the services cluster. Absent means not used.",
-              "properties": {
-                "registry": {
-                  "description": "Pull images through the services cluster's registry.",
-                  "type": "boolean"
-                }
-              },
-              "type": "object"
-            }
-          }
-        },
-        {
           "name": "serviceMirrors",
           "required": false,
           "schema": {
@@ -7988,6 +8010,12 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sharedCredential": {
                   "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
                   "type": "boolean"
@@ -8152,8 +8180,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "gitops": {
                   "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
                   "type": "boolean"
@@ -8202,7 +8247,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster takes, and a later change without it keeps what was set. {} sends nothing. One that is down or full holds nothing up on this cluster.",
+              "description": "What this cluster uses of the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster offers and its add-ons allow, and a later change without it keeps what was set. {} uses nothing. One that is down or full holds nothing up.",
               "properties": {
                 "logs": {
                   "default": false,
@@ -8212,6 +8257,10 @@
                 "metrics": {
                   "default": false,
                   "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                },
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
                   "type": "boolean"
                 }
               },
@@ -9814,22 +9863,6 @@
           }
         },
         {
-          "name": "sharedServices",
-          "required": false,
-          "schema": {
-            "openAPIV3Schema": {
-              "description": "What the cluster uses of the services cluster. Absent means not used.",
-              "properties": {
-                "registry": {
-                  "description": "Pull images through the services cluster's registry.",
-                  "type": "boolean"
-                }
-              },
-              "type": "object"
-            }
-          }
-        },
-        {
           "name": "serviceMirrors",
           "required": false,
           "schema": {
@@ -11149,6 +11182,12 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sharedCredential": {
                   "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
                   "type": "boolean"
@@ -11313,8 +11352,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "gitops": {
                   "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
                   "type": "boolean"
@@ -11363,7 +11419,7 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "What this cluster sends to the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster takes, and a later change without it keeps what was set. {} sends nothing. One that is down or full holds nothing up on this cluster.",
+              "description": "What this cluster uses of the services cluster, on top of what it keeps itself. A new cluster without it gets what the services cluster offers and its add-ons allow, and a later change without it keeps what was set. {} uses nothing. One that is down or full holds nothing up.",
               "properties": {
                 "logs": {
                   "default": false,
@@ -11373,6 +11429,10 @@
                 "metrics": {
                   "default": false,
                   "description": "Send its metrics. Needs the monitoring add-on.",
+                  "type": "boolean"
+                },
+                "registry": {
+                  "description": "Pull images through the services cluster's registry.",
                   "type": "boolean"
                 }
               },
@@ -12926,22 +12986,6 @@
               },
               "maxItems": 1,
               "type": "array"
-            }
-          }
-        },
-        {
-          "name": "sharedServices",
-          "required": false,
-          "schema": {
-            "openAPIV3Schema": {
-              "description": "What the cluster uses of the services cluster. Absent means not used.",
-              "properties": {
-                "registry": {
-                  "description": "Pull images through the services cluster's registry.",
-                  "type": "boolean"
-                }
-              },
-              "type": "object"
             }
           }
         },

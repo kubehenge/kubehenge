@@ -131,8 +131,9 @@ var reads = map[string][]view{
 	"list_backups": {
 		{
 			name: "backups", path: clusterPath + "/backups",
-			spec: "enabled target reachable ~message location ~locationMessage lastBackup " +
-				"backups[name phase scheduled by started completed expires items total warnings errors ~failure ~refused from deleting " +
+			spec: "enabled target secondTarget reachable ~message location ~locationMessage secondLocation ~secondLocationMessage " +
+				"lastBackup secondLastBackup " +
+				"backups[name phase scheduled by started completed expires items total warnings errors ~failure ~refused from target deleting " +
 				"~deleteErrors] restores[name backup phase by namespaces excludedNamespaces resources excludedResources " +
 				"volumeData from started completed items total warnings errors ~failure ~refused volumes volumesDone bytesDone " +
 				"bytesTotal] sources[cluster phase ~message volumeData] ~attention canBackUp canDelete canRestore blocked",
@@ -191,7 +192,7 @@ var reads = map[string][]view{
 		{
 			name: "shared_services", path: "/api/services",
 			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address} clients[namespace name registry state ~message] " +
-				"metrics{state address clients[namespace name connected ~message]} logs{state address clients[namespace name connected ~message]} argocd{offered clients[namespace name state ~lastError]}",
+				"metrics{state address clients[namespace name connected ~message]} logs{state address clients[namespace name connected ~message]} argocd{offered clients[namespace name state ~lastError]} backups{enabled sizeGiB state ~message address clients[namespace name]}",
 		},
 		{name: "api_tokens", path: "/api/tokens", spec: "user readOnly tokens[name ~comment expires privsep]"},
 	},

@@ -840,6 +840,14 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           minLength: 1
           maxLength: 63
           description: The administrator's target to back up to, by name.
+        secondTarget:
+          type: string
+          minLength: 1
+          maxLength: 63
+          description: >-
+            Another of the administrator's targets, by name, which gets a schedule and a copy of
+            its own. Its access key is the cluster's backup-second credential, or with
+            sharedCredential the target's.
         schedule:
           type: string
           minLength: 1
@@ -1019,6 +1027,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         it is chosen when the cluster is created. Its registry keeps own images under local/ and
         caches public ones. Anyone on the network can pull from it, and pushing needs its password.
         Whoever administers it can read every metric and log other clusters send it.
+        Its backup store is the backup target "services", which other clusters can back up to.
       required: [registry]
       properties:
         metrics:
@@ -1044,6 +1053,17 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
             Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD
             deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to
             every cluster that chooses it.
+        backups:
+          type: object
+          required: [enabled]
+          properties:
+            enabled:
+              type: boolean
+            sizeGiB:
+              type: integer
+              minimum: 5
+              maximum: 16384
+              description: The backup store's volume, 100 GiB unless set. It can grow, not shrink.
         hostname:
           type: string
           maxLength: 253

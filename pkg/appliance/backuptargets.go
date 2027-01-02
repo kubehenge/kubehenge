@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -61,7 +62,7 @@ func (t *BackupTarget) Validate() error {
 	return nil
 }
 
-func ValidBackupTargets(targets []BackupTarget) error {
+func ValidBackupTargets(targets []BackupTarget, saved ...BackupTarget) error {
 	if len(targets) > MaxBackupTargets {
 		return fmt.Errorf("at most %d backup targets", MaxBackupTargets)
 	}
@@ -70,6 +71,9 @@ func ValidBackupTargets(targets []BackupTarget) error {
 		t := &targets[i]
 		if err := t.Validate(); err != nil {
 			return err
+		}
+		if t.Name == provisioner.ServicesTargetName && !slices.ContainsFunc(saved, func(s BackupTarget) bool { return s.Name == t.Name }) {
+			return fmt.Errorf("target %s: the name is the services cluster's backup store", t.Name)
 		}
 		if seen[t.Name] {
 			return fmt.Errorf("target %s is listed twice", t.Name)

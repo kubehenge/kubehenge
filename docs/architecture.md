@@ -606,6 +606,8 @@ A target can switch SSE-C off (`noSSEC`), or take an `http://` endpoint (`allowH
 
 Before the chart installs, the controller writes the keys and the store's access key into the workload cluster's `velero` namespace, never into values.
 
+A second target (`backups.secondTarget`) is a location of its own, `second` or `second-plain`, with the same folder layout and keys. A schedule of its own, `velero-scheduled-second`, writes to it. Its store's access key is the Secret `velero-second-credentials`, which the location names. Removing it deletes the location, its schedule and their Backup objects, never what the store holds.
+
 #### Access keys
 
 Velero signs in to the store with the cluster's own credential, typed into the interface, or with `sharedCredential` the target's. Alternatively `existingSecret` names a Secret the owner keeps in `velero`. The controller reads credentials when it reconciles the cluster, with no watch on Secrets. A new one reaches Velero within ten minutes.
@@ -921,7 +923,7 @@ Kubehenge sets the chart versions of Turtles, the webhook and Fleet in Rancher's
 
 ## Shared services
 
-One cluster can carry services for the others. Its `servicesHost` variable marks it when it is created: `registry` with `enabled` and `sizeGiB` (50 by default), and an optional `hostname`. The mark cannot be added or removed later, and a second marked cluster is refused. Should two be accepted at the same moment, the older one is set up and the other's `ServicesReady` condition says why it is not.
+One cluster can carry services for the others. Its `servicesHost` variable marks it when it is created: `registry` with `enabled` and `sizeGiB` (50 by default), and an optional `hostname`. The mark cannot be added or removed later, and a second marked cluster is refused. It may carry `backups` with `enabled` and `sizeGiB` (100 by default) too, the [backup store](#the-backup-store). Should two be accepted at the same moment, the older one is set up and the other's `ServicesReady` condition says why it is not.
 
 The controller runs the registry (zot, pinned by digest) in the marked cluster's `kubehenge-services` namespace. It answers on the API address, port 32380, over TLS from a CA made for these services. Anyone on the network can pull. Pushing under `local/` takes the password of the user `push`. Public images come through it as `/v2/<upstream host>/...`, from the cluster's registry mirrors first where it has one. So that the port answers on the API address, kube-proxy on k3s and Talos is told the node networks.
 
@@ -950,11 +952,21 @@ Whoever administers the services cluster reads everything sent to it. A cluster'
 
 | Request | Who | Answer |
 | --- | --- | --- |
-| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`, `deleting`), `message`, `address`, `hostname`, `ca`, `registry` (`enabled`, `sizeGiB`, `address`), `metrics` and `logs` (`state`, `address`, `clients`), `argocd` (`offered`, and for each cluster you may see `namespace`, `name`, `state`, `lastError`) and the creation `defaults` |
+| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`, `deleting`), `message`, `address`, `hostname`, `ca`, `registry` (`enabled`, `sizeGiB`, `address`), `backups` (`enabled`, `sizeGiB`, `state`, `message`, `address`, `clients`), `clients` (for each cluster you may see `namespace`, `name`, `registry`, `state`, `message`), `metrics` and `logs` (`state`, `address`, `clients`), `argocd` (`offered`, and for each cluster you may see `namespace`, `name`, `state`, `lastError`) and the creation `defaults` |
 | `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
 | `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
 | `GET /api/services/plan` | may set up | each other cluster: `registry`, `state`, `message`, `live`, and `why` it cannot connect |
 | `POST /api/clusters/{namespace}/{name}/services-apply` | may change the cluster | replaces its nodes so that they take up the services |
+
+### The backup store
+
+The controller runs SeaweedFS (`weed server`, pinned by digest) beside the registry, on port 32381 over TLS from the same CA, with one bucket, `backups`. Its S3 port is the only one reachable. A cluster chooses it as the backup target `services`, a name no new target of the administrator's may take. One already called `services` keeps working and hides the store until it is gone. Backups are encrypted as for any target, and etcd snapshots never go there.
+
+Each cluster that uses it has a key of its own in the Secret `<cluster>.services-store` of its namespace. The key reads and writes the folder `<namespace>.<cluster>` only, and reads the folders of the clusters its `readFrom` names. The controller writes the store's key list from these Secrets, so a store made again takes the keys the clusters already hold.
+
+Where the class has exactly one administrator's target, that stays the default, and a cluster backing up to `services` gets it as its [second target](clusters.md#a-second-target). `secondTarget: ""` turns that off. Where the store is the only place, the interface and the API server's warnings say that losing the services cluster loses the backups.
+
+A full volume shows as `ServicesReady` false with reason `BackupStoreFull`: give the store a larger `sizeGiB`. Switching the store off stops it and keeps its volume. Each cluster still set to back up to it then says that the target does not exist, in its health and its events. Deleting the services cluster deletes the backups with it. The delete warns and names the clusters backed up only there.
 
 ## Cluster autoscaler
 

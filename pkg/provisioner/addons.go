@@ -129,6 +129,7 @@ type Charts struct {
 	KubeVip              Chart
 	KubeVipImage         Image
 	Registry             Image
+	BackupStore          Image
 	KubeVipCloudProvider Chart
 	ArgoCD               Chart
 	FluxOperator         Chart
@@ -161,7 +162,9 @@ type Addons struct {
 	copyProxy           copyProxy
 	backupTarget        *BackupTarget
 	backupSources       []backupSource
+	backupSecond        *BackupTarget
 	backupModes         []string
+	backupSecondModes   []string
 	gitOpsFound         gitOpsState
 	monitoringFound     monitoringState
 	rollout             rolloutGate
@@ -974,7 +977,7 @@ func helmChartProxies(cluster *clusterv1.Cluster, charts *Charts, distribution t
 		wanted = append(wanted, logsCharts(charts, distribution, addons.Logs)...)
 	}
 	if addons.Backups.Enabled && addons.backupTarget != nil {
-		wanted = append(wanted, chartProxy{veleroRelease, veleroRelease, VeleroNamespace, charts.Velero, veleroValues(charts, &addons.Backups, addons.backupTarget, cluster, addons.backupSources, addons.backupModes)})
+		wanted = append(wanted, chartProxy{veleroRelease, veleroRelease, VeleroNamespace, charts.Velero, veleroValues(charts, &addons.Backups, addons.backupTarget, cluster, addons.backupSources, addons.backupModes, addons.backupSecond, addons.backupSecondModes)})
 	}
 	if addons.PodSecurity.kyvernoOn() {
 		runs, _, cniErr := optionalVariable[string](cluster, "cni")

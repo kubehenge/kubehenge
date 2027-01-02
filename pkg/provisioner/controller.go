@@ -109,6 +109,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			predicate.GenerationChangedPredicate{},
 			predicate.AnnotationChangedPredicate{},
 		))).
+		Watches(&clusterv1.Cluster{}, handler.EnqueueRequestsFromMapFunc(r.storeHolderOf), builder.WithPredicates(predicate.Or(
+			predicate.GenerationChangedPredicate{},
+			predicate.AnnotationChangedPredicate{},
+		))).
 		Named("proxmox-provisioner").
 		WithOptions(controller.Options{MaxConcurrentReconciles: concurrentReconciles, ReconciliationTimeout: reconcileTimeout}).
 		Complete(r)
@@ -481,27 +485,8 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 	if err != nil {
 		return addons, "", err
 	}
-	if addons.Backups.Enabled {
-		target, found, terr := r.backupTarget(ctx, cluster, addons.Backups.Target)
-		invalid := addons.Backups.valid()
-		switch {
-		case terr != nil:
-			return addons, "", terr
-		case !found:
-			r.holdBackups(ctx, cluster, "BackupTargetMissing", fmt.Sprintf("backup target %q does not exist", addons.Backups.Target))
-		case invalid != nil:
-			r.holdBackups(ctx, cluster, "BackupsInvalid", invalid.Error())
-		default:
-			addons.backupTarget = &target
-			if addons.backupSources, err = r.backupSources(ctx, cluster, &addons.Backups); err != nil {
-				return addons, "", err
-			}
-			keys, kerr := r.backupKeys(ctx, cluster, false)
-			if kerr != nil {
-				return addons, "", kerr
-			}
-			addons.backupModes = usedModes(keys)
-		}
+	if err = r.resolveBackups(ctx, cluster, &addons); err != nil {
+		return addons, "", err
 	}
 	refused, err := r.refuseRancher(ctx, cluster, addons.Rancher)
 	if err != nil {
@@ -978,4 +963,42 @@ func optionalVariable[T any](c *clusterv1.Cluster, name string) (T, bool, error)
 		}
 	}
 	return v, false, nil
+}
+
+func (r *Reconciler) resolveBackups(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) error {
+	if !addons.Backups.Enabled {
+		return nil
+	}
+	store, err := r.isStore(ctx, cluster, addons.Backups.Target)
+	if err != nil {
+		return err
+	}
+	if store {
+		addons.Backups.ExistingSecret = ""
+	}
+	if err = r.holdStoreMissing(ctx, cluster); err != nil {
+		return err
+	}
+	target, found, err := r.backupTarget(ctx, cluster, addons.Backups.Target)
+	invalid := addons.Backups.valid()
+	switch {
+	case err != nil:
+		return err
+	case !found:
+		r.holdBackups(ctx, cluster, "BackupTargetMissing", fmt.Sprintf("backup target %q does not exist", addons.Backups.Target))
+	case invalid != nil:
+		r.holdBackups(ctx, cluster, "BackupsInvalid", invalid.Error())
+	default:
+		addons.backupTarget = &target
+		if addons.backupSources, err = r.backupSources(ctx, cluster, &addons.Backups); err != nil {
+			return err
+		}
+		keys, kerr := r.backupKeys(ctx, cluster, false)
+		if kerr != nil {
+			return kerr
+		}
+		addons.backupModes, addons.backupSecondModes = usedModes(keys), secondModes(keys)
+		addons.backupSecond, err = r.secondTarget(ctx, cluster, addons.Backups.SecondTarget)
+	}
+	return err
 }

@@ -81,7 +81,7 @@ func sourceKeys(ctx context.Context, c client.Reader, cluster *clusterv1.Cluster
 	if err != nil {
 		return nil, fmt.Sprintf("whether cluster %s backs up to target %s cannot be told: %v", source, target, err), nil
 	}
-	if b.Target != target {
+	if b.Target != target && b.SecondTarget != target {
 		return nil, fmt.Sprintf("cluster %s does not back up to target %s", source, target), nil
 	}
 	return keys, "", nil
@@ -149,7 +149,7 @@ func (r *Reconciler) backupSources(ctx context.Context, cluster *clusterv1.Clust
 			continue
 		}
 		shared := own != nil && subtle.ConstantTimeCompare(own.Data[BackupKeysKeyRepository], keys.Data[BackupKeysKeyRepository]) == 1
-		used := usedModes(keys)
+		used := append(usedModes(keys), secondModes(keys)...)
 		s := backupSource{name: name, volumeData: shared, plain: slices.Contains(used, modePlain)}
 		if len(used) == 0 || slices.Contains(used, modeSSEC) {
 			s.sseC = keys.Data[BackupKeysKeySSEC]
@@ -161,7 +161,12 @@ func (r *Reconciler) backupSources(ctx context.Context, cluster *clusterv1.Clust
 
 var veleroBackupGVK = schema.GroupVersionKind{Group: veleroAPIGroup, Version: "v1", Kind: "Backup"}
 
-func removeOldSources(ctx context.Context, workload client.Client, sources []backupSource) error {
+func goneLocation(location string, wanted map[string]bool, second string) bool {
+	name, ok := strings.CutPrefix(strings.TrimPrefix(location, veleroPlainLocation+"-"), sourceLocationPrefix)
+	return ok && !wanted[name] || second == "" && SecondBackupLocation(location)
+}
+
+func removeOldSources(ctx context.Context, workload client.Client, sources []backupSource, second string) error {
 	wanted := map[string]bool{}
 	for _, s := range sources {
 		wanted[s.name] = true
@@ -190,8 +195,7 @@ func removeOldSources(ctx context.Context, workload client.Client, sources []bac
 	for i := range backups.Items {
 		o := &backups.Items[i]
 		location, _, _ := unstructured.NestedString(o.Object, "spec", "storageLocation")
-		name, ok := strings.CutPrefix(strings.TrimPrefix(location, veleroPlainLocation+"-"), sourceLocationPrefix)
-		if ok && !wanted[name] {
+		if goneLocation(location, wanted, second) {
 			if err := client.IgnoreNotFound(workload.Delete(ctx, o)); err != nil {
 				return fmt.Errorf("deleting backup %s: %w", o.GetName(), err)
 			}
