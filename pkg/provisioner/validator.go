@@ -150,7 +150,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
+	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class), cniMemoryWarnings(old, c, class))
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))

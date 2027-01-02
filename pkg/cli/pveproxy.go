@@ -58,7 +58,7 @@ again once they change, and signs the calls under /location/<name>/ with that to
 	}
 	useFallbacks = proxmoxFlags(cmd.Flags(), conn)
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8006", "address the component reaches the relay on. It must be a loopback address, since calls carry tokens over plain HTTP")
-	cmd.Flags().BoolVar(&errorsAs500, "errors-as-500", false, "answer every failure that Cluster API's Proxmox provider would take for success with 500 in plain text")
+	cmd.Flags().BoolVar(&errorsAs500, "errors-as-500", false, "answer 500 in plain text for any failure that Cluster API's Proxmox provider would take for success")
 	cmd.Flags().StringVar(&locations, "locations", "", "folder with the files <name>.url, .fallbacks, .ca, .insecure, .token and .secret of each Proxmox VE, with local as the one for paths outside /location/")
 	return cmd
 }
