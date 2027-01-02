@@ -72,13 +72,13 @@ func TestLogOutputsGetEveryStreamBesideLoki(t *testing.T) {
 	}
 	for _, header := range []string{`loki.source.journal "journal"`, `loki.process "pods"`, `loki.process "audit"`} {
 		block := blockOf(t, node, header)
-		for _, receiver := range []string{"loki.write.loki.receiver", "otelcol.receiver.loki.out_splunk.receiver", "otelcol.receiver.loki.out_siem.receiver", "loki.write.out_cloud.receiver"} {
+		for _, receiver := range []string{"loki.write.loki.receiver", "otelcol.receiver.loki.out_splunk.receiver", "otelcol.receiver.loki.out_siem.receiver", "loki.process.out_cloud.receiver"} {
 			if !strings.Contains(block, receiver) {
 				t.Errorf("%s does not forward to %s:\n%s", header, receiver, block)
 			}
 		}
 	}
-	if !strings.Contains(blockOf(t, events, `loki.source.kubernetes_events "events"`), "loki.write.out_cloud.receiver") {
+	if !strings.Contains(blockOf(t, events, `loki.source.kubernetes_events "events"`), "loki.process.out_cloud.receiver") {
 		t.Errorf("events do not reach the output:\n%s", events)
 	}
 	if strings.Contains(node, "kubernetes_events") {
@@ -101,7 +101,7 @@ func TestLogOutputsLimitedToStreams(t *testing.T) {
 	} {
 		block := blockOf(t, node, header)
 		for id, wanted := range want {
-			if got := strings.Contains(block, "loki.write."+id+".receiver"); got != wanted {
+			if got := strings.Contains(block, "loki.process."+id+".receiver"); got != wanted {
 				t.Errorf("%s forwards to %s: %t, want %t", header, id, got, wanted)
 			}
 		}
@@ -180,35 +180,57 @@ func TestLogOutputsTLSAndStability(t *testing.T) {
 	}
 	otlp, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: "node", Outputs: outputs[1:2]}))
 	for _, name := range []string{"web-alloy", "web-alloy-node"} {
-		if _, set := lookup[map[string]any](t, otlp[name], "alloy")["stabilityLevel"]; set {
-			t.Errorf("%s: a level is raised without syslog or a Loki output", name)
-		}
-		if strings.Contains(lookup[string](t, otlp[name], "alloy", "configMap", "content"), "queue_config") {
-			t.Errorf("%s: a queue is set without a Loki output", name)
+		if lookup[string](t, otlp[name], "alloy", "stabilityLevel") != "public-preview" {
+			t.Errorf("%s: otelcol.storage.file needs the public-preview level", name)
 		}
 	}
 }
 
-func TestDeadLokiOutputDoesNotBlockTheClustersLoki(t *testing.T) {
+func TestLogOutputsQueueOnDisk(t *testing.T) {
 	t.Parallel()
-	for _, collector := range []string{collectorNode, collectorAPI} {
-		values, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: collector, Outputs: allOutputs}))
-		names := []string{"web-alloy"}
-		if collector == collectorNode {
-			names = append(names, "web-alloy-node")
-		}
-		for _, name := range names {
-			config := lookup[string](t, values[name], "alloy", "configMap", "content")
-			if !strings.Contains(blockOf(t, config, `loki.write "out_cloud"`), "queue_config {\n      block_on_overflow = false") {
-				t.Errorf("%s: a full queue of the output blocks:\n%s", name, config)
-			}
-			if strings.Contains(blockOf(t, config, `loki.write "loki"`), "block_on_overflow") {
-				t.Errorf("%s: the cluster's own Loki drops lines:\n%s", name, config)
-			}
-			if lookup[string](t, values[name], "alloy", "stabilityLevel") != "experimental" {
-				t.Errorf("%s: queue_config needs Alloy's experimental level", name)
+	values, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: "node", Outputs: allOutputs}))
+	node := lookup[string](t, values["web-alloy-node"], "alloy", "configMap", "content")
+	for header, id := range map[string]string{
+		`otelcol.exporter.otlphttp "out_splunk"`: "out_splunk",
+		`otelcol.exporter.syslog "out_siem"`:     "out_siem",
+	} {
+		block := blockOf(t, node, header)
+		for _, want := range []string{
+			"storage    = otelcol.storage.file." + id + ".handler",
+			"queue_size = 134217728", "max_size      = 1048576", `flush_timeout = "1s"`, `max_elapsed_time = "0s"`,
+		} {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s lacks %s:\n%s", header, want, block)
 			}
 		}
+		if !strings.Contains(blockOf(t, node, `otelcol.storage.file "`+id+`"`), "on_rebound = true") {
+			t.Errorf("%s: the queue's file never shrinks", id)
+		}
+	}
+	if !strings.Contains(blockOf(t, node, `loki.process "out_cloud"`), "drop  = true") {
+		t.Errorf("the Loki output's disk log grows without a limit:\n%s", node)
+	}
+	loki := blockOf(t, node, `loki.write "out_cloud"`)
+	for _, want := range []string{"max_backoff_retries = 0", `max_segment_age = "2h"`} {
+		if !strings.Contains(loki, want) {
+			t.Errorf("the Loki output lacks %s:\n%s", want, loki)
+		}
+	}
+	if strings.Contains(blockOf(t, node, `loki.write "loki"`), "wal") {
+		t.Errorf("the cluster's own Loki changes:\n%s", node)
+	}
+	if lookup[string](t, values["web-alloy-node"], "alloy", "stabilityLevel") != "experimental" {
+		t.Error("loki.write's wal needs the experimental level")
+	}
+}
+
+func TestSyslogToAnIPv6Address(t *testing.T) {
+	t.Parallel()
+	outputs := []LogOutput{{Name: "six", Kind: logOutputSyslog, Endpoint: "tls://[fd00::514]:6514"}}
+	values, _ := proxiesOf(t, templates.Kubeadm, logsOnWith(Logs{Collector: "node", Outputs: outputs}))
+	node := lookup[string](t, values["web-alloy-node"], "alloy", "configMap", "content")
+	if !strings.Contains(blockOf(t, node, `otelcol.exporter.syslog "out_six"`), `endpoint = "[fd00::514]"`) {
+		t.Errorf("the exporter would dial an address without brackets:\n%s", node)
 	}
 }
 

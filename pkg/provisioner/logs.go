@@ -568,11 +568,8 @@ func alloyValues(image Image, collector string, outputs []LogOutput) map[string]
 			corev1.Volume{Name: "storage", EmptyDir: &corev1.EmptyDirVolumeSource{}}, client,
 		}, outputVolumes...)},
 	}
-	if usesSyslog(outputs) {
-		alloy["stabilityLevel"] = stabilityPublicPreview
-	}
-	if usesLokiOutput(outputs) {
-		alloy["stabilityLevel"] = stabilityExperimental
+	if len(outputs) > 0 {
+		alloy["stabilityLevel"] = outputStability(outputs)
 	}
 	return values
 }
@@ -589,11 +586,8 @@ func alloyNodeValues(image Image, distribution templates.Distribution, outputs [
 		objects = append(objects, talosLogsPolicy())
 	}
 	values, alloy := alloyCommon(image, routed(config+"\n"+alloyWrite, outputs), logsNodeNamespace, objects...)
-	if usesSyslog(outputs) {
-		alloy["stabilityLevel"] = stabilityPublicPreview
-	}
-	if usesLokiOutput(outputs) {
-		alloy["stabilityLevel"] = stabilityExperimental
+	if len(outputs) > 0 {
+		alloy["stabilityLevel"] = outputStability(outputs)
 	}
 	if !journal {
 		alloy["stabilityLevel"] = stabilityExperimental

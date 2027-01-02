@@ -84,6 +84,7 @@ func TestGeneratedAlloyConfigurationsValidate(t *testing.T) {
 	plain := []LogOutput{
 		{Name: "tcp", Kind: logOutputSyslog, Endpoint: "tcp://s.example.com:514"},
 		{Name: "udp", Kind: logOutputSyslog, Endpoint: "udp://s.example.com:514", Streams: []string{streamContainers}},
+		{Name: "six", Kind: logOutputSyslog, Endpoint: "tcp://[fd00::514]:514"},
 		{Name: "otlp-http", Kind: logOutputOTLP, Endpoint: "http://o.example.com:4318", Streams: []string{streamEvents}},
 	}
 	scenarios := map[string][]LogOutput{"no-outputs": nil, "plain": plain}

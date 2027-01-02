@@ -55,6 +55,13 @@ const (
 
 	logOutputsAnnotation = "kubehenge.dev/log-outputs-secret"
 
+	outputQueueBytes  = 128 << 20
+	outputBatchBytes  = 1 << 20
+	lokiLogMaxAge     = "2h"
+	lokiLinesPerSec   = 100
+	lokiLinesBurst    = 10000
+	lokiBackoffPeriod = "30s"
+
 	schemeTCP      = "tcp"
 	schemeTLS      = "tls"
 	schemeUDP      = "udp"
@@ -262,7 +269,7 @@ func (o *LogOutput) reached(config string) bool {
 
 func (o *LogOutput) receiver() string {
 	if o.Kind == logOutputLoki {
-		return "loki.write." + o.id() + ".receiver"
+		return "loki.process." + o.id() + ".receiver"
 	}
 	return "otelcol.receiver.loki." + o.id() + ".receiver"
 }
@@ -278,6 +285,7 @@ func (o *LogOutput) alloy() string {
 		o.writeLoki(&b, bundle)
 	case logOutputOTLP:
 		o.writeOTLP(&b, bundle)
+		o.writeStorage(&b)
 	case logOutputSyslog:
 		o.writeSyslog(&b, u, bundle)
 	}
@@ -304,7 +312,10 @@ func (o *LogOutput) secretFiles() string {
 }
 
 func (o *LogOutput) writeLoki(b *strings.Builder, bundle string) {
+	fmt.Fprintf(b, "loki.process %q {\n  stage.limit {\n    rate  = %d\n    burst = %d\n    drop  = true\n  }\n", o.id(), lokiLinesPerSec, lokiLinesBurst)
+	fmt.Fprintf(b, "  forward_to = [loki.write.%s.receiver]\n}\n\n", o.id())
 	fmt.Fprintf(b, "loki.write %q {\n  endpoint {\n    url = %s\n", o.id(), strconv.Quote(o.Endpoint))
+	fmt.Fprintf(b, "    max_backoff_period  = %q\n    max_backoff_retries = 0\n", lokiBackoffPeriod)
 	switch o.auth() {
 	case logAuthBasic:
 		fmt.Fprintf(b, "    basic_auth {\n      username = %s\n      password = %s\n    }\n", o.file(usernameKey), o.file(passwordKey))
@@ -315,7 +326,7 @@ func (o *LogOutput) writeLoki(b *strings.Builder, bundle string) {
 	if bundle != "" {
 		fmt.Fprintf(b, "    tls_config {\n      ca_pem = `%s`\n    }\n", bundle)
 	}
-	b.WriteString("    queue_config {\n      block_on_overflow = false\n    }\n  }\n}\n")
+	fmt.Fprintf(b, "  }\n  wal {\n    enabled         = true\n    max_segment_age = %q\n  }\n}\n", lokiLogMaxAge)
 }
 
 func (o *LogOutput) writeOTLP(b *strings.Builder, bundle string) {
@@ -330,13 +341,26 @@ func (o *LogOutput) writeOTLP(b *strings.Builder, bundle string) {
 	if bundle != "" {
 		fmt.Fprintf(b, "    tls {\n      ca_pem = `%s`\n    }\n", bundle)
 	}
-	b.WriteString("  }\n}\n")
+	b.WriteString("  }\n")
+	o.writeQueue(b)
+	b.WriteString("}\n")
 	switch o.auth() {
 	case logAuthBasic:
 		fmt.Fprintf(b, "\notelcol.auth.basic %q {\n  client_auth {\n    username = %s\n    password = %s\n  }\n}\n", o.id(), o.file(usernameKey), o.file(passwordKey))
 	case logAuthBearer:
 		fmt.Fprintf(b, "\notelcol.auth.bearer %q {\n  token = %s\n}\n", o.id(), o.file(tokenKey))
 	}
+}
+
+// The queue is on disk in the collector's folder and retries without end, so a restart or a long outage loses nothing.
+func (o *LogOutput) writeQueue(b *strings.Builder) {
+	fmt.Fprintf(b, "  sending_queue {\n    storage    = otelcol.storage.file.%s.handler\n    sizer      = \"bytes\"\n    queue_size = %d\n", o.id(), outputQueueBytes)
+	fmt.Fprintf(b, "    batch {\n      flush_timeout = \"1s\"\n      min_size      = %[1]d\n      max_size      = %[1]d\n      sizer         = \"bytes\"\n    }\n  }\n", outputBatchBytes)
+	b.WriteString("  retry_on_failure {\n    max_elapsed_time = \"0s\"\n  }\n")
+}
+
+func (o *LogOutput) writeStorage(b *strings.Builder) {
+	fmt.Fprintf(b, "\notelcol.storage.file %q {\n  compaction {\n    on_rebound = true\n  }\n}\n", o.id())
 }
 
 func (o *LogOutput) writeSyslog(b *strings.Builder, u *url.URL, bundle string) {
@@ -355,18 +379,29 @@ func (o *LogOutput) writeSyslog(b *strings.Builder, u *url.URL, bundle string) {
 	if u.Scheme == schemeUDP {
 		network = schemeUDP
 	}
-	fmt.Fprintf(b, "otelcol.exporter.syslog %q {\n  endpoint = %s\n  port     = %d\n  network  = %q\n", o.id(), strconv.Quote(u.Hostname()), port, network)
+	host := u.Hostname()
+	// The exporter joins endpoint and port with a colon, so an IPv6 address keeps its brackets.
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	fmt.Fprintf(b, "otelcol.exporter.syslog %q {\n  endpoint = %s\n  port     = %d\n  network  = %q\n", o.id(), strconv.Quote(host), port, network)
 	switch {
 	case u.Scheme == schemeTCP:
 		b.WriteString("  tls {\n    insecure = true\n  }\n")
 	case bundle != "":
 		fmt.Fprintf(b, "  tls {\n    ca_pem = `%s`\n  }\n", bundle)
 	}
+	o.writeQueue(b)
 	b.WriteString("}\n")
+	o.writeStorage(b)
 }
 
-func usesSyslog(outputs []LogOutput) bool {
-	return slices.ContainsFunc(outputs, func(o LogOutput) bool { return o.Kind == logOutputSyslog })
+// The disk queues need Alloy's public-preview level, and Loki's disk log its experimental one.
+func outputStability(outputs []LogOutput) string {
+	if usesLokiOutput(outputs) {
+		return stabilityExperimental
+	}
+	return stabilityPublicPreview
 }
 
 func usesLokiOutput(outputs []LogOutput) bool {
