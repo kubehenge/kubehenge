@@ -108,11 +108,20 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	if err != nil {
 		r.Remotes.forget(cluster)
 	}
-	if (err != nil || !found) && registryChecked(cluster) {
-		return !found, err
+	before, _, rerr := ReadServices(ctx, liveOr(r.Reader, r.Client), r.ClassNamespace)
+	if rerr != nil {
+		return false, errors.Join(err, rerr)
 	}
-	if err != nil {
+	// A registry that was up keeps its state through a look that fails, and the other services are settled all the same.
+	held := (err != nil || !found) && registryChecked(cluster)
+	switch {
+	case held:
+		record.State, record.Message = before.State, before.Message
+	case err != nil:
 		record.State, record.Message = ServicesSettingUp, err.Error()
+	}
+	if before.Cluster == record.Cluster {
+		record.Metrics, record.Logs = before.Metrics, before.Logs
 	}
 	if cerr := r.offerCentral(ctx, cluster, &record, &host, ca, addons); cerr != nil && err == nil {
 		r.Remotes.forget(cluster)
@@ -120,6 +129,9 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	}
 	if werr := r.WriteServicesRecord(ctx, &record); werr != nil {
 		return false, werr
+	}
+	if held {
+		return !found, err
 	}
 	if merr := r.markServicesState(ctx, cluster, &record); merr != nil {
 		return false, merr
@@ -131,13 +143,6 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 func (r *Reconciler) offerCentral(ctx context.Context, cluster *clusterv1.Cluster, record *ServicesRecord, host *ServicesHost,
 	ca *meshCA, addons *Addons,
 ) error {
-	before, _, err := ReadServices(ctx, liveOr(r.Reader, r.Client), r.ClassNamespace)
-	if err != nil {
-		return err
-	}
-	if before.Cluster == record.Cluster {
-		record.Metrics, record.Logs = before.Metrics, before.Logs
-	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil {
 		return err

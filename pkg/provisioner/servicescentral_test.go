@@ -1,9 +1,11 @@
 package provisioner
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -28,6 +30,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	"github.com/kubehenge/kubehenge/pkg/templates"
@@ -104,6 +108,12 @@ func offeredServices(t *testing.T) (*corev1.ConfigMap, *corev1.Secret) {
 	return &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ServicesName, Data: record.data()}, secret
 }
 
+func offeringCluster() *clusterv1.Cluster {
+	c := servicesCluster("services", "10.0.0.5", markedHost, 1)
+	c.Namespace = "default"
+	return c
+}
+
 func sendingCluster(namespace, shared string) *clusterv1.Cluster {
 	c := servicesCluster("web", "10.0.0.6", "", 2)
 	c.Namespace, c.UID = namespace, types.UID(namespace)
@@ -135,7 +145,7 @@ func TestAClusterSendsUnderItsOwnNameBesideItsOwnOutputs(t *testing.T) {
 	t.Parallel()
 	record, secret := offeredServices(t)
 	first, second := sendingCluster("team-a", `{"metrics":true,"logs":true}`), sendingCluster("team-b", `{"metrics":true,"logs":true}`)
-	r, _ := newReconciler(t, &fakeCloud{}, record, secret, first, second)
+	r, _ := newReconciler(t, &fakeCloud{}, record, secret, first, second, offeringCluster())
 	for _, c := range []*clusterv1.Cluster{first, second} {
 		addons, condition := connected(t, r, c)
 		if condition == nil || condition.Status != metav1.ConditionTrue {
@@ -148,13 +158,13 @@ func TestAClusterSendsUnderItsOwnNameBesideItsOwnOutputs(t *testing.T) {
 			t.Fatalf("certificate %v %+v", err, pair.Leaf)
 		}
 		spec := fmt.Sprint(prometheusSpec(&addons.Monitoring, &monitoringState{}))
-		for _, want := range []string{"https://10.0.0.5:32381/api/v1/write", "replacement:" + label} {
+		for _, want := range []string{"https://10.0.0.5:32382/api/v1/write", "replacement:" + label, "targetLabel:exported_cluster"} {
 			if !strings.Contains(spec, want) {
 				t.Errorf("Prometheus is without %s: %s", want, spec)
 			}
 		}
 		output := addons.Logs.Outputs[len(addons.Logs.Outputs)-1]
-		for _, want := range []string{`cluster = "` + label + `"`, "https://10.0.0.5:32382/loki/api/v1/push", "max_backoff_retries = 1", `max_backoff_period  = "5s"`, `remote_timeout      = "5s"`} {
+		for _, want := range []string{`cluster = "` + label + `"`, "https://10.0.0.5:32383/loki/api/v1/push", "max_backoff_retries = 1", `max_backoff_period  = "5s"`, `remote_timeout      = "5s"`} {
 			if !strings.Contains(output.alloy(), want) {
 				t.Errorf("the log output is without %s: %s", want, output.alloy())
 			}
@@ -174,6 +184,68 @@ func TestAClusterThatUsesNothingOrFindsNothingSendsNothing(t *testing.T) {
 	r, _ = newReconciler(t, &fakeCloud{}, left)
 	if addons, condition := connected(t, r, left); addons.Monitoring.sender != nil || condition == nil || condition.Status != metav1.ConditionFalse {
 		t.Errorf("no services cluster: condition %+v", condition)
+	}
+}
+
+// failingReads fails every read of a ConfigMap, as the services record is one.
+func failingReads(c client.Client) client.Reader {
+	return interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+			if _, ok := o.(*corev1.ConfigMap); ok {
+				return errors.New("the API server is busy")
+			}
+			return c.Get(ctx, key, o, opts...)
+		},
+	})
+}
+
+func TestAFailedServicesLookupKeepsTheLastConnectionAndRefusesNothing(t *testing.T) {
+	t.Parallel()
+	record, secret := offeredServices(t)
+	c := sendingCluster("team-a", `{"metrics":true,"logs":true}`)
+	r, kube := newReconciler(t, &fakeCloud{}, record, secret, c, offeringCluster())
+	connected(t, r, c)
+	r.Reader = failingReads(kube)
+	addons, condition := connected(t, r, c)
+	if addons.Monitoring.sender == nil || len(addons.Logs.Outputs) != 1 || !addons.servicesUnread || condition.Status != metav1.ConditionUnknown {
+		t.Errorf("after a failed read: %+v, condition %+v", addons, condition)
+	}
+	hooks, _ := hooksFor(t)
+	hooks.Reader = failingReads(kube)
+	if err := (&ClusterDefaulter{Hooks: hooks}).defaultSharedServices(t.Context(), sendingCluster("team-b", "")); err != nil {
+		t.Errorf("a creation was refused: %v", err)
+	}
+}
+
+func TestClientsOfADeletedServicesClusterSayItIsGone(t *testing.T) {
+	t.Parallel()
+	record, secret := offeredServices(t)
+	c := sendingCluster("team-a", `{"metrics":true,"logs":true}`)
+	r, _ := newReconciler(t, &fakeCloud{}, record, secret, c)
+	addons, condition := connected(t, r, c)
+	if addons.Monitoring.sender == nil || condition.Status != metav1.ConditionFalse || !strings.Contains(condition.Message, "is gone") {
+		t.Errorf("condition %+v", condition)
+	}
+}
+
+func TestMetricsSwitchOffWhileTheRegistryFails(t *testing.T) {
+	t.Parallel()
+	c := servicesCluster("services", "10.0.0.5", markedHost, 1)
+	c.Status.Conditions = []metav1.Condition{{Type: ServicesCondition, Status: metav1.ConditionTrue, Reason: "Ready", LastTransitionTime: metav1.Now()}}
+	record := ServicesRecord{Cluster: client.ObjectKeyFromObject(c), State: ServicesReady, Address: "10.0.0.5", Metrics: ServicesReady}
+	rig := newServicesRig(t, c, &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ServicesName, Data: record.data()})
+	broken := interceptor.NewClient(fake.NewClientBuilder().WithScheme(remoteScheme).Build(), interceptor.Funcs{
+		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+			return errors.New("refused")
+		},
+	})
+	rig.r.Remotes.byCluster[remoteKey(c)] = remote{client: broken, until: time.Now().Add(time.Hour)}
+	if _, err := rig.r.reconcileServices(t.Context(), c, &Addons{}); err == nil {
+		t.Fatal("the registry did not fail")
+	}
+	got, _, err := ReadServices(t.Context(), rig.kube, "kubehenge-system")
+	if err != nil || got.Metrics != "" || got.State != ServicesReady {
+		t.Errorf("record %+v, %v", got, err)
 	}
 }
 

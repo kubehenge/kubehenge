@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
@@ -35,6 +36,10 @@ const (
 	senderCAKey   = "_services.ca"
 	senderCertKey = "_services.crt"
 	senderKeyKey  = "_services.key"
+
+	// Where the cluster sent last, which it goes on with while the services cannot be looked up.
+	senderMetricsKey = "metricsURL"
+	senderLogsKey    = "logsURL"
 )
 
 type SharedServices struct {
@@ -63,6 +68,7 @@ func (s *sharedSender) version() string {
 }
 
 // The label is set on what goes to the services cluster alone, so that local metrics and alerts stay as they were.
+// A workload's own cluster label is kept as exported_cluster, as Prometheus keeps one a scrape would overwrite.
 func (s *sharedSender) remoteWrite() map[string]any {
 	selector := func(key string) map[string]any { return map[string]any{"name": prometheusSecret, "key": key} }
 	return map[string]any{
@@ -73,7 +79,10 @@ func (s *sharedSender) remoteWrite() map[string]any {
 			"cert":      map[string]any{"secret": selector(senderCertKey)},
 			"keySecret": selector(senderKeyKey),
 		},
-		"writeRelabelConfigs": []any{map[string]any{"targetLabel": sharedClusterLabel, "replacement": s.label}},
+		"writeRelabelConfigs": []any{
+			map[string]any{"sourceLabels": []any{sharedClusterLabel}, "regex": "(.+)", "targetLabel": "exported_" + sharedClusterLabel},
+			map[string]any{"targetLabel": sharedClusterLabel, "replacement": s.label},
+		},
 	}
 }
 
@@ -115,14 +124,33 @@ func (r *Reconciler) connectServices(ctx context.Context, cluster *clusterv1.Clu
 		}
 		return r.markConnected(ctx, cluster, nil)
 	}
+	sender, condition, err := r.lookUpServices(ctx, cluster, wanted, addons)
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Info("the shared services could not be looked up", "reason", err.Error())
+		addons.servicesUnread = true
+		condition = &metav1.Condition{Status: metav1.ConditionUnknown, Reason: "LookupFailed", Message: "sending stays as it was, the shared services could not be looked up: " + err.Error()}
+		if sender, err = r.lastSender(ctx, cluster, wanted); err != nil {
+			return err
+		}
+	}
+	addons.send(sender)
+	return r.markConnected(ctx, cluster, condition)
+}
+
+// lookUpServices says what the cluster sends to the services cluster now, and why not more.
+func (r *Reconciler) lookUpServices(ctx context.Context, cluster *clusterv1.Cluster, wanted SharedServices, addons *Addons) (*sharedSender, *metav1.Condition, error) {
 	record, found, err := ReadServices(ctx, liveOr(r.Reader, r.Client), r.ClassNamespace)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	ca := &meshCA{}
+	ca, gone := &meshCA{}, false
 	if found {
 		if ca, found, err = r.keptServicesCA(ctx); err != nil {
-			return err
+			return nil, nil, err
+		}
+		err = r.Client.Get(ctx, record.Cluster, &clusterv1.Cluster{})
+		if gone = apierrors.IsNotFound(err); err != nil && !gone {
+			return nil, nil, fmt.Errorf("reading the services cluster: %w", err)
 		}
 	}
 	var lines []string
@@ -145,27 +173,65 @@ func (r *Reconciler) connectServices(ctx context.Context, cluster *clusterv1.Clu
 		sent, lines = false, append(lines, service+why)
 		return false
 	}
-	metrics := send("metrics", wanted.Metrics, record.Metrics, addons.Monitoring.Enabled)
-	logs := send("logs", wanted.Logs, record.Logs, addons.logsOn())
-	if metrics || logs {
-		sender, err := r.senderFor(ctx, cluster, ca)
-		if err != nil {
-			return err
-		}
-		if metrics {
-			sender.metricsURL = record.MetricsURL()
-			addons.Monitoring.sender = sender
-		}
-		if logs {
-			sender.logsURL = record.LogsURL()
-			addons.Logs.Outputs = append(addons.Logs.Outputs, LogOutput{Name: sharedOutput, Kind: logOutputLoki, Endpoint: sender.logsURL, sender: sender})
+	metricsURL, logsURL := "", ""
+	if send("metrics", wanted.Metrics, record.Metrics, addons.Monitoring.Enabled) {
+		metricsURL = record.MetricsURL()
+	}
+	if send("logs", wanted.Logs, record.Logs, addons.logsOn()) {
+		logsURL = record.LogsURL()
+	}
+	var sender *sharedSender
+	if metricsURL != "" || logsURL != "" {
+		if sender, err = r.senderFor(ctx, cluster, ca, metricsURL, logsURL); err != nil {
+			return nil, nil, err
 		}
 	}
 	condition := &metav1.Condition{Status: metav1.ConditionTrue, Reason: "Connected", Message: strings.Join(lines, ". ")}
+	if gone {
+		sent, condition.Message = false, "the services cluster is gone. Sending goes on once it is made again"
+	}
 	if !sent {
 		condition.Status, condition.Reason = metav1.ConditionFalse, "NotConnected"
 	}
-	return r.markConnected(ctx, cluster, condition)
+	return sender, condition, nil
+}
+
+func (a *Addons) send(s *sharedSender) {
+	if s == nil {
+		return
+	}
+	if s.metricsURL != "" && a.Monitoring.Enabled {
+		a.Monitoring.sender = s
+	}
+	if s.logsURL != "" && a.logsOn() {
+		a.Logs.Outputs = append(a.Logs.Outputs, LogOutput{Name: sharedOutput, Kind: logOutputLoki, Endpoint: s.logsURL, sender: s})
+	}
+}
+
+func (r *Reconciler) lastSender(ctx context.Context, cluster *clusterv1.Cluster, wanted SharedServices) (*sharedSender, error) {
+	secret := &corev1.Secret{}
+	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: cluster.Name + senderSecretSuffix}, secret)
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading what the cluster sent with: %w", err)
+	}
+	s := senderOf(cluster, secret)
+	if !wanted.Metrics {
+		s.metricsURL = ""
+	}
+	if !wanted.Logs {
+		s.logsURL = ""
+	}
+	return s, nil
+}
+
+func senderOf(cluster *clusterv1.Cluster, secret *corev1.Secret) *sharedSender {
+	return &sharedSender{
+		label: cluster.Namespace + "." + cluster.Name, metricsURL: string(secret.Data[senderMetricsKey]), logsURL: string(secret.Data[senderLogsKey]),
+		ca: secret.Data[meshCAKey], cert: secret.Data[corev1.TLSCertKey], key: secret.Data[corev1.TLSPrivateKeyKey],
+	}
 }
 
 func (r *Reconciler) markConnected(ctx context.Context, cluster *clusterv1.Cluster, condition *metav1.Condition) error {
@@ -188,21 +254,22 @@ func (r *Reconciler) keptServicesCA(ctx context.Context) (*meshCA, bool, error) 
 	return ca, err == nil, err
 }
 
-func (r *Reconciler) senderFor(ctx context.Context, cluster *clusterv1.Cluster, ca *meshCA) (*sharedSender, error) {
-	label := cluster.Namespace + "." + cluster.Name
-	cert := meshCert{commonName: label, usage: x509.ExtKeyUsageClientAuth, groups: []string{sendersGroup}}
+func (r *Reconciler) senderFor(ctx context.Context, cluster *clusterv1.Cluster, ca *meshCA, metricsURL, logsURL string) (*sharedSender, error) {
+	cert := meshCert{commonName: cluster.Namespace + "." + cluster.Name, usage: x509.ExtKeyUsageClientAuth, groups: []string{sendersGroup}}
 	secret := &corev1.Secret{Namespace: cluster.Namespace, Name: cluster.Name + senderSecretSuffix}
 	var keepErr error
-	err := applyOwned(ctx, r.Client, cluster, secret, func(s *corev1.Secret) { keepErr = ca.keep(s, &cert, time.Now()) })
+	err := applyOwned(ctx, r.Client, cluster, secret, func(s *corev1.Secret) {
+		if keepErr = ca.keep(s, &cert, time.Now()); keepErr == nil {
+			s.Data[senderMetricsKey], s.Data[senderLogsKey] = []byte(metricsURL), []byte(logsURL)
+		}
+	})
 	if err == nil {
 		err = keepErr
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &sharedSender{
-		label: label, ca: secret.Data[meshCAKey], cert: secret.Data[corev1.TLSCertKey], key: secret.Data[corev1.TLSPrivateKeyKey],
-	}, nil
+	return senderOf(cluster, secret), nil
 }
 
 // receiveServices makes a services cluster's Prometheus and Loki take the others' once their certificate is written.
@@ -248,8 +315,12 @@ func (d *ClusterDefaulter) defaultSharedServices(ctx context.Context, c *cluster
 		return nil //nolint:nilerr // refused by the checks of the variables
 	}
 	record, found, err := ReadServices(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace)
-	if err != nil || !found {
-		return err
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Info("the shared services could not be looked up, so the new cluster sends nothing", "reason", err.Error())
+		return nil
+	}
+	if !found {
+		return nil
 	}
 	shared := SharedServices{
 		Metrics: record.Metrics != "" && addons.Monitoring.Enabled,

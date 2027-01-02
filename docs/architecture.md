@@ -931,7 +931,7 @@ The controller keeps the address and the CA in the ConfigMap and Secret `kubehen
 
 ### Central metrics and logs
 
-With `metrics` or `logs` in its `servicesHost`, the services cluster's Prometheus or Loki also takes what other clusters send. Each needs that add-on, on both sides. Prometheus answers on port 32381 and Loki on 32382, and both take only a certificate from the services CA. Loki's volume is 20 GiB unless the `logs` variable sets another.
+With `metrics` or `logs` in its `servicesHost`, the services cluster's Prometheus or Loki also takes what other clusters send. Each needs that add-on, on both sides. Prometheus answers on port 32382 and Loki on 32383, and both take only a certificate from the services CA. Loki's volume is 20 GiB unless the `logs` variable sets another.
 
 A cluster sends what its `sharedServices` variable names, under the label `cluster="<namespace>.<name>"`. Its metrics go through one remote write and its logs through one log output, both beside your own. A services cluster that is down, slow or full holds nothing up: local metrics, alerts and logs carry on, and log lines it could not take are dropped after one retry. The `ServicesConnected` condition says what is sent, not what arrived.
 

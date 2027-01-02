@@ -235,6 +235,9 @@ func (r *Reconciler) applyAndMark(ctx context.Context, cluster *clusterv1.Cluste
 
 func (r *Reconciler) lookAgainIn(addons *Addons, siteCAAgain time.Duration) time.Duration {
 	again := resync
+	if addons.servicesUnread {
+		again = waitInterval
+	}
 	if until, sooner := addons.untilWindow(r.now()); sooner {
 		again = until
 	}

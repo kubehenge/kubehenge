@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	MetricsPort = 32381
-	LogsPort    = 32382
+	MetricsPort = 32382
+	LogsPort    = 32383
 
 	metricsReceiverPort = 9091
 	prometheusPort      = 9090

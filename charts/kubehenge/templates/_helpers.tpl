@@ -1049,8 +1049,9 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
     openAPIV3Schema:
       type: object
       description: >-
-        What this cluster sends to the services cluster, on top of what it keeps itself. Left out,
-        it sends nothing. One that is down or full holds nothing up on this cluster.
+        What this cluster sends to the services cluster, on top of what it keeps itself. A new cluster
+        without it gets what the services cluster takes, and a later change without it keeps what was
+        set. {} sends nothing. One that is down or full holds nothing up on this cluster.
       properties:
         metrics:
           type: boolean
