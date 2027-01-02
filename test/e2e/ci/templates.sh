@@ -26,7 +26,7 @@ templates_of() {
             echo "kubeadm --kubernetes-version ${to} ${node_os}"
             ;;
         kubeadm-addons-?) echo "kubeadm --kubernetes-version ${from} ${node_os}" ;;
-        talos* | services)
+        talos* | services | services-*)
             echo "talos --talos-version ${talos_from}"
             echo "talos --talos-version ${talos_to}"
             ;;
