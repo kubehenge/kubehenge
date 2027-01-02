@@ -9,7 +9,6 @@ description: Addresses for Services of type LoadBalancer.
 homepage: https://metallb.io
 license: Apache-2.0
 pins:
-  # MetalLB, the load balancer for clusters' Services of type LoadBalancer unless they choose kube-vip.
   metallb:
     repository: https://metallb.github.io/metallb
     chart: metallb

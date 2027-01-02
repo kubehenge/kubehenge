@@ -449,8 +449,7 @@ addons:
       image:
         # renovate: datasource=docker depName=docker.io/library/traefik
         tag: v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
-  # The load balancer for clusters that choose it over MetalLB: kube-vip, which runs the image above,
-  # with its cloud provider, which hands out the addresses.
+  # For clusters that choose kube-vip over MetalLB: its cloud provider hands out the addresses.
   kubeVip:
     repository: https://kube-vip.github.io/helm-charts
     chart: kube-vip
