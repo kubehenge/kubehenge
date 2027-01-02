@@ -27,7 +27,7 @@ const (
 	capmoxSecretFinalizer = "proxmoxcluster.infrastructure.cluster.x-k8s.io/secret" //nolint:gosec // a finalizer's name, not a credential
 
 	capmoxDeployment  = "capmox-controller-manager"
-	capmoxOwnSignIn   = "capmox-manager-credentials" //nolint:gosec // a Secret's name, not a credential
+	capmoxOwnSignIn   = "capmox-manager-credentials"
 	capmoxVariables   = "capmox-variables"
 	locationRelayName = "kubehenge-location-relay"
 
@@ -108,9 +108,9 @@ func signInName(pc *unstructured.Unstructured) string {
 	return name + capmoxSignInSuffix
 }
 
-func signInRef(pc *unstructured.Unstructured) (key client.ObjectKey, set bool) {
+func signInRef(pc *unstructured.Unstructured) (client.ObjectKey, bool) {
 	ref, set, _ := unstructured.NestedStringMap(pc.Object, "spec", "credentialsRef")
-	key = client.ObjectKey{Namespace: ref["namespace"], Name: ref["name"]}
+	key := client.ObjectKey{Namespace: ref["namespace"], Name: ref["name"]}
 	if key.Namespace == "" {
 		key.Namespace = pc.GetNamespace()
 	}
@@ -151,11 +151,11 @@ func (s *CapmoxSignIn) ensureSecret(ctx context.Context, key client.ObjectKey) e
 	}
 	secret := &corev1.Secret{
 		Namespace: key.Namespace, Name: key.Name, Labels: map[string]string{capmoxSignInLabel: "true"},
-		StringData: map[string]string{
-			"url":      "http://127.0.0.1:8006/location/local",
-			"token":    "relay@pve!unused",
+		StringData: map[string]string{ //nolint:gosec // G101: placeholders, which the relay replaces with its own sign-in
+			urlKey:     "http://127.0.0.1:8006/location/local",
+			tokenKey:   "relay@pve!unused",
 			"secret":   "unused",
-			"insecure": "false",
+			"insecure": falseText,
 		},
 	}
 	if err := s.Client.Create(ctx, secret); err != nil && !apierrors.IsAlreadyExists(err) {
@@ -216,7 +216,7 @@ func (s *CapmoxSignIn) removeOwnSignIn(ctx context.Context) error {
 	vars := &corev1.Secret{}
 	key := client.ObjectKey{Namespace: s.Namespace, Name: capmoxVariables}
 	if err := s.Reader.Get(ctx, key, vars); err != nil {
-		return client.IgnoreNotFound(err)
+		return ignoreNotFound(err)
 	}
 	keys := []string{"PROXMOX_URL", "PROXMOX_TOKEN", "PROXMOX_SECRET"}
 	holds := slices.ContainsFunc(keys, func(k string) bool { _, ok := vars.Data[k]; return ok })
@@ -252,7 +252,7 @@ func (s *CapmoxSignIn) removeOwnSignIn(ctx context.Context) error {
 		return err
 	}
 	if err := s.Reader.Get(ctx, key, vars); err != nil {
-		return client.IgnoreNotFound(err)
+		return ignoreNotFound(err)
 	}
 	delete(vars.Annotations, removingSignInAnnotation)
 	return s.update(ctx, vars)
@@ -260,6 +260,13 @@ func (s *CapmoxSignIn) removeOwnSignIn(ctx context.Context) error {
 
 func (s *CapmoxSignIn) update(ctx context.Context, o client.Object) error {
 	return ignoreConflict(s.Client.Update(ctx, o))
+}
+
+func ignoreNotFound(err error) error {
+	if err == nil || apierrors.IsNotFound(err) {
+		return nil
+	}
+	return fmt.Errorf("signing capmox in through the relay: %w", err)
 }
 
 func ignoreConflict(err error) error {
@@ -274,7 +281,7 @@ func ignoreConflict(err error) error {
 func (s *CapmoxSignIn) emptyRendered(ctx context.Context, variables client.ObjectKey) (bool, error) {
 	rendered := &corev1.Secret{}
 	err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: capmoxOwnSignIn}, rendered)
-	if client.IgnoreNotFound(err) != nil {
+	if err != nil && !apierrors.IsNotFound(err) {
 		return false, fmt.Errorf("reading capmox's sign-in: %w", err)
 	}
 	vars := &corev1.Secret{}
@@ -284,7 +291,7 @@ func (s *CapmoxSignIn) emptyRendered(ctx context.Context, variables client.Objec
 	if vars.Annotations[relaySignInAnnotation] == "" {
 		return true, nil
 	}
-	if err != nil || len(rendered.Data["url"])+len(rendered.Data["token"])+len(rendered.Data["secret"]) == 0 {
+	if len(rendered.Data["url"])+len(rendered.Data["token"])+len(rendered.Data["secret"]) == 0 {
 		return false, nil
 	}
 	rendered.Data["url"], rendered.Data["token"], rendered.Data["secret"] = []byte{}, []byte{}, []byte{}
@@ -325,12 +332,12 @@ func (s *CapmoxSignIn) readyForRelay(ctx context.Context) (bool, error) {
 			return false, nil
 		}
 		if err = s.Reader.Get(ctx, key, &corev1.Secret{}); err != nil {
-			return false, client.IgnoreNotFound(err)
+			return false, ignoreNotFound(err)
 		}
 	}
 	d := &appsv1.Deployment{}
 	if err = s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: capmoxDeployment}, d); err != nil {
-		return false, client.IgnoreNotFound(err)
+		return false, ignoreNotFound(err)
 	}
 	relay := slices.ContainsFunc(d.Spec.Template.Spec.InitContainers, func(c corev1.Container) bool { return c.Name == locationRelayName })
 	want := int32(1)

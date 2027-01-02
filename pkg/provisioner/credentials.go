@@ -27,7 +27,7 @@ type CredentialPurpose struct {
 
 var credentialPurposes = []CredentialPurpose{
 	{Name: "backup", Keys: []string{"accessKeyID", "secretAccessKey"}},
-	{Name: "dns01", Keys: []string{"token"}, Appliance: true},
+	{Name: "dns01", Keys: []string{tokenKey}, Appliance: true},
 	{Name: eabPurpose, Keys: []string{eabKey}},
 	{Name: bgpPurpose, Keys: []string{passwordKey}},
 	{Name: "gitops", Keys: []string{"username", "password"}},
@@ -39,7 +39,7 @@ var credentialPurposes = []CredentialPurpose{
 	{Name: purposeRemoteWrite, Keys: []string{secretKey}},
 	{Name: purposeExternalAlertmanager, Keys: []string{secretKey}},
 	{Name: notify.PurposeWebhook, Keys: []string{urlKey}, Appliance: true, ApplianceOnly: true},
-	{Name: notify.PurposeNtfy, Keys: []string{urlKey}, Optional: []string{"token"}, Appliance: true, ApplianceOnly: true},
+	{Name: notify.PurposeNtfy, Keys: []string{urlKey}, Optional: []string{tokenKey}, Appliance: true, ApplianceOnly: true},
 	{Name: notify.PurposeEmail, Keys: []string{"server", "from", "to"}, Optional: []string{usernameKey, passwordKey, "unencrypted"}, Appliance: true, ApplianceOnly: true},
 }
 

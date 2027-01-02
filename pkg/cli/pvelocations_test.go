@@ -64,7 +64,7 @@ type lockedWriter struct {
 func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.w.Write(p) //nolint:wrapcheck // a test writer
+	return l.w.Write(p)
 }
 
 func (f *fakeLocation) put(t *testing.T, key, value string) {
@@ -80,7 +80,7 @@ func (f *fakeLocation) set(status int, hang bool) {
 	f.status, f.hang = status, hang
 }
 
-func (f *fakeLocation) seen() (path, auth string) {
+func (f *fakeLocation) seen() (string, string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.path, f.auth

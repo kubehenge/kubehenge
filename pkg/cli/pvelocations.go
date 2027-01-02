@@ -23,12 +23,16 @@ import (
 const (
 	locationPrefix  = "/location/"
 	defaultLocation = "local"
+	urlKey          = "url"
+	relayReadBound  = 10 * time.Second
+	relayWriteBound = 30 * time.Second
+	relayProbeEvery = 5 * time.Second
 )
 
 var locationID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 type locationRelay struct {
-	ctx         context.Context
+	startWatch  func(id string, loc *location)
 	dir         string
 	log         *slog.Logger
 	read, write time.Duration
@@ -41,7 +45,7 @@ type locationRelay struct {
 type location struct {
 	digest [sha256.Size]byte
 	proxy  http.Handler
-	probe  *http.Request
+	probe  string
 	base   http.RoundTripper
 	auth   string
 
@@ -51,10 +55,12 @@ type location struct {
 }
 
 func newLocationRelay(ctx context.Context, dir string, log *slog.Logger) *locationRelay {
-	return &locationRelay{
-		ctx: ctx, dir: dir, log: log, read: 10 * time.Second, write: 30 * time.Second, probeEvery: 5 * time.Second,
+	l := &locationRelay{
+		dir: dir, log: log, read: relayReadBound, write: relayWriteBound, probeEvery: relayProbeEvery,
 		locations: map[string]*location{},
 	}
+	l.startWatch = func(id string, loc *location) { go l.watch(ctx, id, loc) }
+	return l
 }
 
 // A path outside /location/ is the default location's with the caller's own sign-in, which capmox uses until it has none.
@@ -97,10 +103,10 @@ func (l *locationRelay) location(id string) (*location, error) {
 	}
 	values := map[string]string{}
 	var all strings.Builder
-	for _, key := range []string{"url", "fallbacks", "ca", "insecure", "token", "secret"} {
-		raw, err := os.ReadFile(filepath.Join(dir, id+"."+key)) //nolint:gosec // G304: the name is checked above
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("reading %s.%s: %w", id, key, err)
+	for _, key := range []string{urlKey, "fallbacks", "ca", "insecure", "token", "secret"} {
+		raw, failed := os.ReadFile(filepath.Join(dir, id+"."+key)) //nolint:gosec // G304: the name is checked above
+		if failed != nil && !errors.Is(failed, fs.ErrNotExist) {
+			return nil, fmt.Errorf("reading %s.%s: %w", id, key, failed)
 		}
 		values[key] = strings.TrimSpace(string(raw))
 		all.WriteString(strconv.Quote(values[key]))
@@ -121,11 +127,11 @@ func (l *locationRelay) location(id string) (*location, error) {
 }
 
 func (l *locationRelay) open(id, dir string, values map[string]string) (*location, error) {
-	if values["url"] == "" || values["token"] == "" || values["secret"] == "" {
+	if values[urlKey] == "" || values["token"] == "" || values["secret"] == "" {
 		return nil, errors.New("no address or token")
 	}
 	insecure, _ := strconv.ParseBool(values["insecure"])
-	conn := pve.Config{URL: values["url"], Insecure: insecure}
+	conn := pve.Config{URL: values[urlKey], Insecure: insecure}
 	if values["ca"] != "" {
 		conn.CAFile = filepath.Join(dir, id+".ca")
 	}
@@ -143,11 +149,7 @@ func (l *locationRelay) open(id, dir string, values map[string]string) (*locatio
 		return nil, fmt.Errorf("reaching Proxmox VE: %w", err)
 	}
 	loc := &location{base: transport, auth: "PVEAPIToken=" + values["token"] + "=" + values["secret"]}
-	loc.probe, err = http.NewRequestWithContext(l.ctx, http.MethodGet, upstream.JoinPath("/api2/json/version").String(), http.NoBody)
-	if err != nil {
-		return nil, fmt.Errorf("the probe: %w", err)
-	}
-	loc.probe.Header.Set("Authorization", loc.auth)
+	loc.probe = upstream.JoinPath("/api2/json/version").String()
 	proxy := relayProxy(upstream, transport, l.log)
 	answerErrorsAs500(proxy, l.log)
 	answered, failed := proxy.ModifyResponse, proxy.ErrorHandler
@@ -158,7 +160,7 @@ func (l *locationRelay) open(id, dir string, values map[string]string) (*locatio
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		if loc.failed(r.Context().Err(), err) {
 			l.log.Warn("Proxmox VE is not reachable, refusing calls until it answers", "location", id)
-			go l.watch(id, loc)
+			l.startWatch(id, loc)
 		}
 		failed(w, r, err)
 	}
@@ -178,12 +180,12 @@ func (l *locationRelay) open(id, dir string, values map[string]string) (*locatio
 	return loc, nil
 }
 
-func (l *locationRelay) watch(id string, loc *location) {
+func (l *locationRelay) watch(ctx context.Context, id string, loc *location) {
 	tick := time.NewTicker(l.probeEvery)
 	defer tick.Stop()
 	for {
 		select {
-		case <-l.ctx.Done():
+		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
@@ -193,18 +195,28 @@ func (l *locationRelay) watch(id string, loc *location) {
 		if replaced {
 			return
 		}
-		ctx, cancel := context.WithTimeout(l.ctx, l.read)
-		resp, err := loc.base.RoundTrip(loc.probe.Clone(ctx))
-		if err == nil {
-			_ = resp.Body.Close()
-		}
-		cancel()
-		if err == nil {
+		if err := l.probe(ctx, loc); err == nil {
 			loc.answered()
 			l.log.Info("Proxmox VE answers again", "location", id)
 			return
 		}
 	}
+}
+
+func (l *locationRelay) probe(ctx context.Context, loc *location) error {
+	ctx, cancel := context.WithTimeout(ctx, l.read)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, loc.probe, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("the probe: %w", err)
+	}
+	req.Header.Set("Authorization", loc.auth)
+	resp, err := loc.base.RoundTrip(req)
+	if err != nil {
+		return fmt.Errorf("the probe: %w", err)
+	}
+	_ = resp.Body.Close()
+	return nil
 }
 
 func (loc *location) isDown() bool {
@@ -230,7 +242,8 @@ func (loc *location) failed(ended, err error) bool {
 	unmade := ended == nil && errors.As(err, &dial) && dial.Op == "dial"
 	loc.mu.Lock()
 	defer loc.mu.Unlock()
-	if loc.failures++; loc.failures < 2 && !unmade {
+	loc.failures++
+	if loc.failures < 2 && !unmade {
 		return false
 	}
 	was := loc.down

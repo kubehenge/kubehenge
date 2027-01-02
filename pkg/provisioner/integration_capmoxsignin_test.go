@@ -31,13 +31,6 @@ type stopsAt struct {
 
 var errStopped = errors.New("stopped here")
 
-func (s *stopsAt) write() error {
-	if s.left--; s.left < 0 {
-		return errStopped
-	}
-	return nil
-}
-
 func (s *stopsAt) Create(ctx context.Context, o client.Object, opts ...client.CreateOption) error {
 	if err := s.write(); err != nil {
 		return err
@@ -57,6 +50,14 @@ func (s *stopsAt) Patch(ctx context.Context, o client.Object, p client.Patch, op
 		return err
 	}
 	return s.Client.Patch(ctx, o, p, opts...)
+}
+
+func (s *stopsAt) write() error {
+	s.left--
+	if s.left < 0 {
+		return errStopped
+	}
+	return nil
 }
 
 func capmoxBeforeTheRelay(ctx context.Context, t *testing.T, c client.Client) {
@@ -89,7 +90,7 @@ func capmoxBeforeTheRelay(ctx context.Context, t *testing.T, c client.Client) {
 	classed.SetLabels(map[string]string{"cluster.x-k8s.io/cluster-name": "web"})
 	for _, o := range []client.Object{d, vars, rendered, hand, classed} {
 		// The module's chart, which the API server starts with, has the variables already.
-		if err := c.Delete(ctx, o.DeepCopyObject().(client.Object)); err != nil && !apierrors.IsNotFound(err) {
+		if err := c.Delete(ctx, o); err != nil && !apierrors.IsNotFound(err) {
 			t.Fatal(err)
 		}
 		if err := c.Create(ctx, o); err != nil {
@@ -100,8 +101,10 @@ func capmoxBeforeTheRelay(ctx context.Context, t *testing.T, c client.Client) {
 }
 
 func signInCluster(name string, ref map[string]any) *unstructured.Unstructured {
-	spec := map[string]any{"allowedNodes": []any{"pve"}, "dnsServers": []any{"192.0.2.1"},
-		"ipv4Config": map[string]any{"addresses": []any{"192.0.2.10-192.0.2.20"}, "prefix": int64(24), "gateway": "192.0.2.1"}}
+	spec := map[string]any{
+		"allowedNodes": []any{"pve"}, "dnsServers": []any{"192.0.2.1"},
+		"ipv4Config": map[string]any{"addresses": []any{"192.0.2.10-192.0.2.20"}, "prefix": int64(24), "gateway": "192.0.2.1"},
+	}
 	if ref != nil {
 		spec["credentialsRef"] = ref
 	}
@@ -157,7 +160,7 @@ func checkCapmoxWorks(ctx context.Context, t *testing.T, s *CapmoxSignIn, c clie
 	}
 }
 
-func TestIntegrationCapmoxSignInStopsAtEachStep(t *testing.T) {
+func TestIntegrationCapmoxSignInStopsAtEachStep(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	through := false
 	stop := 0
 	for ; !through && !t.Failed(); stop++ {
@@ -201,7 +204,7 @@ func stopsAtWrite(t *testing.T, stop int) bool {
 	return first == nil
 }
 
-func TestIntegrationCapmoxSignInRollBackAndRemoval(t *testing.T) {
+func TestIntegrationCapmoxSignInRollBackAndRemoval(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	ctx := t.Context()
 	c := startAPI(t)
 	capmoxBeforeTheRelay(ctx, t, c)
@@ -253,13 +256,13 @@ func TestIntegrationCapmoxSignInRollBackAndRemoval(t *testing.T) {
 
 // The module's apply is a Helm upgrade, which patches a Secret with the three-way strategic merge of
 // the manifests' stringData and the live object. A key the new manifest drops stays in the data.
-func TestIntegrationCapmoxSignInOutlastsTheModulesUpgrade(t *testing.T) {
+func TestIntegrationCapmoxSignInOutlastsTheModulesUpgrade(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
 	ctx := t.Context()
 	c := startAPI(t)
 	key := client.ObjectKey{Namespace: "team-a", Name: capmoxVariables}
 	manifest := func(data map[string]string) *corev1.Secret {
 		return &corev1.Secret{
-			TypeMeta:  metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
+			APIVersion: "v1", Kind: "Secret",
 			Namespace: key.Namespace, Name: key.Name, Type: corev1.SecretTypeOpaque, StringData: data,
 		}
 	}
