@@ -492,7 +492,7 @@ func (a *AutoscalerReconciler) recordPlacement(ctx context.Context, sa *corev1.S
 func clusterLabels(key client.ObjectKey) map[string]string {
 	return map[string]string{
 		appName:               autoscalerApp,
-		managedByLabel:        "kubehenge",
+		managedByLabel:        servedByKubehenge,
 		ClusterNamespaceLabel: key.Namespace,
 		ClusterNameLabel:      key.Name,
 	}

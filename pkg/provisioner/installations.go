@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,10 +25,10 @@ import (
 )
 
 const (
-	locationHASuffix      = "-ha"
-	locationRestoreSuffix = "-restore"
-	locationShare         = concurrentReconciles / 2
-	locationBusyAgain     = 5 * time.Second
+	LocationHAUse      = "ha"
+	LocationRestoreUse = "restore"
+	locationShare      = concurrentReconciles / 2
+	locationBusyAgain  = 5 * time.Second
 )
 
 type Installation struct {
@@ -41,10 +42,19 @@ type Installation struct {
 	Loops       []manager.Runnable
 }
 
-func ofCluster(i *Installation) reconciling.Reconciler     { return i.Cluster }
-func ofVMFirewall(i *Installation) reconciling.Reconciler  { return i.VMFirewall }
-func ofHA(i *Installation) reconciling.Reconciler          { return i.HA }
-func ofBootLogs(i *Installation) reconciling.Reconciler    { return i.BootLogs }
+//nolint:ireturn // Route takes any reconciler
+func ofCluster(i *Installation) reconciling.Reconciler { return i.Cluster }
+
+//nolint:ireturn // Route takes any reconciler
+func ofVMFirewall(i *Installation) reconciling.Reconciler { return i.VMFirewall }
+
+//nolint:ireturn // Route takes any reconciler
+func ofHA(i *Installation) reconciling.Reconciler { return i.HA }
+
+//nolint:ireturn // Route takes any reconciler
+func ofBootLogs(i *Installation) reconciling.Reconciler { return i.BootLogs }
+
+//nolint:ireturn // Route takes any reconciler
 func ofEtcdRestore(i *Installation) reconciling.Reconciler { return i.EtcdRestore }
 
 type LocationAccess struct {
@@ -77,6 +87,11 @@ func locationID(c *clusterv1.Cluster) (string, error) {
 	return id, err
 }
 
+func onFirst(c *clusterv1.Cluster) bool {
+	id, err := locationID(c)
+	return err == nil && id == FirstLocation
+}
+
 func sameLocation(a, b *clusterv1.Cluster) bool {
 	at, _ := locationID(a)
 	bt, _ := locationID(b)
@@ -97,22 +112,23 @@ func (s *Installations) Of(ctx context.Context, id string) (*Installation, error
 	if err != nil {
 		return nil, fmt.Errorf("the spec of location %s: %w", id, err)
 	}
-	key := string(spec)
+	parts := []string{string(spec)}
 	for _, t := range []struct {
-		suffix string
-		into   *string
-	}{{"", &access.Token}, {locationHASuffix, &access.HAToken}, {locationRestoreSuffix, &access.RestoreToken}} {
+		use  string
+		into *string
+	}{{"", &access.Token}, {LocationHAUse, &access.HAToken}, {LocationRestoreUse, &access.RestoreToken}} {
 		secret := &corev1.Secret{}
-		err := s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: locationSecretName(id) + t.suffix}, secret)
+		err = s.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: locationSecretName(id, t.use)}, secret)
 		if client.IgnoreNotFound(err) != nil {
 			return nil, fmt.Errorf("reading the Secrets of location %s: %w", id, err)
 		}
 		*t.into = string(secret.Data[LocationTokenKey])
-		key += "\x00" + *t.into
+		parts = append(parts, *t.into)
 	}
 	if access.Token == "" {
-		return nil, fmt.Errorf("location %s: the Secret %s holds no %s", id, locationSecretName(id), LocationTokenKey)
+		return nil, fmt.Errorf("location %s: the Secret %s holds no %s", id, locationSecretName(id, ""), LocationTokenKey)
 	}
+	key := strings.Join(parts, "\x00")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if have, ok := s.built[id]; ok && have.key == key {
@@ -129,19 +145,6 @@ func (s *Installations) Of(ctx context.Context, id string) (*Installation, error
 	return inst, nil
 }
 
-func (s *Installations) ids(ctx context.Context) ([]string, error) {
-	list := &unstructured.UnstructuredList{}
-	list.SetGroupVersionKind(locationKind.GroupVersion().WithKind(locationKind.Kind + "List"))
-	if err := s.Reader.List(ctx, list, client.InNamespace(s.Namespace)); err != nil && !meta.IsNoMatchError(err) {
-		return nil, fmt.Errorf("listing the locations: %w", err)
-	}
-	ids := make([]string, len(list.Items))
-	for i := range list.Items {
-		ids[i] = list.Items[i].GetName()
-	}
-	return ids, nil
-}
-
 func (*Installations) NeedLeaderElection() bool { return true }
 
 func (s *Installations) Start(ctx context.Context) error {
@@ -155,12 +158,7 @@ func (s *Installations) Start(ctx context.Context) error {
 			log.Error(err, "starting the loops of the locations")
 			return
 		}
-		for id, loops := range running {
-			if !slices.Contains(ids, id) {
-				loops.stop()
-				delete(running, id)
-			}
-		}
+		stopGone(running, ids)
 		for _, id := range ids {
 			inst, err := s.Of(ctx, id)
 			if err != nil {
@@ -182,6 +180,15 @@ func (s *Installations) Start(ctx context.Context) error {
 			}
 		}
 	})
+}
+
+func stopGone(running map[string]runningLoops, ids []string) {
+	for id, loops := range running {
+		if !slices.Contains(ids, id) {
+			loops.stop()
+			delete(running, id)
+		}
+	}
 }
 
 type runningLoops struct {
@@ -235,7 +242,7 @@ func MachineKey(r client.Reader) RouteKey {
 		if name == "" {
 			return &clusterv1.Cluster{}, nil
 		}
-		return ClusterKey(r)(ctx, reconciling.Request{NamespacedName: client.ObjectKey{Namespace: req.Namespace, Name: name}})
+		return ClusterKey(r)(ctx, reconciling.Request{Namespace: req.Namespace, Name: name})
 	}
 }
 
@@ -249,6 +256,7 @@ type locationRoute struct {
 	busy map[string]int
 }
 
+//nolint:ireturn // a controller takes any reconciler
 func (s *Installations) Route(first reconciling.Reconciler, key RouteKey, pick func(*Installation) reconciling.Reconciler) reconciling.Reconciler {
 	if s == nil {
 		return first
@@ -345,4 +353,17 @@ func atLocation(name, location string) string {
 		return name
 	}
 	return name + "-" + location
+}
+
+func (s *Installations) ids(ctx context.Context) ([]string, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(locationKind.GroupVersion().WithKind(locationKind.Kind + "List"))
+	if err := s.Reader.List(ctx, list, client.InNamespace(s.Namespace)); err != nil && !meta.IsNoMatchError(err) {
+		return nil, fmt.Errorf("listing the locations: %w", err)
+	}
+	ids := make([]string, len(list.Items))
+	for i := range list.Items {
+		ids[i] = list.Items[i].GetName()
+	}
+	return ids, nil
 }

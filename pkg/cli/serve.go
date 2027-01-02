@@ -463,7 +463,7 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 		return newClientset(cfg)
 	}
 	pveConfig := *conn
-	setUpTemplates(s, a, pveConfig)
+	setUpTemplates(s, a, &pveConfig)
 	s.Upgrades = &ui.Upgrades{
 		SiteZone:     s.SiteZone,
 		Spool:        appliance.Spool(o.updateSpool),
@@ -477,9 +477,9 @@ func (o *serveOptions) setUpAppliance(conn *pve.Config) error {
 	return nil
 }
 
-func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) {
+func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig *pve.Config) {
 	s.MakeTemplate = func(ctx context.Context, t *pve.Ticket, b templates.Builder, tpl *templates.Template) (int, error) {
-		session, connErr := pve.ConnectSession(pveConfig, t)
+		session, connErr := pve.ConnectSession(*pveConfig, t)
 		if connErr != nil {
 			return 0, fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, connErr)
 		}
@@ -496,8 +496,8 @@ func setUpTemplates(s *ui.Server, a *appliance.Appliance, pveConfig pve.Config) 
 	}
 }
 
-func readSites(ctx context.Context, conn pve.Config, t *pve.Ticket) (*provisioner.Sites, error) {
-	session, err := pve.ConnectSession(conn, t)
+func readSites(ctx context.Context, conn *pve.Config, t *pve.Ticket) (*provisioner.Sites, error) {
+	session, err := pve.ConnectSession(*conn, t)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to Proxmox VE as %s: %w", t.Username, err)
 	}

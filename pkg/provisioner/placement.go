@@ -243,6 +243,9 @@ func placement(chosen, online []string) []string {
 func (h *Hooks) GeneratePatches(ctx context.Context, req *runtimehooksv1.GeneratePatchesRequest, resp *runtimehooksv1.GeneratePatchesResponse) {
 	resp.Status = runtimehooksv1.ResponseStatusSuccess
 	cluster, err := h.requestCluster(ctx, req.Variables)
+	if err == nil {
+		h, err = h.at(ctx, cluster)
+	}
 	if err != nil {
 		resp.Status, resp.Message = runtimehooksv1.ResponseStatusFailure, err.Error()
 		return

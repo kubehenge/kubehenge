@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/luthermonson/go-proxmox"
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -349,8 +350,10 @@ type haFixture struct {
 func newHAFixture(t *testing.T, c *clusterv1.Cluster, nodes ...string) *haFixture {
 	t.Helper()
 	scheme := runtime.NewScheme()
-	if err := clusterv1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, clusterv1.AddToScheme} {
+		if err := add(scheme); err != nil {
+			t.Fatal(err)
+		}
 	}
 	scheme.AddKnownTypeWithName(proxmoxMachineGVK, &unstructured.Unstructured{})
 	pve := newFakeHA(nodes...)

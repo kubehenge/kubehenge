@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +39,7 @@ const (
 	LocationTokenKey       = "token"
 	LocationCapmoxTokenKey = "capmoxToken"
 
-	locationsSecretName = "kubehenge-locations"
+	locationsSecretName = "kubehenge-locations" //nolint:gosec // the name of a Secret, not a credential
 	locationFinalizer   = "kubehenge.dev/location"
 
 	locationReadTimeout  = 10 * time.Second
@@ -143,7 +144,18 @@ func (l *Location) NotReady() string {
 	return ""
 }
 
-func locationSecretName(id string) string { return "location-" + id }
+// A dot, which a location's name cannot hold, so no location's Secret is another's.
+func locationSecretName(id, use string) string {
+	if use == "" {
+		return "location-" + id
+	}
+	return "location-" + id + "." + use
+}
+
+func (a LocationAccess) Unusable(use string, cause error) error {
+	return fmt.Errorf("location %s: the Secret %s holds no usable %s: %w",
+		a.Location.ID, locationSecretName(a.Location.ID, use), LocationTokenKey, cause)
+}
 
 func (l *Location) config(token string) pve.Config {
 	return pve.Config{
@@ -202,12 +214,12 @@ func (k *LocationKeeper) keep(ctx context.Context, u *unstructured.Unstructured)
 	if !controllerutil.ContainsFinalizer(u, locationFinalizer) {
 		patch := client.MergeFrom(u.DeepCopy())
 		controllerutil.AddFinalizer(u, locationFinalizer)
-		if err := k.Client.Patch(ctx, u, patch); err != nil {
+		if err = k.Client.Patch(ctx, u, patch); err != nil {
 			return fmt.Errorf("adding the finalizer of location %s: %w", l.ID, err)
 		}
 	}
 	secret := &corev1.Secret{}
-	err = k.Reader.Get(ctx, client.ObjectKey{Namespace: k.Namespace, Name: locationSecretName(l.ID)}, secret)
+	err = k.Reader.Get(ctx, client.ObjectKey{Namespace: k.Namespace, Name: locationSecretName(l.ID, "")}, secret)
 	if client.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("reading the Secret of location %s: %w", l.ID, err)
 	}
@@ -245,7 +257,7 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 	}
 	patch := client.MergeFrom(u.DeepCopy())
 	controllerutil.RemoveFinalizer(u, locationFinalizer)
-	if err := k.Client.Patch(ctx, u, patch); client.IgnoreNotFound(err) != nil {
+	if err := client.IgnoreNotFound(k.Client.Patch(ctx, u, patch)); err != nil {
 		return fmt.Errorf("letting location %s go: %w", l.ID, err)
 	}
 	return nil
@@ -274,7 +286,7 @@ func (k *LocationKeeper) giveRelay(ctx context.Context, l *Location, secret *cor
 	}
 	return k.writeRelay(ctx, l.ID, map[string]string{
 		"url": strings.TrimSuffix(l.Spec.URL, "/"), "fallbacks": strings.Join(l.Spec.FallbackURLs, ","),
-		"ca": l.Spec.CACertificate, "insecure": fmt.Sprint(l.Spec.Insecure), "token": id, "secret": token,
+		"ca": l.Spec.CACertificate, "insecure": strconv.FormatBool(l.Spec.Insecure), "token": id, "secret": token,
 	})
 }
 
@@ -316,7 +328,7 @@ type locationProbe struct {
 
 func (k *LocationKeeper) probe(ctx context.Context, l *Location, token string) locationProbe {
 	if token == "" {
-		missing := fmt.Errorf("the Secret %s holds no %s", locationSecretName(l.ID), LocationTokenKey)
+		missing := fmt.Errorf("the Secret %s holds no %s", locationSecretName(l.ID, ""), LocationTokenKey)
 		return locationProbe{reach: missing, token: missing, rights: missing}
 	}
 	c, err := pve.Connect(l.config(token))
@@ -401,7 +413,7 @@ func (k *LocationKeeper) patchStatus(ctx context.Context, u *unstructured.Unstru
 	}
 	patch := client.MergeFrom(u.DeepCopy())
 	u.Object["status"] = body
-	if err := k.Client.Status().Patch(ctx, u, patch); client.IgnoreNotFound(err) != nil {
+	if err := client.IgnoreNotFound(k.Client.Status().Patch(ctx, u, patch)); err != nil {
 		return fmt.Errorf("writing the status of location %s: %w", id, err)
 	}
 	return nil

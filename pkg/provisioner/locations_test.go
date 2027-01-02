@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-const berlinToken = "root@pam!t=secret"
+const berlinToken = "root@pam!t=secret" //nolint:gosec // a made-up token
 
 func locationObject(id, url string, ready *metav1.Condition) *unstructured.Unstructured {
 	u := NewLocationObject()
@@ -98,16 +98,16 @@ func berlinPVE(t *testing.T) *httptest.Server {
 
 func locationSecret(id, token string) *corev1.Secret {
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "kubehenge-system", Name: locationSecretName(id)},
-		Data:       map[string][]byte{LocationTokenKey: []byte(token), LocationCapmoxTokenKey: []byte("capmox@pve!t=relayed")},
+		Namespace: "kubehenge-system", Name: locationSecretName(id, ""),
+		Data: map[string][]byte{LocationTokenKey: []byte(token), LocationCapmoxTokenKey: []byte("capmox@pve!t=relayed")},
 	}
 }
 
 func keeperOf(t *testing.T, objs ...client.Object) (*LocationKeeper, client.Client) {
 	t.Helper()
 	relay := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "capmox-system", Name: locationsSecretName},
-		Data:       map[string][]byte{"local.url": []byte("https://192.0.2.1:8006")},
+		Namespace: "capmox-system", Name: locationsSecretName,
+		Data: map[string][]byte{"local.url": []byte("https://192.0.2.1:8006")},
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(append(objs, relay)...).WithStatusSubresource(NewLocationObject()).Build()
 	return &LocationKeeper{

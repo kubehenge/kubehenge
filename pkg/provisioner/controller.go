@@ -83,13 +83,6 @@ type Reconciler struct {
 	PoolsOf   string
 }
 
-func (r *Reconciler) meshIDs() *ciliumIDs {
-	if r.sharedIDs != nil {
-		return r.sharedIDs
-	}
-	return &r.ids
-}
-
 func (r *Reconciler) AtLocation(cloud Cloud, workloadPool string, endpoint Endpoint) *Reconciler {
 	return &Reconciler{
 		Client: r.Client, Reader: r.Reader, Cloud: cloud, WorkloadPool: workloadPool, Endpoint: endpoint, sharedIDs: r.meshIDs(),
@@ -365,10 +358,10 @@ func (r *Reconciler) ensureSharingPools(ctx context.Context, names Names) {
 	}
 }
 
-func (r *Reconciler) removeCloud(ctx context.Context, names Names, held Credentials, storages []string, force bool) ([]string, error) { //nolint:revive // force is the caller's choice to go on
+func (r *Reconciler) removeCloud(ctx context.Context, names Names, held Credentials, storages []string, force bool) ([]string, error) {
 	left, err := r.Cloud.Remove(ctx, names, held, storages, force)
 	if err != nil || r.Pools == nil {
-		return left, err
+		return left, err //nolint:wrapcheck // the cloud's own error
 	}
 	return left, r.Pools.drop(ctx, r.Pools.cluster(r.PoolsOf, names.Pool))
 }
@@ -1002,4 +995,11 @@ func optionalVariable[T any](c *clusterv1.Cluster, name string) (T, bool, error)
 		}
 	}
 	return v, false, nil
+}
+
+func (r *Reconciler) meshIDs() *ciliumIDs {
+	if r.sharedIDs != nil {
+		return r.sharedIDs
+	}
+	return &r.ids
 }
