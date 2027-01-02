@@ -212,8 +212,8 @@ func TestARegistrySwitchedOffBesideTheStoreIsNotUsed(t *testing.T) {
 	if err = d.connectNewCluster(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	if shared, _, err := SharedServicesOf(c); err != nil || shared.Registry || len(appliedServiceMirrors(c)) != 0 {
-		t.Errorf("asked %+v, %v, %d mirrors", shared, err, len(appliedServiceMirrors(c)))
+	if shared, _, serr := SharedServicesOf(c); serr != nil || shared.Registry || len(appliedServiceMirrors(c)) != 0 {
+		t.Errorf("asked %+v, %v, %d mirrors", shared, serr, len(appliedServiceMirrors(c)))
 	}
 	delete(cm.Data, servicesRegistryKey)
 	older := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(cm).Build()

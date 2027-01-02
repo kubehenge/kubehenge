@@ -444,6 +444,7 @@ func routeCases() []routeCase {
 			return newHarness(t, talosClass("v1.14.3", "v1.14.4"), c), []routeCall{call("continue_upgrade", onOne(&assist.Args{}))}
 		}},
 		{name: "add-on changes", setup: previewing(call("continue_upgrade", onOne(&assist.Args{Step: "addon-changes"})))},
+		{name: "apply shared services", setup: previewing(call("continue_upgrade", onOne(&assist.Args{Step: "services"})))},
 		{name: "reboot", setup: onHealth(call("reboot_machine", onOne(&assist.Args{Machine: "one-md-0-a"})))},
 		{name: "replace and keep", setup: previewing(call("replace_machine", worker), call("replace_machine", undoWorker))},
 		{name: "delete a cluster", setup: previewing(call("delete_cluster", onOne(&assist.Args{})))},

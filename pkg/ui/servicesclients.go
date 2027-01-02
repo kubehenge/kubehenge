@@ -152,9 +152,11 @@ func planServices(offers *planOffers, c *clusterv1.Cluster, class *clusterv1.Clu
 func registryTick(record *provisioner.ServicesRecord, c *clusterv1.Cluster, row *servicesPlanRow) servicesTick {
 	tick := sharedTick("registry", row.Registry)
 	var shared map[string]any
-	explicitly := json.Unmarshal(row.Variables[provisioner.SharedServicesVariable], &shared) == nil && shared["registry"] == false
+	err := json.Unmarshal(row.Variables[provisioner.SharedServicesVariable], &shared)
+	wanted, said := shared["registry"].(bool)
+	explicitly := err == nil && said && !wanted
 	asked := c.DeepCopy()
-	if err := provisioner.AskForRegistry(asked); err != nil {
+	if err = provisioner.AskForRegistry(asked); err != nil {
 		tick.Why = capitalised(err.Error())
 		return tick
 	}
@@ -238,20 +240,22 @@ func fitTicks(ticks []servicesTick, c *clusterv1.Cluster, class *clusterv1.Clust
 			continue
 		}
 		start := tick.Start || tick.Service == "metrics" || tick.Service == "logs"
-		if class != nil {
-			more, err := provisioner.MoreAddonMemory(c, withFields(c, tick.Set), class)
-			if err != nil {
-				tick.Why, tick.Start = whyNoMemory, false
-				continue
-			}
-			tick.MemoryMiB = more
-			if start {
-				next := withFields(together, tick.Set)
-				if _, err = provisioner.MoreAddonMemory(together, next, class); err != nil {
-					start = false
-				} else {
-					together = next
-				}
+		if class == nil {
+			tick.Start = start
+			continue
+		}
+		more, err := provisioner.MoreAddonMemory(c, withFields(c, tick.Set), class)
+		if err != nil {
+			tick.Why, tick.Start = whyNoMemory, false
+			continue
+		}
+		tick.MemoryMiB = more
+		if start {
+			next := withFields(together, tick.Set)
+			if _, err = provisioner.MoreAddonMemory(together, next, class); err != nil {
+				start = false
+			} else {
+				together = next
 			}
 		}
 		tick.Start = start

@@ -99,7 +99,9 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 		return false, err
 	}
 	if found {
-		err = r.settleRegistry(ctx, cluster, workload, &record, &host, ca, secret, addons, StoreClients(clusters.Items, r.ClassNamespace, record.Cluster))
+		err = r.settleRegistry(ctx, cluster, workload, &record, &registryNeeds{
+			host: &host, ca: ca, secret: secret, addons: addons, storeClients: StoreClients(clusters.Items, r.ClassNamespace, record.Cluster),
+		})
 	}
 	if err != nil {
 		r.Remotes.forget(cluster)
@@ -110,14 +112,7 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	}
 	// A registry that was up keeps its state through a look that fails, and the other services are settled all the same.
 	held := (err != nil || !found) && registryChecked(cluster)
-	switch {
-	case held:
-		record.State, record.Message = before.State, before.Message
-		record.StoreState, record.StoreMessage = before.StoreState, before.StoreMessage
-		record.RegistryState = before.RegistryState
-	case err != nil:
-		record.State, record.Message, record.StoreState = ServicesSettingUp, err.Error(), ServicesSettingUp
-	}
+	record.afterLook(&before, held, err)
 	record.keepOffered(&before)
 	if cerr := r.offerCentral(ctx, cluster, &record, &host, ca, addons); cerr != nil && err == nil {
 		r.Remotes.forget(cluster)
@@ -135,21 +130,38 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	return slices.Contains([]string{record.State, record.Metrics, record.Logs}, ServicesSettingUp), err
 }
 
-func (r *Reconciler) settleRegistry(ctx context.Context, cluster *clusterv1.Cluster, workload remote, record *ServicesRecord,
-	host *ServicesHost, ca *meshCA, secret *corev1.Secret, addons *Addons, storeClients []*clusterv1.Cluster,
-) error {
+type registryNeeds struct {
+	host         *ServicesHost
+	ca           *meshCA
+	secret       *corev1.Secret
+	addons       *Addons
+	storeClients []*clusterv1.Cluster
+}
+
+func (r *Reconciler) settleRegistry(ctx context.Context, cluster *clusterv1.Cluster, workload remote, record *ServicesRecord, needs *registryNeeds) error {
 	var registry, store serviceState
 	var err error
-	if !host.Registry.Enabled {
+	if !needs.host.Registry.Enabled {
 		registry.state, err = ServicesOff, removeRegistry(ctx, workload.client)
-	} else if err = r.applyRegistry(ctx, cluster, workload.client, record, host, ca, secret, addons); err == nil {
+	} else if err = r.applyRegistry(ctx, cluster, workload.client, record, needs.host, needs.ca, needs.secret, needs.addons); err == nil {
 		registry, err = registryState(ctx, workload)
 	}
 	if err == nil {
-		store, err = r.serveStore(ctx, workload, record, host.Backups, ca, storeClients)
+		store, err = r.serveStore(ctx, workload, record, needs.host.Backups, needs.ca, needs.storeClients)
 	}
 	record.combine(registry, store)
 	return err
+}
+
+func (s *ServicesRecord) afterLook(before *ServicesRecord, held bool, err error) {
+	switch {
+	case held:
+		s.State, s.Message = before.State, before.Message
+		s.StoreState, s.StoreMessage = before.StoreState, before.StoreMessage
+		s.RegistryState = before.RegistryState
+	case err != nil:
+		s.State, s.Message, s.StoreState = ServicesSettingUp, err.Error(), ServicesSettingUp
+	}
 }
 
 func (s *ServicesRecord) keepOffered(before *ServicesRecord) {

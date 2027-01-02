@@ -46,7 +46,7 @@ func ReachRegistry(ctx context.Context, config *rest.Config, address string) err
 	// The API server proxies to a Service's pods only, never to another address. So a pod that no
 	// scheduler takes, and that never runs, is given the registry's address.
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: reachName},
+		Name: reachName,
 		Spec: corev1.PodSpec{
 			SchedulerName:                reachName,
 			AutomountServiceAccountToken: new(false),
