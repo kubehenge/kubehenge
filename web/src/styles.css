@@ -1686,6 +1686,10 @@ button.go {
 }
 
 @media (width < 900px) {
+  .staged-effect {
+    grid-column: 1 / -1;
+  }
+
   .staged-lines {
     flex-direction: column;
     gap: 2px;
@@ -1839,6 +1843,10 @@ button.go {
 
 .dialog:has(.grid.plan) {
   inline-size: min(920px, 96vi);
+}
+
+.scroll:has(> .grid.plan) {
+  margin-block-end: 12px;
 }
 
 .grid th {

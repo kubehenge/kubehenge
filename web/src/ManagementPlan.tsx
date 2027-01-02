@@ -361,38 +361,40 @@ function Review({
         </>
       }
     >
-      <table className="grid plan settings-plan">
-        <thead>
-          <tr>
-            <th scope="col">Setting</th>
-            <th scope="col">Now</th>
-            <th scope="col">After</th>
-            <th scope="col">Page</th>
-            <th scope="col">
-              <span className="visually-hidden">Take out</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {changes.map(({ key, name, now, after }) => (
-            <tr key={key}>
-              <th scope="row">{name}</th>
-              <td data-label="Now">{now}</td>
-              <td data-label="After">{after}</td>
-              <td data-label="Page">
-                <Link to={boxPath(key)} onClick={onClose}>
-                  {pageName(settingHome[key])}
-                </Link>
-              </td>
-              <td>
-                <button type="button" aria-label={`Remove ${name}`} onClick={() => writePlan((p) => without(p, key))}>
-                  Remove
-                </button>
-              </td>
+      <div className="scroll">
+        <table className="grid plan stack">
+          <thead>
+            <tr>
+              <th scope="col">Setting</th>
+              <th scope="col">Now</th>
+              <th scope="col">After</th>
+              <th scope="col">Page</th>
+              <th scope="col">
+                <span className="visually-hidden">Take out</span>
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {changes.map(({ key, name, now, after }) => (
+              <tr key={key}>
+                <th scope="row">{name}</th>
+                <td data-label="Now">{now}</td>
+                <td data-label="After">{after}</td>
+                <td data-label="Page">
+                  <Link to={boxPath(key)} onClick={onClose}>
+                    {pageName(settingHome[key])}
+                  </Link>
+                </td>
+                <td className="row-action">
+                  <button type="button" aria-label={`Remove ${name}`} onClick={() => writePlan((p) => without(p, key))}>
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <Clashes planning={planning} keys={changes.map((c) => c.key)} />
       <BusyClusters names={status.busyClusters} />
       <p>{settingsApplied}</p>
