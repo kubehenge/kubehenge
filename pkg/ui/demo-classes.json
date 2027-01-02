@@ -1465,8 +1465,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
@@ -4552,8 +4569,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
@@ -7648,8 +7682,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
@@ -10722,8 +10773,25 @@
           "required": false,
           "schema": {
             "openAPIV3Schema": {
-              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Its backup store is the backup target \"services\", which other clusters can back up to.",
               "properties": {
+                "backups": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The backup store's volume, 100 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,

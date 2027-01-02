@@ -253,7 +253,7 @@ func TestTheRegistryCertificateNamesItsAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert := registryCert(&ServicesRecord{Address: "10.0.0.5", Hostname: "registry.example.org"})
+	cert := serviceCert(&ServicesRecord{Address: "10.0.0.5", Hostname: "registry.example.org"}, registryApp)
 	certPEM, _, err := ca.issue(&cert, time.Now())
 	if err != nil {
 		t.Fatal(err)

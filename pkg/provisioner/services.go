@@ -32,12 +32,16 @@ const (
 	servicesAddressesKey = "addresses"
 	servicesSegmentKey   = "segment"
 	servicesPortKey      = "registryPort"
+	servicesStorePortKey = "storePort"
+	servicesStoreKey     = "storeState"
+	servicesStoreSaidKey = "storeMessage"
 	servicesStateKey     = "state"
 	servicesMessageKey   = "message"
 )
 
 type ServicesHost struct {
 	Registry RegistryService `json:"registry"`
+	Backups  StoreService    `json:"backups"`
 	Hostname string          `json:"hostname,omitempty"`
 }
 
@@ -84,13 +88,16 @@ func olderCluster(a, b *clusterv1.Cluster) bool {
 }
 
 type ServicesRecord struct {
-	Cluster  client.ObjectKey
-	Address  string
-	Hostname string
-	Segment  string
-	CA       string
-	State    string
-	Message  string
+	Cluster      client.ObjectKey
+	Address      string
+	Hostname     string
+	Segment      string
+	CA           string
+	State        string
+	Message      string
+	StoreState   string
+	StoreMessage string
+	RegistryOn   bool
 }
 
 func (s *ServicesRecord) Registry() string {
@@ -110,6 +117,7 @@ func (s *ServicesRecord) data() map[string]string {
 		servicesClusterKey: s.Cluster.Namespace + "/" + s.Cluster.Name, servicesAddressesKey: addresses,
 		servicesSegmentKey: s.Segment, servicesPortKey: strconv.Itoa(RegistryPort), meshCAKey: s.CA,
 		servicesStateKey: s.State, servicesMessageKey: s.Message,
+		servicesStorePortKey: strconv.Itoa(StorePort), servicesStoreKey: s.StoreState, servicesStoreSaidKey: s.StoreMessage,
 	}
 }
 
@@ -127,6 +135,7 @@ func ReadServices(ctx context.Context, reader client.Reader, namespace string) (
 	record.Address, record.Hostname, _ = strings.Cut(cm.Data[servicesAddressesKey], ",")
 	record.Segment, record.CA = cm.Data[servicesSegmentKey], cm.Data[meshCAKey]
 	record.State, record.Message = cm.Data[servicesStateKey], cm.Data[servicesMessageKey]
+	record.StoreState, record.StoreMessage = cm.Data[servicesStoreKey], cm.Data[servicesStoreSaidKey]
 	return record, true, nil
 }
 
@@ -159,13 +168,24 @@ func (e ServicesInUseError) Error() string {
 	return "delete the services cluster " + e.Cluster.String() + " first"
 }
 
-const servicesDeletionLoss = "its registry's images are deleted with it. Push them again to get them back"
+const (
+	registryDeletionLoss = "its registry's images are deleted with it. Push them again to get them back"
+	storeDeletionLoss    = "its backup store is deleted with it. Backups without a second copy are gone"
+)
 
 func ServicesDeletionLoss(c *clusterv1.Cluster) string {
-	if host, set, err := ServicesOf(c); err != nil || !set || !host.Registry.Enabled {
+	host, set, err := ServicesOf(c)
+	if err != nil || !set {
 		return ""
 	}
-	return servicesDeletionLoss
+	var losses []string
+	if host.Registry.Enabled {
+		losses = append(losses, registryDeletionLoss)
+	}
+	if host.Backups.Enabled {
+		losses = append(losses, storeDeletionLoss)
+	}
+	return strings.Join(losses, ". Also, ")
 }
 
 func (h *Hooks) checkServices(ctx context.Context, old, c *clusterv1.Cluster) (string, error) {

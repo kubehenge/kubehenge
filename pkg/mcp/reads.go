@@ -191,7 +191,7 @@ var reads = map[string][]view{
 		{name: "acme_providers", path: "/api/appliance/certificate/acme/providers", spec: "providers variablesListed"},
 		{
 			name: "shared_services", path: "/api/services",
-			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address}",
+			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address} backups{enabled sizeGiB state ~message address clients[namespace name]}",
 		},
 		{name: "api_tokens", path: "/api/tokens", spec: "user readOnly tokens[name ~comment expires privsep]"},
 	},

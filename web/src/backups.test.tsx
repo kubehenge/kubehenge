@@ -4,7 +4,18 @@ import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
 import { namespaceProblem, newRestoreFields, restoreProblems, restoreRequest, restoreScope } from "./backup-runs";
-import { backupFieldsOf, backupProblems, backupsText, dailyTime, scheduleProblem, scheduleText } from "./Backups";
+import {
+  backupFieldsOf,
+  backupProblems,
+  backupsText,
+  backupsVariable,
+  chooseTarget,
+  dailyTime,
+  needsKey,
+  scheduleProblem,
+  scheduleText,
+  withTarget,
+} from "./Backups";
 import { fieldProblems, newForm, pendingCredentials, request, summary, withBackupChoices } from "./create-form";
 import { applyStaged, fakeServer, held, type Route } from "./fake-server";
 import type { ClusterBackups, ClusterClass, RestoreRun } from "./types";
@@ -661,5 +672,29 @@ describe("a restore", () => {
 describe("a schedule that names no zone", () => {
   it("is said in the site's zone", () => {
     expect(backupsText({ enabled: true, target: "store" }, "Europe/Zurich")).toContain("(Europe/Zurich)");
+  });
+});
+
+const withStore = [
+  { name: "services", bucket: "backups", endpoint: "https://192.0.2.9:32381" },
+  { name: "aws", bucket: "aws-backups" },
+];
+
+describe("the services cluster's backup store", () => {
+  const fields = backupFieldsOf({ enabled: false });
+
+  it("leaves the outside target the default", () => {
+    expect(withTarget(fields, withStore).target).toBe("aws");
+  });
+
+  it("copies to the one outside target, and says none where that is switched off", () => {
+    const chosen = chooseTarget(fields, "services", withStore);
+    expect(chosen.secondTarget).toBe("aws");
+    expect(backupsVariable({ ...chosen, secondTarget: "" }).secondTarget).toBe("");
+  });
+
+  it("is the default alone, with no key to type", () => {
+    const only = withTarget(fields, withStore.slice(0, 1));
+    expect([only.target, needsKey(only)]).toStrictEqual(["services", false]);
   });
 });

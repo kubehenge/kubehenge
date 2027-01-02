@@ -289,8 +289,34 @@ export function backupFieldsOf(b: BackupsValue, zone = browserZone(), inEffect =
   };
 }
 
-export const withTarget = (f: BackupFields, targets: OfferedTarget[]): BackupFields =>
-  filled(f.target) ? f : { ...f, target: sole(targets.map((t) => t.name)) ?? "" };
+export const storeTarget = "services";
+
+export const outsideTargets = (targets: OfferedTarget[]): OfferedTarget[] =>
+  targets.filter((t) => t.name !== storeTarget);
+
+export const needsKey = (f: BackupFields): boolean => f.target !== storeTarget || filled(f.secondTarget);
+
+export const keyTarget = (f: BackupFields): string => (f.target === storeTarget ? f.secondTarget : f.target);
+
+export function chooseTarget(f: BackupFields, target: string, targets: OfferedTarget[]): BackupFields {
+  if (target === storeTarget) {
+    return { ...f, target, secondTarget: sole(outsideTargets(targets).map((t) => t.name)) ?? "" };
+  }
+  return { ...f, target, secondTarget: f.target === storeTarget ? "" : f.secondTarget };
+}
+
+export function withTarget(f: BackupFields, targets: OfferedTarget[]): BackupFields {
+  if (filled(f.target)) {
+    return f;
+  }
+  const outside = outsideTargets(targets);
+  const offered = outside.length > 0 ? outside : targets;
+  return chooseTarget(f, sole(offered.map((t) => t.name)) ?? "", targets);
+}
+
+export function StoreOnlyWarning({ value, off = false }: { value: BackupFields; off?: boolean }): JSX.Element | null {
+  return off || needsKey(value) ? null : <p className="warning">Losing the services cluster loses these backups</p>;
+}
 
 export type BackupField = "target" | "secondTarget" | "schedule" | "timeZone" | "retention";
 
@@ -317,7 +343,7 @@ export function backupProblems(
   const target = targetProblem(f.target, targets, held.kept);
   if (target !== undefined) {
     p.target = target;
-  } else if (filled(held.snapshots) && f.target !== held.snapshots) {
+  } else if (filled(held.snapshots) && f.target !== held.snapshots && f.target !== storeTarget) {
     p.target = "Use the snapshots' target";
   }
   if (filled(f.secondTarget) && f.secondTarget === f.target) {
@@ -371,7 +397,8 @@ export function backupsVariable(f: BackupFields, existingSecret?: string, shared
   if (f.readFrom.length > 0) {
     v.readFrom = f.readFrom.toSorted();
   }
-  if (filled(f.secondTarget)) {
+  // Left out, the server picks the second target for the store's backups, and empty says none.
+  if (filled(f.secondTarget) || f.target === storeTarget) {
     v.secondTarget = f.secondTarget;
   }
   return v;
@@ -596,7 +623,12 @@ export function BackupFieldset({
   targets: OfferedTarget[];
   problems: Partial<Record<BackupField, string | undefined>>;
 }): JSX.Element {
-  const update = (patch: Partial<BackupFields>): void => onChange({ ...value, ...patch });
+  const update = (patch: Partial<BackupFields>): void => {
+    const next = { ...value, ...patch };
+    onChange(
+      patch.target === undefined ? next : chooseTarget({ ...next, target: value.target }, patch.target, targets),
+    );
+  };
   return (
     <>
       <TargetScheduleFields value={value} update={update} targets={targets} problems={problems} />
@@ -641,7 +673,7 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
         <BackupsForm
           cluster={c}
           zone={siteZone(classes)}
-          targets={classTargets(classes.find((x) => x.name === c.class))}
+          targets={offeredTo(c, classTargets(classes.find((x) => x.name === c.class)))}
           classesRead={read}
           onClose={onClose}
         />
@@ -650,8 +682,17 @@ export function BackupsDialog({ cluster: c, onClose }: { cluster: Cluster; onClo
   );
 }
 
-function submitReason(s: { enabled: boolean; stored: boolean; keySet: boolean | undefined }): string | undefined {
-  return s.enabled && !s.stored && s.keySet === false ? "Store the access key first" : undefined;
+const offeredTo = (c: Cluster, targets: OfferedTarget[]): OfferedTarget[] =>
+  c.variables["servicesHost"] === undefined ? targets : outsideTargets(targets);
+
+function submitReason(s: {
+  enabled: boolean;
+  target: string;
+  stored: boolean;
+  keySet: boolean | undefined;
+}): string | undefined {
+  const wanted = s.enabled && s.target !== storeTarget && !s.stored;
+  return wanted && s.keySet === false ? "Store the access key first" : undefined;
 }
 
 function BackupsMaster({
@@ -725,7 +766,7 @@ function BackupsForm({
   const { busy, error, send } = useChange(c, onClose);
   const [keySet, setKeySet] = useState<boolean>();
   const fields = withTarget(typed, targets);
-  const access = useSharedKey(current, fields.target, keySet);
+  const access = useSharedKey(current, keyTarget(fields), keySet);
   const kept = current.enabled ? current.target : undefined;
   const etcd = record(c.variables["etcdSnapshots"]);
   const snapshots = etcd["enabled"] === true && fields.target !== kept ? text(etcd["target"]) : undefined;
@@ -738,7 +779,12 @@ function BackupsForm({
     : current;
   const changed = JSON.stringify(next) !== JSON.stringify(before);
   const none = targets.length === 0 && !current.enabled;
-  const gateReason = submitReason({ enabled, stored: filled(current.existingSecret), keySet: access.keySet });
+  const gateReason = submitReason({
+    enabled,
+    target: fields.target,
+    stored: filled(current.existingSecret),
+    keySet: access.keySet,
+  });
   return (
     <Dialog
       title={current.enabled ? "Edit backups" : "Set up backups"}
@@ -758,11 +804,11 @@ function BackupsForm({
       }
     >
       {switched === null && <BackupsMaster checked={enabled} none={none} onChange={setEnabled} />}
-      {enabled && (
+      {enabled && needsKey(fields) && (
         <BackupKey
           cluster={c}
           existingSecret={current.existingSecret}
-          target={targets.find((t) => t.name === fields.target)}
+          target={targets.find((t) => t.name === keyTarget(fields))}
           onRead={(read, set) => setKeySet(read ? set : undefined)}
           shared={access.shared}
           typing={access.typingOwn}
@@ -791,6 +837,7 @@ function BackupsForm({
           onChange={(readFrom) => setTyped({ ...fields, readFrom })}
         />
       )}
+      <StoreOnlyWarning value={fields} off={!enabled} />
       <RemovalWarning current={current} enabled={enabled} second={fields.secondTarget} />
       <ReadError read={classesRead} />
       <ErrorBox message={error} />
@@ -891,6 +938,7 @@ function SecondTargetFields({
   onChange: (f: BackupFields) => void;
 }): JSX.Element | null {
   const second = value.secondTarget;
+  const ownKey = filled(second) && second !== storeTarget && value.target !== storeTarget;
   const offered = targets.map((t) => t.name).filter((name) => name !== value.target);
   const names = [...new Set([...offered, ...(filled(second) ? [second] : [])])];
   if (names.length === 0) {
@@ -910,10 +958,8 @@ function SecondTargetFields({
           </select>
         )}
       </Field>
-      {filled(second) && shared && (
-        <Field label="Second access key">{() => <span className="muted">Target's key</span>}</Field>
-      )}
-      {filled(second) && !shared && (
+      {ownKey && shared && <Field label="Second access key">{() => <span className="muted">Target's key</span>}</Field>}
+      {ownKey && !shared && (
         <CredentialField
           label="Second access key"
           purpose="backup-second"

@@ -123,10 +123,14 @@ func (r *Reconciler) markSecondBackupMode(ctx context.Context, keys *corev1.Secr
 }
 
 func (r *Reconciler) secondCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups) (map[string][]byte, string, error) {
-	if b.SharedCredential {
+	if b.SharedCredential || b.SecondTarget == ServicesTargetName {
 		return r.handedCredential(ctx, cluster, b, b.SecondTarget)
 	}
 	creds, missing, err := readBackupCredential(ctx, r.Client, cluster.Namespace, SecondBackupCredentialName(cluster.Name))
+	if err == nil && creds == nil && missing == "" && b.Target == ServicesTargetName {
+		// the store has a key of its own, so the cluster's one typed key is the outside target's
+		creds, missing, err = readBackupCredential(ctx, r.Client, cluster.Namespace, ClusterBackupCredentialName(cluster.Name))
+	}
 	if err == nil && creds == nil && missing == "" {
 		missing = noSecondBackupCredential
 	}
@@ -137,11 +141,7 @@ func SecondBackupCredentialName(cluster string) string {
 	return CredentialName(cluster, secondCredentialPurpose)
 }
 
-func (b *Backups) checkSecondPlace(class *clusterv1.ClusterClass) error {
-	targets, err := BackupTargets(class)
-	if err != nil {
-		return err
-	}
+func (b *Backups) checkSecondPlace(targets []BackupTarget) error {
 	places := map[string]string{}
 	for _, t := range targets {
 		places[t.Name] = strings.ToLower(strings.TrimRight(t.Endpoint, "/")) + " " + t.Bucket + "/" + strings.Trim(t.Prefix, "/")

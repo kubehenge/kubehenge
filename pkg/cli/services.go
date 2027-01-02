@@ -18,6 +18,12 @@ type servicesAnswer struct {
 	Message  string            `json:"message"`
 	Address  string            `json:"address"`
 	Registry *servicesRegistry `json:"registry"`
+	Backups  *servicesStore    `json:"backups"`
+}
+
+type servicesStore struct {
+	Enabled bool   `json:"enabled"`
+	Address string `json:"address"`
 }
 
 type servicesHolder struct {
@@ -64,7 +70,7 @@ func askServices(cmd *cobra.Command, method, path string, out any) error {
 func newServicesStatusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:     "status",
-		Short:   "Show the services cluster, its address and the registry's state",
+		Short:   "Show the services cluster, its address and its state",
 		Example: "  kubehenge services status",
 		Args:    noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -85,6 +91,9 @@ func printServices(out io.Writer, answer *servicesAnswer) error {
 	_, err := fmt.Fprintf(out, "cluster   %s/%s\nstate     %s\naddress   %s\n", answer.Cluster.Namespace, answer.Cluster.Name, answer.State, answer.Address)
 	if err == nil && answer.Registry != nil && answer.Registry.Enabled {
 		_, err = fmt.Fprintf(out, "registry  %s\n", answer.Registry.Address)
+	}
+	if err == nil && answer.Backups != nil && answer.Backups.Enabled {
+		_, err = fmt.Fprintf(out, "backups   %s\n", answer.Backups.Address)
 	}
 	if err == nil && answer.Message != "" {
 		_, err = fmt.Fprintf(out, "message   %s\n", answer.Message)

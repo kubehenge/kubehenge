@@ -176,7 +176,7 @@ func fieldRules() map[string]rule {
 		storageClasses.name storageClasses.storage upgrades.mode upgrades.nodeImages upgrades.window.durationMinutes
 		upgrades.window.monthDays upgrades.window.start upgrades.window.timeZone upgrades.window.weekdays vmIDRange.end
 		vmIDRange.start workerMachine.cores workerMachine.diskGiB workerMachine.memoryMiB workerNodes.labels.key
-		workerNodes.labels.value servicesHost.hostname servicesHost.registry.enabled servicesHost.registry.sizeGiB workerNodes.taints.effect workerNodes.taints.key workerNodes.taints.value`)
+		workerNodes.labels.value servicesHost.backups.enabled servicesHost.backups.sizeGiB servicesHost.hostname servicesHost.registry.enabled servicesHost.registry.sizeGiB workerNodes.taints.effect workerNodes.taints.key workerNodes.taints.value`)
 	class(upgrade, "nodeOS.family nodeOS.release talosVersion")
 	class(trusted, `
 		backups.existingSecret backups.readFrom backups.sharedCredential certificates.acme.email

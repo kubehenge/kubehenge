@@ -3,6 +3,8 @@ import { useId, useState, type JSX } from "react";
 import { api, etcdSnapshotURL } from "./api";
 import {
   classTargets,
+  outsideTargets,
+  storeTarget,
   scheduleProblem,
   scheduleText,
   targetProblem,
@@ -132,7 +134,12 @@ export function etcdProblems(
   const target = f.target === volumeTarget ? undefined : targetProblem(f.target, targets, held.kept);
   if (target !== undefined) {
     p.target = target;
-  } else if (f.target !== volumeTarget && filled(held.backups) && f.target !== held.backups) {
+  } else if (
+    f.target !== volumeTarget &&
+    filled(held.backups) &&
+    held.backups !== storeTarget &&
+    f.target !== held.backups
+  ) {
     p.target = sameTargetProblem;
   }
   const schedule = scheduleProblem(f.schedule);
@@ -204,7 +211,7 @@ export function EtcdSnapshotsDialog({ cluster: c, onClose }: { cluster: Cluster;
         <EtcdSnapshotsForm
           cluster={c}
           zone={siteZone(classes)}
-          targets={classTargets(classes.find((x) => x.name === c.class))}
+          targets={outsideTargets(classTargets(classes.find((x) => x.name === c.class)))}
           onClose={onClose}
         />
       )}

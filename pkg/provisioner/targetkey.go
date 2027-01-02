@@ -69,7 +69,9 @@ func NewTargetKeys(old, c *clusterv1.Cluster) ([]string, error) {
 		if err != nil || !b.SharedCredential {
 			return nil, err
 		}
-		return BackupTargetsInUse(c)
+		targets, err := BackupTargetsInUse(c)
+		// the controller makes the services cluster's keys itself
+		return slices.DeleteFunc(targets, func(t string) bool { return t == ServicesTargetName }), err
 	}
 	now, err := taken(c)
 	if err != nil || old == nil {

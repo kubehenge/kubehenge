@@ -168,7 +168,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	if err := checkLogs(c); err != nil {
 		errs = append(errs, field.Forbidden(topology.Child("variables").Key(logsAddon), err.Error()))
 	}
-	if err := checkBackups(old, c, class); err != nil {
+	if err := v.Hooks.checkClusterBackups(ctx, old, c, class); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
@@ -185,6 +185,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, validateEtcd(old, c, class, v.Hooks.now())...)
 	errs = append(errs, v.validateAddressesAndTalos(ctx, old, c)...)
 	errs = append(errs, v.validateGrants(old, c, class)...)
+	warnings = append(warnings, storeOnlyWarnings(old, c)...)
 	replaced, err := v.Hooks.checkServices(ctx, old, c)
 	if err != nil {
 		errs = append(errs, field.Forbidden(field.NewPath("spec", "topology", "variables").Key(ServicesHostVariable), err.Error()))

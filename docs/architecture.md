@@ -923,7 +923,7 @@ Kubehenge sets the chart versions of Turtles, the webhook and Fleet in Rancher's
 
 ## Shared services
 
-One cluster can carry services for the others. Its `servicesHost` variable marks it when it is created: `registry` with `enabled` and `sizeGiB` (50 by default), and an optional `hostname`. The mark cannot be added or removed later, and a second marked cluster is refused. Should two be accepted at the same moment, the older one is set up and the other's `ServicesReady` condition says why it is not.
+One cluster can carry services for the others. Its `servicesHost` variable marks it when it is created: `registry` with `enabled` and `sizeGiB` (50 by default), and an optional `hostname`. The mark cannot be added or removed later, and a second marked cluster is refused. It may carry `backups` with `enabled` and `sizeGiB` (100 by default) too, the [backup store](#the-backup-store). Should two be accepted at the same moment, the older one is set up and the other's `ServicesReady` condition says why it is not.
 
 The controller runs the registry (zot, pinned by digest) in the marked cluster's `kubehenge-services` namespace. It answers on the API address, port 32380, over TLS from a CA made for these services. Anyone on the network can pull. Pushing under `local/` takes the password of the user `push`. Public images come through it as `/v2/<upstream host>/...`, from the cluster's registry mirrors first where it has one. So that the port answers on the API address, kube-proxy on k3s and Talos is told the node networks.
 
@@ -933,9 +933,19 @@ The controller keeps the address and the CA in the ConfigMap and Secret `kubehen
 
 | Request | Who | Answer |
 | --- | --- | --- |
-| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `registry` (`enabled`, `sizeGiB`, `address`) and the creation `defaults` |
+| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `registry` (`enabled`, `sizeGiB`, `address`), `backups` (`enabled`, `sizeGiB`, `state`, `message`, `address`, `clients`) and the creation `defaults` |
 | `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
 | `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
+
+### The backup store
+
+The controller runs SeaweedFS (`weed server`, pinned by digest) beside the registry, on port 32381 over TLS from the same CA, with one bucket, `backups`. Its S3 port is the only one reachable. A cluster chooses it as the backup target `services`, a name no administrator's target may take. Backups are encrypted as for any target, and etcd snapshots never go there.
+
+Each cluster that uses it has a key of its own in the Secret `<cluster>.services-store` of its namespace. The key reads and writes the folder `<namespace>.<cluster>` only, and reads the folders of the clusters its `readFrom` names. The controller writes the store's key list from these Secrets, so a store made again takes the keys the clusters already hold.
+
+Where the class has exactly one administrator's target, that stays the default, and a cluster backing up to `services` gets it as its [second target](clusters.md#a-second-target). `secondTarget: ""` turns that off. Where the store is the only place, the interface and the API server's warnings say that losing the services cluster loses the backups.
+
+A full volume shows as `ServicesReady` false with reason `BackupStoreFull`: give the store a larger `sizeGiB`. Switching the store off stops it and keeps its volume. Deleting the services cluster deletes the backups with it, and the delete warns.
 
 ## Cluster autoscaler
 

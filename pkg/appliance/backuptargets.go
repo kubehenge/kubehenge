@@ -71,6 +71,9 @@ func ValidBackupTargets(targets []BackupTarget) error {
 		if err := t.Validate(); err != nil {
 			return err
 		}
+		if t.Name == provisioner.ServicesTargetName {
+			return fmt.Errorf("target %s: the name is the services cluster's backup store", t.Name)
+		}
 		if seen[t.Name] {
 			return fmt.Errorf("target %s is listed twice", t.Name)
 		}

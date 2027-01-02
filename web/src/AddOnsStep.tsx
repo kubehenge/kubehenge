@@ -4,6 +4,12 @@ import { AlertingFields } from "./Alerting";
 import {
   BackupFieldset,
   BackupSourcesField,
+  StoreOnlyWarning,
+  keyTarget,
+  needsKey,
+  outsideTargets,
+  storeTarget,
+  type BackupFields,
   backupCredentialHint,
   backupKeys,
   backupsHint,
@@ -27,7 +33,7 @@ import {
   addonRoomProblem,
   cniMemoryWarning,
   addonsProblem,
-  backupsChosen,
+  backupsKeyed,
   backupsWait,
   keyWaitText,
   type FieldKey,
@@ -62,6 +68,7 @@ import {
   Info,
   Status,
   filled,
+  sole,
   headlampHint,
   headlampViewHint,
   headlampViewLabel,
@@ -177,15 +184,19 @@ function BackupsChoice({
       )}
       {on && (
         <>
-          <AccessKey
-            form={form}
-            set={set}
-            shown={shown}
-            canTrust={canTrust}
-            namespace={namespace}
-            target={targets.find((t) => t.name === form.backupFields.target)}
-            waitText={backupsWait(form, cls) ? keyWaitText : undefined}
-          />
+          {needsKey(form.backupFields) && (
+            <AccessKey
+              form={form}
+              set={set}
+              shown={shown}
+              canTrust={canTrust}
+              namespace={namespace}
+              target={targets.find((t) => t.name === keyTarget(form.backupFields))}
+              waitText={backupsWait(form, cls) ? keyWaitText : undefined}
+            />
+          )}
+          <StoreCopy value={form.backupFields} targets={targets} onChange={(f) => set("backupFields", f)} />
+          <StoreOnlyWarning value={form.backupFields} />
           <details className="advanced" open={backupFieldKeys.some((k) => shown(k) !== undefined) ? true : undefined}>
             <summary>Schedule and retention</summary>
             <BackupFieldset
@@ -213,6 +224,31 @@ function BackupsChoice({
         </>
       )}
     </>
+  );
+}
+
+function StoreCopy({
+  value,
+  targets,
+  onChange,
+}: {
+  value: BackupFields;
+  targets: OfferedTarget[];
+  onChange: (f: BackupFields) => void;
+}): JSX.Element | null {
+  const name = sole(outsideTargets(targets).map((t) => t.name));
+  if (value.target !== storeTarget || name === undefined) {
+    return null;
+  }
+  return (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={value.secondTarget === name}
+        onChange={(e) => onChange({ ...value, secondTarget: e.target.checked ? name : "" })}
+      />{" "}
+      Also back up to {name}
+    </label>
   );
 }
 
@@ -311,7 +347,7 @@ function EtcdSnapshotsChoice({
         ))}
       {form.etcdSnapshots && (
         <>
-          {!backupsChosen(form, cls) && toTarget(form.etcdFields.target) && (
+          {!backupsKeyed(form, cls) && toTarget(form.etcdFields.target) && (
             <AccessKey
               form={form}
               set={set}
@@ -328,7 +364,7 @@ function EtcdSnapshotsChoice({
             <EtcdSnapshotFieldset
               value={form.etcdFields}
               onChange={(f) => set("etcdFields", f)}
-              targets={classTargets(cls)}
+              targets={outsideTargets(classTargets(cls))}
               problems={{ target: shown("etcdTarget"), schedule: shown("etcdSchedule"), keep: shown("etcdKeep") }}
               distribution={cls?.distribution ?? ""}
             />

@@ -128,6 +128,7 @@ type Charts struct {
 	KubeVip              Chart
 	KubeVipImage         Image
 	Registry             Image
+	BackupStore          Image
 	KubeVipCloudProvider Chart
 	ArgoCD               Chart
 	FluxOperator         Chart

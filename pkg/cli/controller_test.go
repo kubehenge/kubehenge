@@ -32,8 +32,8 @@ const (
 func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config) {
 	o := &controllerOptions{
 		kubeRBACProxy: "ghcr.io/example/proxy:v1" + chartDigest, kubeVipImage: "ghcr.io/example/vip:v1" + chartDigest,
-		registryImage: "ghcr.io/example/zot:v1" + chartDigest,
-		turtlesImage:  "docker.io/example/turtles:v1" + chartDigest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + chartDigest,
+		registryImage: "ghcr.io/example/zot:v1" + chartDigest, storeImage: "docker.io/example/seaweedfs:v1" + chartDigest,
+		turtlesImage: "docker.io/example/turtles:v1" + chartDigest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + chartDigest,
 		alloyImage:  "docker.io/example/alloy:v1" + chartDigest,
 		veleroImage: "docker.io/example/velero:v1" + chartDigest, veleroPlugin: "docker.io/example/plugin:v1" + chartDigest,
 		calicoImages:      []string{"quay.io/calico/node:v3.33.0" + chartDigest},

@@ -109,7 +109,9 @@ func given(v clusterv1.ClusterVariable, class *clusterv1.ClusterClass, mirrors [
 		m, ok := value.(map[string]any)
 		targets, err := provisioner.BackupTargets(class)
 		offered := func(key string) bool {
-			return slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && m[key] == t.Name })
+			// the services cluster's store is a target no class lists
+			return v.Name == "backups" && m[key] == provisioner.ServicesTargetName ||
+				slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && m[key] == t.Name })
 		}
 		if ok && err == nil && offered("target") {
 			out := map[string]any{"target": m["target"]}

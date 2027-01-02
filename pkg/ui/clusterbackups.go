@@ -395,7 +395,7 @@ func veleroBlocks(c *clusterv1.Cluster, message string) map[string]block {
 
 func backupCredentialStored(ctx context.Context, kube client.Client, keys string, c *clusterv1.Cluster) (bool, error) {
 	b := backupsOf(c)
-	if b.ExistingSecret != "" {
+	if b.ExistingSecret != "" || b.Target == provisioner.ServicesTargetName {
 		return true, nil
 	}
 	namespace, name := c.Namespace, provisioner.ClusterBackupCredentialName(c.Name)

@@ -1026,6 +1026,7 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         Makes this the services cluster, which other clusters can share. There is at most one, and
         it is chosen when the cluster is created. Its registry keeps own images under local/ and
         caches public ones. Anyone on the network can pull from it, and pushing needs its password.
+        Its backup store is the backup target "services", which other clusters can back up to.
       required: [registry]
       properties:
         registry:
@@ -1039,6 +1040,17 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
               minimum: 5
               maximum: 16384
               description: The registry's volume, 50 GiB unless set. It can grow, not shrink.
+        backups:
+          type: object
+          required: [enabled]
+          properties:
+            enabled:
+              type: boolean
+            sizeGiB:
+              type: integer
+              minimum: 5
+              maximum: 16384
+              description: The backup store's volume, 100 GiB unless set. It can grow, not shrink.
         hostname:
           type: string
           maxLength: 253

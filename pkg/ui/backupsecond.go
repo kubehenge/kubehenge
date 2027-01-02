@@ -66,7 +66,7 @@ func namedAttention(found []attentionView, target string) []attentionView {
 
 func (s *Server) noteMissingSecondKey(ctx context.Context, kube client.Client, c *clusterv1.Cluster, view *backupsView) error {
 	b := backupsOf(c)
-	if b.SecondTarget == "" {
+	if b.SecondTarget == "" || b.SecondTarget == provisioner.ServicesTargetName {
 		return nil
 	}
 	namespace, name, why := c.Namespace, provisioner.SecondBackupCredentialName(c.Name), "No access key. Store one in Options."
@@ -74,6 +74,9 @@ func (s *Server) noteMissingSecondKey(ctx context.Context, kube client.Client, c
 		namespace, name, why = s.Namespace, provisioner.TargetKeySecretName(b.SecondTarget), "The target has no key. Set one in Administration."
 	}
 	err := kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &corev1.Secret{})
+	if apierrors.IsNotFound(err) && !b.SharedCredential && b.Target == provisioner.ServicesTargetName {
+		err = kube.Get(ctx, client.ObjectKey{Namespace: namespace, Name: provisioner.ClusterBackupCredentialName(c.Name)}, &corev1.Secret{})
+	}
 	if apierrors.IsNotFound(err) {
 		view.SecondLocation, view.SecondLocationMessage = "Unavailable", why
 		return nil

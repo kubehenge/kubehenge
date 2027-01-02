@@ -100,6 +100,9 @@ func (b *Backups) withDefaults() {
 	if b.Volumes == "" {
 		b.Volumes = backupVolumesAll
 	}
+	if b.Target == ServicesTargetName {
+		b.ExistingSecret = ""
+	}
 }
 
 func (b *Backups) cron() string {
@@ -249,7 +252,7 @@ func targetFolder(prefix, namespace, cluster, folder string) string {
 	return prefix + "/" + own
 }
 
-func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
+func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, store ...BackupTarget) error {
 	b, _, err := optionalVariable[Backups](c, backupsVariable)
 	if err != nil || !b.Enabled {
 		return err
@@ -270,8 +273,13 @@ func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 		v, _, werr := optionalVariable[Backups](old, backupsVariable)
 		was, kept = v, werr == nil && v.Enabled
 	}
+	targets, err := BackupTargets(class)
+	if err != nil {
+		return err
+	}
+	targets = append(targets, store...)
 	if !kept || was.Target != b.Target {
-		if err = targetOffered(class, b.Target, "backups"); err != nil {
+		if err = targetListed(targets, b.Target, "backups"); err != nil {
 			return err
 		}
 	}
@@ -280,11 +288,11 @@ func checkBackups(old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) erro
 		return nil
 	}
 	if !sameSecond {
-		if err = targetOffered(class, b.SecondTarget, "backups"); err != nil {
+		if err = targetListed(targets, b.SecondTarget, "backups"); err != nil {
 			return err
 		}
 	}
-	return b.checkSecondPlace(class)
+	return b.checkSecondPlace(targets)
 }
 
 func targetOffered(class *clusterv1.ClusterClass, name, what string) error {
@@ -292,6 +300,10 @@ func targetOffered(class *clusterv1.ClusterClass, name, what string) error {
 	if err != nil {
 		return err
 	}
+	return targetListed(targets, name, what)
+}
+
+func targetListed(targets []BackupTarget, name, what string) error {
 	if !slices.ContainsFunc(targets, func(t BackupTarget) bool { return t.Name == name }) {
 		if len(targets) == 0 {
 			return fmt.Errorf("%s: no backup target is set up. Ask an administrator to add one", what)
@@ -479,6 +491,9 @@ func (r *Reconciler) backupTarget(ctx context.Context, cluster *clusterv1.Cluste
 }
 
 func classTarget(ctx context.Context, c client.Reader, classNamespace string, cluster *clusterv1.Cluster, name string) (BackupTarget, bool, error) {
+	if name == ServicesTargetName {
+		return storeTarget(ctx, c, classNamespace, cluster)
+	}
 	class := &clusterv1.ClusterClass{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: cluster.Spec.Topology.ClassRef.Name}, class); err != nil {
 		return BackupTarget{}, false, fmt.Errorf("reading the cluster's ClusterClass: %w", err)
@@ -653,6 +668,9 @@ func backupCredential(ctx context.Context, c client.Reader, keys string, cluster
 }
 
 func (r *Reconciler) handedCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, target string) (map[string][]byte, string, error) {
+	if target == ServicesTargetName {
+		return r.storeCredential(ctx, cluster)
+	}
 	namespace, name, none := cluster.Namespace, ClusterBackupCredentialName(cluster.Name), noClusterBackupCredential
 	if b.SharedCredential {
 		namespace, name, none = r.CredentialNamespace, TargetKeySecretName(target), fmt.Sprintf(noTargetKey, target)
