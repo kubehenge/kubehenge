@@ -740,10 +740,12 @@ webhooks:
           k in object.metadata.annotations).map(k, k + '=' + object.metadata.annotations[k]) !=
           ['kubehenge.dev/abandon-deletion', 'kubehenge.dev/cilium-cluster-id', 'kubehenge.dev/etcd-restore', 'kubehenge.dev/node-image-rollout', 'kubehenge.dev/silence', 'kubehenge.dev/auto-silence'].filter(k, has(oldObject.metadata.annotations) &&
           k in oldObject.metadata.annotations).map(k, k + '=' + oldObject.metadata.annotations[k])
-      - name: busy-when-deleted
+      - name: busy-or-services-when-deleted
         expression: >-
           request.operation != 'DELETE' || (has(oldObject.metadata.annotations) &&
-          ['kubehenge.dev/etcd-restore', 'kubehenge.dev/talos-upgrading'].exists(k, k in oldObject.metadata.annotations))
+          ['kubehenge.dev/etcd-restore', 'kubehenge.dev/talos-upgrading'].exists(k, k in oldObject.metadata.annotations)) ||
+          (has(oldObject.spec) && has(oldObject.spec.topology) && has(oldObject.spec.topology.variables) &&
+          oldObject.spec.topology.variables.exists(v, v.name == 'servicesHost'))
     timeoutSeconds: 5
     clientConfig:
       service:
