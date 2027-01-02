@@ -159,8 +159,8 @@ func (a LocationAccess) Unusable(use string, cause error) error {
 
 func (l *Location) config(token string) pve.Config {
 	return pve.Config{
-		URL: strings.TrimSuffix(l.Spec.URL, "/"), Token: token, CA: l.Spec.CACertificate, Insecure: l.Spec.Insecure,
-		Timeouts: &pve.Timeouts{Read: locationReadTimeout, Write: locationWriteTimeout},
+		URL: strings.TrimSuffix(l.Spec.URL, "/"), Token: token, Insecure: l.Spec.Insecure,
+		Remote: &pve.Remote{CA: []byte(l.Spec.CACertificate), ReadTimeout: locationReadTimeout, WriteTimeout: locationWriteTimeout},
 	}
 }
 

@@ -25,13 +25,14 @@ type Config struct {
 	Token    string
 	CAFile   string
 	Insecure bool
-	// CA is the PEM itself, used when CAFile is empty.
-	CA       string
-	Timeouts *Timeouts
+	Remote   *Remote
 }
 
-type Timeouts struct {
-	Read, Write time.Duration
+type Remote struct {
+	// CA is the PEM itself, used when CAFile is empty.
+	CA           []byte
+	ReadTimeout  time.Duration
+	WriteTimeout time.Duration
 }
 
 func Connect(cfg Config) (*proxmox.Client, error) {
@@ -48,7 +49,8 @@ func Connect(cfg Config) (*proxmox.Client, error) {
 
 func ConnectSession(cfg Config, t *Ticket) (*proxmox.Client, error) {
 	if t != nil && t.Token != "" {
-		return Connect(Config{URL: cfg.URL, Token: t.Token, CAFile: cfg.CAFile, Insecure: cfg.Insecure})
+		cfg.Token = t.Token
+		return Connect(cfg)
 	}
 	if t == nil || t.Ticket == "" || t.CSRF == "" {
 		return nil, errors.New("a Proxmox VE session ticket with its CSRF token is needed")
@@ -124,11 +126,11 @@ func (s statusChecked) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, &APIError{Method: req.Method, Path: req.URL.Path, Status: resp.Status}
 }
 
-func (cfg Config) timeouts() Timeouts {
-	if cfg.Timeouts == nil {
-		return Timeouts{}
+func (cfg Config) remote() Remote {
+	if cfg.Remote == nil {
+		return Remote{}
 	}
-	return *cfg.Timeouts
+	return *cfg.Remote
 }
 
 func (cfg Config) transport() (string, *http.Client, error) {
@@ -140,7 +142,7 @@ func (cfg Config) transport() (string, *http.Client, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: cmp.Or(cfg.timeouts().Write, requestTimeout), Transport: failover{t}}, nil
+	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: cmp.Or(cfg.remote().WriteTimeout, requestTimeout), Transport: failover{t}}, nil
 }
 
 func (cfg Config) apiClient() (string, *http.Client, error) {
@@ -152,12 +154,12 @@ func (cfg Config) apiClient() (string, *http.Client, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	httpClient.Transport = statusChecked{failover{readBounded{next: t, limit: cfg.timeouts().Read}}}
+	httpClient.Transport = statusChecked{failover{readBounded{next: t, limit: cfg.remote().ReadTimeout}}}
 	return base, httpClient, nil
 }
 
 func (cfg Config) pool() (connections, error) {
-	pem := []byte(cfg.CA)
+	pem := cfg.remote().CA
 	if cfg.CAFile != "" {
 		var err error
 		if pem, err = os.ReadFile(cfg.CAFile); err != nil {
