@@ -54,6 +54,7 @@ const (
 	alloyRole    = "kubehenge-alloy"
 
 	stabilityPublicPreview = "public-preview"
+	stabilityExperimental  = "experimental"
 
 	alloyImageUser   = 473
 	alloyNodeStorage = "/var/lib/alloy"
@@ -570,6 +571,9 @@ func alloyValues(image Image, collector string, outputs []LogOutput) map[string]
 	if usesSyslog(outputs) {
 		alloy["stabilityLevel"] = stabilityPublicPreview
 	}
+	if usesLokiOutput(outputs) {
+		alloy["stabilityLevel"] = stabilityExperimental
+	}
 	return values
 }
 
@@ -588,8 +592,11 @@ func alloyNodeValues(image Image, distribution templates.Distribution, outputs [
 	if usesSyslog(outputs) {
 		alloy["stabilityLevel"] = stabilityPublicPreview
 	}
+	if usesLokiOutput(outputs) {
+		alloy["stabilityLevel"] = stabilityExperimental
+	}
 	if !journal {
-		alloy["stabilityLevel"] = "experimental"
+		alloy["stabilityLevel"] = stabilityExperimental
 		alloy["extraPorts"] = []any{map[string]any{
 			"name": "talos-logs", "port": talosLogsPort, "targetPort": talosLogsPort, hostPortKey: talosLogsPort, protocolKey: "TCP",
 		}}

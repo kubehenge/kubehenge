@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -139,6 +140,28 @@ func TestMonitoringVerifiesEveryScrape(t *testing.T) {
 				t.Error("an Ingress without a hostname")
 			}
 		})
+	}
+}
+
+func TestGrafanaGetsTimeToStart(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(bundledPlugins + "/monitoring.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]any
+	if err = yaml.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := monitoringProxies(t, templates.Kubeadm, &Monitoring{})
+	grafana := lookup[map[string]any](t, overlay(lookup[map[string]any](t, file, "pins", "monitoring", "values"), own["web-monitoring"]), "grafana")
+	probe := lookup[map[string]any](t, grafana, "startupProbe")
+	allowed := lookup[float64](t, probe, "periodSeconds") * lookup[float64](t, probe, "failureThreshold")
+	if allowed < 600 || lookup[float64](t, grafana, "progressDeadlineSeconds") <= allowed {
+		t.Errorf("Grafana's first start has %v s within %v", allowed, grafana["progressDeadlineSeconds"])
+	}
+	if !lookup[bool](t, grafana, "sidecar", "useUniqueHealthPorts") {
+		t.Error("Grafana's sidecars share a health port")
 	}
 }
 
