@@ -123,7 +123,7 @@ func (s *Server) setACME(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	var req acme.Request
-	if !readJSON(w, r, &req) {
+	if !readObjectJSON(w, r, &req) {
 		return
 	}
 	if !lockChange(w, c) {

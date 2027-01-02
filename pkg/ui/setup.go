@@ -78,6 +78,7 @@ type setupView struct {
 	ActivityFollows    bool                      `json:"activityFollows,omitempty"`
 	SiteCAPlaces       []appliance.SitePlace     `json:"siteCAPlaces,omitempty"`
 	SiteFault          string                    `json:"siteFault,omitempty"`
+	ManagementVM       *appliance.VMSize         `json:"managementVM,omitempty"`
 	ManagementMembers  []managementMember        `json:"managementMembers,omitempty"`
 	TimeServers        []string                  `json:"timeServers,omitempty"`
 	HostProxy          string                    `json:"hostProxy,omitempty"`
@@ -125,15 +126,18 @@ func (s *Server) applianceStatus(w http.ResponseWriter, r *http.Request, u user,
 	v.Blocked = s.applianceBlocks(v.Ready)
 	v.TargetUsers, _ = s.targetUsers(r.Context())
 	v.TargetKeys = s.targetKeyStates(r.Context())
+	if job != nil && r.URL.Query().Get("log") == "all" {
+		job.Log, job.Lines = a.WholeLog(), 0
+	}
 	v.Job, v.Settings, v.TimeServers = job, a.SavedSettings().Redacted(), a.HostTimeServers
 	v.SettingsStamp = a.SettingsStamp()
+	v.ManagementVM = &appliance.ManagementVM
 	run := appliance.Settings{}
 	if saved := a.SavedSettings(); saved != nil {
 		run = *saved
 	}
 	s.leaveEtcdRestoreOff(&run, privs)
-	v.EtcdRestoreLeftOff = run.EtcdRestoreLeftOff()
-	v.EtcdRestoreOff = a.EtcdRestoreOff()
+	v.EtcdRestoreLeftOff, v.EtcdRestoreOff = run.EtcdRestoreLeftOff(), a.EtcdRestoreOff()
 	v.HostProxy = a.HostProxy
 	v.Resumes = !v.Ready && a.HasState()
 	v.Passphrase, v.PassphraseRequired = a.PassphraseNeeded(), a.PassphraseRequired()
@@ -259,6 +263,18 @@ func (s *Server) diskFull(ctx context.Context) *diskFull {
 		d.BackupCopy = &backupCopyView{MiB: tight.Bytes / mebibyte, CapMiB: tight.Cap / mebibyte}
 	}
 	return d
+}
+
+func (s *Server) applianceNode(ctx context.Context, u user) string {
+	id := s.applianceID(ctx, u)
+	if id == 0 {
+		return ""
+	}
+	node, err := s.Accounts.GuestNode(ctx, u.ticket, id)
+	if err != nil {
+		s.Log.WarnContext(ctx, "finding the appliance's node", "error", err)
+	}
+	return node
 }
 
 func (s *Server) applianceID(ctx context.Context, u user) int {

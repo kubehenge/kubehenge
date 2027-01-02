@@ -523,8 +523,8 @@ describe("interface certificate", () => {
     });
     render(<App />);
     await screen.findByText(/certificate expires on/u);
-    const link = screen.getByRole("link", { name: "Appliance" });
-    expect(link).toHaveAttribute("href", "/administration");
+    const link = screen.getByRole("link", { name: "Certificates" });
+    expect(link).toHaveAttribute("href", "/administration/certificates");
     expect(link.closest("p")).toHaveTextContent(/certificate expires on/u);
   });
 

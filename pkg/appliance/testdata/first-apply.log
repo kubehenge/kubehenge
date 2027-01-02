@@ -1,0 +1,241 @@
+Preparing OpenTofu
+Plan: 1 to add, 0 to change, 0 to destroy.
+module.management.talos_machine_secrets.this: Creation complete after 0s
+warn: Resource targeting is in effect: You are creating a plan with either the -target option or the -exclude option, which means that the result of this plan may not represent all of the changes requested by the current configuration.
+
+The -target and -exclude options are not for routine use, and are provided only for exceptional situations such as recovering from errors or mistakes, or when OpenTofu specifically suggests to use it as part of an error message.
+warn: Applied changes may be incomplete: The plan was created with the -target or the -exclude option in effect, so some changes requested in the configuration may have been ignored and the output values may not be fully updated. Run the following command to verify that no other changes are pending:
+    tofu plan
+	
+Note that the -target and -exclude options are not suitable for routine use, and are provided only for exceptional situations such as recovering from errors or mistakes, or when OpenTofu specifically suggests to use it as part of an error message.
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+Applying the management cluster
+Plan: 82 to add, 0 to change, 0 to destroy.
+Creating the Proxmox VE users, roles and permissions first. A cancel waits for this step
+module.management.proxmox_virtual_environment_role.management_csi_protection: Creation complete after 0s
+module.management.proxmox_virtual_environment_group.tokens: Creation complete after 0s
+module.management.proxmox_virtual_environment_pool.templates: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.provisioner_users: Creation complete after 0s
+module.management.proxmox_virtual_environment_pool.management: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.template_builder_files[0]: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.cluster_api_bootstrap: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.cluster_vms: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.template_builder_network[0]: Creation complete after 0s
+module.management.proxmox_virtual_environment_group.clusters: Creation complete after 0s
+module.management.proxmox_virtual_environment_group.clusters_audit[0]: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.template_builder_vms[0]: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.cluster_api_templates: Creation complete after 1s
+module.management.proxmox_virtual_environment_role.etcd_restore[0]: Creation complete after 1s
+module.management.proxmox_virtual_environment_role.provisioner_realm: Creation complete after 1s
+module.management.proxmox_virtual_environment_role.allocate_space: Creation complete after 1s
+module.management.proxmox_virtual_environment_pool.workload: Creation complete after 1s
+module.management.proxmox_virtual_environment_role.provisioner_pools: Creation complete after 1s
+module.management.proxmox_virtual_environment_role.cluster_api_network: Creation complete after 1s
+module.management.proxmox_virtual_environment_role.cluster_storage: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.cluster_api_vms: Creation complete after 0s
+module.management.proxmox_virtual_environment_user.management_csi: Creation complete after 0s
+module.management.proxmox_virtual_environment_role.management_csi: Creation complete after 1s
+module.management.proxmox_virtual_environment_user.cluster_api: Creation complete after 0s
+module.management.proxmox_virtual_environment_user.template_builder[0]: Creation complete after 0s
+module.management.proxmox_virtual_environment_user.etcd_restore[0]: Creation complete after 0s
+module.management.proxmox_virtual_environment_user.provisioner: Creation complete after 0s
+module.management.proxmox_user_token.management_csi: Creation complete after 0s
+module.management.proxmox_user_token.cluster_api: Creation complete after 0s
+module.management.proxmox_user_token.template_builder[0]: Creation complete after 0s
+module.management.proxmox_user_token.etcd_restore[0]: Creation complete after 0s
+module.management.proxmox_acl.etcd_restore[0]: Creation complete after 1s
+module.management.proxmox_user_token.provisioner: Creation complete after 1s
+module.management.proxmox_virtual_environment_user.management_zones: Creation complete after 1s
+module.management.proxmox_virtual_environment_role.templates_audit: Creation complete after 2s
+module.management.proxmox_virtual_environment_role.audit: Creation complete after 2s
+module.management.proxmox_acl.management_zones: Creation complete after 0s
+module.management.proxmox_acl.clusters_audit[0]: Creation complete after 0s
+module.management.proxmox_acl.clusters["/storage/local kubehenge-cluster-storage"]: Creation complete after 0s
+module.management.proxmox_acl.template_builder["/storage/local kubehenge-template-builder-files"]: Creation complete after 1s
+module.management.proxmox_acl.template_builder["/nodes/pve1 kubehenge-template-builder-network"]: Creation complete after 1s
+module.management.proxmox_acl.management_csi["/pool/kubehenge-management kubehenge-management-csi"]: Creation complete after 1s
+module.management.proxmox_acl.template_builder["/ kubehenge-audit"]: Creation complete after 1s
+module.management.proxmox_acl.template_builder["/nodes kubehenge-audit"]: Creation complete after 1s
+module.management.proxmox_acl.clusters["/nodes kubehenge-audit"]: Creation complete after 0s
+module.management.proxmox_acl.management_csi["/nodes kubehenge-audit"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/access/groups/kubehenge-clusters kubehenge-provisioner-users"]: Creation complete after 0s
+module.management.proxmox_acl.management_csi["/pool/kubehenge-management kubehenge-management-csi-protection"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/pool/kubehenge kubehenge-provisioner-pools"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/access/realm/pve kubehenge-provisioner-realm"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/storage/local kubehenge-cluster-storage"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/pool/kubehenge-templates kubehenge-templates-audit"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/access/groups/kubehenge-clusters-audit kubehenge-provisioner-users"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/nodes kubehenge-audit"]: Creation complete after 0s
+module.management.proxmox_acl.provisioner["/ kubehenge-audit"]: Creation complete after 0s
+module.management.proxmox_acl.management_csi["/storage/local kubehenge-cluster-storage"]: Creation complete after 0s
+module.management.proxmox_acl.cluster_api["/pool/kubehenge-templates kubehenge-cluster-api-templates"]: Creation complete after 0s
+module.management.proxmox_acl.cluster_api["/ kubehenge-audit"]: Creation complete after 0s
+module.management.proxmox_acl.cluster_api["/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network"]: Creation complete after 0s
+module.management.proxmox_user_token.management_zones: Creation complete after 1s
+module.management.proxmox_acl.cluster_api["/storage/local kubehenge-allocate-space"]: Creation complete after 0s
+module.management.proxmox_acl.cluster_api["/pool/kubehenge kubehenge-cluster-api-vms"]: Creation complete after 0s
+module.management.proxmox_virtual_environment_vm.backups: Creation complete after 2s
+module.management.proxmox_acl.cluster_api["/nodes kubehenge-audit"]: Creation complete after 0s
+module.management.proxmox_acl.cluster_api["/storage/local kubehenge-cluster-api-bootstrap"]: Creation complete after 0s
+module.management.proxmox_acl.management_csi_backups: Creation complete after 0s
+module.management.proxmox_acl.template_builder["/pool/kubehenge-templates kubehenge-template-builder-vms"]: Creation complete after 1s
+module.management.proxmox_acl.template_builder["/storage/local kubehenge-cluster-storage"]: Creation complete after 2s
+Plan: 13 to add, 0 to change, 0 to destroy.
+module.management.talos_image_factory_schematic.this: Creation complete after 0s
+module.management.data.talos_machine_configuration.node[0]: Refreshing...
+module.management.proxmox_download_file.talos["pve1"]: Creating...
+module.management.proxmox_download_file.talos["pve1"]: Creation complete after 8s
+module.management.proxmox_virtual_environment_vm.node[0]: Creating...
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [10s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [20s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [30s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [40s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [50s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [1m0s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [1m10s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [1m20s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [1m30s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [1m40s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [1m50s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Still creating... [2m0s elapsed]
+module.management.proxmox_virtual_environment_vm.node[0]: Creation complete after 2m6s
+module.management.module.talos_node_0.terraform_data.vm: Creating...
+module.management.module.talos_node_0.terraform_data.vm: Creation complete after 0s
+module.management.module.talos_node_0.talos_machine.this: Creating...
+module.management.module.talos_node_0.talos_machine.this: Still creating... [10s elapsed]
+module.management.module.talos_node_0.talos_machine.this: Still creating... [20s elapsed]
+module.management.module.talos_node_0.talos_machine.this: Still creating... [30s elapsed]
+module.management.module.talos_node_0.talos_machine.this: Still creating... [40s elapsed]
+module.management.module.talos_node_0.talos_machine.this: Creation complete after 44s
+module.management.talos_cluster.this: Creating...
+module.management.talos_cluster.this: Still creating... [10s elapsed]
+module.management.talos_cluster.this: Still creating... [20s elapsed]
+module.management.talos_cluster.this: Still creating... [30s elapsed]
+module.management.talos_cluster.this: Still creating... [40s elapsed]
+module.management.talos_cluster.this: Still creating... [50s elapsed]
+module.management.talos_cluster.this: Still creating... [1m0s elapsed]
+module.management.talos_cluster.this: Still creating... [1m10s elapsed]
+module.management.talos_cluster.this: Still creating... [1m20s elapsed]
+module.management.talos_cluster.this: Still creating... [1m30s elapsed]
+module.management.talos_cluster.this: Still creating... [1m40s elapsed]
+module.management.talos_cluster.this: Still creating... [1m50s elapsed]
+module.management.talos_cluster.this: Still creating... [2m0s elapsed]
+module.management.talos_cluster.this: Creation complete after 2m0s
+module.management.data.talos_cluster_health.this: Refreshing...
+module.management.talos_cluster_kubeconfig.this: Creating...
+module.management.talos_cluster_kubeconfig.this: Creation complete after 0s
+module.management.data.talos_cluster_health.this: Still refreshing... [10s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [20s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [30s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [40s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [50s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [1m0s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [1m10s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [1m20s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [1m30s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [1m40s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [1m50s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [2m0s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [2m10s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [2m20s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [2m30s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [2m40s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [2m50s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [3m0s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [3m10s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [3m20s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [3m30s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [3m40s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [3m50s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [4m0s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [4m10s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [4m20s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [4m30s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [4m40s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [4m50s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [5m0s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [5m10s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [5m20s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [5m30s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [5m40s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [5m50s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [6m0s elapsed]
+module.management.data.talos_cluster_health.this: Still refreshing... [6m10s elapsed]
+module.management.helm_release.cert_manager: Creating...
+module.management.helm_release.cert_manager: Still creating... [10s elapsed]
+module.management.helm_release.cert_manager: Still creating... [20s elapsed]
+module.management.helm_release.cert_manager: Still creating... [30s elapsed]
+module.management.helm_release.cert_manager: Still creating... [40s elapsed]
+module.management.helm_release.cert_manager: Still creating... [50s elapsed]
+module.management.helm_release.cert_manager: Still creating... [1m0s elapsed]
+module.management.helm_release.cert_manager: Still creating... [1m10s elapsed]
+module.management.helm_release.cert_manager: Still creating... [1m20s elapsed]
+module.management.helm_release.cert_manager: Still creating... [1m30s elapsed]
+module.management.helm_release.cert_manager: Still creating... [1m40s elapsed]
+module.management.helm_release.cert_manager: Still creating... [1m50s elapsed]
+module.management.helm_release.cert_manager: Still creating... [2m0s elapsed]
+module.management.helm_release.cert_manager: Still creating... [2m10s elapsed]
+module.management.helm_release.cert_manager: Still creating... [2m20s elapsed]
+module.management.helm_release.cert_manager: Still creating... [2m30s elapsed]
+module.management.helm_release.cert_manager: Still creating... [2m40s elapsed]
+module.management.helm_release.cert_manager: Still creating... [2m50s elapsed]
+module.management.helm_release.cert_manager: Creation complete after 2m56s
+module.management.helm_release.cluster_api_operator: Creating...
+module.management.helm_release.cluster_api_operator: Still creating... [10s elapsed]
+module.management.helm_release.cluster_api_operator: Still creating... [20s elapsed]
+module.management.helm_release.cluster_api_operator: Still creating... [30s elapsed]
+module.management.helm_release.cluster_api_operator: Still creating... [40s elapsed]
+module.management.helm_release.cluster_api_operator: Still creating... [50s elapsed]
+module.management.helm_release.cluster_api_operator: Still creating... [1m0s elapsed]
+module.management.helm_release.cluster_api_operator: Still creating... [1m10s elapsed]
+module.management.helm_release.cluster_api_operator: Still creating... [1m20s elapsed]
+module.management.helm_release.cluster_api_operator: Creation complete after 1m24s
+module.management.helm_release.cluster_api_providers: Creating...
+module.management.helm_release.cluster_api_providers: Still creating... [10s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [20s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [30s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [40s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [50s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [1m0s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [1m10s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [1m20s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [1m30s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [1m40s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [1m50s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [2m0s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [2m10s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [2m20s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [2m30s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [2m40s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [2m50s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [3m0s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [3m10s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [3m20s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [3m30s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [3m40s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [3m50s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [4m0s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [4m10s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [4m20s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [4m30s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [4m40s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [4m50s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [5m0s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [5m10s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [5m20s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [5m30s elapsed]
+module.management.helm_release.cluster_api_providers: Still creating... [5m40s elapsed]
+module.management.helm_release.cluster_api_providers: Creation complete after 5m45s
+module.management.helm_release.storage: Creating...
+module.management.helm_release.kubehenge: Creating...
+module.management.helm_release.storage: Creation complete after 3s
+module.management.helm_release.proxmox_csi: Creating...
+module.management.helm_release.kubehenge: Still creating... [10s elapsed]
+module.management.helm_release.proxmox_csi: Creation complete after 6s
+module.management.helm_release.kubehenge: Still creating... [20s elapsed]
+module.management.helm_release.kubehenge: Still creating... [30s elapsed]
+module.management.helm_release.kubehenge: Still creating... [40s elapsed]
+module.management.helm_release.kubehenge: Creation complete after 42s
+Apply complete! Resources: 13 added, 0 changed, 0 destroyed.
+Fetching the interface's credentials

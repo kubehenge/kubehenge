@@ -594,6 +594,25 @@ describe("a restore", () => {
     });
   });
 
+  it("offers every namespace the backup holds, with its volumes' size", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    fakeServer({
+      ...routes,
+      [`GET /api/clusters/clusters/web/backups/${scheduledBackup}/namespaces`]: {
+        body: { present: ["web"], held: ["gone", "web"], size: 2048 },
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: `Restore ${scheduledTitle}` }));
+    const dialog = await screen.findByRole("dialog", { name: `Restore ${scheduledTitle}, 2.0 KiB of volumes` });
+    await user.click(within(dialog).getByLabelText("Only some namespaces"));
+    const listed = within(dialog).getByRole("group", { name: "In the backup" });
+    expect(within(listed).getByLabelText("gone")).toBeInTheDocument();
+    expect(listed).not.toHaveTextContent("may not hold");
+  });
+
   it("asked for by the address opens on the newest backup that can be restored", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups?restore=newest");
     fakeServer(routes);

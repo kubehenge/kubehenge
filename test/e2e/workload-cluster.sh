@@ -679,7 +679,9 @@ check_sign_in
 step "the cluster uses its pod and service ranges"
 class_ranges=$(printf '%s' "${class_json}" | jq -c '.metadata.annotations |
     {pods: [.["kubehenge.dev/default-pods"]], services: [.["kubehenge.dev/default-services"]]}')
-ranges=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -c --argjson class "${class_ranges}" '{
+cluster_read() { cluster_json=$(kubectl -n "${ns}" get "cluster/${name}" -o json); }
+until_true 120 "the cluster read for its ranges" cluster_read
+ranges=$(printf '%s' "${cluster_json}" | jq -c --argjson class "${class_ranges}" '{
     pods: (.spec.clusterNetwork.pods.cidrBlocks // $class.pods),
     services: (.spec.clusterNetwork.services.cidrBlocks // $class.services)}')
 outside() { python3 -c 'import ipaddress, json, sys
@@ -4260,9 +4262,9 @@ fi
 if [ "${distribution}" != talos ]; then
     step "every node's chrony uses the hypervisor's clock as a source"
     # chrony prefers a configured server of a lower stratum, so the host's clock need only be usable
-    # (no '?' or 'x' in the second column).
+    # (no '?' in the second column). An 'x' less than a second off is a host whose own clock drifts.
     # shellcheck disable=SC2016 # the node's shell expands it.
-    clock_check='sources=$(chronyc -n sources) && printf "%s\n" "${sources}" | grep -Eq "^#[*+-] KVM " &&
+    clock_check='sources=$(chronyc -n sources) && printf "%s\n" "${sources}" | grep -Eq "^#([*+-] KVM |x KVM .* [-+]?[0-9]+(ns|us|ms)\[)" &&
         printf "%s\n" "${sources}" | grep -q "^.[*] " || { printf "%s\n" "${sources}"; exit 1; }'
     chrony_uses_host_clock() { seen=$(on_machines "$1" "${clock_check}"); }
     for m in $(kubectl -n "${ns}" get machines -l "cluster.x-k8s.io/cluster-name=${name}" -o jsonpath='{.items[*].metadata.name}'); do

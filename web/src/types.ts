@@ -483,6 +483,7 @@ export interface FiringAlert {
 
 export interface ClusterHealth {
   read: string;
+  applianceNode?: string;
   verdict: "healthy" | "changing" | "degraded" | "unreachable";
   attention: Attention[];
   workload?: string;
@@ -1076,6 +1077,7 @@ export interface JobStage {
   state: "done" | "running" | "waiting" | "failed";
   done?: number;
   total?: number;
+  awaits?: string;
 }
 
 export type InterfaceCertificateSource = "installer" | "uploaded" | "self-signed" | "appliance-ca" | "acme";
@@ -1193,6 +1195,7 @@ export interface SetupStatus {
   activityFollows?: boolean;
   siteCAPlaces?: SitePlace[];
   siteFault?: string;
+  managementVM?: { cores: number; memoryMiB: number; diskGiB: number };
   timeServers?: string[];
   managementMembers?: ManagementMember[];
   busyClusters?: string[];
@@ -1213,12 +1216,13 @@ export interface SitePlace {
 
 export interface ManagementHealth {
   usage?: Usage;
+  applianceNode?: string;
   answers: boolean;
   verdict: "Healthy" | "Degraded" | "Down" | "Not answering";
   error?: string;
   nodes?: { name: string; ready: boolean; message?: string; kubelet?: string; os?: string }[];
   backupWarning?: object;
-  controllers?: { namespace: string; name: string; ready: number; wanted: number }[];
+  controllers?: { namespace: string; name: string; ready: number; wanted: number; starting?: boolean }[];
   proxmox?: {
     ok: boolean;
     error?: string;

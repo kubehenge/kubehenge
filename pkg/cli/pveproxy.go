@@ -46,7 +46,7 @@ It holds no token and listens on loopback over plain HTTP.`,
 	}
 	useFallbacks = proxmoxFlags(cmd.Flags(), conn)
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8006", "address the component reaches the relay on. It must be a loopback address, since calls carry tokens over plain HTTP")
-	cmd.Flags().BoolVar(&errorsAs500, "errors-as-500", false, "answer every failure that Cluster API's Proxmox provider would take for success with 500 in plain text")
+	cmd.Flags().BoolVar(&errorsAs500, "errors-as-500", false, "answer 500 in plain text for any failure that Cluster API's Proxmox provider would take for success")
 	return cmd
 }
 

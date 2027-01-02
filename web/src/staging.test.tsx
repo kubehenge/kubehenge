@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
+import { EtcdDialog } from "./EtcdSize";
 import { acceptProblems, applyStaged, fakeServer, type Route } from "./fake-server";
 import { merged } from "./Staging";
 import type { Cluster, Effect, Plan } from "./types";
@@ -40,6 +41,43 @@ const planned: Route = (body) => {
   };
   return { body: plan };
 };
+
+const patched = (calls: ReturnType<typeof fakeServer>): (string | null)[] =>
+  calls.filter((c) => c.key === `PATCH ${path}`).map((c) => c.headers.get("X-Kubehenge-Generation"));
+
+const close = vi.fn<() => void>();
+
+describe("a cluster changed while a dialog is open", () => {
+  const opened: Cluster = { ...cluster, variables: { etcd: { quotaGiB: 8 } } };
+  const typed = async (
+    now: Cluster,
+  ): Promise<{ calls: ReturnType<typeof fakeServer>; user: ReturnType<typeof userEvent.setup> }> => {
+    const calls = fakeServer({ [`PATCH ${path}`]: { body: now } });
+    const user = userEvent.setup({ delay: null });
+    const shown = render(<EtcdDialog cluster={opened} onClose={close} />);
+    await user.clear(screen.getByLabelText("Database limit (GiB)"));
+    await user.type(screen.getByLabelText("Database limit (GiB)"), "4");
+    shown.rerender(<EtcdDialog cluster={now} onClose={close} />);
+    await user.click(screen.getByRole("button", { name: "Add to plan", hidden: true }));
+    return { calls, user };
+  };
+
+  it("is not overwritten without saying so, and takes the next press", async () => {
+    const { calls, user } = await typed({ ...opened, generation: 2, variables: { etcd: { quotaGiB: 6 } } });
+    await expect(screen.findByRole("alert", { hidden: true })).resolves.toHaveTextContent(
+      "The cluster changed meanwhile. Press again to use yours.",
+    );
+    expect(patched(calls)).toStrictEqual([]);
+    expect(screen.getByLabelText("Database limit (GiB)")).toHaveValue(4);
+    await user.click(screen.getByRole("button", { name: "Add to plan", hidden: true }));
+    await waitFor(() => expect(patched(calls)).toStrictEqual(["2"]));
+  });
+
+  it("takes the first press where the dialog's settings are untouched", async () => {
+    const { calls } = await typed({ ...opened, generation: 2, paused: true });
+    await waitFor(() => expect(patched(calls)).toStrictEqual(["2"]));
+  });
+});
 
 describe("staged changes", () => {
   it("wait in the bar until their plan is reviewed and applied together", async () => {

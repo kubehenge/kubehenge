@@ -2326,6 +2326,7 @@ fieldset.choices .check {
 
 fieldset.kinds .check {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .addon-card > .check:first-of-type {
@@ -2365,6 +2366,10 @@ fieldset.group {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--dim);
+}
+
+.addon-card.chosen .addon-cost {
+  color: var(--text);
 }
 
 .addon-card.corner .addon-cost {
@@ -4927,7 +4932,7 @@ input:read-only:not([type="checkbox"], [type="radio"]) {
 .fault-what > :first-child,
 .silenced-alerts .fault-line > :first-child {
   flex: 0 1 auto;
-  min-inline-size: 14rem;
+  min-inline-size: 18rem;
 }
 
 .host .problems {
@@ -5185,15 +5190,14 @@ details.support > summary {
   transform: none;
 }
 
-fieldset.kinds {
+.kinds-list {
+  overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: 4px 12px;
-}
 
-fieldset.kinds > .field-error,
-.kinds-hint {
-  grid-column: 1 / -1;
+  max-block-size: 20em;
+  padding: 3px;
 }
 
 .check-row {
@@ -5251,6 +5255,12 @@ details.progress-log > .log {
 
 .failure .detail-text .log {
   margin: 8px 0 0;
+}
+
+.failure .detail-text .actions,
+.failure .detail-text .error {
+  font-family: var(--sans);
+  font-size: 14px;
 }
 
 .failure .detail-text .actions {

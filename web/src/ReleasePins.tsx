@@ -3,11 +3,28 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { GateButton } from "./blocked";
 import type { ReleasePin } from "./types";
-import { dateOnly, Dialog, ErrorBox, Field, errorMessage, filled, pollIdle, usePoll, ReadError } from "./ui";
+import {
+  dateOnly,
+  Dialog,
+  ErrorBox,
+  Field,
+  errorMessage,
+  filled,
+  OtherChoice,
+  pollIdle,
+  useOnce,
+  usePoll,
+  ReadError,
+} from "./ui";
 
 export function ReleasePins(): JSX.Element {
   const read = usePoll(api.releasePins, () => pollIdle);
   const { data, reload } = read;
+  const offered = useOnce(async () => {
+    const lists = await Promise.all([api.versions("rke2"), api.versions("k3s")]);
+    return lists.flatMap((v) => v.versions);
+  });
+  const taken = new Set(data?.pins.map((p) => p.version));
   const [version, setVersion] = useState("");
   const [shown, setShown] = useState<ReleasePin>();
   const [problem, setProblem] = useState("");
@@ -88,11 +105,13 @@ export function ReleasePins(): JSX.Element {
             info="Pins an RKE2 or k3s release before its first use. Its digests are checked first."
           >
             {(id) => (
-              <input
+              <OtherChoice
                 id={id}
+                label="Pin release"
                 value={version}
-                onChange={(e) => {
-                  setVersion(e.target.value);
+                options={(offered.data ?? []).filter((v) => !taken.has(v))}
+                onChange={(v) => {
+                  setVersion(v);
                   setShown(undefined);
                 }}
               />

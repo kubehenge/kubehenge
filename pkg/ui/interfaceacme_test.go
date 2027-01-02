@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -133,6 +134,21 @@ func TestACMEIsSetOrderedAndShownThroughTheAPI(t *testing.T) {
 	}
 	acmeView(t, a.do("POST", "/api/appliance/certificate/acme/order", ""), http.StatusAccepted)
 	waitFor(t, "the second certificate", func() bool { return c.fingerprint() != first })
+}
+
+func TestACMETakesADirectoryCABundleOver64KiB(t *testing.T) {
+	t.Parallel()
+	a := administeredWithACME(t).a
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
+	body, err := json.Marshal(map[string]any{"directory": server.URL, "proof": "http-01", "directoryCA": strings.Repeat(ca, maxBody/len(ca)+1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := acmeView(t, a.do("PUT", "/api/appliance/certificate/acme", string(body)), http.StatusAccepted); v == nil || !v.DirectoryCASet {
+		t.Errorf("the saved setting shows %+v", v)
+	}
 }
 
 func TestACMERefusalsHaveACodeAndAStatus(t *testing.T) {

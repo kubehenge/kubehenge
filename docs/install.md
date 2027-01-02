@@ -486,7 +486,7 @@ Each node OS template keeps several builds, newest first with the time each was 
 
 ### Automatic builds
 
-Below the list, **Automatic builds** shows when the weekly build next runs and how its last run went, with its log. **Build now** has the management cluster run it at once ([templates.md](templates.md#the-weekly-build)). After the first templates exist, the weekly build keeps them current. Only a kubeadm version no cluster runs yet needs a build by hand.
+Below the list, **Automatic builds** shows when the weekly build next runs and how its last run went, with its log. **Rebuild all**, in the **Build template** dialog, has the management cluster run it at once ([templates.md](templates.md#the-weekly-build)). After the first templates exist, the weekly build keeps them current. Only a kubeadm version no cluster runs yet needs a build by hand.
 
 ### Building from the command line
 

@@ -188,6 +188,21 @@ func TestTheRootConfigPassesEveryModuleVariable(t *testing.T) {
 	}
 }
 
+func TestTheShownManagementVMIsTheModulesDefault(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "management-cluster", "variables.tf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"node_cores": ManagementVM.Cores, "node_memory_mb": ManagementVM.MemoryMiB, "node_disk_gb": ManagementVM.DiskGiB} {
+		_, block, _ := strings.Cut(string(raw), "variable \""+name+"\" {")
+		block, _, _ = strings.Cut(block, "\n}")
+		if !regexp.MustCompile(fmt.Sprintf(`default\s+= %d\b`, want)).MatchString(block) {
+			t.Errorf("%s does not default to %d: %s", name, want, block)
+		}
+	}
+}
+
 func TestTofuAddressesNameTheRootConfig(t *testing.T) {
 	t.Parallel()
 	c := readTofuConfig(t)

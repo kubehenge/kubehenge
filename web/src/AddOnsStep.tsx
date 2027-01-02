@@ -25,6 +25,7 @@ import {
   type Form,
   type AddonKey,
   addonRoomProblem,
+  cniMemoryWarning,
   addonsProblem,
   backupsChosen,
   backupsWait,
@@ -500,11 +501,15 @@ export function AddonRoom({
     ...(requested.millicores > 0 ? [`${requested.millicores} millicores of CPU`] : []),
   ];
   const names = [...new Set([...used.names, ...requested.names])];
+  const short = cniMemoryWarning(form, cls);
   return (
-    <p className="hint" id="addon-room">
-      {`Add-ons use ${gibText(used.mib)} of memory in all`}
-      <Info about="add-on resources">{`Each ${node} needs at least ${gibText(least.memoryMiB)} and ${coresText(cores)}. Add-ons use about ${amounts.join(" and ")}: ${names.join(", ")}.`}</Info>
-    </p>
+    <>
+      <p className="hint" id="addon-room">
+        {`Add-ons use ${gibText(used.mib)} of memory in all`}
+        <Info about="add-on resources">{`Each ${node} needs at least ${gibText(least.memoryMiB)} and ${coresText(cores)}. Add-ons use about ${amounts.join(" and ")}: ${names.join(", ")}.`}</Info>
+      </p>
+      {short !== undefined && <Status state="warning" text={short} />}
+    </>
   );
 }
 

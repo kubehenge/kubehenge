@@ -16,6 +16,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
@@ -79,6 +80,7 @@ type healthView struct {
 	Alerts            *section[alertView]      `json:"alerts,omitempty"`
 	VMs               string                   `json:"vms,omitempty"`
 	Logs              bool                     `json:"logs"`
+	ApplianceNode     string                   `json:"applianceNode,omitempty"`
 
 	unreachable bool
 	backups     *fleetBackups
@@ -331,6 +333,9 @@ func (s *Server) clusterHealth(w http.ResponseWriter, r *http.Request, u user) {
 	s.addCrowding(r.Context(), u, c, access.path, &v)
 	s.addNodeClocks(r.Context(), u, access.path, &v)
 	readSilences(r.Context(), u.kube, c, s.now()).apply(c, &v)
+	if slices.ContainsFunc(v.Attention, func(a attentionView) bool { return a.What == tokenTitle(provisioner.TokenCertificate) }) {
+		v.ApplianceNode = s.applianceNode(r.Context(), u)
+	}
 	v.Logs = u.namespaces.has(c.Namespace) && access.held.Has(privKubeconfig) && v.Workload == ""
 	writeJSON(w, http.StatusOK, v)
 }

@@ -10,7 +10,10 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 )
+
+const logRounding = 100 * time.Millisecond
 
 type Exec interface {
 	Run(ctx context.Context, name string, args ...string) (string, error)
@@ -48,9 +51,10 @@ func (e *OSExec) Run(ctx context.Context, name string, args ...string) (string, 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	start := time.Now()
 	err := cmd.Run()
 	line := strings.Join(append([]string{name}, args...), " ")
-	e.logf("$ %s\n%s%s", line, stdout.String(), stderr.String())
+	e.logf("%s %s $ %s\n%s%s", start.UTC().Format(time.RFC3339), time.Since(start).Round(logRounding), line, stdout.String(), stderr.String())
 	if err != nil {
 		e.logf("error: %v\n", err)
 		code := -1

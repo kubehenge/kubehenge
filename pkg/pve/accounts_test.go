@@ -168,7 +168,7 @@ func fakeTicketAPI(t *testing.T) *Accounts {
 		reply(w, map[string]any{"timezone": "Europe/Zurich", "time": 1760000000, "localtime": 1760007200})
 	})
 	mux.HandleFunc("GET /api2/json/access/domains", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, []map[string]any{{"realm": "pve", "type": "pve", "default": 1}, {"realm": "pam", "type": "pam"}})
+		reply(w, []map[string]any{{"realm": "pve", "type": "pve", "default": 1}, {"realm": "pam", "type": "pam", "tfa": "oath"}})
 	})
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
@@ -501,7 +501,7 @@ func TestRealms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Realm{{Realm: "pam", Type: "pam"}, {Realm: "pve", Type: "pve", Default: true}}
+	want := []Realm{{Realm: "pam", Type: "pam", TFA: true}, {Realm: "pve", Type: "pve", Default: true}}
 	if !reflect.DeepEqual(realms, want) {
 		t.Fatalf("realms = %+v, want %+v", realms, want)
 	}

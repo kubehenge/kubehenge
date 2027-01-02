@@ -2,6 +2,7 @@ package installer
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -75,17 +76,16 @@ func TestUpgradeKeepsTheNetworkItCannotRead(t *testing.T) {
 func TestUpgradeSetsTheTimeServers(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
-		servers []string
-		want    string
+		conf, want string
 	}{
-		"host has servers": {[]string{"ntp1.corp.example", "192.0.2.123"}, "ntp1.corp.example,192.0.2.123"},
-		"host has none":    {nil, ""},
+		"host has servers": {"server ntp1.corp.example iburst\nserver 192.0.2.123\n", "ntp1.corp.example,192.0.2.123"},
+		"host has none":    {"", ""},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			h, r, out := upgradeHarness(t)
-			r.S.Facts = &Facts{TimeServers: tt.servers}
+			writeTestFile(t, filepath.Join(h.root, chronyConf), []byte(tt.conf))
 			if _, err := r.Upgrade(context.Background(), out); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
