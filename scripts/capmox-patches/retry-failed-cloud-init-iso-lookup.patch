@@ -1,0 +1,187 @@
+diff --git a/pkg/proxmox/goproxmox/api_client.go b/pkg/proxmox/goproxmox/api_client.go
+index de25c7e..fa84a2a 100644
+--- a/pkg/proxmox/goproxmox/api_client.go
++++ b/pkg/proxmox/goproxmox/api_client.go
+@@ -250,6 +250,10 @@ func (c *APIClient) DeleteVM(ctx context.Context, nodeName string, vmID int64) (
+ 	// put it in, which Proxmox VE otherwise refuses to destroy it from. It needs no privilege beyond
+ 	// the VM.Allocate that destroying takes. Unreferenced disks are not requested: that scans every
+ 	// enabled storage, and one broken storage would fail the destroy after the boot disk is gone.
++	if err := c.deleteCloudInitISO(ctx, vm); err != nil {
++		return nil, fmt.Errorf("cannot delete the cloud-init iso of vm %d: %w", vmID, err)
++	}
++
+ 	task, err := vm.Delete(ctx, &proxmox.VirtualMachineDeleteOptions{Purge: true})
+ 	if err != nil {
+ 		return nil, fmt.Errorf("cannot delete vm with id %d: %w", vmID, err)
+@@ -385,6 +389,9 @@ func (c *APIClient) UnmountCloudInitISO(ctx context.Context, vm *proxmox.Virtual
+ 	if err != nil {
+ 		return fmt.Errorf("unable to unmount cloud-init iso: %w", err)
+ 	}
++	if err := c.deleteCloudInitISO(ctx, vm); err != nil {
++		return fmt.Errorf("unable to delete cloud-init iso: %w", err)
++	}
+ 
+ 	if vm.HasTag(proxmox.MakeTag(proxmox.TagCloudInit)) {
+ 		_, err = vm.RemoveTag(ctx, proxmox.MakeTag(proxmox.TagCloudInit))
+@@ -392,6 +399,59 @@ func (c *APIClient) UnmountCloudInitISO(ctx context.Context, vm *proxmox.Virtual
+ 	return err
+ }
+ 
++// deleteCloudInitISO deletes the VM's cloud-init ISO. go-proxmox does so too, but takes a failed
++// lookup for a missing ISO, which leaves it on the storage.
++func (c *APIClient) deleteCloudInitISO(ctx context.Context, vm *proxmox.VirtualMachine) error {
++	if !vm.HasTag(proxmox.MakeTag(proxmox.TagCloudInit)) {
++		return nil
++	}
++
++	storages, err := (&proxmox.Node{}).New(c.Client, vm.Node).Storages(ctx)
++	if err != nil {
++		return fmt.Errorf("cannot list storages of node %s: %w", vm.Node, err)
++	}
++	// Proxmox VE answers an empty list with [], so nil means it did not answer.
++	if storages == nil {
++		return fmt.Errorf("cannot list storages of node %s: no data", vm.Node)
++	}
++
++	file := "iso/" + fmt.Sprintf(proxmox.UserDataISOFormat, vm.VMID)
++	// While the drive still names the ISO, only that storage matters, so another one that fails
++	// does not hold up the VM.
++	mounted, _, _ := strings.Cut(vm.VirtualMachineConfig.IDEs["ide0"], ",")
++	holder, ok := strings.CutSuffix(mounted, ":"+file)
++	if ok {
++		storages = slices.DeleteFunc(storages, func(s *proxmox.Storage) bool { return s.Name != holder })
++	}
++
++	var lookupErr error
++	for _, storage := range storages {
++		if storage.Enabled == 0 || !strings.Contains(storage.Content, "iso") {
++			continue
++		}
++		volID := storage.Name + ":" + file
++		// A listing tells a missing ISO from a failed lookup without matching error messages.
++		content, err := storage.GetContent(ctx)
++		if err == nil && content == nil {
++			err = errors.New("no data")
++		}
++		if err != nil {
++			lookupErr = fmt.Errorf("cannot list content of storage %s: %w", storage.Name, err)
++			continue
++		}
++		if !slices.ContainsFunc(content, func(item *proxmox.StorageContent) bool { return item.Volid == volID }) {
++			continue
++		}
++		task, err := storage.DeleteContent(ctx, volID)
++		if err != nil {
++			return fmt.Errorf("cannot delete %s: %w", volID, err)
++		}
++		return task.WaitFor(ctx, 5)
++	}
++
++	return lookupErr
++}
++
+ // CloudInitStatus returns the cloud-init status of the VM.
+ func (c *APIClient) CloudInitStatus(ctx context.Context, vm *proxmox.VirtualMachine) (running bool, err error) {
+ 	if err := c.QemuAgentStatus(ctx, vm); err != nil {
+diff --git a/pkg/proxmox/goproxmox/api_client_test.go b/pkg/proxmox/goproxmox/api_client_test.go
+index 5f6e71e..4aadb81 100644
+--- a/pkg/proxmox/goproxmox/api_client_test.go
++++ b/pkg/proxmox/goproxmox/api_client_test.go
+@@ -709,6 +709,97 @@ func TestProxmoxAPIClient_NextVMID(t *testing.T) {
+ 	require.ErrorContains(t, err, "cannot get the next free vm id")
+ }
+ 
++// go-proxmox takes a failed lookup of the cloud-init ISO for a missing ISO.
++func TestProxmoxAPIClient_CloudInitISOLookup(t *testing.T) {
++	const volID = "local:iso/user-data-101.iso"
++	found := []*proxmox.StorageContent{{Volid: volID}}
++	other := []*proxmox.StorageContent{{Volid: "local:iso/user-data-102.iso"}}
++
++	tests := []struct {
++		name    string
++		drive   string
++		status  int
++		content []*proxmox.StorageContent
++		broken  int
++		deleted bool
++		err     string
++	}{
++		{name: "lookup fails", status: 500, err: "cannot list content of storage local"},
++		{name: "answer without data", status: 503, err: "no data"},
++		{name: "missing", status: 200, content: other},
++		{name: "present", status: 200, content: found, deleted: true},
++		{name: "not found while another storage fails", status: 200, content: other, broken: 500, err: "storage broken"},
++		{name: "mounted and missing while another storage fails", drive: volID + ",media=cdrom", status: 200, content: other, broken: 500},
++	}
++	// The VM is destroyed, or its tag removed, only once the ISO is known to be gone.
++	methods := []struct {
++		name         string
++		call         func(*APIClient, *proxmox.VirtualMachine) error
++		step         string
++		done, failed int
++	}{
++		{name: "DeleteVM", step: "destroy", done: 1, call: func(c *APIClient, _ *proxmox.VirtualMachine) error {
++			_, err := c.DeleteVM(context.Background(), "test", 101)
++			return err
++		}},
++		{name: "UnmountCloudInitISO", step: "config", done: 2, failed: 1, call: func(c *APIClient, vm *proxmox.VirtualMachine) error {
++			return c.UnmountCloudInitISO(context.Background(), vm, "ide0")
++		}},
++	}
++
++	for _, method := range methods {
++		for _, test := range tests {
++			t.Run(method.name+", "+test.name, func(t *testing.T) {
++				client := newTestClient(t)
++				seen := map[string]int{}
++				respond := func(method, url, name string, status int, data any) {
++					httpmock.RegisterResponder(method, url, func(_ *http.Request) (*http.Response, error) {
++						seen[name]++
++						return httpmock.NewJsonResponse(status, map[string]any{"data": data})
++					})
++				}
++
++				httpmock.RegisterResponder(http.MethodGet, `=~/cluster/nextid`,
++					newJSONResponder(400, "VM 101 already exists"))
++				httpmock.RegisterResponder(http.MethodGet, `=~/cluster/status`,
++					newJSONResponder(200, proxmox.NodeStatuses{{Name: "test"}}))
++				respond(http.MethodGet, `=~/nodes/test/status`, "node", 200, proxmox.Node{Name: "test"})
++				respond(http.MethodGet, `=~/nodes/test/qemu/101/status/current`, "vm", 200, proxmox.VirtualMachine{Node: "test", VMID: 101})
++				respond(http.MethodGet, `=~/nodes/test/qemu/101/config`, "read", 200,
++					map[string]string{"tags": proxmox.MakeTag(proxmox.TagCloudInit), "ide0": test.drive})
++				respond(http.MethodPost, `=~/nodes/test/qemu/101/config`, "config", 200, nil)
++				respond(http.MethodDelete, `=~/nodes/test/qemu/101\z`, "destroy", 200, destroyUPID)
++
++				storages := []map[string]any{{"storage": "local", "content": "iso", "enabled": 1}}
++				if test.broken != 0 {
++					storages = append(storages, map[string]any{"storage": "broken", "content": "iso", "enabled": 1})
++				}
++				respond(http.MethodGet, `=~/nodes/test/storage\z`, "storages", 200, storages)
++				var content any = test.content
++				respond(http.MethodGet, `=~/nodes/test/storage/local/content\z`, "list", test.status, content)
++				respond(http.MethodGet, `=~/nodes/test/storage/broken/content\z`, "broken", test.broken, nil)
++				respond(http.MethodDelete, `=~/nodes/test/storage/local/content/`, "iso", 200, destroyUPID)
++				respond(http.MethodGet, `=~/nodes/test/tasks/`, "task", 200,
++					map[string]any{"upid": destroyUPID, "node": "test", "status": "stopped", "exitstatus": "OK"})
++
++				vm, err := client.GetVM(context.Background(), "test", 101)
++				require.NoError(t, err)
++
++				err = method.call(client, vm)
++				expected := method.done
++				if test.err != "" {
++					require.ErrorContains(t, err, test.err)
++					expected = method.failed
++				} else {
++					require.NoError(t, err)
++				}
++				require.Equal(t, expected, seen[method.step], method.step)
++				require.Equal(t, test.deleted, seen["iso"] == 1)
++			})
++		}
++	}
++}
++
+ func TestProxmoxAPIClient_GetTask(t *testing.T) {
+ 	upid := destroyUPID
+ 	upid2 := "UPID:test:000D6BDA:041E0A54:654A5A1D:qmdestroy:102:root@pam:"

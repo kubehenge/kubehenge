@@ -159,7 +159,7 @@ locals {
     commit     = "0691ffd179cef609cad6f26fc3beed82927f30a3"
     go         = "go1.26.12"
     base_image = "gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5"
-    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:749066dae65ab9209cd2c205031eae5f5731a007c740f46e6d3cb8132cdd8355"
+    image      = "ghcr.io/kubehenge/cluster-api-provider-proxmox@sha256:6b645903419da19136f0db5d8831a8ee575b362226463912242a3c79cbb265db"
     tests      = "./pkg/proxmox/goproxmox/ ./internal/service/vmservice/ ./internal/inject/"
   }
 
