@@ -221,13 +221,28 @@ func TestIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	for raw, want := range map[string]string{
-		index("0", digest64): "serial: ",
-		strings.Replace(index("1", digest64), "acme.", "kubehenge.", 1): "reserved",
-		index("1", digest64) + "shiny: 1\n":                             "shiny: unknown field",
-		index("1", "abc"):                                               "sha256: ",
+		index("0", digest64):  "serial: ",
+		index("no", digest64): "cannot be read",
 	} {
 		if _, got := read(raw); got == nil || !strings.Contains(got.Error(), want) {
 			t.Errorf("error %v, want %q", got, want)
+		}
+	}
+	newer := strings.Replace(index("1", digest64), "publisher: Acme", "publisher: Acme\n  shiny: 1", 1) + "shiny: 1\n"
+	if got, err := read(newer); err != nil || len(got.Plugins) != 1 || len(got.Skipped) != 0 {
+		t.Errorf("fields of a newer index: %+v %v", got, err)
+	}
+	for raw, want := range map[string]string{
+		strings.Replace(index("1", digest64), "acme.", "kubehenge.", 1): "reserved",
+		index("1", "abc"):                      "sha256: ",
+		index("1", digest64) + "- name: [a]\n": "plugins[1]",
+	} {
+		got, err := read(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, warnings := Accept(nil, got); len(warnings) != 1 || !strings.Contains(warnings[0], want) {
+			t.Errorf("warnings %v, want %q", warnings, want)
 		}
 	}
 	if w := held.Warning(time.Date(2029, 1, 1, 0, 0, 0, 0, time.UTC)); w != "" {

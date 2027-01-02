@@ -22,7 +22,7 @@ func FuzzReadIndex(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		ix, err := ReadIndex(raw, Sign(raw, key), trusted, Outside)
 		if err == nil {
-			if got, warnings := Accept(ix, ix); got.Serial != ix.Serial || len(warnings) != 0 {
+			if got, warnings := Accept(ix, ix); got.Serial != ix.Serial || len(warnings) != len(ix.Skipped) {
 				t.Errorf("an index read again: %v", warnings)
 			}
 		}

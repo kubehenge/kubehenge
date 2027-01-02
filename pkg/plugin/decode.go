@@ -23,8 +23,7 @@ const (
 
 type header struct {
 	APIVersion string `yaml:"apiVersion"`
-	Kind       string `yaml:"kind"`
-}
+	Kind       string `yaml:"kind"`}
 
 func decode(raw []byte, kind string, out any) []Fault {
 	limit := maxFile
@@ -59,8 +58,11 @@ func decode(raw []byte, kind string, out any) []Fault {
 	if h.Kind != kind {
 		return []Fault{{"kind", fmt.Sprintf("must be %s, not %q", kind, h.Kind)}}
 	}
-	if faults := shape(doc.Content[0], reflect.TypeOf(out), ""); len(faults) > 0 {
-		return faults
+	// An index may carry fields of a newer Kubehenge, which must not stop every plugin.
+	if kind != indexKind {
+		if faults := shape(doc.Content[0], reflect.TypeOf(out), ""); len(faults) > 0 {
+			return faults
+		}
 	}
 	if err := doc.Decode(out); err != nil {
 		return []Fault{{Message: "the file cannot be read: " + oneLine(err)}}
