@@ -160,7 +160,7 @@ func clusterChanges() map[string]change {
 		},
 		assist.ActionUpgrade: {path: []string{argNamespace, argCluster, argVersion}, optional: []string{argVersion}},
 		assist.ActionContinue: {
-			path: clusterArguments(), steps: []string{"talos-upgrade", "addon-changes", "accept"},
+			path: clusterArguments(), steps: []string{"talos-upgrade", "addon-changes", "services", "accept"},
 			body: schema{argVersion: described(text(), "With accept: the version whose findings are accepted")},
 		},
 		assist.ActionSettings: settings(pool()),

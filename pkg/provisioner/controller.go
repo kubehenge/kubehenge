@@ -68,6 +68,8 @@ type Reconciler struct {
 	ReleaseMirrorProblem string
 	Registrar            *Registrar
 	Remotes              *Remotes
+	TalosMirrors         TalosMirrorDialer
+	Reach                func(ctx context.Context, cluster *clusterv1.Cluster, address string) error
 	Events               events.EventRecorder
 	RancherKubernetes    KubernetesMinors
 	SysAuditGroup        string
@@ -274,6 +276,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	cisErr := r.removeCISLeftovers(ctx, cluster, addons)
 	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
 	servicesWaiting, servicesErr := r.reconcileServices(ctx, cluster, addons)
+	mirrorWaiting, mirrorErr := r.reconcileServiceMirrors(ctx, cluster)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
 		return false, err
@@ -292,7 +295,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting, errors.Join(cisErr, meshErr, servicesErr, err)
+		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting || mirrorWaiting, errors.Join(cisErr, meshErr, servicesErr, mirrorErr, err)
 }
 
 func (r *Reconciler) removeRancherWhenFree(ctx context.Context, cluster *clusterv1.Cluster, with ...string) (bool, error) {

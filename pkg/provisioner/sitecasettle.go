@@ -209,7 +209,7 @@ func (r *Reconciler) settleSiteRoll(ctx context.Context, key client.ObjectKey) e
 func (r *Reconciler) reportSiteRollSlow(ctx context.Context, c *clusterv1.Cluster) error {
 	cond := metav1.Condition{
 		Type: SiteRollCondition, Status: metav1.ConditionFalse, Reason: SiteCARollSlowReason,
-		Message: "The site CA rollout has run for over an hour. It ends once the nodes are replaced and the cluster is Available.",
+		Message: "The node replacement has run for over an hour. It ends once the nodes are replaced and the cluster is Available.",
 	}
 	if _, err := setClusterCondition(ctx, r.Client, r.Reader, client.ObjectKeyFromObject(c), SiteRollCondition, &cond); err != nil && !apierrors.IsNotFound(err) {
 		return err

@@ -19,6 +19,7 @@ type servicesView struct {
 	Address  string           `json:"address,omitempty"`
 	Hostname string           `json:"hostname,omitempty"`
 	Registry *registryView    `json:"registry,omitempty"`
+	Clients  []servicesClient `json:"clients,omitempty"`
 	Defaults servicesDefaults `json:"defaults"`
 }
 
@@ -64,6 +65,8 @@ func (s *Server) serviceRoutes(mux router) {
 	mux.HandleFunc("GET /api/services", s.managed(s.showServices))
 	mux.HandleFunc("GET /api/services/push", s.managed(s.showRegistryPush))
 	mux.HandleFunc("DELETE /api/services", s.managed(s.forgetServices))
+	mux.HandleFunc("GET /api/services/plan", s.managed(s.showServicesPlan))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/services-apply", s.managed(s.applyServices))
 }
 
 func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
@@ -81,7 +84,9 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 	if found {
 		kept = &record
 	}
-	writeJSON(w, http.StatusOK, servicesOf(provisioner.ServicesHolder(clusters.Items, s.ClassNamespace), kept))
+	view := servicesOf(provisioner.ServicesHolder(clusters.Items, s.ClassNamespace), kept)
+	view.Clients = servicesClients(clusters.Items)
+	writeJSON(w, http.StatusOK, view)
 }
 
 func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) servicesView {

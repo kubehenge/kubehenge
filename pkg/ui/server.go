@@ -26,6 +26,7 @@ import (
 	"unicode"
 
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -163,6 +164,7 @@ type Server struct {
 	Volume             provisioner.BackupVolume
 	volumeHold         time.Duration
 	NewClientset       func() (kubernetes.Interface, error)
+	ReachRegistry      func(ctx context.Context, config *rest.Config, address string) error
 	Log                *slog.Logger
 
 	activityLog  *activityLog

@@ -12,12 +12,13 @@ import (
 const servicesAPI = "/api/services"
 
 type servicesAnswer struct {
-	Exists   bool              `json:"exists"`
-	Cluster  *servicesHolder   `json:"cluster"`
-	State    string            `json:"state"`
-	Message  string            `json:"message"`
-	Address  string            `json:"address"`
-	Registry *servicesRegistry `json:"registry"`
+	Exists   bool                `json:"exists"`
+	Cluster  *servicesHolder     `json:"cluster"`
+	State    string              `json:"state"`
+	Message  string              `json:"message"`
+	Address  string              `json:"address"`
+	Registry *servicesRegistry   `json:"registry"`
+	Clients  []servicesClientRow `json:"clients"`
 }
 
 type servicesHolder struct {
@@ -48,7 +49,7 @@ func newServicesCommand() *cobra.Command {
 Create it with "kubehenge cluster create" and the variable servicesHost. These commands use your
 sign-in from "kubehenge login".`,
 	}
-	cmd.AddCommand(newServicesStatusCommand(), newServicesCredentialsCommand(), newServicesForgetCommand())
+	cmd.AddCommand(newServicesStatusCommand(), newServicesPlanCommand(), newServicesCredentialsCommand(), newServicesForgetCommand())
 	return cmd
 }
 
@@ -89,7 +90,10 @@ func printServices(out io.Writer, answer *servicesAnswer) error {
 	if err == nil && answer.Message != "" {
 		_, err = fmt.Fprintf(out, "message   %s\n", answer.Message)
 	}
-	return wrapPrint(err)
+	if err != nil {
+		return wrapPrint(err)
+	}
+	return printServicesClients(out, answer.Clients)
 }
 
 func newServicesCredentialsCommand() *cobra.Command {

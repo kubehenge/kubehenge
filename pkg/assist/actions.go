@@ -121,7 +121,7 @@ var Actions = []Action{
 		Name: "get_appliance", Category: Read, Switch: true, Effect: Reads,
 		Title:       "Read the appliance",
 		Description: "Gives the appliance's state, version, upgrades and notification targets, and the shared services.",
-		Routes:      []string{"GET /api/setup", "GET /api/services", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications", "GET /api/appliance/certificate", "GET /api/appliance/certificate/acme/providers", "GET /api/tokens"},
+		Routes:      []string{"GET /api/setup", "GET /api/services", "GET /api/services/plan", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications", "GET /api/appliance/certificate", "GET /api/appliance/certificate/acme/providers", "GET /api/tokens"},
 	},
 	{
 		Name: "get_capacity", Category: Read, Switch: true, Effect: Reads,
@@ -261,8 +261,8 @@ var Actions = []Action{
 	{
 		Name: ActionContinue, Category: Upgrade, Switch: true, Effect: Changes,
 		Title:       "Continue an upgrade",
-		Description: "Retries a held upgrade, accepts what stands in its way or applies waiting add-on changes now.",
-		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure", "POST /api/clusters/{namespace}/{name}/addon-changes", "POST /api/clusters/{namespace}/{name}/upgrade-checks/accept"},
+		Description: "Retries a held upgrade, accepts what stands in its way or applies waiting add-on changes or shared services now.",
+		Routes:      []string{"DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure", "POST /api/clusters/{namespace}/{name}/addon-changes", "POST /api/clusters/{namespace}/{name}/services-apply", "POST /api/clusters/{namespace}/{name}/upgrade-checks/accept"},
 	},
 	{
 		Name: ActionSettings, Category: Settings, Switch: true, Effect: Changes,

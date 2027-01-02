@@ -52,7 +52,7 @@ const (
 		"logs{enabled collector retentionDays sizeGiB outputs[name kind endpoint caBundle streams auth*]} " +
 		"backups* etcdSnapshots* podSecurity* namespaceLabels* istio* clusterMesh* loadBalancer* rancher* certificates* " +
 		"gitops{enabled engine repository* auth existingSecret knownHosts hostname tlsSecret admins signIn* ui*} " +
-		"securityGroups* firewall* egressProxy* registryMirrors* trustedCAs* siteCAs* releaseMirror* oidc* cis* etcd* workerNodes* " +
+		"securityGroups* firewall* egressProxy* registryMirrors* trustedCAs* siteCAs* releaseMirror* oidc* cis* etcd* workerNodes* sharedServices{registry} serviceMirrors* " +
 		"nodeCustomisation* nodeCustomisationRevision* nodeOS upgrades* autoscaler* cni talosVersion servicesHost*}"
 
 	clusterSpec = summarySpec + " created autoUpgraded conditions[type status reason ~message since expected] endpoint pods services " +
@@ -190,7 +190,7 @@ var reads = map[string][]view{
 		{name: "acme_providers", path: "/api/appliance/certificate/acme/providers", spec: "providers variablesListed"},
 		{
 			name: "shared_services", path: "/api/services",
-			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address}",
+			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address} clients[namespace name registry state ~message]",
 		},
 		{name: "api_tokens", path: "/api/tokens", spec: "user readOnly tokens[name ~comment expires privsep]"},
 	},

@@ -927,13 +927,24 @@ The controller runs the registry (zot, pinned by digest) in the marked cluster's
 
 The controller keeps the address and the CA in the ConfigMap and Secret `kubehenge-services` in `kubehenge-system`. Both outlive the cluster, so a services cluster made again is trusted as before, and the address stays reserved. Deleting the cluster deletes the images with its volume, and the delete warns. To give the address and CA up, delete the cluster, then run `kubehenge services forget` or delete the two objects. A disabled registry keeps its volume. A cached public image nobody pulled for 30 days is removed. Nothing under `local/` ever is. While the cluster cannot be reached, a registry that was ready keeps that status. A full volume shows as `ServicesReady` false with reason `RegistryFull`: give the registry a larger `sizeGiB`.
 
-`kubehenge services status` and `kubehenge services credentials` show what the interface's API does:
+### Using the registry from other clusters
+
+A cluster's `sharedServices.registry` makes its nodes pull through the services cluster's registry. New clusters get it filled in. Other clusters are connected with the variable, `kubehenge cluster shared-registry NAME on` or the interface. A node tries the mirror first and the registry itself when the mirror does not answer. A cluster with its own mirror for a registry, or for `*`, keeps it. The services cluster and the management cluster do not use the mirror.
+
+- **Talos** nodes take the mirror while they run, without a reboot. A new or reset node gets it at the next resync.
+- **kubeadm, RKE2 and k3s** take it when their nodes are next replaced. It arrives with a node image or Kubernetes update, so the nodes are replaced once. The annotation `kubehenge.dev/apply-services`, or `kubehenge cluster apply-services NAME`, replaces them now, a few clusters at a time. On kubeadm a node waits up to 3 seconds for a mirror that does not answer at all. k3s and RKE2 have no such setting and can wait minutes for each pull.
+
+The controller writes the mirrors into `serviceMirrors` and puts other writes to it back. Before it connects a cluster, it asks the registry from that cluster's control plane. The condition `ServicesConnected` gives the state and the reason. Switching off removes the mirror from Talos nodes at once. Other nodes keep it until they are next replaced.
+
+`kubehenge services status`, `kubehenge services plan` and `kubehenge services credentials` show what the interface's API does:
 
 | Request | Who | Answer |
 | --- | --- | --- |
 | `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `registry` (`enabled`, `sizeGiB`, `address`) and the creation `defaults` |
 | `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
 | `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
+| `GET /api/services/plan` | may set up | each other cluster: `registry`, `state`, `message`, `live`, and `why` it cannot connect |
+| `POST /api/clusters/{namespace}/{name}/services-apply` | may change the cluster | replaces its nodes so that they take up the services |
 
 ## Cluster autoscaler
 

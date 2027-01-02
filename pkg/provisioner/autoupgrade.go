@@ -844,7 +844,13 @@ func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 	if !settled(c) {
 		return nil
 	}
+	// One write, so that the nodes are replaced once for the image and the shared registry's mirror.
+	mirrored := c.DeepCopy()
+	if err := setServiceMirrors(ctx, u.Reader, u.ClassNamespace, mirrored); err != nil {
+		return err
+	}
 	started, err := u.patchUnmoved(ctx, c, func(c *clusterv1.Cluster) {
+		c.Spec.Topology.Variables = mirrored.Spec.Topology.Variables
 		c.Annotations[NodeImageAnnotation] = w.at.Format(time.RFC3339)
 		c.Annotations[NodeImageRefreshedAnnotation] = fmt.Sprintf("%s to %s at %s", templates.BuildTag(from), templates.BuildTag(to), now.Format(time.RFC3339))
 		delete(c.Annotations, NodeImageHeldAnnotation)

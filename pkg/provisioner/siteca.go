@@ -96,16 +96,7 @@ func (d *ClusterDefaulter) holdSiteCAs(ctx context.Context, c *clusterv1.Cluster
 	if err = json.Unmarshal(req.OldObject.Raw, &old); err != nil {
 		return fmt.Errorf("reading the stored cluster: %w", err)
 	}
-	isSiteCAs := func(v clusterv1.ClusterVariable) bool { return v.Name == SiteCAsVariable }
-	stored, now := slices.IndexFunc(old.Spec.Topology.Variables, isSiteCAs), slices.IndexFunc(c.Spec.Topology.Variables, isSiteCAs)
-	switch {
-	case stored < 0:
-		c.Spec.Topology.Variables = slices.DeleteFunc(c.Spec.Topology.Variables, isSiteCAs)
-	case now < 0:
-		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, old.Spec.Topology.Variables[stored])
-	default:
-		c.Spec.Topology.Variables[now] = old.Spec.Topology.Variables[stored]
-	}
+	keepVariable(&old, c, SiteCAsVariable)
 	if note, ok := old.Annotations[SiteRollAnnotation]; ok {
 		if c.Annotations == nil {
 			c.Annotations = map[string]string{}
@@ -115,6 +106,18 @@ func (d *ClusterDefaulter) holdSiteCAs(ctx context.Context, c *clusterv1.Cluster
 		delete(c.Annotations, SiteRollAnnotation)
 	}
 	return nil
+}
+
+func keepVariable(old, c *clusterv1.Cluster, name string) {
+	stored, now := slices.IndexFunc(old.Spec.Topology.Variables, isVariable(name)), slices.IndexFunc(c.Spec.Topology.Variables, isVariable(name))
+	switch {
+	case stored < 0:
+		c.Spec.Topology.Variables = slices.DeleteFunc(c.Spec.Topology.Variables, isVariable(name))
+	case now < 0:
+		c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, old.Spec.Topology.Variables[stored])
+	default:
+		c.Spec.Topology.Variables[now] = old.Spec.Topology.Variables[stored]
+	}
 }
 
 func putSiteCAs(c *clusterv1.Cluster, ca string) error {

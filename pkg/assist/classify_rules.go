@@ -24,6 +24,7 @@ type rule struct {
 
 var listKeys = map[string][]string{
 	registryMirrorsVariable:                   {"registry"},
+	"serviceMirrors":                          {"registry"},
 	"logs.outputs":                            {"name"},
 	"monitoring.alertReceivers":               {"type"},
 	"nodeCustomisation.files":                 {"path"},
@@ -200,13 +201,14 @@ func fieldRules() map[string]rule {
 		nodeCustomisation.files.permissions nodeCustomisation.files.roles nodeCustomisation.files.secret.key
 		nodeCustomisation.files.secret.name nodeCustomisation.kubeletArgs.name nodeCustomisation.schedulerArgs.name
 		oidc.clientID oidc.groupsClaim oidc.groupsPrefix oidc.scopes oidc.usernameClaim oidc.usernamePrefix rancher.hostname
-		rancher.install registryMirrors.endpoints registryMirrors.registry releaseMirror.url`)
+		rancher.install registryMirrors.endpoints registryMirrors.registry releaseMirror.url
+		serviceMirrors.endpoints serviceMirrors.registry sharedServices.registry`)
 	class(secret, `
 		certificates.acme.caBundle certificates.acme.externalAccountBinding.keyID certificates.dns01.route53.accessKeyID
 		gitops.repository.caBundle logs.outputs.caBundle nodeCustomisation.apiServerArgs.value nodeCustomisation.auditPolicy.policy
 		nodeCustomisation.commands nodeCustomisation.controllerManagerArgs.value nodeCustomisation.files.content
 		nodeCustomisation.kubeletArgs.value nodeCustomisation.schedulerArgs.value nodeCustomisationRevision.controlPlane
-		nodeCustomisationRevision.worker oidc.certificateAuthority registryMirrors.caBundle releaseMirror.caBundle siteCAs
+		nodeCustomisationRevision.worker oidc.certificateAuthority registryMirrors.caBundle serviceMirrors.caBundle releaseMirror.caBundle siteCAs
 		trustedCAs`)
 
 	class(rule{judge: func(_, is any) Change {
