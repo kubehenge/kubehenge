@@ -3,7 +3,7 @@
 {{- $ns := .Values.interface.namespace }}
 {{- $extra := .Values.interface.extraNamespaces | default list }}
 {{- range $extra }}
-{{- if or (eq . $ns) (eq . $.Release.Namespace) (eq . "default") (eq . "cert-manager") (hasPrefix "kube-" .) (hasSuffix "-system" .) }}
+{{- if or (eq . $ns) (eq . $.Release.Namespace) (eq . (printf "%s-plugins" $.Release.Namespace)) (eq . "default") (eq . "cert-manager") (hasPrefix "kube-" .) (hasSuffix "-system" .) }}
 {{- fail (printf "interface.extraNamespaces: %s holds Kubernetes', the providers' or Kubehenge's own objects, or is the interface's namespace already" .) }}
 {{- end }}
 {{- end }}
@@ -199,9 +199,6 @@ rules:
   - apiGroups: [kubehenge.dev]
     resources: [pluginindexes]
     verbs: [get, list, create, delete]
-  - apiGroups: [""]
-    resources: [configmaps]
-    verbs: [get, list, create]
   # The assistants' grant counter and ban on "allowed".
   - apiGroups: [""]
     resources: [configmaps]

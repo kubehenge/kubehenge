@@ -27,25 +27,27 @@ func (r *reached) allows(doc map[string]any) {
 		return
 	}
 	for _, one := range rules {
-		rule, ok := one.(map[string]any)
-		if !ok {
-			continue
+		if rule, ok := one.(map[string]any); ok {
+			r.allowsRule(rule)
 		}
-		targets := words(rule["resources"], "")
-		groups := words(rule["apiGroups"], coreGroup)
-		if urls := words(rule["nonResourceURLs"], ""); len(urls) > 0 {
-			targets, groups = urls, []string{"url"}
-		}
-		names := words(rule["resourceNames"], "")
-		if len(names) == 0 {
-			names = []string{anyRule}
-		}
-		for _, verb := range words(rule["verbs"], "") {
-			for _, group := range groups {
-				for _, target := range targets {
-					for _, name := range names {
-						r.rules[strings.Join([]string{verb, group, target, name}, " ")] = true
-					}
+	}
+}
+
+func (r *reached) allowsRule(rule map[string]any) {
+	targets := words(rule["resources"], "")
+	groups := words(rule["apiGroups"], coreGroup)
+	if urls := words(rule["nonResourceURLs"], ""); len(urls) > 0 {
+		targets, groups = urls, []string{"url"}
+	}
+	names := words(rule["resourceNames"], "")
+	if len(names) == 0 {
+		names = []string{anyRule}
+	}
+	for _, verb := range words(rule["verbs"], "") {
+		for _, group := range groups {
+			for _, target := range targets {
+				for _, name := range names {
+					r.rules[strings.Join([]string{verb, group, target, name}, " ")] = true
 				}
 			}
 		}

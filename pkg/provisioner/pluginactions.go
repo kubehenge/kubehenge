@@ -68,7 +68,7 @@ func tryVersion(p *Plugin, version string) {
 func PluginVersions(ctx context.Context, reader client.Reader, p *Plugin) ([]string, error) {
 	name, s := p.Metadata.Name, &p.Status
 	list := &corev1.ConfigMapList{}
-	if err := reader.List(ctx, list, client.InNamespace(p.Metadata.Namespace), client.MatchingLabels{pluginFileLabel: name}); err != nil {
+	if err := reader.List(ctx, list, client.InNamespace(PluginFilesNamespace(p.Metadata.Namespace)), client.MatchingLabels{pluginFileLabel: name}); err != nil {
 		return nil, fmt.Errorf("listing the files of the plugin %s: %w", name, err)
 	}
 	var files [][]byte

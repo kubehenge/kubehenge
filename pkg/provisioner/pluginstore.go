@@ -109,6 +109,10 @@ func publicKeys(encoded string) []ed25519.PublicKey {
 
 func (p *Plugins) indexKeys() []ed25519.PublicKey { return publicKeys(p.Source.Key) }
 
+// PluginFilesNamespace keeps the plugin files and indexes by themselves: they are ConfigMaps listed
+// by label, which RBAC cannot narrow, so the interface's right to read them is a whole namespace.
+func PluginFilesNamespace(namespace string) string { return namespace + "-plugins" }
+
 func officialName(name string) bool { return strings.HasPrefix(name, plugin.ReservedPrefix) }
 
 // originOf reads where an outside plugin's files come from. An official one's come from
@@ -201,7 +205,7 @@ func (origin *pluginOrigin) storedVersion(name string, cm *corev1.ConfigMap) (pl
 
 func (p *Plugins) storedFiles(ctx context.Context, name string) ([]corev1.ConfigMap, error) {
 	list := &corev1.ConfigMapList{}
-	if err := p.R.Reader.List(ctx, list, client.InNamespace(p.R.ClassNamespace), client.MatchingLabels{pluginFileLabel: name}); err != nil {
+	if err := p.R.Reader.List(ctx, list, client.InNamespace(PluginFilesNamespace(p.R.ClassNamespace)), client.MatchingLabels{pluginFileLabel: name}); err != nil {
 		return nil, fmt.Errorf("listing the files of the plugin %s: %w", name, err)
 	}
 	return list.Items, nil
@@ -288,7 +292,7 @@ func pluginConfigMapName(name, version, digest string) string {
 func (p *Plugins) keep(ctx context.Context, name string, labels, data map[string]string) error {
 	immutable := true
 	cm := &corev1.ConfigMap{
-		Name: name, Namespace: p.R.ClassNamespace, Labels: labels,
+		Name: name, Namespace: PluginFilesNamespace(p.R.ClassNamespace), Labels: labels,
 		Immutable: &immutable, Data: data,
 	}
 	err := p.R.Client.Create(ctx, cm.DeepCopy())
@@ -354,7 +358,7 @@ func indexLabels(index string) map[string]string {
 
 func (p *Plugins) indexMaps(ctx context.Context, index string) ([]corev1.ConfigMap, error) {
 	list := &corev1.ConfigMapList{}
-	if err := p.R.Reader.List(ctx, list, client.InNamespace(p.R.ClassNamespace), client.MatchingLabels(indexLabels(index))); err != nil {
+	if err := p.R.Reader.List(ctx, list, client.InNamespace(PluginFilesNamespace(p.R.ClassNamespace)), client.MatchingLabels(indexLabels(index))); err != nil {
 		return nil, fmt.Errorf("listing the accepted plugin index: %w", err)
 	}
 	return list.Items, nil

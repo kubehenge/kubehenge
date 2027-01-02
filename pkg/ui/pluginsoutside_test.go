@@ -117,6 +117,7 @@ func outsidePluginCase(t *testing.T) (*harness, []routeCall) {
 		step("acme", "add_index", string(index)),
 		step("acme", "remove_index", ""),
 		step("acme.web", "install", signedPlugin(t)),
+		step("acme.web", "updates", `{"updates":"all"}`),
 		step("acme.web", "remove", ""),
 	}
 }

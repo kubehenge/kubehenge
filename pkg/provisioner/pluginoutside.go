@@ -183,7 +183,7 @@ func (s PluginStore) Try(ctx context.Context, kubehenge string, cluster client.O
 // dropTries deletes the files tried on the cluster for the plugins gone names.
 func dropTries(ctx context.Context, reader client.Reader, s PluginStore, cluster client.ObjectKey, gone func(string) bool) error {
 	list := &corev1.ConfigMapList{}
-	if err := reader.List(ctx, list, client.InNamespace(s.Namespace), client.HasLabels{pluginFileLabel}); err != nil {
+	if err := reader.List(ctx, list, client.InNamespace(PluginFilesNamespace(s.Namespace)), client.HasLabels{pluginFileLabel}); err != nil {
 		return fmt.Errorf("listing the tried plugin files: %w", err)
 	}
 	for i := range list.Items {
@@ -226,7 +226,7 @@ func (s PluginStore) Offers(ctx context.Context, index string) ([]plugin.Entry, 
 // dropOtherBytes deletes stored files that carry the reviewed version with other bytes.
 func (s PluginStore) dropOtherBytes(ctx context.Context, name string, reviewed Reviewed) error {
 	list := &corev1.ConfigMapList{}
-	if err := s.Kube.List(ctx, list, client.InNamespace(s.Namespace), client.MatchingLabels{pluginFileLabel: name}); err != nil {
+	if err := s.Kube.List(ctx, list, client.InNamespace(PluginFilesNamespace(s.Namespace)), client.MatchingLabels{pluginFileLabel: name}); err != nil {
 		return fmt.Errorf("listing the files of %s: %w", name, err)
 	}
 	for i := range list.Items {
@@ -342,7 +342,7 @@ func (s PluginStore) lookAgain(ctx context.Context, name string) error {
 func (s PluginStore) keepFile(ctx context.Context, name, pluginName string, annotations, data map[string]string) error {
 	immutable := true
 	cm := &corev1.ConfigMap{
-		Name: name, Namespace: s.Namespace, Labels: map[string]string{pluginFileLabel: pluginName}, Annotations: annotations,
+		Name: name, Namespace: PluginFilesNamespace(s.Namespace), Labels: map[string]string{pluginFileLabel: pluginName}, Annotations: annotations,
 		Immutable: &immutable, Data: data,
 	}
 	if err := s.Kube.Create(ctx, cm); err != nil && !apierrors.IsAlreadyExists(err) {

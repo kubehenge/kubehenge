@@ -79,7 +79,7 @@ func (w *pluginWorld) install(name, release string) *corev1.ConfigMap {
 	}
 	raw := outsideFile(name, release)
 	cm := &corev1.ConfigMap{
-		Name: "file-" + release, Namespace: w.p.R.ClassNamespace, Labels: map[string]string{pluginFileLabel: name},
+		Name: "file-" + release, Namespace: PluginFilesNamespace(w.p.R.ClassNamespace), Labels: map[string]string{pluginFileLabel: name},
 		Data: map[string]string{pluginFileKey: string(raw), pluginSigKey: plugin.Sign(raw, key)},
 	}
 	for _, o := range []client.Object{u, cm} {

@@ -5,7 +5,6 @@ package provisioner
 import (
 	"context"
 	"testing"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,11 +54,11 @@ func TestIntegrationPluginObjectsAndFiles(t *testing.T) { //nolint:paralleltest 
 	}
 
 	files := &corev1.ConfigMapList{}
-	err = admin.List(ctx, files, client.InNamespace(classNamespace), client.HasLabels{pluginFileLabel})
+	err = admin.List(ctx, files, client.InNamespace(PluginFilesNamespace(classNamespace)), client.HasLabels{pluginFileLabel})
 	if err != nil || len(files.Items) != len(PluginNames()) {
 		t.Fatalf("stored files: %d, want one of each plugin, %v", len(files.Items), err)
 	}
-	err = admin.List(ctx, files, client.InNamespace(classNamespace), client.MatchingLabels{pluginFileLabel: name})
+	err = admin.List(ctx, files, client.InNamespace(PluginFilesNamespace(classNamespace)), client.MatchingLabels{pluginFileLabel: name})
 	if err != nil || len(files.Items) != 1 {
 		t.Fatalf("stored files of %s: %d, %v", name, len(files.Items), err)
 	}
@@ -74,17 +73,7 @@ func TestIntegrationPluginObjectsAndFiles(t *testing.T) { //nolint:paralleltest 
 	if err = admin.Create(ctx, other); err != nil {
 		t.Fatal(err)
 	}
-	// The admission policy takes a moment to be enforced.
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		err = controller.Delete(ctx, other.DeepCopy(), client.DryRunAll)
-		if err != nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the controller deletes a ConfigMap that is no plugin file")
-		}
-	}
-	if !apierrors.IsForbidden(err) && !apierrors.IsInvalid(err) {
+	if err = controller.Delete(ctx, other.DeepCopy(), client.DryRunAll); !apierrors.IsForbidden(err) {
 		t.Errorf("deleting another ConfigMap: %v", err)
 	}
 	if err = controller.Delete(ctx, stored); err != nil {

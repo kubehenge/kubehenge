@@ -192,41 +192,6 @@ spec:
   policyName: {{ $name }}-secrets
   validationActions: [Deny]
 ---
-# The controller removes the plugin files it no longer needs, whose names RBAC cannot list in
-# advance, so delete is held to those and the two ConfigMaps it names in its Role.
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
-  name: {{ $name }}-configmaps
-spec:
-  failurePolicy: Fail
-  matchConstraints:
-    namespaceSelector:
-      matchLabels:
-        kubernetes.io/metadata.name: {{ .Release.Namespace }}
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: [v1]
-        operations: [DELETE]
-        resources: [configmaps]
-  matchConditions:
-    - name: controller
-      expression: request.userInfo.username == 'system:serviceaccount:{{ .Release.Namespace }}:{{ $name }}'
-  validations:
-    - expression: >-
-        oldObject.metadata.name in ['kubehenge-ha-rules', 'kubehenge-proxmox-reach'] ||
-        (has(oldObject.metadata.labels) && ('kubehenge.dev/plugin-file' in oldObject.metadata.labels ||
-        'kubehenge.dev/plugin-index' in oldObject.metadata.labels))
-      message: the controller deletes no other ConfigMap here
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: {{ $name }}-configmaps
-spec:
-  policyName: {{ $name }}-configmaps
-  validationActions: [Deny]
----
 # A deleted cluster takes its VMs, volumes and CAs with it, so a Kubehenge cluster goes only once it
 # carries kubehenge.dev/allow-deletion, as the interface's typed name and the CLI's --yes set it.
 # kubectl, GitOps prunes and a deleted namespace meet the same guard. It runs inside the API server,
@@ -297,8 +262,7 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-ha-rules, kubehenge-proxmox-reach]
     verbs: [update, delete]
-  # The official plugins: their objects, and the accepted index and plugin files, which are
-  # immutable ConfigMaps. The policy {{ $name }}-configmaps keeps delete to those.
+  # The official plugins' objects.
   - apiGroups: [kubehenge.dev]
     resources: [plugins]
     verbs: [get, list, watch, create, update]
@@ -311,9 +275,6 @@ rules:
   - apiGroups: [kubehenge.dev]
     resources: [pluginindexes/status]
     verbs: [update]
-  - apiGroups: [""]
-    resources: [configmaps]
-    verbs: [delete]
   # The checksums of a release this version does not ship, kept on its first use.
   - apiGroups: [""]
     resources: [configmaps]

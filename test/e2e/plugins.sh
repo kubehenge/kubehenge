@@ -22,7 +22,10 @@ port=${KUBEHENGE_E2E_INDEX_PORT:-8945}
 index_url="https://${KUBEHENGE_E2E_INDEX_ADDRESS}:${port}"
 server_pid=
 revision=
-controller_logs() { [ -n "$(kubectl -n "${system}" logs deployment/kubehenge-controller --tail=1 2> /dev/null)" ]; }
+controller_logs() {
+    pods=$(kubectl -n "${system}" get pods -l app.kubernetes.io/name=kubehenge-controller -o name)
+    [ "$(printf '%s\n' "${pods}" | wc -l)" -eq 1 ] && [ -n "$(kubectl -n "${system}" logs "${pods}" --tail=1 2> /dev/null)" ]
+}
 cleanup() {
     status=$?
     [ -z "${server_pid}" ] || kill "${server_pid}" 2> /dev/null || true

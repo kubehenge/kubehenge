@@ -61,6 +61,7 @@ import type {
   PluginList,
   PluginReview,
   PluginSource,
+  PluginUpdates,
   ReleasePin,
   ReleasePins,
   TalosReleases,

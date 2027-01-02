@@ -63,12 +63,7 @@ func decode(raw []byte, kind string, out any) []Fault {
 	// An index may carry fields of a newer Kubehenge, which must not stop every plugin.
 	if kind != indexKind {
 		if faults := shape(doc.Content[0], reflect.TypeOf(out), ""); len(faults) > 0 {
-			// A file of a newer format still says which Kubehenge it is for.
-			if f, file := out.(*File); file {
-				if r, _ := h.Requires.(string); isRange(r) {
-					f.Requires = r
-				}
-			}
+			keepRequires(out, h.Requires)
 			return faults
 		}
 	}
@@ -76,6 +71,14 @@ func decode(raw []byte, kind string, out any) []Fault {
 		return []Fault{{Message: "the file cannot be read: " + oneLine(err)}}
 	}
 	return nil
+}
+
+// keepRequires lets a file of a newer format still say which Kubehenge it is for.
+func keepRequires(out, requires any) {
+	f, file := out.(*File)
+	if r, ok := requires.(string); file && ok && isRange(r) {
+		f.Requires = r
+	}
 }
 
 func oneLine(err error) string { return strings.Join(strings.Fields(err.Error()), " ") }

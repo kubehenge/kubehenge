@@ -154,7 +154,7 @@ func (o *clusterOptions) pluginCommand() *cobra.Command {
 	var settingsFile string
 	cmd := &cobra.Command{Use: pluginWord, Short: "Switch an installed plugin's add-on on or off for a cluster"}
 	add := &cobra.Command{
-		Use:   "add CLUSTER PLUGIN",
+		Use:   "add NAME PLUGIN",
 		Short: "Add a plugin's add-on, or change its settings",
 		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the plugin's"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -177,7 +177,7 @@ func (o *clusterOptions) pluginCommand() *cobra.Command {
 	}
 	add.Flags().StringVar(&settingsFile, "settings", "", pluginSettingsUsage)
 	remove := &cobra.Command{
-		Use:   "remove CLUSTER PLUGIN",
+		Use:   "remove NAME PLUGIN",
 		Short: "Remove a plugin's add-on from a cluster",
 		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the plugin's"),
 		RunE: func(cmd *cobra.Command, args []string) error {

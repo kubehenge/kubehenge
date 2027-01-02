@@ -238,17 +238,17 @@ func TestIndex(t *testing.T) {
 		}
 	}
 	newer := strings.Replace(index("1", digest64), "publisher: Acme", "publisher: Acme\n  shiny: 1", 1) + "shiny: 1\n"
-	if got, err := read(newer); err != nil || len(got.Plugins) != 1 || len(got.Skipped) != 0 {
-		t.Errorf("fields of a newer index: %+v %v", got, err)
+	if got, readErr := read(newer); readErr != nil || len(got.Plugins) != 1 || len(got.Skipped) != 0 {
+		t.Errorf("fields of a newer index: %+v %v", got, readErr)
 	}
 	for raw, want := range map[string]string{
 		strings.Replace(index("1", digest64), "acme.", "kubehenge.", 1): "reserved",
 		index("1", "abc"):                      "sha256: ",
 		index("1", digest64) + "- name: [a]\n": "plugins[1]",
 	} {
-		got, err := read(raw)
-		if err != nil {
-			t.Fatal(err)
+		got, readErr := read(raw)
+		if readErr != nil {
+			t.Fatal(readErr)
 		}
 		if _, warnings := Accept(nil, got); len(warnings) != 1 || !strings.Contains(warnings[0], want) {
 			t.Errorf("warnings %v, want %q", warnings, want)
