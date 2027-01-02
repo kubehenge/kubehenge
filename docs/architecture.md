@@ -927,11 +927,13 @@ The controller runs the registry (zot, pinned by digest) in the marked cluster's
 
 The controller keeps the address and the CA in the ConfigMap and Secret `kubehenge-services` in `kubehenge-system`. Both outlive the cluster, so a services cluster made again is trusted as before, and the address stays reserved. Deleting the cluster deletes the images with its volume, and the delete warns. To give the address and CA up, delete the cluster, then run `kubehenge services forget` or delete the two objects. A disabled registry keeps its volume. A cached public image nobody pulled for 30 days is removed. Nothing under `local/` ever is. While the cluster cannot be reached, a registry that was ready keeps that status. A full volume shows as `ServicesReady` false with reason `RegistryFull`: give the registry a larger `sizeGiB`.
 
+With `servicesHost.gitops`, which needs GitOps on there with Argo CD, other clusters can choose the GitOps engine `shared`: that Argo CD then deploys to them, and they run none of their own. Each gets a ServiceAccount with cluster-admin in `kube-system`, and in the services cluster an AppProject that allows that cluster alone, its repository Secret, its Application and a cluster Secret holding a 30-day token, renewed daily. Argo CD's administrators can therefore deploy to every cluster that chooses it. Moving a cluster in or out keeps what was deployed: Applications are removed without their finalizer. A cluster whose own Argo CD holds Applications Kubehenge did not make keeps it. The cluster's `SharedArgoCDConnected` condition says how it stands.
+
 `kubehenge services status` and `kubehenge services credentials` show what the interface's API does:
 
 | Request | Who | Answer |
 | --- | --- | --- |
-| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `registry` (`enabled`, `sizeGiB`, `address`) and the creation `defaults` |
+| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `registry` (`enabled`, `sizeGiB`, `address`), `argocd` (`offered`, and for each cluster you may see `namespace`, `name`, `state`, `lastError`) and the creation `defaults` |
 | `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
 | `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
 

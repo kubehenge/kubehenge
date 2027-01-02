@@ -21,7 +21,7 @@ import {
 } from "./ui";
 import { flag, oneOf, record, text, texts } from "./values";
 
-export const engines = ["", "argocd", "flux"] as const;
+export const engines = ["", "argocd", "flux", "shared"] as const;
 export type Engine = (typeof engines)[number];
 export const repoAuths = ["none", "deployKey", "token", "existingSecret"] as const;
 export type RepoAuth = (typeof repoAuths)[number];
@@ -60,7 +60,7 @@ export const newGitOps = (): GitOpsChoice => ({
   ui: false,
 });
 
-const engineOf = (e: string | undefined): Engine => (e === "flux" ? "flux" : "argocd");
+const engineOf = (e: string | undefined): Engine => (e !== undefined && e !== "" && oneOf(engines, e) ? e : "argocd");
 
 export function gitOpsOf(v: unknown): GitOpsChoice {
   const r = record(v);
@@ -105,6 +105,9 @@ export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>):
   if (g.url.startsWith("ssh://") && filled(g.knownHosts.trim())) {
     v["knownHosts"] = `${g.knownHosts.trim()}\n`;
   }
+  if (g.engine === "shared") {
+    return v;
+  }
   if (filled(g.hostname)) {
     v["hostname"] = g.hostname;
   }
@@ -126,7 +129,7 @@ export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>):
   return v;
 }
 
-const engineName = (e: Engine): string => (e === "flux" ? "Flux" : "Argo CD");
+const engineNames: Record<Engine, string> = { "": "Off", argocd: "Argo CD", flux: "Flux", shared: "Shared Argo CD" };
 
 export function gitOpsText(g: GitOpsChoice): string {
   if (g.engine === "") {
@@ -134,7 +137,7 @@ export function gitOpsText(g: GitOpsChoice): string {
   }
   const at = g.path === "." || g.path === "" ? "" : `, ${g.path}`;
   const web = filled(g.hostname) && (g.engine === "argocd" || g.ui) ? `, served at ${g.hostname}` : "";
-  return `${engineName(g.engine)} from ${g.url} (${g.revision}${at})${web}`;
+  return `${engineNames[g.engine]} from ${g.url} (${g.revision}${at})${web}`;
 }
 
 export const gitOpsFields = [
@@ -217,7 +220,7 @@ export function gitOpsProblems(g: GitOpsChoice): Partial<Record<GitOpsField, str
   if (ca !== undefined) {
     p.caBundle = ca;
   }
-  if (g.clientSecret === "existingSecret" && !filled(g.clientSecretName.trim())) {
+  if (g.engine !== "shared" && g.clientSecret === "existingSecret" && !filled(g.clientSecretName.trim())) {
     p.clientSecretName = "Enter the Secret's name";
   }
   if (g.engine === "flux" && g.ui) {
@@ -236,6 +239,7 @@ const engineOptions: { value: Engine; label: string }[] = [
   { value: "", label: "Off" },
   { value: "argocd", label: "Argo CD (recommended)" },
   { value: "flux", label: "Flux" },
+  { value: "shared", label: "Shared Argo CD" },
 ];
 
 const authOptions: { value: RepoAuth; label: string }[] = [
@@ -268,19 +272,22 @@ const secretInfo = (engine: Engine): string =>
 
 const noProblems: Partial<Record<GitOpsField, string>> = {};
 
-export function GitOpsFields({
+function EngineField({
   value: g,
   onChange,
-  problems = noProblems,
-  locked = false,
+  locked,
+  cluster,
 }: {
   value: GitOpsChoice;
   onChange: (g: GitOpsChoice) => void;
-  problems?: Partial<Record<GitOpsField, string | undefined>>;
-  locked?: boolean;
+  locked: boolean;
+  cluster: Cluster | undefined;
 }): JSX.Element {
-  const set = <K extends keyof GitOpsChoice>(k: K, v: GitOpsChoice[K]): void => onChange({ ...g, [k]: v });
-  const on = g.engine !== "";
+  const services = usePoll(async () => api.sharedArgoCD(), pollIdle).data;
+  const self = services?.cluster?.namespace === cluster?.namespace && services?.cluster?.name === cluster?.name;
+  const itself = cluster !== undefined && self;
+  const offered = g.engine === "shared" || (services?.argocd?.offered === true && !itself);
+  const ownApplications = g.engine === "shared" ? undefined : cluster?.gitops?.ownApplications;
   return (
     <>
       <Field label="GitOps" info={gitOpsInfo}>
@@ -291,18 +298,50 @@ export function GitOpsFields({
             onChange={(e) => {
               const v = e.target.value;
               if (oneOf(engines, v)) {
-                set("engine", v);
+                onChange({ ...g, engine: v });
               }
             }}
           >
-            {engineOptions.map((o) => (
-              <option key={o.value} value={o.value} disabled={locked && o.value !== "" && o.value !== g.engine}>
-                {o.label}
-              </option>
-            ))}
+            {engineOptions
+              .filter((o) => offered || o.value !== "shared")
+              .map((o) => (
+                <option
+                  key={o.value}
+                  value={o.value}
+                  disabled={
+                    (locked && o.value !== "" && o.value !== g.engine) ||
+                    (o.value === "shared" && filled(ownApplications))
+                  }
+                >
+                  {o.label}
+                </option>
+              ))}
           </select>
         )}
       </Field>
+      {offered && filled(ownApplications) && <p className="hint">No shared Argo CD: {ownApplications}</p>}
+    </>
+  );
+}
+
+export function GitOpsFields({
+  value: g,
+  onChange,
+  problems = noProblems,
+  locked = false,
+  cluster,
+}: {
+  value: GitOpsChoice;
+  onChange: (g: GitOpsChoice) => void;
+  problems?: Partial<Record<GitOpsField, string | undefined>>;
+  locked?: boolean;
+  cluster?: Cluster | undefined;
+}): JSX.Element {
+  const set = <K extends keyof GitOpsChoice>(k: K, v: GitOpsChoice[K]): void => onChange({ ...g, [k]: v });
+  const on = g.engine !== "";
+  return (
+    <>
+      <EngineField value={g} onChange={onChange} locked={locked} cluster={cluster} />
       {on && (
         <fieldset className="group" disabled={locked}>
           <legend>Repository</legend>
@@ -394,7 +433,7 @@ export function GitOpsFields({
           )}
         </fieldset>
       )}
-      {on && (
+      {on && g.engine !== "shared" && (
         <fieldset className="group" disabled={locked}>
           <legend>Web interface</legend>
           {g.engine === "flux" && (
@@ -727,6 +766,7 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
           }}
           problems={edited ? problems : {}}
           locked={locked}
+          cluster={c}
         />
       )}
       {locked && !off && <p className="hint">{gitOpsTrustHint}</p>}
@@ -745,7 +785,7 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
           ]}
         />
       )}
-      {value.engine !== "" && value.clientSecret === "stored" && (
+      {value.engine !== "" && value.engine !== "shared" && value.clientSecret === "stored" && (
         <CredentialField
           label="Sign-in client secret"
           purpose="oidc-client"

@@ -844,6 +844,7 @@ func (s *Server) addExtras(r *http.Request, u user, c *clusterv1.Cluster, v *clu
 	if err := addGitOps(r.Context(), u, v); err != nil {
 		s.Log.ErrorContext(r.Context(), "reading a cluster's GitOps keys", "cluster", c.Namespace+"/"+c.Name, "error", err)
 	}
+	noteOwnApplications(c, v)
 }
 
 func (s *Server) getCluster(w http.ResponseWriter, r *http.Request, u user) {

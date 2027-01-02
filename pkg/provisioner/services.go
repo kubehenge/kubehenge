@@ -38,6 +38,7 @@ const (
 
 type ServicesHost struct {
 	Registry RegistryService `json:"registry"`
+	GitOps   bool            `json:"gitops,omitempty"`
 	Hostname string          `json:"hostname,omitempty"`
 }
 

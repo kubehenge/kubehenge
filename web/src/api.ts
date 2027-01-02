@@ -57,6 +57,7 @@ import type {
   Storage,
   StoredCredential,
   DeployKeyState,
+  SharedArgoCD,
   ReleasePin,
   ReleasePins,
   TalosReleases,
@@ -475,6 +476,7 @@ export interface Api {
     owner?: CredentialOwner,
   ) => Promise<StoredCredential>;
   removeCredential: (purpose: string, cluster?: ClusterRef, target?: string) => Promise<void>;
+  sharedArgoCD: () => Promise<SharedArgoCD>;
   deployKeyState: (ns: string, name: string) => Promise<DeployKeyState>;
   rotateDeployKey: (ns: string, name: string) => Promise<DeployKeyState>;
   trustHostKey: (ns: string, name: string, fingerprints: string[]) => Promise<void>;
@@ -706,6 +708,7 @@ export const api: Api = {
     return request("PUT", path, change);
   },
   removeCredential: (purpose, cluster, target) => act("DELETE", credentialPath(purpose, cluster, target)),
+  sharedArgoCD: () => request("GET", "/api/services"),
   deployKeyState: (ns, name) => request("GET", `${clusterPath(ns, name)}/gitops/key`),
   rotateDeployKey: (ns, name) => request("POST", `${clusterPath(ns, name)}/gitops/rotate-key`),
   trustHostKey: (ns, name, fingerprints) =>

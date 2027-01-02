@@ -646,6 +646,12 @@ export interface GitOpsKeys {
   hostKeys?: string[];
   newHostKeys?: string[];
   keyState?: string;
+  ownApplications?: string;
+}
+
+export interface SharedArgoCD {
+  cluster?: { namespace: string; name: string };
+  argocd?: { offered: boolean };
 }
 
 export interface DeployKeyState {

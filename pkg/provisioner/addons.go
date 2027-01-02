@@ -214,6 +214,9 @@ func addonsOf(cluster *clusterv1.Cluster) (Addons, error) {
 	if a.GitOps, _, err = optionalVariable[GitOps](cluster, gitopsVariable); err != nil {
 		return a, err
 	}
+	if a.GitOps.engine() == sharedEngine {
+		a.GitOps.Hostname, a.GitOps.TLSSecret, a.GitOps.Admins, a.GitOps.UI = "", "", nil, false
+	}
 	if a.Egress, _, err = optionalVariable[EgressProxy](cluster, egressVariable); err != nil {
 		return a, err
 	}
@@ -1007,7 +1010,7 @@ func servingCharts(cluster *clusterv1.Cluster, charts *Charts, distribution temp
 		}
 		wanted = append(wanted, lb...)
 	}
-	if addons.GitOps.Enabled {
+	if addons.GitOps.Enabled && !addons.GitOps.on(sharedEngine) {
 		g, err := gitOpsCharts(charts, &addons.Certificates, &addons.GitOps, &addons.gitOpsFound)
 		if err != nil {
 			return nil, fmt.Errorf("cluster %s/%s: %w", cluster.Namespace, cluster.Name, err)

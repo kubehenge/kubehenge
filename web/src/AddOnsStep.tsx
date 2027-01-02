@@ -411,7 +411,7 @@ function GitOpsChoices({ form, set, shown, canTrust }: StepProps & { canTrust: b
         locked={canTrust === false && form.gitops.engine === ""}
       />
       {canTrust === false && <p className="hint">{gitOpsTrustHint}</p>}
-      {form.gitops.engine !== "" && form.gitops.clientSecret === "stored" && (
+      {form.gitops.engine !== "" && form.gitops.engine !== "shared" && form.gitops.clientSecret === "stored" && (
         <p className="hint">
           {form.gitops.engine === "flux"
             ? "Set the secret in Options to turn on Flux's interface"
@@ -702,7 +702,11 @@ function AddonCards({
         </AddonCard>
       )}
       {variable(cls, "gitops") && (
-        <AddonCard mib={cost(form.gitops.engine === "flux" ? "flux" : "argocd")} on={form.gitops.engine !== ""} corner>
+        <AddonCard
+          mib={form.gitops.engine === "shared" ? 0 : cost(form.gitops.engine === "flux" ? "flux" : "argocd")}
+          on={form.gitops.engine !== ""}
+          corner
+        >
           <GitOpsChoices form={form} set={set} shown={shown} canTrust={canTrust} />
         </AddonCard>
       )}

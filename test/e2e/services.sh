@@ -4,6 +4,7 @@ set -eu
 : "${KUBECONFIG:?KUBECONFIG must point at the management cluster}"
 : "${KUBEHENGE_E2E_BRIDGE:?}" "${KUBEHENGE_E2E_PREFIX:?}" "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}" "${KUBEHENGE_E2E_STORAGE:?}"
 : "${KUBEHENGE_E2E_ADDRESSES:?}" "${KUBEHENGE_E2E_ENDPOINT:?}" "${KUBEHENGE_E2E_VERSION:?}" "${KUBEHENGE_E2E_TALOS_VERSION:?}"
+: "${KUBEHENGE_E2E_CLIENT_ADDRESSES:?}" "${KUBEHENGE_E2E_CLIENT_ENDPOINT:?}"
 
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
@@ -24,6 +25,9 @@ registry="${KUBEHENGE_E2E_ENDPOINT}:32380"
 reg() { curl -sS --fail --cacert "${work}/ca.crt" --retry 12 --retry-all-errors --retry-delay 5 --max-time 120 "$@"; }
 record() { kubectl -n kubehenge-system get configmap kubehenge-services -o jsonpath="{.data.$1}"; }
 
+gitops() { printf '      - name: gitops\n        value: {enabled: %s, engine: %s, repository: {url: "https://github.com/argoproj/argocd-example-apps.git", revision: master, path: guestbook}}\n' "$1" "$2"; }
+
+# cluster name, API address, node addresses, memory in MiB
 manifest() {
     cat << EOF
 apiVersion: cluster.x-k8s.io/v1beta2
@@ -49,21 +53,38 @@ ${own_registry}
       - name: talosVersion
         value: ${KUBEHENGE_E2E_TALOS_VERSION}
       - name: controlPlaneEndpoint
-        value: ${KUBEHENGE_E2E_ENDPOINT}
+        value: $2
       - name: network
         value:
           bridge: ${KUBEHENGE_E2E_BRIDGE}
-          addresses: $(json_list "${KUBEHENGE_E2E_ADDRESSES}")
+          addresses: $(json_list "$3")
           prefix: ${KUBEHENGE_E2E_PREFIX}
           gateway: ${KUBEHENGE_E2E_GATEWAY}
           dnsServers: $(json_list "${KUBEHENGE_E2E_DNS}")
       - name: storage
         value: ${KUBEHENGE_E2E_STORAGE}
       - name: controlPlaneMachine
-        value: {cores: 2, memoryMiB: 4096}
-      - name: servicesHost
-        value: {registry: {enabled: true, sizeGiB: 10}}
+        value: {cores: 2, memoryMiB: $4}
 EOF
+}
+services_manifest() {
+    manifest "$1" "${KUBEHENGE_E2E_ENDPOINT}" "${KUBEHENGE_E2E_ADDRESSES}" 6144
+    printf '      - name: servicesHost\n        value: {registry: {enabled: true, sizeGiB: 10}, gitops: true}\n'
+    gitops true argocd
+}
+client_manifest() {
+    manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 2048
+    gitops "$1" shared
+}
+
+kubeconfig_of() { kubectl -n "${ns}" get secret "$1-kubeconfig" -o jsonpath='{.data.value}' | base64 -d > "${work}/$1.kubeconfig"; }
+hub() { kubectl --kubeconfig "${work}/services.kubeconfig" -n argocd "$@"; }
+guestbook() { kubectl --kubeconfig "${work}/client.kubeconfig" -n default "$@"; }
+deployed() {
+    kubeconfig_of services
+    hub wait --for=create "application/${ns}.client" --timeout=20m
+    hub patch "application/${ns}.client" --type=merge -p '{"spec":{"destination":{"namespace":"default"}}}'
+    guestbook wait --for=create deployment/guestbook-ui --timeout=15m
 }
 
 services_up() {
@@ -95,13 +116,13 @@ described() { jq -cn --arg t "$1" --arg d "sha256:$(sha256sum "$2" | cut -d ' ' 
 
 step "a one-node Talos services cluster with its registry"
 kubectl create namespace "${ns}"
-manifest services > "${work}/services.yaml"
+services_manifest services > "${work}/services.yaml"
 services_up
 served=$(record addresses)
 [ "${served}" = "${KUBEHENGE_E2E_ENDPOINT}" ] || fail "the services are at ${served}, not the API address"
 
 step "a second services cluster is refused"
-manifest other > "${work}/other.yaml"
+services_manifest other > "${work}/other.yaml"
 if refused=$(kubectl apply --dry-run=server -f "${work}/other.yaml" 2>&1); then
     fail "a second services cluster was accepted"
 fi
@@ -133,6 +154,18 @@ step "a public image through the cache"
 reg -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" -o /dev/null \
     "https://${registry}/v2/registry.k8s.io/pause/manifests/3.10"
 
+step "another cluster is deployed to from the shared Argo CD, and nowhere else"
+client_manifest true > "${work}/client.yaml"
+webhook_retried kubectl apply -f "${work}/client.yaml"
+kubectl -n "${ns}" wait --for=condition=SharedArgoCDConnected cluster/client --timeout=30m
+kubeconfig_of client
+deployed
+hub get "application/${ns}.client" -o json |
+    jq '{apiVersion, kind, metadata: {name: "elsewhere", namespace: "argocd"}, spec: (.spec | .destination.server = "https://kubernetes.default.svc")}' |
+    hub apply -f -
+hub wait --for=jsonpath='{.status.conditions[0].type}'=InvalidSpecError application/elsewhere --timeout=5m
+hub delete application/elsewhere
+
 step "deleted and made again, the services come up with the same address and CA"
 cp "${work}/ca.crt" "${work}/first-ca.crt"
 services_down
@@ -140,6 +173,16 @@ record cluster > /dev/null
 services_up
 cmp "${work}/first-ca.crt" "${work}/ca.crt" || fail "the services came up with another CA"
 reg -o /dev/null "https://${registry}/v2/"
+guestbook delete deployment/guestbook-ui
+deployed
+
+step "moved out of the shared Argo CD, what it deployed stays"
+client_manifest false > "${work}/client.yaml"
+webhook_retried kubectl apply -f "${work}/client.yaml"
+hub wait --for=delete "application/${ns}.client" --timeout=10m
+guestbook get deployment/guestbook-ui
+webhook_retried kubectl -n "${ns}" annotate cluster/client kubehenge.dev/allow-deletion=true > /dev/null
+webhook_retried kubectl -n "${ns}" delete cluster/client --wait --timeout=30m
 
 step "delete, then remove the address and CA"
 services_down

@@ -41,7 +41,22 @@ async function saysWhere(variables: Record<string, unknown>, kubeconfig: boolean
   return found;
 }
 
+async function sharedOption(cluster?: Cluster): Promise<HTMLElement> {
+  fakeServer({ "GET /api/services": { body: { argocd: { offered: true } } } });
+  render(<GitOpsFields value={choice({})} onChange={ignore} cluster={cluster} />);
+  return screen.findByRole("option", { name: "Shared Argo CD" });
+}
+
 describe("the GitOps settings", () => {
+  it("offer the shared Argo CD, disabled for a cluster with Applications of its own", async () => {
+    await expect(sharedOption()).resolves.toBeEnabled();
+    expect(gitOpsVariable(choice({ engine: "shared", hostname: "argo.example.org" }))).not.toHaveProperty("hostname");
+    cleanup();
+    const own = { ...cluster, gitops: { ownApplications: "it has Applications of its own" } };
+    await expect(sharedOption(own)).resolves.toBeDisabled();
+    expect(screen.getByText("No shared Argo CD: it has Applications of its own")).toBeInTheDocument();
+  });
+
   it("write the variable the class takes, and read it back", () => {
     const g = choice({ path: "clusters/web", hostname: "argo.example.org", admins: "platform\nPlatform Admins, EU" });
     const v = gitOpsVariable(g);

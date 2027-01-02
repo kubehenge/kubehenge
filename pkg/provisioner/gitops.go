@@ -454,7 +454,7 @@ func bootstrapObject(g *GitOps, fluxVersion string) *unstructured.Unstructured {
 		"kind":        applicationGVK.Kind,
 		"metadata":    map[string]any{"name": bootstrapApplication, "namespace": argoCDNamespace},
 		"spec": map[string]any{
-			"project": "default",
+			projectKey: "default",
 			"source": map[string]any{
 				"repoURL":        g.Repository.URL,
 				"targetRevision": targetRevision(g.Repository.Revision),

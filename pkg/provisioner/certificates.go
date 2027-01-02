@@ -850,7 +850,7 @@ func acmeSolver(c *Certificates) (map[string]any, error) {
 		}, "hostedZoneName", a.HostedZoneName), "environment", a.Environment)}
 	case "clouddns":
 		provider = map[string]any{"cloudDNS": optional(map[string]any{
-			"project": d.CloudDNS.Project, "serviceAccountSecretRef": token,
+			projectKey: d.CloudDNS.Project, "serviceAccountSecretRef": token,
 		}, "hostedZoneName", d.CloudDNS.HostedZoneName)}
 	case "rfc2136":
 		algorithm := d.RFC2136.TSIGAlgorithm

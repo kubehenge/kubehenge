@@ -11,6 +11,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -174,7 +175,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
 	}
 	errs = append(errs, slices.Concat(introduced(old, c, validateCertificates), validateMonitoring(c))...)
-	errs = append(errs, slices.Concat(validateOIDC(c), introduced(old, c, validateGitOps), v.validateGitOpsRight(ctx, old, c), v.validateTargetKeyRight(ctx, old, c))...)
+	errs = append(errs, slices.Concat(validateOIDC(c), introduced(old, c, validateGitOps), introduced(old, c, validateSharedArgoCD), validateLeavingOwnArgoCD(old, c), v.validateGitOpsRight(ctx, old, c), v.validateTargetKeyRight(ctx, old, c))...)
 	errs = append(errs, validateEgress(c)...)
 	errs = append(errs, validateNodeSite(old, c, time.Now())...)
 	errs = append(errs, validateUpgradeWindow(old, c)...)
@@ -435,6 +436,33 @@ func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
 	return admission.Warnings{SSHSkipsProxy}
 }
 
+func validateSharedArgoCD(c *clusterv1.Cluster) field.ErrorList {
+	variables := field.NewPath("spec", "topology", "variables")
+	host, set, err := ServicesOf(c)
+	if err != nil || !set {
+		return nil
+	}
+	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
+	switch {
+	case err != nil:
+		return nil
+	case g.on(sharedEngine):
+		return field.ErrorList{field.Forbidden(variables.Key(gitopsVariable).Child("engine"), "the services cluster runs its own GitOps engine, not the shared Argo CD")}
+	case host.GitOps && !g.on(argoCD):
+		return field.ErrorList{field.Forbidden(variables.Key(ServicesHostVariable).Child("gitops"), "the shared Argo CD is the services cluster's own. Switch GitOps on with Argo CD")}
+	}
+	return nil
+}
+
+func validateLeavingOwnArgoCD(old, c *clusterv1.Cluster) field.ErrorList {
+	if old == nil || !ChoosesShared(c) || ChoosesShared(old) ||
+		!meta.IsStatusConditionTrue(old.Status.Conditions, OwnApplicationsCondition) {
+		return nil
+	}
+	path := field.NewPath("spec", "topology", "variables").Key(gitopsVariable).Child("engine")
+	return field.ErrorList{field.Forbidden(path, OwnApplications+". Remove them to move to the shared Argo CD")}
+}
+
 func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	path := field.NewPath("spec", "topology", "variables").Key(gitopsVariable)
 	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
@@ -455,7 +483,7 @@ func validateGitOps(c *clusterv1.Cluster) field.ErrorList {
 	if g.Enabled {
 		errs = append(errs, g.checkSecretNames(path)...)
 	}
-	if !g.Enabled || (!g.UI && len(g.Admins) == 0) {
+	if !g.Enabled || g.on(sharedEngine) || (!g.UI && len(g.Admins) == 0) {
 		return errs
 	}
 	provider, err := signInProvider(c)

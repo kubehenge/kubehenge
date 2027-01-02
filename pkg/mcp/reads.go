@@ -59,7 +59,7 @@ const (
 		"workerPools[name label class replicas autoscaling{min max} machine* timeouts* nodes*] " + variablesSpec + " pool allowed! blocked! " +
 		"machines[state name blocked silenced node proxmoxNode vm vmid role pool version talos phase ready ~waiting replacing " +
 		"held heldUntil addresses created ~stalled forgetRefused] silenced{until change auto} changing nodeOS " +
-		"talos{version image upgrading upgraded failed ~waiting held} gitops{deployKey deployKeyFingerprint deployKeyUrl keyState} " +
+		"talos{version image upgrading upgraded failed ~waiting held} gitops{deployKey deployKeyFingerprint deployKeyUrl keyState ownApplications} " +
 		"deletedAt generation"
 
 	attentionSpec = "attention[severity section ~what ~message since pod{namespace name node} machine accept docs command silenced]"

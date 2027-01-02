@@ -1,10 +1,17 @@
 package ui
 
 import (
+	"cmp"
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -19,7 +26,20 @@ type servicesView struct {
 	Address  string           `json:"address,omitempty"`
 	Hostname string           `json:"hostname,omitempty"`
 	Registry *registryView    `json:"registry,omitempty"`
+	ArgoCD   *sharedArgoCD    `json:"argocd,omitempty"`
 	Defaults servicesDefaults `json:"defaults"`
+}
+
+type sharedArgoCD struct {
+	Offered bool           `json:"offered"`
+	Clients []sharedClient `json:"clients,omitempty"`
+}
+
+type sharedClient struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	LastError string `json:"lastError,omitempty"`
 }
 
 type servicesCluster struct {
@@ -81,7 +101,61 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 	if found {
 		kept = &record
 	}
-	writeJSON(w, http.StatusOK, servicesOf(provisioner.ServicesHolder(clusters.Items, s.ClassNamespace), kept))
+	holder := provisioner.ServicesHolder(clusters.Items, s.ClassNamespace)
+	view := servicesOf(holder, kept)
+	if view.ArgoCD, err = s.sharedArgoCDOf(r.Context(), u, holder, clusters.Items); err != nil {
+		s.proxmoxError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) sharedArgoCDOf(ctx context.Context, u user, holder *clusterv1.Cluster, clusters []clusterv1.Cluster) (*sharedArgoCD, error) {
+	view := &sharedArgoCD{Offered: provisioner.OffersSharedArgoCD(holder)}
+	var chosen []clusterv1.Cluster
+	for i := range clusters {
+		if provisioner.ChoosesShared(&clusters[i]) {
+			chosen = append(chosen, clusters[i])
+		}
+	}
+	if len(chosen) == 0 {
+		if !view.Offered {
+			return nil, nil //nolint:nilnil // There is no shared Argo CD to show.
+		}
+		return view, nil
+	}
+	all, err := s.Accounts.AllPrivileges(ctx, u.ticket)
+	if err != nil {
+		return nil, fmt.Errorf("reading the user's rights: %w", err)
+	}
+	visible, err := s.visibleClusters(ctx, u, chosen, all)
+	if err != nil {
+		return nil, err
+	}
+	seen := visibleKeys(visible)
+	for i := range chosen {
+		if c := &chosen[i]; seen[clusterKey(c.Namespace, c.Name)] {
+			view.Clients = append(view.Clients, sharedClientOf(c))
+		}
+	}
+	slices.SortFunc(view.Clients, func(a, b sharedClient) int {
+		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
+	})
+	return view, nil
+}
+
+func sharedClientOf(c *clusterv1.Cluster) sharedClient {
+	row := sharedClient{Namespace: c.Namespace, Name: c.Name, State: "Waiting"}
+	if cond := meta.FindStatusCondition(c.Status.Conditions, provisioner.SharedArgoCDCondition); cond != nil {
+		row.State = cond.Reason
+		if cond.Status != metav1.ConditionTrue {
+			row.LastError = cond.Message
+		}
+	}
+	if cond := meta.FindStatusCondition(c.Status.Conditions, provisioner.GitOpsNotSyncedCondition); cond != nil {
+		row.LastError = cond.Message
+	}
+	return row
 }
 
 func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) servicesView {

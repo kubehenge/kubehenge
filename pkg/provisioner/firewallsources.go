@@ -203,6 +203,20 @@ func servicesSources(c *clusterv1.Cluster, byCluster map[types.NamespacedName]*u
 	return slices.Compact(sources)
 }
 
+func sharedArgoCDSources(c *clusterv1.Cluster, clusters []clusterv1.Cluster, byCluster map[types.NamespacedName]*unstructured.Unstructured) []string {
+	if !ChoosesShared(c) || servesPorts(c) {
+		return nil
+	}
+	var sources []string
+	for i := range clusters {
+		if pc := byCluster[client.ObjectKeyFromObject(&clusters[i])]; pc != nil && OffersSharedArgoCD(&clusters[i]) {
+			sources = append(sources, proxmoxClusterAddresses(pc)...)
+		}
+	}
+	slices.Sort(sources)
+	return slices.Compact(sources)
+}
+
 func proxmoxClusterAddresses(pc *unstructured.Unstructured) []string {
 	var addrs []string
 	if host, _, _ := unstructured.NestedString(pc.Object, "spec", "controlPlaneEndpoint", "host"); host != "" {
