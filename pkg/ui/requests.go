@@ -618,6 +618,8 @@ func (s *Server) previewData(ctx context.Context, u user, key client.ObjectKey, 
 	switch rep.Route {
 	case "POST /api/clusters/{namespace}/{name}/backups":
 		p, no = s.previewBackUp(ctx, u, key)
+	case "POST /api/clusters/{namespace}/{name}/services-apply":
+		p, no = s.previewApplyServices(ctx, u, key)
 	case "POST /api/clusters/{namespace}/{name}/etcd-snapshots":
 		p, no = s.previewEtcdSnapshot(ctx, u, key)
 	case "DELETE /api/clusters/{namespace}/{name}/backups/{backup}":

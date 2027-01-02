@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -102,7 +103,7 @@ func (o *clusterOptions) sendingCommand(service, addon string) *cobra.Command {
 }
 
 func (o *clusterOptions) setShared(cmd *cobra.Command, name, service, value string) error {
-	if value != "on" && value != "off" {
+	if value != switchedOn && value != switchedOff {
 		return errors.New("give on or off")
 	}
 	path, err := o.clusterPath(cmd.Context(), name)
@@ -113,24 +114,28 @@ func (o *clusterOptions) setShared(cmd *cobra.Command, name, service, value stri
 	if err != nil {
 		return err
 	}
-	shared[service] = value == "on"
+	shared[service] = value == switchedOn
 	vars := map[string]any{provisioner.SharedServicesVariable: shared}
 	return o.change(withGeneration(cmd.Context(), generation), cmd.OutOrStdout(), name, map[string]any{variablesKey: vars})
 }
 
+const switchedOn, switchedOff = "on", "off"
+
+type servicesTickRow struct {
+	Service   string `json:"service"`
+	On        bool   `json:"on"`
+	Why       string `json:"why"`
+	MemoryMiB int    `json:"memoryMiB"`
+}
+
 type servicesClientRow struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Registry  bool   `json:"registry"`
-	State     string `json:"state"`
-	Message   string `json:"message"`
-	Own       string `json:"own"`
-	Ticks     []struct {
-		Service   string `json:"service"`
-		On        bool   `json:"on"`
-		Why       string `json:"why"`
-		MemoryMiB int    `json:"memoryMiB"`
-	} `json:"ticks"`
+	Namespace string            `json:"namespace"`
+	Name      string            `json:"name"`
+	Registry  bool              `json:"registry"`
+	State     string            `json:"state"`
+	Message   string            `json:"message"`
+	Own       string            `json:"own"`
+	Ticks     []servicesTickRow `json:"ticks"`
 }
 
 func newServicesPlanCommand() *cobra.Command {
@@ -150,33 +155,39 @@ func newServicesPlanCommand() *cobra.Command {
 }
 
 func printServicesClients(out io.Writer, rows []servicesClientRow) error {
-	for _, row := range rows {
-		registry := "off"
-		if row.Registry {
-			registry = "on"
-		}
-		line := fmt.Sprintf("%s/%s  registry %s", row.Namespace, row.Name, registry)
-		for _, part := range []string{row.State, row.Message, row.Own} {
-			if part != "" {
-				line += "  " + part
-			}
-		}
-		for _, tick := range row.Ticks {
-			state := "off"
-			if tick.On {
-				state = "on"
-			}
-			line += fmt.Sprintf("\n  %-9s %s", tick.Service, state)
-			if tick.MemoryMiB > 0 {
-				line += fmt.Sprintf("  needs %d MiB", tick.MemoryMiB)
-			}
-			if tick.Why != "" {
-				line += "  " + tick.Why
-			}
-		}
-		if _, err := fmt.Fprintln(out, line); err != nil {
+	for i := range rows {
+		if _, err := fmt.Fprintln(out, servicesClientText(&rows[i])); err != nil {
 			return wrapPrint(err)
 		}
 	}
 	return nil
+}
+
+type switched bool
+
+func (s switched) String() string {
+	if s {
+		return switchedOn
+	}
+	return switchedOff
+}
+
+func servicesClientText(row *servicesClientRow) string {
+	var text strings.Builder
+	fmt.Fprintf(&text, "%s/%s  registry %s", row.Namespace, row.Name, switched(row.Registry))
+	for _, part := range []string{row.State, row.Message, row.Own} {
+		if part != "" {
+			text.WriteString("  " + part)
+		}
+	}
+	for _, tick := range row.Ticks {
+		fmt.Fprintf(&text, "\n  %-9s %s", tick.Service, switched(tick.On))
+		if tick.MemoryMiB > 0 {
+			fmt.Fprintf(&text, "  needs %d MiB", tick.MemoryMiB)
+		}
+		if tick.Why != "" {
+			text.WriteString("  " + tick.Why)
+		}
+	}
+	return text.String()
 }

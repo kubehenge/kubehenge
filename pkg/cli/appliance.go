@@ -538,7 +538,7 @@ func (o *applianceOptions) printBackupsAnswer(cmd *cobra.Command, raw []byte) er
 
 func (o *applianceOptions) backupsOffCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "off",
+		Use:   switchedOff,
 		Short: "Stop backing the management cluster's etcd up, keeping the snapshots in the target",
 		Args:  noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

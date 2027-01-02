@@ -190,6 +190,18 @@ func (s *Server) previewAddonChanges(ctx context.Context, u user, key client.Obj
 	return p.done()
 }
 
+func (s *Server) previewApplyServices(ctx context.Context, u user, key client.ObjectKey) (*preview, *previewRefusal) {
+	p, c, no := s.previewOn(ctx, u, clusterPath(key), func(w http.ResponseWriter, r *http.Request) (*clusterv1.Cluster, bool) {
+		c, _, ok := s.cluster(w, r, u, privChange)
+		return c, ok
+	})
+	if no != nil {
+		return nil, no
+	}
+	p.change("Shared services", c.Annotations[provisioner.ApplyServicesAnnotation], "true")
+	return p.done()
+}
+
 func (s *Server) previewMachines(ctx context.Context, u user, p *preview, c *clusterv1.Cluster, opts ...client.ListOption) ([]clusterv1.Machine, *previewRefusal) {
 	var list clusterv1.MachineList
 	opts = append(opts, client.InNamespace(c.Namespace), client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name})

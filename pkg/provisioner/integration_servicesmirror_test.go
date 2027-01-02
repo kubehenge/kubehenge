@@ -41,6 +41,9 @@ func TestIntegrationConnectingReplacesNothingAndRollsOnceLater(t *testing.T) { /
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
+	if err := admin.Create(ctx, clusterOf("kubehenge-talos", "services", 10, nil)); err != nil {
+		t.Fatal(err)
+	}
 	record := &corev1.ConfigMap{
 		Namespace: classNamespace, Name: ServicesName,
 		Data: map[string]string{
