@@ -12,12 +12,13 @@ set -eu
 . "$(dirname "$0")/common.sh"
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-kubehenge=${KUBEHENGE_E2E_CLI:-${repo}/bin/kubehenge}
+kubehenge=${KUBEHENGE_E2E_CLI:-${repo}/dist/kubehenge}
+[ -x "${kubehenge}" ] || make -s -C "${repo}" build
 work=$(mktemp -d)
 ns=e2e-plugins-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
 system='kubehenge-system'
 plugin=kubehenge.headlamp
-port=${KUBEHENGE_E2E_INDEX_PORT:-8944}
+port=${KUBEHENGE_E2E_INDEX_PORT:-8945}
 index_url="https://${KUBEHENGE_E2E_INDEX_ADDRESS}:${port}"
 server_pid=
 revision=
@@ -27,6 +28,7 @@ cleanup() {
     if [ "${status}" -ne 0 ]; then
         printf '\nleaving the clusters in %s for inspection; delete them with: kubectl -n %s annotate clusters --all kubehenge.dev/allow-deletion=true && kubectl delete namespace %s\n' "${ns}" "${ns}" "${ns}"
         kubectl -n "${system}" get plugins.kubehenge.dev "${plugin}" -o yaml || true
+        tail -n 40 "${work}/site.log" || true
     elif [ -n "${revision}" ]; then
         kubectl -n "${system}" rollout undo deployment/kubehenge-controller --to-revision="${revision}" || true
     fi
@@ -64,7 +66,9 @@ publish() {
 plugin_version 1.0.1 'podLabels: {e2e-plugin: "1.0.1"}'
 plugin_version 1.0.2 'replicaCount: -1'
 plugin_version 1.0.3 'podLabels: {e2e-plugin: "1.0.3"}'
-publish 1 index.key 1.0.1
+bundled=$(sed -n 's/^version: //p' "${repo}/charts/kubehenge/plugins/headlamp.yaml")
+cp "${repo}/charts/kubehenge/plugins/headlamp.yaml" "${work}/site/headlamp-${bundled}.yaml"
+publish 1 index.key "${bundled}"
 
 python3 -c '
 import http.server, ssl, sys, functools
