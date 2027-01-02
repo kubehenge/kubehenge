@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -144,12 +145,15 @@ func (s *Server) offerStore(ctx context.Context, u user, views []classView) {
 	if err != nil || !found || u.kube.List(ctx, clusters) != nil {
 		return
 	}
-	if storeHolder(clusters.Items, s.ClassNamespace) == nil {
+	if provisioner.StoreHolder(clusters.Items, s.ClassNamespace) == nil {
 		return
 	}
 	for i := range views {
 		var targets []provisioner.BackupTarget
 		if raw := views[i].Annotations[provisioner.BackupTargetsAnnotation]; raw != "" && json.Unmarshal([]byte(raw), &targets) != nil {
+			continue
+		}
+		if slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name == provisioner.ServicesTargetName }) {
 			continue
 		}
 		raw, err := json.Marshal(append(targets, record.Target()))
@@ -168,18 +172,7 @@ func (s *Server) storeExists(ctx context.Context, u user) bool {
 	if u.kube.List(ctx, clusters) != nil {
 		return false
 	}
-	return storeHolder(clusters.Items, s.ClassNamespace) != nil
-}
-
-func storeHolder(clusters []clusterv1.Cluster, classNamespace string) *clusterv1.Cluster {
-	holder := provisioner.ServicesHolder(clusters, classNamespace)
-	if holder == nil {
-		return nil
-	}
-	if host, set, err := provisioner.ServicesOf(holder); err != nil || !set || !host.Backups.Enabled {
-		return nil
-	}
-	return holder
+	return provisioner.StoreHolder(clusters.Items, s.ClassNamespace) != nil
 }
 
 func storeOf(record *provisioner.ServicesRecord) *storeView {

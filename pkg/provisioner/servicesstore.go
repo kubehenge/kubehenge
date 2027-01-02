@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	admissionv1 "k8s.io/api/admission/v1"
@@ -118,6 +119,73 @@ func StoreClients(clusters []clusterv1.Cluster, classNamespace string, holder cl
 	return clients
 }
 
+func StoreHolder(clusters []clusterv1.Cluster, classNamespace string) *clusterv1.Cluster {
+	holder := ServicesHolder(clusters, classNamespace)
+	if holder == nil {
+		return nil
+	}
+	if host, set, err := ServicesOf(holder); err != nil || !set || !host.Backups.Enabled {
+		return nil
+	}
+	return holder
+}
+
+func StoreMissing(ctx context.Context, c client.Reader, classNamespace string, cluster *clusterv1.Cluster) (string, error) {
+	if !usesStore(cluster) {
+		return "", nil
+	}
+	if _, outside, err := outsideTarget(ctx, c, classNamespace, cluster, ServicesTargetName); err != nil || outside {
+		return "", err
+	}
+	clusters := &clusterv1.ClusterList{}
+	if err := c.List(ctx, clusters); err != nil {
+		return "", fmt.Errorf("listing the clusters: %w", err)
+	}
+	if StoreHolder(clusters.Items, classNamespace) != nil {
+		return "", nil
+	}
+	b, _, err := optionalVariable[Backups](cluster, backupsVariable)
+	which := "backup target"
+	if b.Target != ServicesTargetName {
+		which = "second backup target"
+	}
+	return fmt.Sprintf("%s %q does not exist", which, ServicesTargetName), err
+}
+
+func (r *Reconciler) holdStoreMissing(ctx context.Context, cluster *clusterv1.Cluster) error {
+	missing, err := StoreMissing(ctx, r.Client, r.ClassNamespace, cluster)
+	if missing != "" {
+		r.holdBackups(ctx, cluster, "BackupTargetMissing", missing)
+	}
+	return err
+}
+
+func (r *Reconciler) isStore(ctx context.Context, cluster *clusterv1.Cluster, target string) (bool, error) {
+	if target != ServicesTargetName {
+		return false, nil
+	}
+	_, outside, err := outsideTarget(ctx, r.Client, r.ClassNamespace, cluster, target)
+	return !outside, err
+}
+
+func (h *Hooks) onlyInStore(ctx context.Context, holder *clusterv1.Cluster) string {
+	host, _, err := ServicesOf(holder)
+	clusters := &clusterv1.ClusterList{}
+	if err != nil || !host.Backups.Enabled || h.Reader == nil || h.Reader.List(ctx, clusters) != nil {
+		return ""
+	}
+	var names []string
+	for _, c := range StoreClients(clusters.Items, h.ClassNamespace, client.ObjectKeyFromObject(holder)) {
+		if storeOnly(nil, c) {
+			names = append(names, client.ObjectKeyFromObject(c).String())
+		}
+	}
+	if names == nil {
+		return ""
+	}
+	return ". Backed up only there: " + strings.Join(names, ", ")
+}
+
 func (h *Hooks) storeOffered(ctx context.Context, c *clusterv1.Cluster) ([]BackupTarget, error) {
 	if h.Reader == nil || !usesStore(c) {
 		return nil, nil
@@ -126,12 +194,9 @@ func (h *Hooks) storeOffered(ctx context.Context, c *clusterv1.Cluster) ([]Backu
 	if err := h.Reader.List(ctx, clusters); err != nil {
 		return nil, fmt.Errorf("listing the clusters: %w", err)
 	}
-	holder := ServicesHolder(clusters.Items, h.ClassNamespace)
+	holder := StoreHolder(clusters.Items, h.ClassNamespace)
 	if holder == nil || client.ObjectKeyFromObject(holder) == client.ObjectKeyFromObject(c) {
 		return nil, nil
-	}
-	if host, set, err := ServicesOf(holder); err != nil || !set || !host.Backups.Enabled {
-		return nil, err
 	}
 	return []BackupTarget{{Name: ServicesTargetName, Endpoint: ServicesTargetName, Bucket: storeBucket}}, nil
 }
@@ -164,6 +229,7 @@ func storeOnly(old, c *clusterv1.Cluster) bool {
 }
 
 // An absent secondTarget takes the default, and an empty one is the switch that turns the second copy off.
+// A second target that becomes the first one is dropped, so nobody is refused over a field they never typed.
 func (d *ClusterDefaulter) defaultSecondCopy(ctx context.Context, c *clusterv1.Cluster) error {
 	i := slices.IndexFunc(c.Spec.Topology.Variables, func(v clusterv1.ClusterVariable) bool { return v.Name == backupsVariable })
 	if i < 0 {
@@ -173,15 +239,25 @@ func (d *ClusterDefaulter) defaultSecondCopy(ctx context.Context, c *clusterv1.C
 	if err := json.Unmarshal(c.Spec.Topology.Variables[i].Value.Raw, &set); err != nil {
 		return nil //nolint:nilerr // refused by the checks of the variables
 	}
-	on, isBool := set["enabled"].(bool)
-	if _, chosen := set["secondTarget"]; chosen || !isBool || !on || set["target"] != ServicesTargetName {
-		return nil
-	}
-	second, err := d.secondCopy(ctx, c)
-	if err != nil || second == "" {
+	was, err := backupsBefore(ctx)
+	if err != nil {
 		return err
 	}
-	set["secondTarget"] = second
+	target, named := set["target"].(string)
+	_, chosen := set["secondTarget"]
+	on, isBool := set["enabled"].(bool)
+	switch {
+	case named && was.SecondTarget == target && set["secondTarget"] == any(target):
+		delete(set, "secondTarget")
+	case chosen || !isBool || !on || target != ServicesTargetName:
+		return nil
+	default:
+		second, serr := d.secondCopy(ctx, c, &was)
+		if serr != nil || second == "" {
+			return serr
+		}
+		set["secondTarget"] = second
+	}
 	raw, err := json.Marshal(set)
 	if err != nil {
 		return fmt.Errorf("writing the second backup target: %w", err)
@@ -190,22 +266,32 @@ func (d *ClusterDefaulter) defaultSecondCopy(ctx context.Context, c *clusterv1.C
 	return nil
 }
 
-func (d *ClusterDefaulter) secondCopy(ctx context.Context, c *clusterv1.Cluster) (string, error) {
-	if req, err := admission.RequestFromContext(ctx); err == nil && req.Operation == admissionv1.Update {
-		old := &clusterv1.Cluster{}
-		if err := json.Unmarshal(req.OldObject.Raw, old); err != nil {
-			return "", fmt.Errorf("reading the cluster as it was: %w", err)
-		}
-		if was, _, err := optionalVariable[Backups](old, backupsVariable); err == nil && was.Enabled && was.Target == ServicesTargetName {
-			return was.SecondTarget, nil
-		}
+func backupsBefore(ctx context.Context) (Backups, error) {
+	req, err := admission.RequestFromContext(ctx)
+	if err != nil || req.Operation != admissionv1.Update {
+		return Backups{}, nil //nolint:nilerr // without a request there is no cluster as it was
+	}
+	old := &clusterv1.Cluster{}
+	if err = json.Unmarshal(req.OldObject.Raw, old); err != nil {
+		return Backups{}, fmt.Errorf("reading the cluster as it was: %w", err)
+	}
+	was, _, err := optionalVariable[Backups](old, backupsVariable)
+	if err != nil {
+		return Backups{}, nil //nolint:nilerr // what cannot be read set nothing
+	}
+	return was, nil
+}
+
+func (d *ClusterDefaulter) secondCopy(ctx context.Context, c *clusterv1.Cluster, was *Backups) (string, error) {
+	if was.Enabled && was.Target == ServicesTargetName {
+		return was.SecondTarget, nil
 	}
 	class, err := d.Hooks.classOf(c)(ctx)
 	if err != nil || class == nil {
 		return "", err
 	}
 	targets, err := BackupTargets(class)
-	if err != nil || len(targets) != 1 {
+	if err != nil || len(targets) != 1 || targets[0].Name == ServicesTargetName {
 		return "", nil //nolint:nilerr // without exactly one outside target there is no default
 	}
 	return targets[0].Name, nil
@@ -213,12 +299,19 @@ func (d *ClusterDefaulter) secondCopy(ctx context.Context, c *clusterv1.Cluster)
 
 func (r *Reconciler) storeHolderOf(ctx context.Context, obj client.Object) []ctrl.Request {
 	changed, ok := obj.(*clusterv1.Cluster)
-	if !ok || !usesStore(changed) {
+	if !ok || !usesStore(changed) && !HostsServices(changed) {
 		return nil
 	}
 	clusters := &clusterv1.ClusterList{}
 	if err := r.Client.List(ctx, clusters); err != nil {
 		return nil
+	}
+	if HostsServices(changed) {
+		var requests []ctrl.Request
+		for _, c := range StoreClients(clusters.Items, r.ClassNamespace, client.ObjectKeyFromObject(changed)) {
+			requests = append(requests, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)})
+		}
+		return requests
 	}
 	holder := ServicesHolder(clusters.Items, r.ClassNamespace)
 	if holder == nil {
@@ -300,6 +393,13 @@ func (r *Reconciler) storeConfig(ctx context.Context, clients []*clusterv1.Clust
 		}
 		actions := folderActions(c.Namespace, c.Name, "Read", "Write", "List", "Tagging")
 		for _, source := range b.ReadFrom {
+			_, why, sourceErr := sourceKeys(ctx, r.Client, c, ServicesTargetName, source)
+			if sourceErr != nil {
+				return nil, sourceErr
+			}
+			if why != "" || b.Target != ServicesTargetName {
+				continue
+			}
 			actions = append(actions, folderActions(c.Namespace, source, "Read", "List")...)
 		}
 		identities = append(identities, storeIdentityOf(c.Namespace+"."+c.Name, key, actions))

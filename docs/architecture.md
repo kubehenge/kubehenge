@@ -939,13 +939,13 @@ The controller keeps the address and the CA in the ConfigMap and Secret `kubehen
 
 ### The backup store
 
-The controller runs SeaweedFS (`weed server`, pinned by digest) beside the registry, on port 32381 over TLS from the same CA, with one bucket, `backups`. Its S3 port is the only one reachable. A cluster chooses it as the backup target `services`, a name no administrator's target may take. Backups are encrypted as for any target, and etcd snapshots never go there.
+The controller runs SeaweedFS (`weed server`, pinned by digest) beside the registry, on port 32381 over TLS from the same CA, with one bucket, `backups`. Its S3 port is the only one reachable. A cluster chooses it as the backup target `services`, a name no new target of the administrator's may take. One already called `services` keeps working and hides the store until it is gone. Backups are encrypted as for any target, and etcd snapshots never go there.
 
 Each cluster that uses it has a key of its own in the Secret `<cluster>.services-store` of its namespace. The key reads and writes the folder `<namespace>.<cluster>` only, and reads the folders of the clusters its `readFrom` names. The controller writes the store's key list from these Secrets, so a store made again takes the keys the clusters already hold.
 
 Where the class has exactly one administrator's target, that stays the default, and a cluster backing up to `services` gets it as its [second target](clusters.md#a-second-target). `secondTarget: ""` turns that off. Where the store is the only place, the interface and the API server's warnings say that losing the services cluster loses the backups.
 
-A full volume shows as `ServicesReady` false with reason `BackupStoreFull`: give the store a larger `sizeGiB`. Switching the store off stops it and keeps its volume. Deleting the services cluster deletes the backups with it, and the delete warns.
+A full volume shows as `ServicesReady` false with reason `BackupStoreFull`: give the store a larger `sizeGiB`. Switching the store off stops it and keeps its volume. Each cluster still set to back up to it then says that the target does not exist, in its health and its events. Deleting the services cluster deletes the backups with it. The delete warns and names the clusters backed up only there.
 
 ## Cluster autoscaler
 

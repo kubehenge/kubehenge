@@ -123,11 +123,19 @@ func (r *Reconciler) markSecondBackupMode(ctx context.Context, keys *corev1.Secr
 }
 
 func (r *Reconciler) secondCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups) (map[string][]byte, string, error) {
-	if b.SharedCredential || b.SecondTarget == ServicesTargetName {
+	secondStore, err := r.isStore(ctx, cluster, b.SecondTarget)
+	if err != nil {
+		return nil, "", err
+	}
+	firstStore, err := r.isStore(ctx, cluster, b.Target)
+	if err != nil {
+		return nil, "", err
+	}
+	if b.SharedCredential || secondStore {
 		return r.handedCredential(ctx, cluster, b, b.SecondTarget)
 	}
 	creds, missing, err := readBackupCredential(ctx, r.Client, cluster.Namespace, SecondBackupCredentialName(cluster.Name))
-	if err == nil && creds == nil && missing == "" && b.Target == ServicesTargetName {
+	if err == nil && creds == nil && missing == "" && firstStore {
 		// the store has a key of its own, so the cluster's one typed key is the outside target's
 		creds, missing, err = readBackupCredential(ctx, r.Client, cluster.Namespace, ClusterBackupCredentialName(cluster.Name))
 	}

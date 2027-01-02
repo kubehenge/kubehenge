@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -22,8 +23,9 @@ type servicesAnswer struct {
 }
 
 type servicesStore struct {
-	Enabled bool   `json:"enabled"`
-	Address string `json:"address"`
+	Enabled bool             `json:"enabled"`
+	Address string           `json:"address"`
+	Clients []servicesHolder `json:"clients"`
 }
 
 type servicesHolder struct {
@@ -56,6 +58,17 @@ sign-in from "kubehenge login".`,
 	}
 	cmd.AddCommand(newServicesStatusCommand(), newServicesCredentialsCommand(), newServicesForgetCommand())
 	return cmd
+}
+
+func forgotten(before *servicesAnswer) string {
+	if before.Backups == nil || len(before.Backups.Clients) == 0 {
+		return "forgotten"
+	}
+	names := make([]string, len(before.Backups.Clients))
+	for i, c := range before.Backups.Clients {
+		names[i] = c.Namespace + "/" + c.Name
+	}
+	return "forgotten. Still set to back up to the backup store: " + strings.Join(names, ", ")
 }
 
 func askServices(cmd *cobra.Command, method, path string, out any) error {
@@ -144,10 +157,14 @@ still does. Afterwards a new one gets new ones.`,
 			if !yes {
 				return errors.New("this cannot be undone: add --yes")
 			}
+			var before servicesAnswer
+			if err := askServices(cmd, http.MethodGet, servicesAPI, &before); err != nil {
+				return err
+			}
 			if err := askServices(cmd, http.MethodDelete, servicesAPI, nil); err != nil {
 				return err
 			}
-			return say(cmd, "forgotten")
+			return say(cmd, forgotten(&before))
 		},
 	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "confirm the removal, which cannot be undone")

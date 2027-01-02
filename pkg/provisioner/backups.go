@@ -100,9 +100,6 @@ func (b *Backups) withDefaults() {
 	if b.Volumes == "" {
 		b.Volumes = backupVolumesAll
 	}
-	if b.Target == ServicesTargetName {
-		b.ExistingSecret = ""
-	}
 }
 
 func (b *Backups) cron() string {
@@ -491,9 +488,15 @@ func (r *Reconciler) backupTarget(ctx context.Context, cluster *clusterv1.Cluste
 }
 
 func classTarget(ctx context.Context, c client.Reader, classNamespace string, cluster *clusterv1.Cluster, name string) (BackupTarget, bool, error) {
-	if name == ServicesTargetName {
-		return storeTarget(ctx, c, classNamespace, cluster)
+	t, found, err := outsideTarget(ctx, c, classNamespace, cluster, name)
+	if err != nil || found || name != ServicesTargetName {
+		return t, found, err
 	}
+	return storeTarget(ctx, c, classNamespace, cluster)
+}
+
+// An administrator's own target keeps its name, also where it is the store's.
+func outsideTarget(ctx context.Context, c client.Reader, classNamespace string, cluster *clusterv1.Cluster, name string) (BackupTarget, bool, error) {
 	class := &clusterv1.ClusterClass{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: classNamespace, Name: cluster.Spec.Topology.ClassRef.Name}, class); err != nil {
 		return BackupTarget{}, false, fmt.Errorf("reading the cluster's ClusterClass: %w", err)
@@ -668,7 +671,9 @@ func backupCredential(ctx context.Context, c client.Reader, keys string, cluster
 }
 
 func (r *Reconciler) handedCredential(ctx context.Context, cluster *clusterv1.Cluster, b *Backups, target string) (map[string][]byte, string, error) {
-	if target == ServicesTargetName {
+	if store, err := r.isStore(ctx, cluster, target); err != nil {
+		return nil, "", err
+	} else if store {
 		return r.storeCredential(ctx, cluster)
 	}
 	namespace, name, none := cluster.Namespace, ClusterBackupCredentialName(cluster.Name), noClusterBackupCredential
