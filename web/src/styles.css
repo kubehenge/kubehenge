@@ -3533,7 +3533,6 @@ fieldset.group {
   flex-basis: 100%;
   max-inline-size: calc(100vi - 32px);
 }
-
 .step-detail > .info-text:not([hidden]) {
   position: static;
   box-shadow: none;

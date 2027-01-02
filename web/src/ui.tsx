@@ -1170,6 +1170,10 @@ function shows(node: ReactNode): boolean {
   return node !== undefined && node !== null && typeof node !== "boolean" && node !== "";
 }
 
+function ownMargin(element: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(element).marginBlockStart) || 0;
+}
+
 function InfoToggle({
   about,
   open,
@@ -1190,14 +1194,24 @@ function InfoToggle({
     }
     tip.style.marginBlockStart = "";
     tip.style.translate = "";
+    const button = toggle.current?.getBoundingClientRect();
+    const start = tip.getBoundingClientRect();
+    if (button !== undefined && start.top < button.bottom && start.bottom > button.top) {
+      const own = ownMargin(tip);
+      tip.style.marginBlockStart = `${own + button.bottom + tipGap - start.top}px`;
+    }
     const under = tip.getBoundingClientRect();
     const actions = tip.closest(".wizard, dialog")?.querySelector(".actions, .dialog-actions");
     const limit = actions?.getBoundingClientRect().top ?? window.innerHeight;
-    const above = toggle.current?.getBoundingClientRect().top ?? 0;
-    const lifted = under.bottom > limit && above - tipGap >= under.height;
-    tip.style.marginBlockStart = lifted ? `${above - tipGap - under.bottom}px` : "";
-    const beyond = Math.min(0, document.documentElement.clientWidth - tipMargin - under.right);
-    const shift = Math.max(tipMargin - under.left, beyond);
+    const above = button?.top ?? 0;
+    if (under.bottom > limit && above - tipGap >= under.height) {
+      const own = ownMargin(tip);
+      tip.style.marginBlockStart = `${own + above - tipGap - under.bottom}px`;
+    }
+    const scroller = tip.closest(".scroll")?.getBoundingClientRect();
+    const edge = document.documentElement.clientWidth - tipMargin;
+    const beyond = Math.min(0, Math.min(edge, scroller?.right ?? edge) - under.right);
+    const shift = Math.max(Math.max(tipMargin, scroller?.left ?? 0) - under.left, beyond);
     tip.style.translate = shift === 0 ? "" : `${shift}px`;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
