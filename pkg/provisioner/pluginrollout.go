@@ -57,42 +57,20 @@ func (p *Plugins) Start(ctx context.Context) error {
 	}
 }
 
-// Pins are what a cluster runs of an official plugin: the version on trial for the first cluster,
-// the proven one for every other, and what it already runs when that one cannot be installed.
+// Pins are what a cluster runs of an official plugin.
 func (p *Plugins) Pins(ctx context.Context, cluster *clusterv1.Cluster, addon string) (PluginPins, error) {
-	name := plugin.ReservedPrefix + addon
-	obj, err := ReadPlugin(ctx, p.R.Reader, p.R.ClassNamespace, name)
+	v, trial, err := p.selected(ctx, cluster, plugin.ReservedPrefix+addon)
 	if err != nil {
 		return PluginPins{}, err
 	}
-	k, err := p.known(ctx, name)
-	if err != nil {
-		return PluginPins{}, err
-	}
-	version := obj.Status.Version
-	trial := obj.Status.Candidate != "" && obj.Status.FirstCluster == client.ObjectKeyFromObject(cluster).String()
-	if trial {
-		version = obj.Status.Candidate
-	}
-	if version == "" {
-		return PluginPins{}, errors.New(strings.Join(append(k.problems, "no version is chosen yet"), " "))
-	}
-	if why := p.unusable(&k, name, version); why != "" {
-		proxies, unread := pluginReleases(ctx, p.R.Reader, cluster, addon)
-		if unread != nil {
-			return PluginPins{}, unread
-		}
-		runs := (&PluginUser{proxies: proxies}).Runs()
-		if _, stored := k.versions[runs]; !stored {
-			return PluginPins{}, errors.New(strings.Join(append(k.problems, why), " "))
-		}
-		version = runs
-	}
-	pins, err := PinnedPlugin(k.versions[version].raw, addon)
+	pins, err := PinnedPlugin(v.raw, addon)
 	// Helm's wait makes a version whose pods never start fail its release, which holds it.
-	pins.Version, pins.Trial = version, trial
+	pins.Version, pins.Trial = v.file.Version, trial
 	return pins, err
 }
+
+// releasesKey is the key of a plugin's releases: the add-on of an official one, else the name.
+func releasesKey(name string) string { return strings.TrimPrefix(name, plugin.ReservedPrefix) }
 
 // Running are the pins the cluster's releases run, else those it is to get.
 func (p *Plugins) Running(ctx context.Context, cluster *clusterv1.Cluster, addon string) (PluginPins, error) {
@@ -128,14 +106,59 @@ func (p *Plugins) Pass(ctx context.Context) error {
 	}
 	var errs []error
 	for _, obj := range objects {
+		official := officialName(obj.Metadata.Name)
 		was := obj.Status
 		obj.Status.Held = slices.Clone(was.Held)
-		if look {
+		if look && official {
 			p.looked(ctx, obj, &got, failed)
 		}
 		errs = append(errs, p.step(ctx, obj, &was))
 	}
 	return errors.Join(errs...)
+}
+
+// selected is the version a cluster runs of a plugin: the one on trial for the first cluster, the
+// proven one for every other, and what it already runs when that one cannot be installed.
+func (p *Plugins) selected(ctx context.Context, cluster *clusterv1.Cluster, name string) (pluginVersion, bool, error) {
+	var none pluginVersion
+	obj, err := ReadPlugin(ctx, p.R.Reader, p.R.ClassNamespace, name)
+	if apierrors.IsNotFound(err) && !officialName(name) {
+		k, unread := p.known(ctx, name)
+		if unread != nil {
+			return none, false, unread
+		}
+		return none, false, errors.New(strings.Join(append(k.problems, "it is not installed"), " "))
+	}
+	if err != nil {
+		return none, false, err
+	}
+	k, err := p.known(ctx, name)
+	if err != nil {
+		return none, false, err
+	}
+	version := obj.Status.Version
+	trial := obj.Status.Candidate != "" && obj.Status.FirstCluster == client.ObjectKeyFromObject(cluster).String()
+	if trial {
+		version = obj.Status.Candidate
+	}
+	if version == "" && !officialName(name) {
+		version = p.newest(&pluginTrial{obj: obj, known: k}, release.SemVer{})
+	}
+	if version == "" {
+		return none, false, errors.New(strings.Join(append(k.problems, "no version is chosen yet"), " "))
+	}
+	if why := p.unusable(&k, name, version); why != "" {
+		proxies, unread := pluginReleases(ctx, p.R.Reader, cluster, releasesKey(name))
+		if unread != nil {
+			return none, false, unread
+		}
+		runs := (&PluginUser{proxies: proxies}).Runs()
+		if _, stored := k.versions[runs]; !stored {
+			return none, false, errors.New(strings.Join(append(k.problems, why), " "))
+		}
+		version = runs
+	}
+	return k.versions[version], trial, nil
 }
 
 func (p *Plugins) looked(ctx context.Context, obj *Plugin, got *fetchedIndex, failed error) {
@@ -167,6 +190,15 @@ func (p *Plugins) objects(ctx context.Context) ([]*Plugin, error) {
 			return nil, err
 		}
 		objects = append(objects, obj)
+	}
+	all, listErr := ListPlugins(ctx, p.R.Reader, p.R.ClassNamespace)
+	if listErr != nil {
+		return nil, listErr
+	}
+	for _, obj := range all {
+		if !officialName(obj.Metadata.Name) {
+			objects = append(objects, obj)
+		}
 	}
 	return objects, nil
 }
@@ -216,6 +248,9 @@ func olderPlugin(a, b string) bool {
 // releases are the cluster's HelmChartProxies of a plugin's add-on that exist.
 func pluginReleases(ctx context.Context, reader client.Reader, c *clusterv1.Cluster, addon string) ([]*unstructured.Unstructured, error) {
 	var found []*unstructured.Unstructured
+	if _, official := pluginAddons[addon]; !official {
+		return outsideReleases(ctx, reader, c, addon)
+	}
 	for _, suffix := range pluginAddons[addon].releases {
 		proxy, err := releaseProxy(ctx, reader, c, suffix)
 		if err != nil {
@@ -224,6 +259,21 @@ func pluginReleases(ctx context.Context, reader client.Reader, c *clusterv1.Clus
 		if proxy != nil {
 			found = append(found, proxy)
 		}
+	}
+	return found, nil
+}
+
+func outsideReleases(ctx context.Context, reader client.Reader, c *clusterv1.Cluster, name string) ([]*unstructured.Unstructured, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(helmChartProxyGVK.GroupVersion().WithKind("HelmChartProxyList"))
+	err := reader.List(ctx, list, client.InNamespace(c.Namespace),
+		client.MatchingLabels{clusterv1.ClusterNameLabel: c.Name, pluginLabel: name})
+	if err != nil {
+		return nil, fmt.Errorf("listing the releases of %s in cluster %s: %w", name, c.Name, err)
+	}
+	found := make([]*unstructured.Unstructured, len(list.Items))
+	for i := range list.Items {
+		found[i] = &list.Items[i]
 	}
 	return found, nil
 }
@@ -245,7 +295,7 @@ func releaseProxy(ctx context.Context, reader client.Reader, c *clusterv1.Cluste
 // PluginUsers are the live clusters that have the add-on switched on, with its release.
 func PluginUsers(ctx context.Context, reader client.Reader, classNamespace, addon string) ([]PluginUser, error) {
 	official, ok := pluginAddons[addon]
-	if !ok {
+	if !ok && !strings.Contains(addon, ".") {
 		return nil, nil
 	}
 	clusters := &clusterv1.ClusterList{}
@@ -259,7 +309,10 @@ func PluginUsers(ctx context.Context, reader client.Reader, classNamespace, addo
 			continue
 		}
 		addons, err := addonsOf(c)
-		if err != nil || !official.on(&addons) {
+		if err != nil {
+			continue
+		}
+		if _, chosen := addons.Outside[addon]; (ok && !official.on(&addons)) || (!ok && !chosen) {
 			continue
 		}
 		proxies, err := pluginReleases(ctx, reader, c, addon)
@@ -285,7 +338,7 @@ func (p *Plugins) step(ctx context.Context, obj *Plugin, was *PluginStatus) erro
 	if err != nil {
 		return err
 	}
-	t := &pluginTrial{obj: obj, known: k, addon: strings.TrimPrefix(name, plugin.ReservedPrefix), notes: slices.Clone(k.problems)}
+	t := &pluginTrial{obj: obj, known: k, addon: releasesKey(name), notes: slices.Clone(k.problems)}
 	if t.users, err = PluginUsers(ctx, p.R.Reader, p.R.ClassNamespace, t.addon); err != nil {
 		return err
 	}
@@ -530,7 +583,7 @@ func (p *Plugins) releasesState(ctx context.Context, u *PluginUser) (releasesHea
 	}
 	for _, proxy := range u.proxies {
 		if ready, reason := releaseState(proxy, list); !ready {
-			return releasesHealth{release: addonOf(u.cluster, proxy.GetName()), reason: reason}, nil
+			return releasesHealth{release: strings.TrimPrefix(addonOf(u.cluster, proxy.GetName()), u.cluster.Name+"."), reason: reason}, nil
 		}
 	}
 	return releasesHealth{ready: true}, nil

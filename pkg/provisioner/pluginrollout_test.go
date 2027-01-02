@@ -92,7 +92,7 @@ func pluginKube(t *testing.T, objects []client.Object) client.Client {
 	t.Helper()
 	scheme := testScheme(t)
 	releases := helmChartProxyGVK.GroupVersion().WithKind("HelmReleaseProxy")
-	for _, gvk := range []schema.GroupVersionKind{helmChartProxyGVK, releases, PluginGVK} {
+	for _, gvk := range []schema.GroupVersionKind{helmChartProxyGVK, releases, PluginGVK, PluginIndexGVK} {
 		scheme.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
 		gvk.Kind += "List"
 		scheme.AddKnownTypeWithName(gvk, &unstructured.UnstructuredList{})

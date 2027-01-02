@@ -82,8 +82,12 @@ func PluginVersions(ctx context.Context, reader client.Reader, p *Plugin) ([]str
 	for _, h := range s.Held {
 		found = append(found, h.Version)
 	}
+	from := plugin.Outside
+	if officialName(name) {
+		from = plugin.Official
+	}
 	for _, raw := range files {
-		if v, err := checkedVersion(name, raw); err == nil {
+		if v, err := checkedVersion(name, raw, from); err == nil {
 			found = append(found, v.file.Version)
 		}
 	}

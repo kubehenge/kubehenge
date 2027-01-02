@@ -81,6 +81,7 @@ type Hooks struct {
 	VolumeSnapshots     VolumeSnapshots
 	SiteCA              func() string
 	PodSecurityExempt   PodSecurityExempt
+	Plugins             *Plugins
 }
 
 func (h *Hooks) BeforeClusterUpgrade(ctx context.Context, req *runtimehooksv1.BeforeClusterUpgradeRequest, resp *runtimehooksv1.BeforeClusterUpgradeResponse) {

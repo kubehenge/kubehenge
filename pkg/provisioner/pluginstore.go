@@ -30,7 +30,11 @@ const (
 	pluginFileKey      = "plugin.yaml"
 	pluginIndexKey     = "index.yaml"
 	pluginSignatureKey = "index.yaml.sig"
+	pluginSigKey       = "plugin.yaml.sig"
 	acceptedIndexKey   = "index.json"
+	officialIndex      = "true"
+	outsideIndex       = "outside"
+	pluginIndexNameKey = "kubehenge.dev/plugin-index-name"
 	digestLength       = 12
 )
 
@@ -40,7 +44,15 @@ type pluginVersion struct {
 	file      *plugin.File
 	bundled   bool
 	fetched   bool
+	signed    bool
 	configMap string
+}
+
+// pluginOrigin is where a plugin's files come from and whose signature they carry.
+type pluginOrigin struct {
+	from  plugin.Publisher
+	index string
+	keys  []ed25519.PublicKey
 }
 
 type knownPlugin struct {
@@ -70,8 +82,8 @@ func (p *Plugins) officialNames() ([]string, error) {
 	return names, nil
 }
 
-func checkedVersion(name string, raw []byte) (pluginVersion, error) {
-	file, faults := plugin.Check(raw, plugin.Official)
+func checkedVersion(name string, raw []byte, from plugin.Publisher) (pluginVersion, error) {
+	file, faults := plugin.Check(raw, from)
 	if len(faults) > 0 {
 		return pluginVersion{}, errors.New(faults[0].String())
 	}
@@ -85,12 +97,46 @@ func checkedVersion(name string, raw []byte) (pluginVersion, error) {
 	return pluginVersion{semver: v, raw: raw, file: file}, nil
 }
 
-func (p *Plugins) indexKeys() []ed25519.PublicKey {
-	key, err := base64.StdEncoding.DecodeString(p.Source.Key)
+func publicKeys(encoded string) []ed25519.PublicKey {
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil
 	}
 	return []ed25519.PublicKey{key}
+}
+
+func (p *Plugins) indexKeys() []ed25519.PublicKey { return publicKeys(p.Source.Key) }
+
+func officialName(name string) bool { return strings.HasPrefix(name, plugin.ReservedPrefix) }
+
+// originOf reads where an outside plugin's files come from. An official one's come from
+// Kubehenge's own index.
+func (p *Plugins) originOf(ctx context.Context, name string) (pluginOrigin, error) {
+	if officialName(name) {
+		return pluginOrigin{from: plugin.Official, keys: p.indexKeys()}, nil
+	}
+	origin := pluginOrigin{from: plugin.Outside}
+	obj, err := ReadPlugin(ctx, p.R.Reader, p.R.ClassNamespace, name)
+	if apierrors.IsNotFound(err) {
+		return origin, nil
+	}
+	if err != nil {
+		return origin, err
+	}
+	if obj.Spec.Index == "" {
+		origin.keys = publicKeys(obj.Spec.PublicKey)
+		return origin, nil
+	}
+	origin.index = obj.Spec.Index
+	index, err := ReadPluginIndex(ctx, p.R.Reader, p.R.ClassNamespace, obj.Spec.Index)
+	if apierrors.IsNotFound(err) {
+		return origin, nil
+	}
+	if err != nil {
+		return origin, err
+	}
+	origin.keys = publicKeys(index.Spec.PublicKey)
+	return origin, nil
 }
 
 func indexed(ix *plugin.Index, name, version string) (plugin.Version, bool) {
@@ -110,21 +156,32 @@ func indexed(ix *plugin.Index, name, version string) (plugin.Version, bool) {
 	return plugin.Version{}, false
 }
 
-func (p *Plugins) storedVersion(name string, cm *corev1.ConfigMap) (pluginVersion, error) {
-	v, err := checkedVersion(name, []byte(cm.Data[pluginFileKey]))
+func (origin *pluginOrigin) storedVersion(name string, cm *corev1.ConfigMap) (pluginVersion, error) {
+	v, err := checkedVersion(name, []byte(cm.Data[pluginFileKey]), origin.from)
 	if err != nil {
 		return v, err
 	}
 	digest := sha256Of(v.raw)
+	v.configMap = cm.Name
+	signature, signed := cm.Data[pluginSigKey]
+	if signed && origin.from == plugin.Outside {
+		if _, refused := plugin.Read(v.raw, signature, origin.keys, origin.from); refused != nil {
+			return v, fmt.Errorf("its signature: %w", refused)
+		}
+		v.fetched, v.signed = true, true
+		return v, nil
+	}
 	if cm.Name != pluginConfigMapName(name, v.file.Version, digest) {
 		return v, errors.New("its content is not what was accepted")
 	}
-	v.configMap = cm.Name
 	index, fetched := cm.Data[pluginIndexKey]
 	if !fetched {
+		if origin.from == plugin.Outside {
+			return v, errors.New("it carries no signature")
+		}
 		return v, nil
 	}
-	ix, err := plugin.ReadIndex([]byte(index), cm.Data[pluginSignatureKey], p.indexKeys(), plugin.Official)
+	ix, err := plugin.ReadIndex([]byte(index), cm.Data[pluginSignatureKey], origin.keys, origin.from)
 	if err != nil {
 		return v, fmt.Errorf("its index: %w", err)
 	}
@@ -151,16 +208,26 @@ func (p *Plugins) known(ctx context.Context, name string) (knownPlugin, error) {
 	if err != nil {
 		return k, err
 	}
-	if k.accepted, err = p.acceptedIndex(ctx); err != nil {
+	origin, err := p.originOf(ctx, name)
+	if err != nil {
+		return k, err
+	}
+	if k.accepted, err = p.acceptedIndex(ctx, origin.index); err != nil {
 		return k, err
 	}
 	for i := range stored {
-		v, bad := p.storedVersion(name, &stored[i])
+		if _, tried := stored[i].Annotations[PluginTryClusterAnnotation]; tried {
+			continue
+		}
+		v, bad := origin.storedVersion(name, &stored[i])
 		if bad != nil {
 			k.problems = append(k.problems, fmt.Sprintf("The stored file %s cannot be read: %v.", stored[i].Name, bad))
 			continue
 		}
 		k.versions[v.file.Version] = v
+	}
+	if !officialName(name) {
+		return k, nil
 	}
 	raw, err := os.ReadFile(bundledPluginFile(p.Dir, name))
 	switch {
@@ -170,7 +237,7 @@ func (p *Plugins) known(ctx context.Context, name string) (knownPlugin, error) {
 		k.problems = append(k.problems, fmt.Sprintf("The bundled file cannot be read: %v.", err))
 		return k, nil
 	}
-	v, err := checkedVersion(name, raw)
+	v, err := checkedVersion(name, raw, plugin.Official)
 	if err != nil {
 		k.problems = append(k.problems, fmt.Sprintf("The bundled file cannot be read: %v.", err))
 		return k, nil
@@ -185,7 +252,7 @@ func (p *Plugins) known(ctx context.Context, name string) (knownPlugin, error) {
 
 func (k *knownPlugin) withdrawn(name, version string) bool {
 	v, ok := k.versions[version]
-	if !ok || !v.fetched {
+	if !ok || !v.fetched || v.signed {
 		return false
 	}
 	_, listed := indexed(k.accepted, name, version)
@@ -250,9 +317,13 @@ func (p *Plugins) prune(ctx context.Context, name string, k *knownPlugin, wanted
 	if err != nil {
 		return err
 	}
+	origin, err := p.originOf(ctx, name)
+	if err != nil {
+		return err
+	}
 	for i := range stored {
-		v, err := p.storedVersion(name, &stored[i])
-		if err != nil {
+		v, err := origin.storedVersion(name, &stored[i])
+		if err != nil || stored[i].Annotations[PluginTryClusterAnnotation] != "" {
 			continue
 		}
 		current := k.versions[v.file.Version]
@@ -266,17 +337,25 @@ func (p *Plugins) prune(ctx context.Context, name string, k *knownPlugin, wanted
 	return nil
 }
 
-func (p *Plugins) indexMaps(ctx context.Context) ([]corev1.ConfigMap, error) {
+// indexLabels select the accepted index of one PluginIndex, or Kubehenge's own without a name.
+func indexLabels(index string) map[string]string {
+	if index == "" {
+		return map[string]string{pluginIndexLabel: officialIndex}
+	}
+	return map[string]string{pluginIndexLabel: outsideIndex, pluginIndexNameKey: index}
+}
+
+func (p *Plugins) indexMaps(ctx context.Context, index string) ([]corev1.ConfigMap, error) {
 	list := &corev1.ConfigMapList{}
-	if err := p.R.Reader.List(ctx, list, client.InNamespace(p.R.ClassNamespace), client.HasLabels{pluginIndexLabel}); err != nil {
+	if err := p.R.Reader.List(ctx, list, client.InNamespace(p.R.ClassNamespace), client.MatchingLabels(indexLabels(index))); err != nil {
 		return nil, fmt.Errorf("listing the accepted plugin index: %w", err)
 	}
 	return list.Items, nil
 }
 
 // acceptedIndex is the index as it was last accepted, with the highest serial, or nil.
-func (p *Plugins) acceptedIndex(ctx context.Context) (*plugin.Index, error) {
-	stored, err := p.indexMaps(ctx)
+func (p *Plugins) acceptedIndex(ctx context.Context, index string) (*plugin.Index, error) {
+	stored, err := p.indexMaps(ctx, index)
 	if err != nil {
 		return nil, err
 	}
@@ -290,16 +369,16 @@ func (p *Plugins) acceptedIndex(ctx context.Context) (*plugin.Index, error) {
 	return accepted, nil
 }
 
-func (p *Plugins) storeAccepted(ctx context.Context, ix *plugin.Index) error {
+func (p *Plugins) storeAccepted(ctx context.Context, index string, ix *plugin.Index) error {
 	raw, err := json.Marshal(ix)
 	if err != nil {
 		return fmt.Errorf("the accepted plugin index: %w", err)
 	}
-	name := "kubehenge-plugin-index-" + sha256Of(raw)[:digestLength]
-	if err = p.keep(ctx, name, map[string]string{pluginIndexLabel: "true"}, map[string]string{acceptedIndexKey: string(raw)}); err != nil {
+	name := "kubehenge-plugin-index-" + sha256Of(append([]byte(index), raw...))[:digestLength]
+	if err = p.keep(ctx, name, indexLabels(index), map[string]string{acceptedIndexKey: string(raw)}); err != nil {
 		return err
 	}
-	stored, err := p.indexMaps(ctx)
+	stored, err := p.indexMaps(ctx, index)
 	if err != nil {
 		return err
 	}

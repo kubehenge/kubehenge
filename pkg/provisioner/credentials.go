@@ -50,6 +50,9 @@ func CredentialPurposes() []CredentialPurpose {
 func CredentialPurposeNamed(name string) (CredentialPurpose, bool) {
 	i := slices.IndexFunc(credentialPurposes, func(p CredentialPurpose) bool { return p.Name == name })
 	if i < 0 {
+		if purpose, ok := pluginPurpose(name); ok {
+			return purpose, true
+		}
 		return logOutputPurpose(name)
 	}
 	return credentialPurposes[i], true

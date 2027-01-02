@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	PluginTryAnnotation     = "kubehenge.dev/try"
-	pluginVersionAnnotation = "kubehenge.dev/plugin-version"
+	PluginTryAnnotation = "kubehenge.dev/try"
+	// PluginTryClusterAnnotation marks a file tried on the one cluster it names.
+	PluginTryClusterAnnotation = "kubehenge.dev/try-cluster"
+	pluginVersionAnnotation    = "kubehenge.dev/plugin-version"
 
 	PluginStepFirst  = "first"
 	PluginStepOthers = "others"
@@ -33,6 +35,22 @@ type PluginSpec struct {
 	Version   string   `json:"version,omitempty"`
 	Automatic *bool    `json:"automatic,omitempty"`
 	Order     []string `json:"order,omitempty"`
+	// Index and PublicKey say where an outside plugin's files come from: a PluginIndex, or the
+	// publisher's key of a signed file.
+	Index     string `json:"index,omitempty"`
+	PublicKey string `json:"publicKey,omitempty"`
+}
+
+var PluginIndexGVK = PluginGVK.GroupVersion().WithKind("PluginIndex")
+
+type PluginIndex struct {
+	Metadata metav1.ObjectMeta `json:"metadata"`
+	Spec     PluginIndexSpec   `json:"spec"`
+}
+
+type PluginIndexSpec struct {
+	URL       string `json:"url"`
+	PublicKey string `json:"publicKey"`
 }
 
 type PluginStatus struct {
@@ -86,6 +104,19 @@ func (p *Plugin) unstructured() (*unstructured.Unstructured, error) {
 	u := &unstructured.Unstructured{Object: object}
 	u.SetGroupVersionKind(PluginGVK)
 	return u, nil
+}
+
+func ReadPluginIndex(ctx context.Context, reader client.Reader, namespace, name string) (*PluginIndex, error) {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(PluginIndexGVK)
+	index := &PluginIndex{}
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, u); err != nil {
+		return nil, fmt.Errorf("reading the plugin index %s: %w", name, err)
+	}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, index); err != nil {
+		return nil, fmt.Errorf("the plugin index %s: %w", name, err)
+	}
+	return index, nil
 }
 
 func ReadPlugin(ctx context.Context, reader client.Reader, namespace, name string) (*Plugin, error) {

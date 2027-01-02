@@ -151,6 +151,7 @@ type Addons struct {
 	GitOps          GitOps
 	Egress          EgressProxy
 	viaProxy        egressEnv
+	Outside         map[string]PluginChoice
 	CIS             bool
 	NamespaceLabels map[string]string
 	VolumeSnapshots bool
@@ -209,6 +210,9 @@ func addonsOf(cluster *clusterv1.Cluster) (Addons, error) {
 		return a, err
 	}
 	if a.LoadBalancer, _, err = optionalVariable[LoadBalancer](cluster, loadBalancerVariable); err != nil {
+		return a, err
+	}
+	if a.Outside, err = PluginChoices(cluster); err != nil {
 		return a, err
 	}
 	if a.Certificates, err = CertificatesOf(cluster); err != nil {

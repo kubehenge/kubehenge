@@ -82,13 +82,13 @@ func (p *Plugins) fetchIndex(ctx context.Context) (fetchedIndex, error) {
 	if err != nil {
 		return got, fmt.Errorf("the plugin index: %w", err)
 	}
-	held, err := p.acceptedIndex(ctx)
+	held, err := p.acceptedIndex(ctx, "")
 	if err != nil {
 		return got, err
 	}
 	got.raw, got.signature = raw, string(signature)
 	got.accepted, got.warnings = plugin.Accept(held, next)
-	return got, p.storeAccepted(ctx, got.accepted)
+	return got, p.storeAccepted(ctx, "", got.accepted)
 }
 
 // fetchVersions stores the newest version the index lists above what is held, as far as one fits,
@@ -181,7 +181,7 @@ func (p *Plugins) fetchVersion(ctx context.Context, name, version string, got *f
 	if digest != listed.SHA256 {
 		return false, errors.New("its bytes are not those the index names")
 	}
-	v, err := checkedVersion(name, raw)
+	v, err := checkedVersion(name, raw, plugin.Official)
 	if err != nil {
 		return false, err
 	}

@@ -1654,6 +1654,21 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           message: A cluster that goes direct names no proxy.
         - rule: "!has(self.httpsUrl) || has(self.url)"
           message: httpsUrl comes with url, for http:// addresses.
+- name: plugins
+  required: false
+  schema:
+    openAPIV3Schema:
+      type: object
+      description: >-
+        Add-on plugins installed into this cluster, by name. Kubehenge installs the charts of each
+        one's accepted version with these settings, and removes them only when its key is taken out.
+      additionalProperties:
+        type: object
+        properties:
+          settings:
+            type: object
+            x-kubernetes-preserve-unknown-fields: true
+            description: The plugin's settings, checked against the schema it publishes.
 {{- end -}}
 
 {{/*

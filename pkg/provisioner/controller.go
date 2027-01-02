@@ -62,6 +62,7 @@ type Reconciler struct {
 	Endpoint             Endpoint
 	Charts               Charts
 	PluginPins           func(ctx context.Context, cluster *clusterv1.Cluster, name string) (PluginPins, error)
+	Plugins              *Plugins
 	Egress               Egress
 	SiteCA               string
 	SiteCAProblem        string
@@ -540,7 +541,7 @@ func (r *Reconciler) removeSwitchedOff(ctx context.Context, cluster *clusterv1.C
 	if !addons.LoadBalancer.Enabled || addons.LoadBalancer.implementation() != kubeVip {
 		off = append(off, kubeVipProviderProxy(cluster))
 	}
-	if err := r.removeProxies(ctx, cluster, off...); err != nil {
+	if err := errors.Join(r.removeProxies(ctx, cluster, off...), r.removePlugins(ctx, cluster, addons.Outside)); err != nil {
 		return false, err
 	}
 	if !addons.logsOn() {
@@ -594,6 +595,11 @@ func (r *Reconciler) applyAddons(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil {
 		return false, err
 	}
+	outside, err := r.pluginProxies(ctx, cluster, addons)
+	if err != nil {
+		return false, err
+	}
+	proxies = append(proxies, outside...)
 	secrets, err := resourceSetSecrets(cluster, resources, cni, addons, r.Charts.CalicoImages)
 	if err != nil {
 		return false, err

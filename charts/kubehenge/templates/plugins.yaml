@@ -43,6 +43,12 @@ spec:
                   type: array
                   items: {type: string}
                   description: The clusters that try a new version first, as NAME or NAMESPACE/NAME.
+                index:
+                  type: string
+                  description: The PluginIndex that lists an outside plugin.
+                publicKey:
+                  type: string
+                  description: The publisher's key of an outside plugin installed from a signed file.
             status:
               type: object
               properties:

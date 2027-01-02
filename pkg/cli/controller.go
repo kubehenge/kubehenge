@@ -378,6 +378,7 @@ func (o *controllerOptions) newHooks(mgr ctrl.Manager, registrar *provisioner.Re
 		Soak:            o.nodeImageSoak,
 		Now:             time.Now,
 		SiteCA:          func() string { return o.r.SiteCA },
+		Plugins:         o.r.Plugins,
 
 		PodSecurityExempt: o.r.Charts.PodSecurityExempt,
 	}
@@ -808,6 +809,7 @@ func (o *controllerOptions) addPlugins(mgr manager.Manager) error {
 		HTTP: httpClient, Mirror: o.releaseMirror.URL, Kubehenge: release.Version,
 	}
 	o.r.PluginPins, o.runningPins = plugins.Pins, plugins.Running
+	o.r.Plugins = plugins
 	if err = mgr.Add(plugins); err != nil {
 		return fmt.Errorf("the plugins: %w", err)
 	}
