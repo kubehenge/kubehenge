@@ -268,7 +268,7 @@ func (s *Server) backUpManagementEtcd(ctx context.Context) {
 	defer t.Stop()
 	for {
 		s.refreshTargetKey(ctx)
-		if now := time.Now(); a.EtcdBackupDue(now) {
+		if now := s.now(); a.EtcdBackupDue(now) {
 			s.snapshotManagement(ctx, now)
 		}
 		select {

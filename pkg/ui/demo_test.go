@@ -113,7 +113,7 @@ func TestDemoUsesNoRealClient(t *testing.T) {
 	if s.ConnectWorkload == nil || s.OpenStore == nil || s.Probe == nil || s.NewKube == nil || s.TalosReleases == nil {
 		t.Error("a client of the demo is left to its real default")
 	}
-	if s.NewClientset != nil || s.Upgrades != nil || s.Headlamp != nil || s.ProxmoxURL != "" {
+	if s.NewClientset != nil || s.Headlamp != nil || s.ProxmoxURL != "" {
 		t.Error("the demo reaches past its own fakes")
 	}
 	channels, ok := s.Releases.(*provisioner.ChannelServer)
@@ -122,6 +122,12 @@ func TestDemoUsesNoRealClient(t *testing.T) {
 	}
 	if _, ok := channels.HTTP.Transport.(demoChannels); !ok {
 		t.Errorf("the release channels are read through %T", channels.HTTP.Transport)
+	}
+	if _, ok := s.NotifyClient.Transport.(demoSink); !ok {
+		t.Errorf("notifications go through %T", s.NotifyClient.Transport)
+	}
+	if _, ok := s.Upgrades.HTTP.Transport.(demoIndex); !ok {
+		t.Errorf("releases are read through %T", s.Upgrades.HTTP.Transport)
 	}
 	if _, err := s.ConnectWorkload("https://192.0.2.1:6443", nil, "token"); err == nil {
 		t.Error("the demo connects to a cluster that is not its own")

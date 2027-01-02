@@ -132,6 +132,9 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 		return nil, errors.New("the demo has no backup target")
 	}
 	s.Volume = &demoVolume{}
+	if err = fillDemoAdmin(s, clock, dir); err != nil {
+		return err
+	}
 	s.NewKube = func([]byte) (client.Client, error) { return nil, errDemo }
 	s.NewClientset = nil
 	s.MakeTemplate = func(context.Context, *pve.Ticket, templates.Builder, *templates.Template) (int, error) {

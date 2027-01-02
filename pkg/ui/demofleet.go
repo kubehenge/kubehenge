@@ -202,6 +202,7 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 		Labels: map[string]string{provisioner.CredentialLabel: backupPurpose, provisioner.BackupTargetLabel: "offsite"},
 		Data:   map[string][]byte{"accessKeyID": []byte("demo"), "secretAccessKey": []byte("demo")},
 	})
+	f.objects = append(f.objects, demoTargets()...)
 	vmid := 101
 	for i := range f.data.Clusters {
 		if err := f.add(&f.data.Clusters[i], &vmid); err != nil {
@@ -1393,8 +1394,11 @@ func (*demoAccounts) Renew(_ context.Context, t *pve.Ticket) (*pve.Ticket, error
 	return demoTicket(t.Username), nil
 }
 
-func (*demoAccounts) ListTokens(context.Context, *pve.Ticket, string) ([]pve.APIToken, error) {
-	return nil, nil
+func (a *demoAccounts) ListTokens(context.Context, *pve.Ticket, string) ([]pve.APIToken, error) {
+	return []pve.APIToken{
+		{Name: "gitops", Comment: "Applies clusters from Git", PrivSep: true, Expire: a.fleet.now.AddDate(0, 8, 0).Unix()},
+		{Name: "reporting", Comment: "Reads the fleet for the dashboard", PrivSep: true, Expire: a.fleet.now.AddDate(0, 2, 0).Unix()},
+	}, nil
 }
 
 func (*demoAccounts) CreateToken(_ context.Context, _ *pve.Ticket, user, name, _ string, _ int64, _ bool) (string, string, error) {
