@@ -493,7 +493,7 @@ func TestRecreatingTheVMsLiftsProtectionOnThoseReplaced(t *testing.T) {
 	if got := p.list(); !slices.Equal(got, want) {
 		t.Fatalf("protection calls %+v, want %+v", got, want)
 	}
-	if plans := appliedPlans(tofuCalls(t, a)); len(plans) != 1 || !slices.Equal(plans[0][len(plans[0])-2:], r.targets) {
+	if plans := appliedPlans(tofuCalls(t, a)); len(plans) != 1 || !slices.Equal(plans[0][len(plans[0])-len(r.targets):], r.targets) {
 		t.Fatalf("applied plans %q, want the targeted one", plans)
 	}
 }
