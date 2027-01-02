@@ -665,9 +665,34 @@ func (o *controllerOptions) metricsOptions() metricsserver.Options {
 
 func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *server.Server, distributions *provisioner.Distributions) (manager.Manager, error) {
 	lease, renew, retry := leaseDuration, renewDeadline, retryPeriod
+	cached, clients, err := o.readOptions(distributions)
+	if err != nil {
+		return nil, err
+	}
+	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+		Scheme:                        scheme,
+		LeaderElection:                o.leaderElect,
+		LeaderElectionID:              "kubehenge-controller",
+		LeaderElectionReleaseOnCancel: true,
+		LeaseDuration:                 &lease,
+		RenewDeadline:                 &renew,
+		RetryPeriod:                   &retry,
+		HealthProbeBindAddress:        o.healthAddr,
+		Metrics:                       o.metricsOptions(),
+		WebhookServer:                 extensions,
+		Cache:                         cached,
+		Client:                        clients,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("the controller manager: %w", err)
+	}
+	return mgr, nil
+}
+
+func (o *controllerOptions) readOptions(distributions *provisioner.Distributions) (cache.Options, client.Options, error) {
 	ofClass, err := labels.NewRequirement(provisioner.ClassLabel, selection.Exists, nil)
 	if err != nil {
-		return nil, fmt.Errorf("the ClusterClass label's selector: %w", err)
+		return cache.Options{}, client.Options{}, fmt.Errorf("the ClusterClass label's selector: %w", err)
 	}
 	configMaps := map[string]cache.Config{o.r.ClassNamespace: {}}
 	if o.autoscaler.Namespace != o.r.ClassNamespace {
@@ -687,29 +712,10 @@ func (o *controllerOptions) newManager(scheme *runtime.Scheme, extensions *serve
 		deployments[ns] = cache.Config{}
 	}
 	cached[&appsv1.Deployment{}] = cache.ByObject{Namespaces: deployments}
-	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
-		Scheme:                        scheme,
-		LeaderElection:                o.leaderElect,
-		LeaderElectionID:              "kubehenge-controller",
-		LeaderElectionReleaseOnCancel: true,
-		LeaseDuration:                 &lease,
-		RenewDeadline:                 &renew,
-		RetryPeriod:                   &retry,
-		HealthProbeBindAddress:        o.healthAddr,
-		Metrics:                       o.metricsOptions(),
-		WebhookServer:                 extensions,
-		Cache: cache.Options{
-			DefaultTransform: cache.TransformStripManagedFields(),
-			ByObject:         cached,
-		},
-		Client: client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{
+	return cache.Options{DefaultTransform: cache.TransformStripManagedFields(), ByObject: cached},
+		client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{
 			&corev1.Secret{}, &clusterv1.Machine{}, &corev1.ServiceAccount{}, &rbacv1.RoleBinding{},
-		}}},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("the controller manager: %w", err)
-	}
-	return mgr, nil
+		}}}, nil
 }
 
 func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *provisioner.Registrar, distributions *provisioner.Distributions, cloud *provisioner.Proxmox) error {

@@ -122,7 +122,7 @@ func (r *Reconciler) publishServices(ctx context.Context, cluster *clusterv1.Clu
 	if failed != nil {
 		record.State, record.Message, record.StoreState = ServicesSettingUp, failed.Error(), ServicesSettingUp
 	}
-	if err := r.writeServicesRecord(ctx, record); err != nil {
+	if err := r.WriteServicesRecord(ctx, record); err != nil {
 		return err
 	}
 	return r.markServicesState(ctx, cluster, record)
@@ -218,12 +218,17 @@ func (r *Reconciler) markServices(ctx context.Context, cluster *clusterv1.Cluste
 	return nil
 }
 
-func (r *Reconciler) writeServicesRecord(ctx context.Context, record *ServicesRecord) error {
-	cm := &corev1.ConfigMap{Namespace: r.ClassNamespace, Name: ServicesName}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
-		cm.Data = record.data()
-		return nil
-	})
+func (r *Reconciler) WriteServicesRecord(ctx context.Context, record *ServicesRecord) error {
+	key, data := client.ObjectKey{Namespace: r.ClassNamespace, Name: ServicesName}, record.data()
+	cm := &corev1.ConfigMap{}
+	err := liveOr(r.Reader, r.Client).Get(ctx, key, cm)
+	switch {
+	case apierrors.IsNotFound(err):
+		err = r.Client.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Data: data})
+	case err == nil && !maps.Equal(cm.Data, data):
+		cm.Data = data
+		err = r.Client.Update(ctx, cm)
+	}
 	if err != nil {
 		return fmt.Errorf("writing the services record: %w", err)
 	}
