@@ -99,6 +99,11 @@ func checkLogs(cluster *clusterv1.Cluster) error {
 	return errors.New("logs need monitoring. Switch monitoring on, or logs off")
 }
 
+const (
+	proxyCertDir  = "/etc/kube-rbac-proxy"
+	authDelegator = "system:auth-delegator"
+)
+
 func lokiProxy(cluster *clusterv1.Cluster) string      { return cluster.Name + "-" + lokiRelease }
 func alloyProxy(cluster *clusterv1.Cluster) string     { return cluster.Name + "-" + alloyRelease }
 func alloyNodeProxy(cluster *clusterv1.Cluster) string { return cluster.Name + "-" + alloyNodeRelease }
@@ -129,6 +134,12 @@ func lokiValues(proxy Image, logs Logs) map[string]any {
 		grpcPort = "9095"
 	)
 	off := map[string]any{"enabled": false}
+	containers := []any{lokiProxyContainer(proxy)}
+	volumes := []any{corev1.Volume{Name: "tls", Secret: &corev1.SecretVolumeSource{SecretName: lokiTLS}}}
+	if logs.receives {
+		containers = append(containers, senderProxy(proxy, logsReceiverPort, lokiPort, logsReceive))
+		volumes = append(volumes, sendersCertVolume())
+	}
 	probe := func(path string) map[string]any {
 		return map[string]any{"httpGet": map[string]any{"path": path, "port": "http-metrics", "scheme": "HTTPS"}}
 	}
@@ -168,8 +179,8 @@ func lokiValues(proxy Image, logs Logs) map[string]any {
 				requestsKey: map[string]any{cpuKey: "50m", memoryKey: "256Mi"},
 				"limits":    map[string]any{memoryKey: "1Gi"},
 			},
-			"extraContainers": []any{lokiProxyContainer(proxy)},
-			"extraVolumes":    []any{corev1.Volume{Name: "tls", Secret: &corev1.SecretVolumeSource{SecretName: lokiTLS}}},
+			"extraContainers": containers,
+			"extraVolumes":    volumes,
 		},
 		"sidecar":           map[string]any{"rules": off},
 		"gateway":           off,
@@ -184,14 +195,20 @@ func lokiValues(proxy Image, logs Logs) map[string]any {
 		"write":             map[string]any{"replicas": 0},
 		"extraObjects":      lokiManifests(logs),
 	}
-	if logs.receives {
-		single, _ := values["singleBinary"].(map[string]any)
-		single["extraContainers"] = []any{lokiProxyContainer(proxy), senderProxy(proxy, logsReceiverPort, lokiPort, logsReceive)}
-		volumes, _ := single["extraVolumes"].([]any)
-		single["extraVolumes"] = append(volumes, sendersCertVolume())
-	}
 	return values
 }
+
+// proxyArgs adds to a kube-rbac-proxy's own flags the ones every one of them serves TLS with.
+func proxyArgs(flags ...string) []string {
+	return append(flags,
+		"--client-ca-file="+proxyCertDir+"/ca.crt",
+		"--tls-cert-file="+proxyCertDir+"/tls.crt",
+		"--tls-private-key-file="+proxyCertDir+"/tls.key",
+		"--tls-min-version=VersionTLS13",
+	)
+}
+
+func plainUpstream(port string) string { return "--upstream=http://127.0.0.1:" + port + "/" }
 
 func lokiProxyContainer(image Image) corev1.Container {
 	port := strconv.Itoa(lokiPort)
@@ -199,16 +216,8 @@ func lokiProxyContainer(image Image) corev1.Container {
 	return corev1.Container{
 		Name:  "kube-rbac-proxy",
 		Image: image.String(),
-		Args: []string{
-			"--secure-listen-address=$(POD_IP):" + port,
-			"--upstream=http://127.0.0.1:" + port + "/",
-			"--ignore-paths=/ready,/loki/api/v1/status/buildinfo",
-			"--client-ca-file=/etc/kube-rbac-proxy/ca.crt",
-			"--tls-cert-file=/etc/kube-rbac-proxy/tls.crt",
-			"--tls-private-key-file=/etc/kube-rbac-proxy/tls.key",
-			"--tls-min-version=VersionTLS13",
-		},
-		Env: []corev1.EnvVar{{Name: "POD_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"}}}},
+		Args:  proxyArgs("--secure-listen-address=$(POD_IP):"+port, plainUpstream(port), "--ignore-paths=/ready,/loki/api/v1/status/buildinfo"),
+		Env:   []corev1.EnvVar{{Name: "POD_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"}}}},
 		SecurityContext: &corev1.SecurityContext{
 			AllowPrivilegeEscalation: &no,
 			ReadOnlyRootFilesystem:   &yes,
@@ -218,7 +227,7 @@ func lokiProxyContainer(image Image) corev1.Container {
 			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("5m"), corev1.ResourceMemory: resource.MustParse("16Mi")},
 			Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("64Mi")},
 		},
-		VolumeMounts: []corev1.VolumeMount{{Name: "tls", MountPath: "/etc/kube-rbac-proxy", ReadOnly: true}},
+		VolumeMounts: []corev1.VolumeMount{{Name: "tls", MountPath: proxyCertDir, ReadOnly: true}},
 	}
 }
 
@@ -257,7 +266,7 @@ func lokiManifests(logs Logs) []any {
 		certificate(logsNamespace, lokiTLS, metricsIssuer, serverCertificate(lokiHost)),
 		&rbacv1.ClusterRoleBinding{
 			APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "ClusterRoleBinding", Name: "kubehenge-loki-proxy",
-			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "system:auth-delegator"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: authDelegator},
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: lokiRelease, Namespace: logsNamespace}},
 		},
 		&rbacv1.ClusterRole{
@@ -296,7 +305,7 @@ func lokiClient(namespace, user string) map[string]any {
 func lokiDataSource() map[string]any {
 	file := func(name string) string { return "$__file{" + lokiClientPath + "/" + name + "}" }
 	return map[string]any{
-		"name": "Loki", "type": "loki", "uid": lokiRelease, "access": "proxy", "url": lokiURL,
+		"name": "Loki", "type": "loki", "uid": lokiRelease, "access": "proxy", urlKey: lokiURL,
 		"jsonData":       map[string]any{"tlsAuth": true, "tlsAuthWithCACert": true, "serverName": lokiHost},
 		"secureJsonData": map[string]any{"tlsCACert": file("ca.crt"), "tlsClientCert": file("tls.crt"), "tlsClientKey": file("tls.key")},
 	}

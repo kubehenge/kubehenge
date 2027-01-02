@@ -41,6 +41,7 @@ const (
 	knownHostsKey         = "known_hosts"
 	newKnownHostsKey      = "new_known_hosts"
 	urlKey                = "url"
+	certKey               = "cert"
 	usernameKey           = "username"
 	passwordKey           = "password"
 	gitOpsPurpose         = "gitops"

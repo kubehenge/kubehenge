@@ -300,7 +300,7 @@ func prometheusSpec(m *Monitoring, state *monitoringState) map[string]any {
 
 func remoteWriteConfig(r *RemoteWrite) map[string]any {
 	selector := func(key string) map[string]any { return map[string]any{"name": prometheusSecret, "key": key} }
-	config := map[string]any{"url": r.URL}
+	config := map[string]any{urlKey: r.URL}
 	switch r.auth() {
 	case authBasic:
 		config["basicAuth"] = map[string]any{usernameKey: selector(remoteWriteUserKey), "password": selector(remoteWriteKey)}

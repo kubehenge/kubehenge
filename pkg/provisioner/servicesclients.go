@@ -63,7 +63,7 @@ type sharedSender struct {
 }
 
 func (s *sharedSender) version() string {
-	sum := sha256.Sum256(append(append([]byte{}, s.ca...), s.cert...))
+	sum := sha256.Sum256(slices.Concat(s.ca, s.cert))
 	return sharedOutput + "=" + s.logsURL + "/" + hex.EncodeToString(sum[:])
 }
 
@@ -73,10 +73,10 @@ func (s *sharedSender) remoteWrite() map[string]any {
 	selector := func(key string) map[string]any { return map[string]any{"name": prometheusSecret, "key": key} }
 	return map[string]any{
 		"name": ServicesName,
-		"url":  s.metricsURL,
+		urlKey: s.metricsURL,
 		"tlsConfig": map[string]any{
 			"ca":        map[string]any{"secret": selector(senderCAKey)},
-			"cert":      map[string]any{"secret": selector(senderCertKey)},
+			certKey:     map[string]any{"secret": selector(senderCertKey)},
 			"keySecret": selector(senderKeyKey),
 		},
 		"writeRelabelConfigs": []any{
@@ -212,7 +212,7 @@ func (r *Reconciler) lastSender(ctx context.Context, cluster *clusterv1.Cluster,
 	secret := &corev1.Secret{}
 	err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: cluster.Name + senderSecretSuffix}, secret)
 	if apierrors.IsNotFound(err) {
-		return nil, nil
+		return &sharedSender{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading what the cluster sent with: %w", err)

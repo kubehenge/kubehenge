@@ -1161,17 +1161,21 @@ function hardeningRows(form: Form, defined: Set<string>): [string, string][] {
   return rows;
 }
 
+function headlampVariable(form: Form): Record<string, unknown> {
+  const headlamp: Record<string, unknown> = { enabled: true };
+  if (form.headlampHostname) {
+    headlamp["hostname"] = form.headlampHostname;
+  }
+  if (form.headlampView) {
+    headlamp["access"] = "view";
+  }
+  return headlamp;
+}
+
 function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Record<string, unknown> {
   const variables: Record<string, unknown> = {};
   if (form.headlamp) {
-    const headlamp: Record<string, unknown> = { enabled: true };
-    if (form.headlampHostname) {
-      headlamp["hostname"] = form.headlampHostname;
-    }
-    if (form.headlampView) {
-      headlamp["access"] = "view";
-    }
-    variables["headlamp"] = headlamp;
+    variables["headlamp"] = headlampVariable(form);
   }
   if (form.monitoring) {
     variables["monitoring"] = {

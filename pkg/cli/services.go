@@ -127,7 +127,7 @@ func printShared(out io.Writer, name string, shared *servicesShared) error {
 		}
 		_, err = fmt.Fprintf(out, "  %s/%s: %s\n", c.Namespace, c.Name, state)
 	}
-	return err
+	return wrapPrint(err)
 }
 
 func newServicesCredentialsCommand() *cobra.Command {

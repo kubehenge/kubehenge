@@ -64,7 +64,7 @@ func localSink(t *testing.T) (string, *atomic.Int64) {
 // closedPort is a loopback address nothing listens on.
 func closedPort(t *testing.T) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,16 +187,14 @@ func TestAClusterThatUsesNothingOrFindsNothingSendsNothing(t *testing.T) {
 	}
 }
 
-// failingReads fails every read of a ConfigMap, as the services record is one.
-func failingReads(c client.Client) client.Reader {
-	return interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
-		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
-			if _, ok := o.(*corev1.ConfigMap); ok {
-				return errors.New("the API server is busy")
-			}
-			return c.Get(ctx, key, o, opts...)
-		},
-	})
+// failingReader fails every read of a ConfigMap, as the services record is one.
+type failingReader struct{ client.Reader }
+
+func (f failingReader) Get(ctx context.Context, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+	if _, ok := o.(*corev1.ConfigMap); ok {
+		return errors.New("the API server is busy")
+	}
+	return f.Reader.Get(ctx, key, o, opts...)
 }
 
 func TestAFailedServicesLookupKeepsTheLastConnectionAndRefusesNothing(t *testing.T) {
@@ -205,13 +203,13 @@ func TestAFailedServicesLookupKeepsTheLastConnectionAndRefusesNothing(t *testing
 	c := sendingCluster("team-a", `{"metrics":true,"logs":true}`)
 	r, kube := newReconciler(t, &fakeCloud{}, record, secret, c, offeringCluster())
 	connected(t, r, c)
-	r.Reader = failingReads(kube)
+	r.Reader = failingReader{kube}
 	addons, condition := connected(t, r, c)
 	if addons.Monitoring.sender == nil || len(addons.Logs.Outputs) != 1 || !addons.servicesUnread || condition.Status != metav1.ConditionUnknown {
 		t.Errorf("after a failed read: %+v, condition %+v", addons, condition)
 	}
 	hooks, _ := hooksFor(t)
-	hooks.Reader = failingReads(kube)
+	hooks.Reader = failingReader{kube}
 	if err := (&ClusterDefaulter{Hooks: hooks}).defaultSharedServices(t.Context(), sendingCluster("team-b", "")); err != nil {
 		t.Errorf("a creation was refused: %v", err)
 	}
@@ -271,9 +269,9 @@ func TestANewClusterIsConnectedAndKeepsItThroughALaterWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	later := sendingCluster("team-a", "")
-	update := admission.NewContextWithRequest(t.Context(), admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
+	update := admission.NewContextWithRequest(t.Context(), admission.Request{
 		Operation: admissionv1.Update, OldObject: runtime.RawExtension{Raw: stored},
-	}})
+	})
 	if err := d.defaultSharedServices(update, later); err != nil {
 		t.Fatal(err)
 	}

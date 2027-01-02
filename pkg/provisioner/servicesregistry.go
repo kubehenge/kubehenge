@@ -94,16 +94,8 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	if err != nil {
 		return false, err
 	}
-	switch {
-	case !found:
-	case !host.Registry.Enabled:
-		record.State = ServicesOff
-		err = removeRegistry(ctx, workload.client)
-	default:
-		err = r.applyRegistry(ctx, cluster, workload.client, &record, &host, ca, secret, addons)
-		if err == nil {
-			record.State, record.Message, err = registryState(ctx, workload)
-		}
+	if found {
+		err = r.settleRegistry(ctx, cluster, workload, &record, &host, ca, secret, addons)
 	}
 	if err != nil {
 		r.Remotes.forget(cluster)
@@ -120,9 +112,7 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	case err != nil:
 		record.State, record.Message = ServicesSettingUp, err.Error()
 	}
-	if before.Cluster == record.Cluster {
-		record.Metrics, record.Logs = before.Metrics, before.Logs
-	}
+	record.keepOffered(&before)
 	if cerr := r.offerCentral(ctx, cluster, &record, &host, ca, addons); cerr != nil && err == nil {
 		r.Remotes.forget(cluster)
 		err = cerr
@@ -137,6 +127,26 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 		return false, merr
 	}
 	return slices.Contains([]string{record.State, record.Metrics, record.Logs}, ServicesSettingUp), err
+}
+
+func (r *Reconciler) settleRegistry(ctx context.Context, cluster *clusterv1.Cluster, workload remote, record *ServicesRecord,
+	host *ServicesHost, ca *meshCA, secret *corev1.Secret, addons *Addons,
+) error {
+	if !host.Registry.Enabled {
+		record.State = ServicesOff
+		return removeRegistry(ctx, workload.client)
+	}
+	err := r.applyRegistry(ctx, cluster, workload.client, record, host, ca, secret, addons)
+	if err == nil {
+		record.State, record.Message, err = registryState(ctx, workload)
+	}
+	return err
+}
+
+func (s *ServicesRecord) keepOffered(before *ServicesRecord) {
+	if before.Cluster == s.Cluster {
+		s.Metrics, s.Logs = before.Metrics, before.Logs
+	}
 }
 
 // A service is offered once its certificate is written, and stays offered while the cluster does not answer.

@@ -107,20 +107,20 @@ func (s *ServicesRecord) Registry() string {
 	return s.at(RegistryPort)
 }
 
-func (s *ServicesRecord) at(port int) string {
-	host := s.Hostname
-	if host == "" {
-		host = s.Address
-	}
-	return net.JoinHostPort(host, strconv.Itoa(port))
-}
-
 func (s *ServicesRecord) MetricsURL() string {
 	return "https://" + s.at(MetricsPort) + metricsReceive
 }
 
 func (s *ServicesRecord) LogsURL() string {
 	return "https://" + s.at(LogsPort) + logsReceive
+}
+
+func (s *ServicesRecord) at(port int) string {
+	host := s.Hostname
+	if host == "" {
+		host = s.Address
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 func (s *ServicesRecord) data() map[string]string {

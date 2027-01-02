@@ -41,16 +41,8 @@ const (
 func senderProxy(image Image, listen, upstream int, path string) corev1.Container {
 	c := lokiProxyContainer(image)
 	c.Name = sendersProxy
-	c.Args = []string{
-		"--secure-listen-address=$(POD_IP):" + strconv.Itoa(listen),
-		"--upstream=http://127.0.0.1:" + strconv.Itoa(upstream) + "/",
-		"--allow-paths=" + path,
-		"--client-ca-file=/etc/kube-rbac-proxy/ca.crt",
-		"--tls-cert-file=/etc/kube-rbac-proxy/tls.crt",
-		"--tls-private-key-file=/etc/kube-rbac-proxy/tls.key",
-		"--tls-min-version=VersionTLS13",
-	}
-	c.VolumeMounts = []corev1.VolumeMount{{Name: sendersVolume, MountPath: "/etc/kube-rbac-proxy", ReadOnly: true}}
+	c.Args = proxyArgs("--secure-listen-address=$(POD_IP):"+strconv.Itoa(listen), plainUpstream(strconv.Itoa(upstream)), "--allow-paths="+path)
+	c.VolumeMounts = []corev1.VolumeMount{{Name: sendersVolume, MountPath: proxyCertDir, ReadOnly: true}}
 	return c
 }
 
@@ -83,20 +75,18 @@ func senderService(namespace, name string, selector map[string]string, port, nod
 	}
 }
 
-func metricsReceiver(values, spec map[string]any, proxy Image) {
+func metricsReceiver(spec map[string]any, proxy Image) []any {
 	spec["enableRemoteWriteReceiver"] = true
 	spec["containers"] = []any{senderProxy(proxy, metricsReceiverPort, prometheusPort, metricsReceive)}
 	spec["volumes"] = []any{sendersCertVolume()}
-	manifests, _ := values["extraManifests"].([]any)
-	manifests = append(manifests,
+	return append([]any{
 		senderService(MonitoringNamespace, sendersRole, map[string]string{appName: prometheus}, metricsReceiverPort, MetricsPort),
 		&rbacv1.ClusterRoleBinding{
 			APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "ClusterRoleBinding", Name: sendersRole + "-prometheus",
-			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "system:auth-delegator"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: authDelegator},
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: prometheusAccount, Namespace: MonitoringNamespace}},
 		},
-	)
-	values["extraManifests"] = append(manifests, senderAccess("metrics", metricsReceive)...)
+	}, senderAccess("metrics", metricsReceive)...)
 }
 
 func logsReceiverManifests() []any {
@@ -160,8 +150,8 @@ func (s centralStore) state(ctx context.Context, workload remote) (string, error
 }
 
 func (s centralStore) claimOf(p *corev1.Pod) string {
-	for _, v := range p.Spec.Volumes {
-		if c := v.PersistentVolumeClaim; c != nil && strings.HasPrefix(c.ClaimName, s.claim) {
+	for i := range p.Spec.Volumes {
+		if c := p.Spec.Volumes[i].PersistentVolumeClaim; c != nil && strings.HasPrefix(c.ClaimName, s.claim) {
 			return c.ClaimName
 		}
 	}
