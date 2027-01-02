@@ -2,6 +2,7 @@
 package pve
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -24,6 +25,10 @@ type Config struct {
 	Token    string
 	CAFile   string
 	Insecure bool
+	// CA is the PEM itself, used when CAFile is empty.
+	CA           []byte
+	ReadTimeout  time.Duration
+	WriteTimeout time.Duration
 }
 
 func Connect(cfg Config) (*proxmox.Client, error) {
@@ -125,7 +130,7 @@ func (cfg Config) transport() (string, *http.Client, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: requestTimeout, Transport: failover{t}}, nil
+	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: cmp.Or(cfg.WriteTimeout, requestTimeout), Transport: failover{t}}, nil
 }
 
 func (cfg Config) apiClient() (string, *http.Client, error) {
@@ -137,12 +142,12 @@ func (cfg Config) apiClient() (string, *http.Client, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	httpClient.Transport = statusChecked{failover{readBounded{t}}}
+	httpClient.Transport = statusChecked{failover{readBounded{next: t, limit: cfg.ReadTimeout}}}
 	return base, httpClient, nil
 }
 
 func (cfg Config) pool() (connections, error) {
-	var pem []byte
+	pem := cfg.CA
 	if cfg.CAFile != "" {
 		var err error
 		if pem, err = os.ReadFile(cfg.CAFile); err != nil {
@@ -158,13 +163,16 @@ func (cfg Config) pool() (connections, error) {
 
 var readRequestTimeout = 30 * time.Second
 
-type readBounded struct{ next http.RoundTripper }
+type readBounded struct {
+	next  http.RoundTripper
+	limit time.Duration
+}
 
 func (r readBounded) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodGet && req.Method != http.MethodHead {
 		return r.next.RoundTrip(req) //nolint:wrapcheck // a RoundTripper passes its transport's error on
 	}
-	ctx, cancel := context.WithTimeout(req.Context(), readRequestTimeout)
+	ctx, cancel := context.WithTimeout(req.Context(), cmp.Or(r.limit, readRequestTimeout))
 	resp, err := r.next.RoundTrip(req.WithContext(ctx))
 	if err != nil {
 		cancel()

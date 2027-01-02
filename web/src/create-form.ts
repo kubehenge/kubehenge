@@ -2670,6 +2670,11 @@ export function offeredStorages(storages: Storage[], allowed: string[] | undefin
   return [...seen.values()].filter((s) => !allowed || allowed.includes(s.storage));
 }
 
+function annotated(schema: Schema | undefined): string[] | undefined {
+  const values = schema?.["x-metadata"]?.annotations?.["kubehenge.dev/values"];
+  return values === undefined ? undefined : texts(JSON.parse(values));
+}
+
 export const classBridges = (c: ClusterClass | undefined): string[] | undefined =>
-  texts(variable(c, "network")?.properties?.["bridge"]?.enum);
-export const classStorages = (c: ClusterClass | undefined): string[] | undefined => texts(variable(c, "storage")?.enum);
+  annotated(variable(c, "network")?.properties?.["bridge"]);
+export const classStorages = (c: ClusterClass | undefined): string[] | undefined => annotated(variable(c, "storage"));

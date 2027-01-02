@@ -1641,10 +1641,10 @@ func TestCreateKeepsToWhatClustersMayUse(t *testing.T) {
 	for i, v := range class.Spec.Variables {
 		switch v.Name {
 		case "storage":
-			class.Spec.Variables[i].Schema.OpenAPIV3Schema.Enum = []apiextensionsv1.JSON{{Raw: []byte(`"local-lvm"`)}}
+			class.Spec.Variables[i].Schema.OpenAPIV3Schema.XMetadata.Annotations = map[string]string{provisioner.ClassValuesAnnotation: `["local-lvm"]`}
 		case "network":
 			class.Spec.Variables[i].Schema.OpenAPIV3Schema.Properties = map[string]clusterv1.JSONSchemaProps{
-				"bridge": {Type: "string", Enum: []apiextensionsv1.JSON{{Raw: []byte(`"vmbr0"`)}}},
+				"bridge": {Type: "string", XMetadata: clusterv1.VariableSchemaMetadata{Annotations: map[string]string{provisioner.ClassValuesAnnotation: `["vmbr0"]`}}},
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -37,6 +38,8 @@ const (
 	removingSignInAnnotation = "kubehenge.dev/removing-own-sign-in"
 	signInRestartAnnotation  = "kubehenge.dev/own-sign-in-removed"
 )
+
+const relayURL = "http://127.0.0.1:8006/location/"
 
 var signInClusterGVK = schema.GroupVersionKind{Group: "infrastructure.cluster.x-k8s.io", Version: "v1alpha2", Kind: kindProxmoxCluster}
 
@@ -126,7 +129,11 @@ func (s *CapmoxSignIn) give(ctx context.Context, pc *unstructured.Unstructured) 
 	} else if key.Namespace != pc.GetNamespace() || !strings.HasSuffix(key.Name, capmoxSignInSuffix) {
 		return nil
 	}
-	if err := s.ensureSecret(ctx, key); err != nil {
+	url, err := s.signInURL(ctx, pc)
+	if err != nil {
+		return err
+	}
+	if err := s.ensureSecret(ctx, key, url); err != nil {
 		return err
 	}
 	if set {
@@ -142,9 +149,30 @@ func (s *CapmoxSignIn) give(ctx context.Context, pc *unstructured.Unstructured) 
 	return nil
 }
 
-func (s *CapmoxSignIn) ensureSecret(ctx context.Context, key client.ObjectKey) error {
-	switch err := s.Reader.Get(ctx, key, &corev1.Secret{}); {
+func (s *CapmoxSignIn) signInURL(ctx context.Context, pc *unstructured.Unstructured) (string, error) {
+	cluster := &clusterv1.Cluster{}
+	key := client.ObjectKey{Namespace: pc.GetNamespace(), Name: strings.TrimSuffix(signInName(pc), capmoxSignInSuffix)}
+	if err := s.Reader.Get(ctx, key, cluster); client.IgnoreNotFound(err) != nil {
+		return "", fmt.Errorf("reading cluster %s: %w", key, err)
+	}
+	id, err := LocationOf(cluster)
+	if err != nil {
+		return "", fmt.Errorf("the location of cluster %s: %w", key, err)
+	}
+	return relayURL + cmp.Or(id, FirstLocation), nil
+}
+
+func (s *CapmoxSignIn) ensureSecret(ctx context.Context, key client.ObjectKey, url string) error {
+	existing := &corev1.Secret{}
+	switch err := s.Reader.Get(ctx, key, existing); {
 	case err == nil:
+		if existing.Labels[capmoxSignInLabel] == "" || string(existing.Data["url"]) == url || url == relayURL+FirstLocation {
+			return nil
+		}
+		existing.Data["url"] = []byte(url)
+		if err := s.Client.Update(ctx, existing); err != nil {
+			return fmt.Errorf("writing Secret %s: %w", key, err)
+		}
 		return nil
 	case !apierrors.IsNotFound(err):
 		return fmt.Errorf("reading Secret %s: %w", key, err)
@@ -152,7 +180,7 @@ func (s *CapmoxSignIn) ensureSecret(ctx context.Context, key client.ObjectKey) e
 	secret := &corev1.Secret{
 		Namespace: key.Namespace, Name: key.Name, Labels: map[string]string{capmoxSignInLabel: "true"},
 		StringData: map[string]string{
-			"url":      "http://127.0.0.1:8006/location/local",
+			"url":      url,
 			"token":    "relay@pve!unused",
 			"secret":   "unused",
 			"insecure": "false",

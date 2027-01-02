@@ -1,7 +1,6 @@
 package provisioner
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -40,6 +39,9 @@ func checkStorageListed(c *clusterv1.Cluster, class *clusterv1.ClusterClass) err
 	if err != nil {
 		return err
 	}
+	if id, err := LocationOf(c); err != nil || id != "" {
+		return err
+	}
 	allowed := StorageChoices(class)
 	if allowed == nil {
 		return nil
@@ -60,17 +62,9 @@ func StorageNotListed(storage string, allowed []string) string {
 func StorageChoices(class *clusterv1.ClusterClass) []string {
 	for i := range class.Spec.Variables {
 		v := &class.Spec.Variables[i]
-		if v.Name != "storage" || len(v.Schema.OpenAPIV3Schema.Enum) == 0 {
-			continue
+		if v.Name == "storage" {
+			return SchemaValues(&v.Schema.OpenAPIV3Schema, "")
 		}
-		var out []string
-		for _, e := range v.Schema.OpenAPIV3Schema.Enum {
-			var s string
-			if json.Unmarshal(e.Raw, &s) == nil {
-				out = append(out, s)
-			}
-		}
-		return out
 	}
 	return nil
 }

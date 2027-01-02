@@ -1,0 +1,153 @@
+{{- /* Helm upgrades a CustomResourceDefinition only when it is a template. */}}
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: locations.kubehenge.dev
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  group: kubehenge.dev
+  scope: Namespaced
+  names:
+    kind: Location
+    listKind: LocationList
+    plural: locations
+    singular: location
+  versions:
+    - name: v1beta1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Name, type: string, jsonPath: .spec.displayName}
+        - {name: URL, type: string, jsonPath: .spec.url}
+        - {name: Ready, type: string, jsonPath: '.status.conditions[?(@.type=="Ready")].status'}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          x-kubernetes-validations:
+            - rule: self.metadata.name.matches('^[a-z0-9-]{2,32}$') && self.metadata.name != 'local'
+              message: A location's name is 2 to 32 characters of a-z, 0-9 and -, and not local.
+          properties:
+            apiVersion: {type: string}
+            kind: {type: string}
+            metadata:
+              type: object
+              properties:
+                name: {type: string, maxLength: 32}
+            spec:
+              type: object
+              required: [url]
+              properties:
+                displayName: {type: string}
+                url: {type: string, pattern: '^https://'}
+                fallbackURLs:
+                  type: array
+                  items: {type: string, pattern: '^https://'}
+                clusterURL: {type: string, pattern: '^https://'}
+                caCertificate: {type: string}
+                insecure: {type: boolean}
+                region: {type: string}
+                workloadPool: {type: string}
+                templatePool: {type: string}
+                storages:
+                  type: array
+                  items: {type: string, minLength: 1}
+                bootstrapStorage: {type: string}
+                bridges:
+                  type: array
+                  items: {type: string, minLength: 1}
+                managementSources:
+                  type: array
+                  items: {type: string, minLength: 1}
+                ha: {type: boolean}
+                etcdRestore: {type: boolean}
+                defaults:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
+            status:
+              type: object
+              properties:
+                conditions:
+                  type: array
+                  x-kubernetes-list-type: map
+                  x-kubernetes-list-map-keys: [type]
+                  items:
+                    type: object
+                    required: [type, status, reason, lastTransitionTime]
+                    properties:
+                      type: {type: string}
+                      status: {type: string, enum: ["True", "False", Unknown]}
+                      observedGeneration: {type: integer, format: int64}
+                      lastTransitionTime: {type: string, format: date-time}
+                      reason: {type: string}
+                      message: {type: string}
+                lastReachable: {type: string, format: date-time}
+                version: {type: string}
+                templates:
+                  type: array
+                  items:
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubehenge-controller-locations
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: [kubehenge.dev]
+    resources: [locations]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [kubehenge.dev]
+    resources: [locations/status]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubehenge-controller-locations
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubehenge-controller-locations
+subjects:
+  - kind: ServiceAccount
+    name: kubehenge-controller
+    namespace: {{ .Release.Namespace }}
+---
+{{- /* capmox signs in with the Secret its ProxmoxCluster names, whose path picks the Proxmox VE. */}}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubehenge-proxmoxcluster-sign-in
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [infrastructure.cluster.x-k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [proxmoxclusters]
+  matchConditions:
+    - name: of-a-cluster
+      expression: has(object.metadata.labels) && 'cluster.x-k8s.io/cluster-name' in object.metadata.labels
+    - name: sign-in-set
+      expression: >-
+        has(object.spec.credentialsRef) && object.spec.credentialsRef.name.endsWith('.capmox') &&
+        (request.operation == 'CREATE' || !has(oldObject.spec.credentialsRef) ||
+        oldObject.spec.credentialsRef.name != object.spec.credentialsRef.name)
+  validations:
+    - expression: object.spec.credentialsRef.name == object.metadata.labels['cluster.x-k8s.io/cluster-name'] + '.capmox'
+      message: A ProxmoxCluster signs in with its own cluster's Secret.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubehenge-proxmoxcluster-sign-in
+spec:
+  policyName: kubehenge-proxmoxcluster-sign-in
+  validationActions: [Deny]

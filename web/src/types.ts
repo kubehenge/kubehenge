@@ -73,6 +73,7 @@ export interface Schema {
   description?: string;
   default?: unknown;
   enum?: unknown[];
+  "x-metadata"?: { annotations?: Record<string, string> };
   minimum?: number;
   maximum?: number;
   multipleOf?: number;

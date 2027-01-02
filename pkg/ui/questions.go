@@ -442,15 +442,14 @@ func (s *Server) settleSetting(ctx context.Context, u user, v *clusterv1.Cluster
 	switch v.Name {
 	case "storage":
 		return tie(variables, v.Name, "variables.storage", "Which storage shall its disks be on?",
-			s.storageChoices(ctx, u, enumOf(schema.Enum)))
+			s.storageChoices(ctx, u, provisioner.SchemaValues(schema, "")))
 	case settingNetwork:
 		network := objectOf(variables, v.Name)
 		if network == nil {
 			network = map[string]any{}
 		}
-		bridge := schema.Properties["bridge"]
 		changed, err := tie(network, "bridge", "variables.network.bridge", "Which bridge shall its machines be on?",
-			s.bridgeChoices(ctx, u, enumOf(bridge.Enum)))
+			s.bridgeChoices(ctx, u, provisioner.SchemaValues(schema, "bridge")))
 		if changed {
 			variables[v.Name] = network
 		}

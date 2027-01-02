@@ -139,6 +139,9 @@ func (r *Reconciler) reconcileCluster(ctx context.Context, cluster *clusterv1.Cl
 	if err := r.dropRetiredVariables(ctx, cluster); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.labelLocation(ctx, cluster); err != nil {
+		return ctrl.Result{}, err
+	}
 	if !cluster.DeletionTimestamp.IsZero() {
 		if cluster.Annotations[meshWrittenAnnotation] != "" {
 			if err := r.dropMeshCA(ctx, cluster.Namespace); err != nil {

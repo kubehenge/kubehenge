@@ -161,7 +161,9 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
           minLength: 1
           description: Proxmox VE bridge the nodes connect to.
           {{- with .clusters.bridges }}
-          enum: {{ toJson . }}
+          x-metadata:
+            annotations:
+              kubehenge.dev/values: {{ toJson . | quote }}
           {{- end }}
         vlan:
           type: integer
@@ -262,7 +264,9 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
       minLength: 1
       description: Proxmox VE storage for the nodes' disks and the cluster's persistent volumes.
       {{- with .clusters.storages }}
-      enum: {{ toJson . }}
+      x-metadata:
+        annotations:
+          kubehenge.dev/values: {{ toJson . | quote }}
       {{- end }}
 - name: storageClasses
   required: false
@@ -282,9 +286,13 @@ node's own memory with every CNI the class offers, so that a cluster of the defa
           storage:
             type: string
             minLength: 1
-            {{- with .clusters.storages }}
-            enum: {{ toJson . }}
-            {{- end }}
+- name: location
+  required: false
+  schema:
+    openAPIV3Schema:
+      type: string
+      pattern: '^[a-z0-9-]{2,32}$'
+      description: The Location of the Proxmox VE the cluster runs on. Unset, the one Kubehenge is installed on. Fixed once the cluster exists.
 - name: vmIDRange
   required: false
   schema:

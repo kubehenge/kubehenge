@@ -50,17 +50,7 @@ func classChoices(class *clusterv1.ClusterClass, name string, property ...string
 		for _, p := range property {
 			schema = schema.Properties[p]
 		}
-		if len(schema.Enum) == 0 {
-			return nil
-		}
-		choices := []string{}
-		for _, e := range schema.Enum {
-			var s string
-			if json.Unmarshal(e.Raw, &s) == nil {
-				choices = append(choices, s)
-			}
-		}
-		return choices
+		return provisioner.SchemaValues(&schema, "")
 	}
 	return nil
 }

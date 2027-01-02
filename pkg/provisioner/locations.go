@@ -1,0 +1,399 @@
+package provisioner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
+	"github.com/kubehenge/kubehenge/pkg/pve"
+)
+
+const (
+	LocationVariable = "location"
+	LocationLabel    = "kubehenge.dev/location"
+	FirstLocation    = "local"
+
+	LocationReady          = "Ready"
+	LocationReachable      = "Reachable"
+	LocationTokenAccepted  = "TokenAccepted"
+	LocationRightsComplete = "RightsComplete"
+
+	LocationTokenKey       = "token"
+	LocationCapmoxTokenKey = "capmoxToken"
+
+	locationsSecretName = "kubehenge-locations"
+	locationFinalizer   = "kubehenge.dev/location"
+
+	locationReadTimeout  = 10 * time.Second
+	locationWriteTimeout = 30 * time.Second
+	locationProbeBudget  = 25 * time.Second
+)
+
+var locationKind = schema.GroupVersionKind{Group: "kubehenge.dev", Version: "v1beta1", Kind: "Location"}
+
+type LocationSpec struct {
+	DisplayName       string   `json:"displayName,omitempty"`
+	URL               string   `json:"url"`
+	FallbackURLs      []string `json:"fallbackURLs,omitempty"`
+	ClusterURL        string   `json:"clusterURL,omitempty"`
+	CACertificate     string   `json:"caCertificate,omitempty"`
+	Insecure          bool     `json:"insecure,omitempty"`
+	Region            string   `json:"region,omitempty"`
+	WorkloadPool      string   `json:"workloadPool,omitempty"`
+	TemplatePool      string   `json:"templatePool,omitempty"`
+	Storages          []string `json:"storages,omitempty"`
+	BootstrapStorage  string   `json:"bootstrapStorage,omitempty"`
+	Bridges           []string `json:"bridges,omitempty"`
+	ManagementSources []string `json:"managementSources,omitempty"`
+	HA                bool     `json:"ha,omitempty"`
+	EtcdRestore       bool     `json:"etcdRestore,omitempty"`
+}
+
+type LocationStatus struct {
+	Conditions    []metav1.Condition `json:"conditions,omitempty"`
+	LastReachable *metav1.Time       `json:"lastReachable,omitempty"`
+	Version       string             `json:"version,omitempty"`
+}
+
+type Location struct {
+	ID       string
+	Spec     LocationSpec
+	Status   LocationStatus
+	Deleting bool
+}
+
+func NewLocationObject() *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(locationKind)
+	return u
+}
+
+func locationFrom(u *unstructured.Unstructured) (*Location, error) {
+	var body struct {
+		Spec   LocationSpec   `json:"spec"`
+		Status LocationStatus `json:"status"`
+	}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &body); err != nil {
+		return nil, fmt.Errorf("reading location %s: %w", u.GetName(), err)
+	}
+	l := &Location{ID: u.GetName(), Spec: body.Spec, Status: body.Status, Deleting: !u.GetDeletionTimestamp().IsZero()}
+	if l.Spec.Region == "" {
+		l.Spec.Region = l.ID
+	}
+	if l.Spec.WorkloadPool == "" {
+		l.Spec.WorkloadPool = "kubehenge"
+	}
+	return l, nil
+}
+
+func ReadLocation(ctx context.Context, r client.Reader, namespace, id string) (*Location, error) {
+	u := NewLocationObject()
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: id}, u); err != nil {
+		return nil, fmt.Errorf("reading location %s: %w", id, err)
+	}
+	return locationFrom(u)
+}
+
+func LocationOf(c *clusterv1.Cluster) (string, error) {
+	id, _, err := optionalVariable[string](c, LocationVariable)
+	return id, err
+}
+
+func (r *Reconciler) labelLocation(ctx context.Context, cluster *clusterv1.Cluster) error {
+	id, err := LocationOf(cluster)
+	if err != nil || id == "" || cluster.Labels[LocationLabel] == id {
+		return err
+	}
+	patch := client.MergeFrom(cluster.DeepCopy())
+	metav1.SetMetaDataLabel(&cluster.ObjectMeta, LocationLabel, id)
+	if err := r.Client.Patch(ctx, cluster, patch); err != nil {
+		return fmt.Errorf("labelling the cluster's location: %w", err)
+	}
+	return nil
+}
+
+func (l *Location) NotReady() string {
+	if l.Deleting {
+		return "it is being removed"
+	}
+	ready := meta.FindStatusCondition(l.Status.Conditions, LocationReady)
+	switch {
+	case ready == nil:
+		return "it has not been checked yet"
+	case ready.Status != metav1.ConditionTrue:
+		return ready.Message
+	}
+	return ""
+}
+
+func locationSecretName(id string) string { return "location-" + id }
+
+func (l *Location) config(token string) pve.Config {
+	return pve.Config{
+		URL: strings.TrimSuffix(l.Spec.URL, "/"), Token: token, CA: []byte(l.Spec.CACertificate), Insecure: l.Spec.Insecure,
+		ReadTimeout: locationReadTimeout, WriteTimeout: locationWriteTimeout,
+	}
+}
+
+type LocationKeeper struct {
+	Client          client.Client
+	Reader          client.Reader
+	Namespace       string
+	ClassNamespace  string
+	CapmoxNamespace string
+	ClusterGroup    string
+	Interval        time.Duration
+	Now             func() time.Time
+
+	relay sync.Mutex
+}
+
+func (k *LocationKeeper) Start(ctx context.Context) error {
+	return every(ctx, k.Interval, func(ctx context.Context) {
+		logFailure(ctrl.LoggerFrom(ctx).WithName("locations"), k.RunOnce(ctx), "keeping the locations")
+	})
+}
+
+func (k *LocationKeeper) RunOnce(ctx context.Context) error {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(locationKind.GroupVersion().WithKind(locationKind.Kind + "List"))
+	if err := k.Reader.List(ctx, list, client.InNamespace(k.Namespace)); err != nil {
+		if meta.IsNoMatchError(err) {
+			return nil
+		}
+		return fmt.Errorf("listing the locations: %w", err)
+	}
+	errs := make([]error, len(list.Items))
+	var wg sync.WaitGroup
+	for i := range list.Items {
+		wg.Go(func() { errs[i] = k.keep(ctx, &list.Items[i]) })
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+func (k *LocationKeeper) keep(ctx context.Context, u *unstructured.Unstructured) error {
+	l, err := locationFrom(u)
+	if err != nil {
+		return err
+	}
+	if l.Deleting {
+		return k.remove(ctx, u, l)
+	}
+	if !controllerutil.ContainsFinalizer(u, locationFinalizer) {
+		patch := client.MergeFrom(u.DeepCopy())
+		controllerutil.AddFinalizer(u, locationFinalizer)
+		if err := k.Client.Patch(ctx, u, patch); err != nil {
+			return fmt.Errorf("adding the finalizer of location %s: %w", l.ID, err)
+		}
+	}
+	secret := &corev1.Secret{}
+	err = k.Reader.Get(ctx, client.ObjectKey{Namespace: k.Namespace, Name: locationSecretName(l.ID)}, secret)
+	if client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("reading the Secret of location %s: %w", l.ID, err)
+	}
+	relayErr := k.giveRelay(ctx, l, secret)
+	probe, cancel := context.WithTimeout(ctx, locationProbeBudget)
+	defer cancel()
+	found := k.probe(probe, l, string(secret.Data[LocationTokenKey]))
+	return errors.Join(relayErr, k.writeStatus(ctx, u, l, &found))
+}
+
+func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructured, l *Location) error {
+	if !controllerutil.ContainsFinalizer(u, locationFinalizer) {
+		return nil
+	}
+	using, err := k.clustersOn(ctx, l.ID)
+	if err != nil {
+		return err
+	}
+	if len(using) > 0 {
+		message := "waiting for its clusters to be deleted: " + strings.Join(using, ", ")
+		status := l.Status
+		status.Conditions = slices.Clone(status.Conditions)
+		meta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: LocationReady, Status: metav1.ConditionFalse, Reason: "InUse", Message: message})
+		return k.patchStatus(ctx, u, l.ID, &status)
+	}
+	if err := k.writeRelay(ctx, l.ID, nil); err != nil {
+		return err
+	}
+	patch := client.MergeFrom(u.DeepCopy())
+	controllerutil.RemoveFinalizer(u, locationFinalizer)
+	if err := k.Client.Patch(ctx, u, patch); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("letting location %s go: %w", l.ID, err)
+	}
+	return nil
+}
+
+func (k *LocationKeeper) clustersOn(ctx context.Context, id string) ([]string, error) {
+	clusters := &clusterv1.ClusterList{}
+	if err := k.Reader.List(ctx, clusters); err != nil {
+		return nil, fmt.Errorf("listing the clusters: %w", err)
+	}
+	var out []string
+	for i := range clusters.Items {
+		c := &clusters.Items[i]
+		if at, err := LocationOf(c); err == nil && at == id && Owns(c, k.ClassNamespace) {
+			out = append(out, c.Namespace+"/"+c.Name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (k *LocationKeeper) giveRelay(ctx context.Context, l *Location, secret *corev1.Secret) error {
+	id, token, ok := strings.Cut(string(secret.Data[LocationCapmoxTokenKey]), "=")
+	if !ok {
+		return nil
+	}
+	return k.writeRelay(ctx, l.ID, map[string]string{
+		"url": strings.TrimSuffix(l.Spec.URL, "/"), "fallbacks": strings.Join(l.Spec.FallbackURLs, ","),
+		"ca": l.Spec.CACertificate, "insecure": fmt.Sprint(l.Spec.Insecure), "token": id, "secret": token,
+	})
+}
+
+func (k *LocationKeeper) writeRelay(ctx context.Context, id string, values map[string]string) error {
+	if k.CapmoxNamespace == "" {
+		return nil
+	}
+	k.relay.Lock()
+	defer k.relay.Unlock()
+	secret := &corev1.Secret{}
+	if err := k.Reader.Get(ctx, client.ObjectKey{Namespace: k.CapmoxNamespace, Name: locationsSecretName}, secret); err != nil {
+		if apierrors.IsNotFound(err) && values == nil {
+			return nil
+		}
+		return fmt.Errorf("reading the relay's Secret: %w", err)
+	}
+	data := maps.Clone(secret.Data)
+	if data == nil {
+		data = map[string][]byte{}
+	}
+	maps.DeleteFunc(data, func(key string, _ []byte) bool { return strings.HasPrefix(key, id+".") })
+	for key, value := range values {
+		data[id+"."+key] = []byte(value)
+	}
+	if maps.EqualFunc(data, secret.Data, slices.Equal[[]byte]) {
+		return nil
+	}
+	secret.Data = data
+	if err := k.Client.Update(ctx, secret); err != nil {
+		return fmt.Errorf("writing the relay's Secret: %w", err)
+	}
+	return nil
+}
+
+type locationProbe struct {
+	version              string
+	reach, token, rights error
+}
+
+func (k *LocationKeeper) probe(ctx context.Context, l *Location, token string) locationProbe {
+	if token == "" {
+		missing := fmt.Errorf("the Secret %s holds no %s", locationSecretName(l.ID), LocationTokenKey)
+		return locationProbe{reach: missing, token: missing, rights: missing}
+	}
+	c, err := pve.Connect(l.config(token))
+	if err != nil {
+		return locationProbe{reach: err, token: err, rights: err}
+	}
+	var version struct {
+		Version string `json:"version"`
+	}
+	if err := c.Get(ctx, "/version", &version); err != nil {
+		if pve.Unauthenticated(err) {
+			return locationProbe{token: err, rights: err}
+		}
+		return locationProbe{reach: err, token: err, rights: err}
+	}
+	needs := ControllerNeeds(&Places{WorkloadPool: l.Spec.WorkloadPool, TemplatePool: l.Spec.TemplatePool, ClusterGroup: k.ClusterGroup, Storages: l.Spec.Storages})
+	return locationProbe{version: version.Version, rights: missingRights(ctx, AskPermissions(c), needs)}
+}
+
+func missingRights(ctx context.Context, ask func(context.Context, []string) (Permissions, error), needs []Need) error {
+	paths := make([]string, len(needs))
+	for i, n := range needs {
+		paths[i] = n.Path
+	}
+	slices.Sort(paths)
+	has, err := ask(ctx, slices.Compact(paths))
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, n := range needs {
+		if _, held := has[n.Path][n.Privilege]; !held {
+			missing = append(missing, n.Privilege+" on "+n.Path)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("the token lacks %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+func (k *LocationKeeper) writeStatus(ctx context.Context, u *unstructured.Unstructured, l *Location, found *locationProbe) error {
+	status := l.Status
+	status.Conditions = slices.Clone(status.Conditions)
+	var why string
+	for _, c := range []struct {
+		kind, failed string
+		err          error
+	}{{LocationReachable, "Unreachable", found.reach}, {LocationTokenAccepted, "TokenRefused", found.token}, {LocationRightsComplete, "RightsMissing", found.rights}} {
+		set := metav1.Condition{Type: c.kind, Status: metav1.ConditionTrue, Reason: c.kind}
+		if c.err != nil {
+			set.Status, set.Reason, set.Message = metav1.ConditionFalse, c.failed, pve.Reason(c.err)
+			if why == "" {
+				why = set.Message
+			}
+		}
+		meta.SetStatusCondition(&status.Conditions, set)
+	}
+	ready := metav1.Condition{Type: LocationReady, Status: metav1.ConditionTrue, Reason: LocationReady}
+	if why != "" {
+		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, "NotReady", why
+	}
+	meta.SetStatusCondition(&status.Conditions, ready)
+	if found.reach == nil {
+		now := time.Now
+		if k.Now != nil {
+			now = k.Now
+		}
+		at := metav1.NewTime(now().Truncate(time.Minute))
+		status.LastReachable = &at
+	}
+	if found.version != "" {
+		status.Version = found.version
+	}
+	return k.patchStatus(ctx, u, l.ID, &status)
+}
+
+func (k *LocationKeeper) patchStatus(ctx context.Context, u *unstructured.Unstructured, id string, status *LocationStatus) error {
+	body, err := runtime.DefaultUnstructuredConverter.ToUnstructured(status)
+	if err != nil {
+		return fmt.Errorf("the status of location %s: %w", id, err)
+	}
+	patch := client.MergeFrom(u.DeepCopy())
+	u.Object["status"] = body
+	if err := k.Client.Status().Patch(ctx, u, patch); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("writing the status of location %s: %w", id, err)
+	}
+	return nil
+}

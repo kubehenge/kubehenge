@@ -66,6 +66,7 @@ const (
 	credentialOrphansGrace      = 10 * time.Minute
 	specSecretsInterval         = 30 * time.Second
 	capmoxSignInInterval        = 10 * time.Second
+	locationInterval            = 30 * time.Second
 	certificateWatchInterval    = 5 * time.Minute
 	certificateRenewingInterval = time.Minute
 	vmWatchInterval             = 15 * time.Second
@@ -366,6 +367,12 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	}
 	if err = o.addWatches(mgr, remotes, cloud.Client, holds); err != nil {
 		return err
+	}
+	if err = mgr.Add(&provisioner.LocationKeeper{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, ClassNamespace: o.r.ClassNamespace,
+		CapmoxNamespace: o.capmoxNamespace, ClusterGroup: o.settings.Group, Interval: locationInterval,
+	}); err != nil {
+		return fmt.Errorf("the locations: %w", err)
 	}
 	if err = o.addProbes(mgr); err != nil {
 		return err
