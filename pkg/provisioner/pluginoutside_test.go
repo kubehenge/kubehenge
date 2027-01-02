@@ -135,6 +135,37 @@ func TestOnlyAPatchOfAnOutsidePluginInstallsByItself(t *testing.T) {
 	if p.Status.Version != "1.0.0" || p.Status.Available != "1.1.0" {
 		t.Errorf("a minor version waits: %+v", p.Status)
 	}
+	w.p.reach = func(_ context.Context, f *plugin.File) (plugin.Reach, error) {
+		if f.Version == "1.0.2" {
+			return plugin.Reach{Roles: []string{"admin"}}, nil
+		}
+		return plugin.Reach{}, nil
+	}
+	read := func() *Plugin {
+		got, unread := ReadPlugin(ctx, w.kube, w.p.R.ClassNamespace, "acme.web")
+		if unread != nil {
+			t.Fatal(unread)
+		}
+		return got
+	}
+	publish("1.0.1", "3")
+	w.tomorrow()
+	if p = read(); p.Status.Version != "1.0.1" {
+		t.Errorf("a patch that adds nothing installs: %+v", p.Status)
+	}
+	publish("1.0.2", "4")
+	w.tomorrow()
+	p = read()
+	if p.Status.Available != "1.0.2" || p.Status.ChangeNote() != "1.0.2 asks for the cluster role admin" {
+		t.Errorf("a patch that asks for a role waits: %q %+v", p.Status.ChangeNote(), p.Status)
+	}
+	if _, err = ChangePlugin(ctx, w.kube, w.p.R.ClassNamespace, "acme.web", UpdatePlugin); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	if p = read(); p.Status.Version != "1.0.2" || p.Status.ChangeNote() != "1.0.2 added the cluster role admin" {
+		t.Errorf("a click releases it: %q %+v", p.Status.ChangeNote(), p.Status)
+	}
 }
 
 func TestATriedFileRunsOnItsClusterAloneAndGoesWithItsAddon(t *testing.T) {

@@ -232,6 +232,8 @@ addon:
       chart: headlamp
       version: ${chart_version}
       values:
+        clusterRoleBinding:
+          create: false
         image:
           tag: ${image_tag}
   settings:
@@ -239,13 +241,21 @@ addon:
     properties:
       replicaCount: {type: integer, minimum: 1, maximum: 2}
 EOF
-{
-    printf 'apiVersion: kubehenge.dev/v1beta1\nkind: PluginIndexFile\nserial: 1\nexpires: 2099-01-01T00:00:00Z\n'
-    printf 'plugins:\n  - name: %s\n    publisher: e2e\n    publicKey: %s\n    versions:\n' "${outside}" "${public_key}"
-    printf '      - {version: 1.0.0, url: "%s/web.yaml", sha256: %s}\n' "${index_url}" "$(sha256sum "${work}/site/web.yaml" | cut -d ' ' -f 1)"
-} > "${work}/site/outside.yaml"
-{ printf 'kubehenge.dev/plugin\n' && cat "${work}/site/outside.yaml"; } > "${work}/signed"
-openssl pkeyutl -sign -rawin -inkey "${work}/index.key" -in "${work}/signed" | base64 -w0 > "${work}/site/outside.yaml.sig"
+# publish_outside SERIAL VERSION:FILE...
+publish_outside() {
+    serial=$1
+    shift
+    {
+        printf 'apiVersion: kubehenge.dev/v1beta1\nkind: PluginIndexFile\nserial: %s\nexpires: 2099-01-01T00:00:00Z\n' "${serial}"
+        printf 'plugins:\n  - name: %s\n    publisher: e2e\n    publicKey: %s\n    versions:\n' "${outside}" "${public_key}"
+        for v in "$@"; do
+            printf '      - {version: %s, url: "%s/%s", sha256: %s}\n' "${v%:*}" "${index_url}" "${v#*:}" "$(sha256sum "${work}/site/${v#*:}" | cut -d ' ' -f 1)"
+        done
+    } > "${work}/site/outside.yaml"
+    { printf 'kubehenge.dev/plugin\n' && cat "${work}/site/outside.yaml"; } > "${work}/signed"
+    openssl pkeyutl -sign -rawin -inkey "${work}/index.key" -in "${work}/signed" | base64 -w0 > "${work}/site/outside.yaml.sig"
+}
+publish_outside 1 1.0.0:web.yaml
 "${kubehenge}" plugin index add e2e "${index_url}/outside.yaml" --key "${public_key}"
 offered() { "${kubehenge}" plugin index list | grep -q "${outside}"; }
 until_true 600 "the index offers ${outside}" offered
@@ -260,6 +270,17 @@ until_true 600 "east takes ${outside}" plugins east "{\"${outside}\":{\"settings
 until_true 900 "east's ${outside} is Ready" release_ready east e2e-web
 kubectl -n "${ns}" get helmchartproxy/east.e2e-web -o jsonpath='{.spec.valuesTemplate}' | grep -q 'replicaCount: 2' ||
     fail "the setting did not reach the release"
+
+step "a patch that asks for a cluster-wide role waits, and a click releases it"
+sed 's/^version: 1\.0\.0$/version: 1.0.1/; s/create: false$/create: true/' "${work}/site/web.yaml" > "${work}/site/web-patch.yaml"
+publish_outside 2 1.0.0:web.yaml 1.0.1:web-patch.yaml
+plugin=${outside} look_again
+plugin=${outside} until_true 600 "1.0.1 waits" plugin_is .status.available 1.0.1
+plugin=${outside} plugin_says .status.changes.new cluster-admin || fail "the new role is not named"
+plugin=${outside} plugin_is .status.version 1.0.0 || fail "1.0.1 did not wait"
+window east 12
+"${kubehenge}" plugin update "${outside}"
+plugin=${outside} until_true 900 "1.0.1 is proven" plugin_is .status.version 1.0.1
 
 step "the index and the files vanish, and the releases stay"
 rm "${work}"/site/*

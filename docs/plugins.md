@@ -134,7 +134,17 @@ Its keys may be `secret`, `username`, `password` and `token`. Kubehenge copies i
 
 ### Newer versions
 
-A newer patch version installs by itself, one cluster first and in its upgrade window, [as for official plugins](#official-plugins-and-their-versions). A minor or major version waits for you. A chart that a newer version no longer lists stays until you remove the add-on.
+A newer patch version installs by itself, one cluster first and in its upgrade window, [as for official plugins](#official-plugins-and-their-versions). A minor or major version waits for you.
+
+A patch from an index waits too when it asks for more than the running version: a new cluster role, wider rules, a new privileged pod, namespace or host, or a new publisher's key. The page says which. So does a patch that cannot be compared. Choose otherwise under **Details**, in **Updates**:
+
+| Updates | `spec.updates` | What a patch does |
+| --- | --- | --- |
+| Patches, ask when rights or key change | `ask`, the default | waits when it asks for more, as above |
+| All patches | `all` | installs, and the page says afterwards what it added |
+| Never by itself | `never` | waits |
+
+An index or file whose signature does not match is refused in every setting. A chart that a newer version no longer lists stays until you remove the add-on.
 
 ## Official plugins and their versions
 
@@ -169,6 +179,7 @@ kubehenge plugin show headlamp
 | `kubehenge plugin rollback headlamp` | goes back to the version before and holds it |
 | `kubehenge plugin retry headlamp` | tries the newest stopped version again, unless the plugin stays on a version |
 | `kubehenge plugin update headlamp` | takes a version that waits for you, one cluster first |
+| `kubehenge plugin updates acme.web all` | sets how a plugin from an index takes patches: `ask`, `all` or `never` |
 
 ### With kubectl or GitOps
 
@@ -188,6 +199,7 @@ spec:
 | --- | --- |
 | `spec.version` | the version to keep. Empty takes newer versions |
 | `spec.automatic` | `false` makes every newer version wait for you |
+| `spec.updates` | for a plugin from an index: `ask`, `all` or `never`. See [Newer versions](#newer-versions) |
 | `spec.order` | clusters to try a new version on first, as `name` or `namespace/name` |
 
 The status shows the version in use, the step of a rollout and why one stopped:

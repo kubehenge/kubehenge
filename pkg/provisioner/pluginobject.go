@@ -35,6 +35,7 @@ type PluginSpec struct {
 	Version   string   `json:"version,omitempty"`
 	Automatic *bool    `json:"automatic,omitempty"`
 	Order     []string `json:"order,omitempty"`
+	Updates   string   `json:"updates,omitempty"`
 	// Index and PublicKey say where an outside plugin's files come from: a PluginIndex, or the
 	// publisher's key of a signed file.
 	Index     string `json:"index,omitempty"`
@@ -75,6 +76,16 @@ type PluginStatus struct {
 	Checked            *metav1.Time `json:"checked,omitempty"`
 	Read               *metav1.Time `json:"read,omitempty"`
 	Look               string       `json:"look,omitempty"`
+	// Changes compares a patch of an outside plugin with the version before it.
+	Changes *PluginChanges `json:"changes,omitempty"`
+}
+
+type PluginChanges struct {
+	From    string       `json:"from"`
+	Version string       `json:"version"`
+	New     []string     `json:"new,omitempty"`
+	Failed  string       `json:"failed,omitempty"`
+	Checked *metav1.Time `json:"checked,omitempty"`
 }
 
 type PluginHold struct {

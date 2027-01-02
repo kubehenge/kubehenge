@@ -6584,6 +6584,18 @@ fieldset.plain {
   display: contents;
 }
 
+.plugin-updates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
+.plugin-updates select {
+  max-width: 100%;
+}
+
 .plugin-stop {
   margin-block-end: 8px;
   padding-inline-start: 10px;

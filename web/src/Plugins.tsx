@@ -6,7 +6,7 @@ import { clusterPath } from "./cluster-paths";
 import { useClusterLabel } from "./fleet";
 import { OutsidePlugins } from "./PluginsOutside";
 import { Link } from "./router";
-import type { Plugin, PluginAction, PluginList } from "./types";
+import type { Plugin, PluginAction, PluginList, PluginUpdates } from "./types";
 import {
   age,
   ErrorBox,
@@ -22,6 +22,12 @@ import {
 } from "./ui";
 
 const states = { ok: "ok", running: "progress", warn: "warning", error: "error" } as const;
+
+const updateChoices: [PluginUpdates, string][] = [
+  ["ask", "Patches, ask when rights or key change"],
+  ["all", "All patches"],
+  ["never", "Never by itself"],
+];
 
 const actionWord = (p: Plugin, action: PluginAction): string =>
   ({
@@ -141,6 +147,9 @@ function PluginRow({
   const change = async (action: PluginAction): Promise<void> => run(async () => api.changePlugin(p.name, action));
   const remove = async (): Promise<void> => run(async () => api.removePlugin(p.name));
 
+  const setUpdates = async (updates: PluginUpdates): Promise<void> =>
+    run(async () => api.setPluginUpdates(p.name, updates));
+
   return (
     <li className="plugin-row">
       <h3 className="plugin-name">{p.title}</h3>
@@ -198,9 +207,32 @@ function PluginRow({
               {filled(h.reason) && <p className="plugin-text">{h.reason}</p>}
             </div>
           ))}
+        {filled(p.note) && <p className="plugin-text">{p.note}</p>}
         {said !== "" && <output className="muted plugin-text">{said}</output>}
         <ErrorBox message={problem} />
         {open && <PluginDetails plugin={p} />}
+        {open && p.updates !== undefined && (
+          <label className="plugin-updates">
+            Updates
+            <select
+              value={p.updates}
+              disabled={busy || filled(blocked)}
+              title={blocked}
+              onChange={(e) => {
+                const chosen = updateChoices.find(([value]) => value === e.target.value);
+                if (chosen !== undefined) {
+                  void setUpdates(chosen[0]);
+                }
+              }}
+            >
+              {updateChoices.map(([value, text]) => (
+                <option key={value} value={value}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
     </li>
   );

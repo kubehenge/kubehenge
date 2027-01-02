@@ -44,6 +44,21 @@ const show = (plugin: Plugin, blocked?: string): void => {
 };
 
 describe("plugins", () => {
+  it("says what a waiting patch adds and saves the update setting", async () => {
+    const note = "1.0.1 asks for the cluster role admin";
+    const calls = fakeServer({
+      "GET /api/plugins": answer({ ...headlamp, outside: true, updates: "ask", note }),
+      "POST /api/plugins/headlamp/updates": { body: { message: "headlamp takes all patches" } },
+    });
+    render(<Plugins />);
+    await expect(screen.findByText(note)).resolves.toBeInTheDocument();
+    await openDetails();
+    await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "Updates" }), "All patches");
+    await waitFor(() => {
+      expect(calls.map((c) => c.key)).toContain("POST /api/plugins/headlamp/updates");
+    });
+  });
+
   it("shows the version of every cluster", async () => {
     show(headlamp);
     await expect(screen.findByText("1.0.0, 0.9.0")).resolves.toBeInTheDocument();

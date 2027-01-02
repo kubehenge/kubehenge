@@ -1405,6 +1405,8 @@ export interface Templates {
 
 export type PluginAction = "update" | "retry" | "rollback" | "hold" | "unhold";
 
+export type PluginUpdates = "ask" | "all" | "never";
+
 export interface Plugin {
   name: string;
   title: string;
@@ -1423,6 +1425,8 @@ export interface Plugin {
   on?: string;
   look?: string;
   actions: PluginAction[];
+  updates?: PluginUpdates;
+  note?: string;
   outside?: boolean;
   source?: string;
   addon?: boolean;

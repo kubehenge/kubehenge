@@ -73,6 +73,7 @@ var samples = map[string][]string{
 		`{"plugin":"autoscaler","step":"hold"}`, `{"plugin":"autoscaler","step":"hold","version":"1.2.3"}`,
 		`{"plugin":"autoscaler","step":"unhold"}`, `{"plugin":"autoscaler","step":"update"}`,
 		`{"plugin":"autoscaler","step":"retry"}`, `{"plugin":"autoscaler","step":"rollback"}`,
+		`{"plugin":"acme.web","step":"updates","updates":"all"}`,
 	},
 	"upgrade_appliance": {`{"version":"v1.2.3"}`},
 	"set_appliance_upgrades": {

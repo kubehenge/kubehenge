@@ -71,6 +71,10 @@ kind: ClusterRole
 metadata:
   name: web-edit
   labels: {rbac.authorization.k8s.io/aggregate-to-edit: "true"}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get]}
+  - {apiGroups: [apps], resources: [deployments], resourceNames: [web], verbs: [patch]}
+  - {nonResourceURLs: [/metrics], verbs: [get]}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -115,6 +119,7 @@ roleRef: {kind: ClusterRole, name: cluster-admin}
 		Roles:      []string{"cluster-admin", "secret-reader in kube-system", "web-edit, added to edit"},
 		Privileged: []string{"DaemonSet web/web", "Deployment web/api", "Deployment web/net"},
 		Hosts:      []string{strings.TrimPrefix(server.URL, "http://"), "ghcr.io"},
+		Rules:      []string{"get core pods *", "get url /metrics *", "patch apps deployments web"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)

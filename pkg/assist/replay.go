@@ -114,6 +114,7 @@ var (
 		"change_plugin/update":        {method: http.MethodPost, pattern: pluginPattern + "/update"},
 		"change_plugin/retry":         {method: http.MethodPost, pattern: pluginPattern + "/retry"},
 		"change_plugin/rollback":      {method: http.MethodPost, pattern: pluginPattern + "/rollback"},
+		"change_plugin/updates":       {method: http.MethodPost, pattern: pluginPattern + "/updates", body: true},
 		"change_plugin/install":       {method: http.MethodPost, pattern: pluginPattern + "/install", body: true},
 		"change_plugin/remove":        {method: http.MethodPost, pattern: pluginPattern + "/remove"},
 		"change_plugin/add_index":     {method: http.MethodPost, pattern: "/api/plugin-indexes/{plugin}/add", body: true},

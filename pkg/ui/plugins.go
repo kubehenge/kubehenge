@@ -24,6 +24,7 @@ const (
 	pluginUpdate   = "update"
 	pluginRetry    = "retry"
 	pluginRollBack = "rollback"
+	pluginUpdates  = "updates"
 
 	toneOK      = "ok"
 	toneRunning = "running"
@@ -67,6 +68,9 @@ type pluginView struct {
 	On          string                   `json:"on,omitempty"`
 	Look        string                   `json:"look,omitempty"`
 	Actions     []string                 `json:"actions"`
+	// Updates is the patch setting of a plugin from an index, Note what a patch of it adds.
+	Updates string `json:"updates,omitempty"`
+	Note    string `json:"note,omitempty"`
 	// Outside plugins are the ones people add and remove. Schema is what their settings form is
 	// drawn from.
 	Outside bool           `json:"outside,omitempty"`
@@ -89,6 +93,7 @@ func (s *Server) pluginRoutes(mux router) {
 	mux.HandleFunc("POST /api/plugins/{plugin}/update", s.managed(s.changePlugin(provisioner.UpdatePlugin)))
 	mux.HandleFunc("POST /api/plugins/{plugin}/retry", s.managed(s.changePlugin(provisioner.RetryPlugin)))
 	mux.HandleFunc("POST /api/plugins/{plugin}/rollback", s.managed(s.changePlugin(provisioner.RollBackPlugin)))
+	mux.HandleFunc("POST /api/plugins/{plugin}/updates", s.managed(s.setPluginUpdates))
 }
 
 func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request, u user) {
@@ -230,6 +235,7 @@ func (s *Server) describePlugin(ctx context.Context, kube client.Client, p *prov
 	v.Source = "Signed file"
 	if p.Spec.Index != "" {
 		v.Source = "Index " + p.Spec.Index
+		v.Updates, v.Note = p.Updates(), p.Status.ChangeNote()
 	}
 	f, err := s.pluginStore(kube).File(ctx, p)
 	if err != nil {
@@ -343,6 +349,16 @@ func (s *Server) holdPlugin(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	s.changePlugin(provisioner.HoldPlugin(r.Context(), u.kube, req.Version))(w, r, u)
+}
+
+func (s *Server) setPluginUpdates(w http.ResponseWriter, r *http.Request, u user) {
+	var req struct {
+		Updates string `json:"updates"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	s.changePlugin(provisioner.SetPluginUpdates(req.Updates))(w, r, u)
 }
 
 func (s *Server) changePlugin(edit provisioner.PluginEdit) func(http.ResponseWriter, *http.Request, user) {

@@ -104,6 +104,9 @@ func showPlugin(out io.Writer, p *provisioner.Plugin) error {
 		{"Last look", s.Look},
 		{"Notes", s.Message},
 	}...)
+	if p.Spec.Index != "" {
+		lines = append(lines, [2]string{"Updates", p.Updates()}, [2]string{"Changes", s.ChangeNote()})
+	}
 	for _, h := range s.Held {
 		lines = append(lines, [2]string{"Stopped", h.Version + " on " + h.Cluster + ": " + h.Reason})
 	}
@@ -119,7 +122,7 @@ func showPlugin(out io.Writer, p *provisioner.Plugin) error {
 }
 
 const (
-	pluginLines      = 10
+	pluginLines      = 12
 	pluginTimeFormat = "2006-01-02 15:04 UTC"
 )
 
@@ -182,7 +185,19 @@ func newPluginStateCommands() []*cobra.Command {
 		{"retry NAME", "Try a stopped version again", provisioner.RetryPlugin},
 		{"rollback NAME", "Go back to the version before and hold it", provisioner.RollBackPlugin},
 	}
-	read := []*cobra.Command{list, show, hold}
+	updates := &cobra.Command{
+		Use:   "updates NAME ask|all|never",
+		Short: "Choose how an outside plugin takes patch versions",
+		Args:  argsSay(cobra.ExactArgs(2), "give the plugin's name and ask, all or never"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := pluginStoreFor(namespace)
+			if err != nil {
+				return err
+			}
+			return s.change(cmd.Context(), cmd.OutOrStdout(), args[0], provisioner.SetPluginUpdates(args[1]))
+		},
+	}
+	read := []*cobra.Command{list, show, hold, updates}
 	commands := append(make([]*cobra.Command, 0, len(read)+len(changes)), read...)
 	for _, c := range changes {
 		commands = append(commands, &cobra.Command{

@@ -39,12 +39,14 @@ const (
 )
 
 type pluginVersion struct {
-	semver    release.SemVer
-	raw       []byte
-	file      *plugin.File
-	bundled   bool
-	fetched   bool
-	signed    bool
+	semver  release.SemVer
+	raw     []byte
+	file    *plugin.File
+	bundled bool
+	fetched bool
+	signed  bool
+	// key is the publisher's key the index named for this version.
+	key       string
 	configMap string
 }
 
@@ -189,6 +191,11 @@ func (origin *pluginOrigin) storedVersion(name string, cm *corev1.ConfigMap) (pl
 		return v, errors.New("its index does not list it")
 	}
 	v.fetched = true
+	for _, e := range ix.Plugins {
+		if e.Name == name {
+			v.key = e.PublicKey
+		}
+	}
 	return v, nil
 }
 

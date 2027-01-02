@@ -34,6 +34,8 @@ type Reach struct {
 	Roles      []string `json:"roles"`
 	Privileged []string `json:"privileged"`
 	Hosts      []string `json:"hosts"`
+	// Rules are what the charts' ClusterRoles allow, each as "verb group resource name".
+	Rules []string `json:"rules"`
 }
 
 // ReachOf fetches each chart by its digest and renders it. It takes a file that passed Check.
@@ -50,25 +52,28 @@ func ReachOf(ctx context.Context, f *File) (Reach, error) {
 }
 
 type reached struct {
-	namespaces, roles, privileged, hosts map[string]bool
+	namespaces, roles, privileged, hosts, rules map[string]bool
 }
 
 func newReached() reached {
-	return reached{namespaces: map[string]bool{}, roles: map[string]bool{}, privileged: map[string]bool{}, hosts: map[string]bool{}}
+	return reached{
+		namespaces: map[string]bool{}, roles: map[string]bool{}, privileged: map[string]bool{}, hosts: map[string]bool{},
+		rules: map[string]bool{},
+	}
 }
 
 func (r *reached) reach() Reach {
 	sorted := func(set map[string]bool) []string {
 		return slices.AppendSeq([]string{}, slices.Values(slices.Sorted(maps.Keys(set))))
 	}
-	return Reach{Namespaces: sorted(r.namespaces), Roles: sorted(r.roles), Privileged: sorted(r.privileged), Hosts: sorted(r.hosts)}
+	return Reach{Namespaces: sorted(r.namespaces), Roles: sorted(r.roles), Privileged: sorted(r.privileged), Hosts: sorted(r.hosts), Rules: sorted(r.rules)}
 }
 
 func (r *reached) add(other *Reach) {
 	for _, into := range []struct {
 		set   map[string]bool
 		names []string
-	}{{r.namespaces, other.Namespaces}, {r.roles, other.Roles}, {r.privileged, other.Privileged}, {r.hosts, other.Hosts}} {
+	}{{r.namespaces, other.Namespaces}, {r.roles, other.Roles}, {r.privileged, other.Privileged}, {r.hosts, other.Hosts}, {r.rules, other.Rules}} {
 		for _, n := range into.names {
 			into.set[n] = true
 		}
@@ -177,6 +182,7 @@ func (r *reached) grants(doc, metadata map[string]any, namespace string) {
 			r.roles[fmt.Sprintf("%v in %s", role["name"], namespace)] = true
 		}
 	case "ClusterRole":
+		r.allows(doc)
 		labels, labelled := metadata["labels"].(map[string]any)
 		if !labelled {
 			return

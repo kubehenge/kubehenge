@@ -39,6 +39,12 @@ spec:
                 automatic:
                   type: boolean
                   description: Take minor and patch versions without a click. Unset means true.
+                updates:
+                  type: string
+                  enum: ["", ask, all, never]
+                  description: >-
+                    How an outside plugin takes patch versions. ask, the default, waits when rights or
+                    the publisher's key change.
                 order:
                   type: array
                   items: {type: string}
@@ -75,6 +81,16 @@ spec:
                 checked: {type: string, format: date-time}
                 read: {type: string, format: date-time}
                 look: {type: string}
+                changes:
+                  type: object
+                  properties:
+                    from: {type: string}
+                    version: {type: string}
+                    new:
+                      type: array
+                      items: {type: string}
+                    failed: {type: string}
+                    checked: {type: string, format: date-time}
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition

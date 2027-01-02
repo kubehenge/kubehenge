@@ -38,6 +38,7 @@ type Plugins struct {
 	HTTP      *http.Client
 	Mirror    string
 	Kubehenge string
+	reach     func(context.Context, *plugin.File) (plugin.Reach, error)
 }
 
 func (*Plugins) NeedLeaderElection() bool { return true }
@@ -454,16 +455,16 @@ func (p *Plugins) decide(ctx context.Context, t *pluginTrial, try string) error 
 	if t.obj.Spec.Version != "" {
 		return nil
 	}
-	p.choose(t, try)
+	p.choose(ctx, t, try)
 	if s.Candidate == "" || s.Step == PluginStepHeld {
 		return nil
 	}
 	return p.trial(ctx, t)
 }
 
-// choose sets the version to try next. A major one, an outside plugin's minor one too, or any with
-// automatic off, waits for a click, unless this Kubehenge bundles it or a person just installed it.
-func (p *Plugins) choose(t *pluginTrial, try string) {
+// choose sets the version to try next. One that waits takes a click, unless this Kubehenge bundles
+// it or a person just installed it.
+func (p *Plugins) choose(ctx context.Context, t *pluginTrial, try string) {
 	s, name := &t.obj.Status, t.obj.Metadata.Name
 	if s.Candidate != "" && p.unusable(&t.known, name, s.Candidate) != "" {
 		s.endTrial()
@@ -482,8 +483,7 @@ func (p *Plugins) choose(t *pluginTrial, try string) {
 		return
 	}
 	v := t.known.versions[target]
-	manual := t.obj.Spec.Automatic != nil && !*t.obj.Spec.Automatic
-	waits := v.semver.Major > proven.Major || manual || (!officialName(name) && v.semver.Minor > proven.Minor)
+	waits := p.waits(ctx, t, proven, target)
 	if !v.bundled && waits && target != try && target != reviewedOf(t.obj).Version {
 		s.Available = target
 		return
@@ -493,6 +493,21 @@ func (p *Plugins) choose(t *pluginTrial, try string) {
 	}
 	s.endTrial()
 	s.Candidate, s.Step = target, PluginStepFirst
+}
+
+// waits says whether target is not taken by itself: a major version, an outside plugin's minor one,
+// any with updates off, and an outside patch that adds something while its plugin asks.
+func (p *Plugins) waits(ctx context.Context, t *pluginTrial, proven release.SemVer, target string) bool {
+	v, updates := t.known.versions[target].semver, t.obj.Updates()
+	outside := !officialName(t.obj.Metadata.Name)
+	if v.Major > proven.Major || (outside && v.Minor > proven.Minor) {
+		return true
+	}
+	if !outside {
+		return updates == PluginUpdatesNever
+	}
+	c := p.compare(ctx, t, target)
+	return updates == PluginUpdatesNever || (updates == PluginUpdatesAsk && (c.Failed != "" || len(c.New) > 0))
 }
 
 // able says why a cluster cannot take a version on trial, or nothing. The window counts until the
