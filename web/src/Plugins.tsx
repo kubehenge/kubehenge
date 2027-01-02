@@ -76,7 +76,11 @@ export function Plugins(): JSX.Element {
     <>
       <ReadError read={read} />
       {data === undefined && read.error === undefined && <Skeleton />}
-      {data?.plugins.length === 0 && <p>No plugins yet</p>}
+      {data?.plugins.length === 0 && (
+        <div className="box">
+          <p>No plugins yet</p>
+        </div>
+      )}
       {data !== undefined && data.plugins.length > 0 && <PluginRows list={data} reload={reload} />}
       {data !== undefined && <OutsidePlugins list={data} reload={reload} />}
     </>

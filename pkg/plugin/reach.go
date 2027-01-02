@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -49,29 +50,55 @@ type Via struct {
 
 // ReachOf fetches each chart by its digest and renders it. It takes a file that passed Check.
 func ReachOf(ctx context.Context, f *File, via Via) Reach {
-	found := newReached()
+	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
+	defer cancel()
+	var reading []func(*reached)
 	if f.Addon != nil {
 		for i := range f.Addon.Charts {
-			c := &f.Addon.Charts[i]
-			found.namespaces[c.Namespace] = true
-			found.hosts[hostOf(c.Repository)] = true
-			rendered, err := via.render(ctx, c)
-			if err != nil {
-				found.unread[c.Chart] = true
-				continue
-			}
-			found.add(&rendered)
+			reading = append(reading, func(r *reached) { r.chart(ctx, via, &f.Addon.Charts[i]) })
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(f.Pins)) {
 		p := f.Pins[key]
-		found.pin(ctx, via, key, &p)
+		reading = append(reading, func(r *reached) { r.pin(ctx, via, key, &p) })
+	}
+	parts := make([]reached, len(reading))
+	var all sync.WaitGroup
+	for i, read := range reading {
+		parts[i] = newReached()
+		all.Go(func() { read(&parts[i]) })
+	}
+	all.Wait()
+	found := newReached()
+	for i := range parts {
+		found.merge(&parts[i])
 	}
 	return found.reach()
 }
 
 type reached struct {
 	namespaces, roles, privileged, hosts, images, unread map[string]bool
+}
+
+// chart adds what an add-on's chart puts into a cluster.
+func (r *reached) chart(ctx context.Context, via Via, c *Chart) {
+	r.namespaces[c.Namespace] = true
+	r.hosts[hostOf(c.Repository)] = true
+	rendered, err := via.render(ctx, c)
+	if err != nil {
+		r.unread[c.Chart] = true
+		return
+	}
+	r.add(&rendered)
+}
+
+func (r *reached) merge(part *reached) {
+	maps.Copy(r.namespaces, part.namespaces)
+	maps.Copy(r.roles, part.roles)
+	maps.Copy(r.privileged, part.privileged)
+	maps.Copy(r.hosts, part.hosts)
+	maps.Copy(r.images, part.images)
+	maps.Copy(r.unread, part.unread)
 }
 
 // pin adds what an official plugin's pin downloads. Kubehenge decides where it runs and with what
@@ -142,22 +169,17 @@ func (v Via) render(ctx context.Context, c *Chart) (Reach, error) {
 	return renderApart(ctx, &renderJob{*c, archive})
 }
 
+// archive asks the mirror first: a blocked address may take the whole time to fail.
 func (v Via) archive(ctx context.Context, c *Chart) ([]byte, error) {
-	archive, err := fetchWithin(ctx, http.DefaultClient, c)
-	if err == nil || v.Mirror == nil {
-		return archive, err
+	if v.Mirror != nil {
+		mirrored := *c
+		if mirrored.Repository = v.Mirror(c.Repository); mirrored.Repository != c.Repository {
+			if archive, err := fetchArchive(ctx, cmp.Or(v.Client, http.DefaultClient), &mirrored); err == nil {
+				return archive, nil
+			}
+		}
 	}
-	mirrored := *c
-	if mirrored.Repository = v.Mirror(c.Repository); mirrored.Repository == c.Repository {
-		return nil, err
-	}
-	return fetchWithin(ctx, cmp.Or(v.Client, http.DefaultClient), &mirrored)
-}
-
-func fetchWithin(ctx context.Context, from *http.Client, c *Chart) ([]byte, error) {
-	limited, cancel := context.WithTimeout(ctx, FetchTimeout)
-	defer cancel()
-	return fetchArchive(limited, from, c)
+	return fetchArchive(ctx, http.DefaultClient, c)
 }
 
 // sampleValues are the chart's values with the globals an install gives, for a sample cluster.

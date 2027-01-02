@@ -40,7 +40,7 @@ func (o *pluginExport) run(cmd *cobra.Command, args []string) error {
 		if held != nil {
 			return held //nolint:wrapcheck // says what failed
 		}
-		return listMirrored(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), f, s.ChartVia(cmd.Context(), ""))
+		return listMirrored(cmd.Context(), cmd.OutOrStdout(), f, s.ChartVia(cmd.Context(), ""))
 	}
 	e, err := s.Export(cmd.Context(), args[0], o.version)
 	if err != nil {
@@ -59,17 +59,16 @@ func (o *pluginExport) fromFile(cmd *cobra.Command, raw []byte) error {
 	case err != nil:
 		return err //nolint:wrapcheck // says what failed
 	case o.list:
+		var f *plugin.File
 		if exportedFile {
-			raw = e.File
+			f, err = provisioner.PluginStore{}.VerifiedExport(e)
+		} else {
+			f, err = listedFile(raw)
 		}
-		f, faults := plugin.Check(raw, plugin.Outside)
-		if len(faults) > 0 {
-			f, faults = plugin.Check(raw, plugin.Official)
+		if err != nil {
+			return err
 		}
-		if len(faults) > 0 {
-			return fmt.Errorf("the plugin file: %s", faults[0].String())
-		}
-		return listMirrored(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), f, plugin.Via{})
+		return listMirrored(cmd.Context(), cmd.OutOrStdout(), f, plugin.Via{})
 	case o.output == outputYAML && exportedFile:
 		s, err := outsideStore(o.namespace)
 		if err != nil {
@@ -78,6 +77,18 @@ func (o *pluginExport) fromFile(cmd *cobra.Command, raw []byte) error {
 		return printManifests(cmd, s, e)
 	}
 	return errors.New("a file takes --list, or -o yaml when it is an exported one")
+}
+
+// listedFile is a plugin file that passes the check, from outside or official.
+func listedFile(raw []byte) (*plugin.File, error) {
+	f, faults := plugin.Check(raw, plugin.Outside)
+	if len(faults) > 0 {
+		f, faults = plugin.Check(raw, plugin.Official)
+	}
+	if len(faults) > 0 {
+		return nil, fmt.Errorf("the plugin file: %s", faults[0].String())
+	}
+	return f, nil
 }
 
 func printManifests(cmd *cobra.Command, s provisioner.PluginStore, e *plugin.Export) error {
@@ -110,7 +121,7 @@ func (o *pluginExport) write(cmd *cobra.Command, e *plugin.Export) error {
 }
 
 // listMirrored prints every chart and image the plugin downloads, one per line.
-func listMirrored(ctx context.Context, out, warnings io.Writer, f *plugin.File, via plugin.Via) error {
+func listMirrored(ctx context.Context, out io.Writer, f *plugin.File, via plugin.Via) error {
 	var charts []string
 	line := func(repository, chart, version string) {
 		charts = append(charts, strings.TrimSuffix(repository, "/")+"/"+chart+":"+version)
@@ -126,15 +137,13 @@ func listMirrored(ctx context.Context, out, warnings io.Writer, f *plugin.File, 
 	}
 	slices.Sort(charts)
 	found := plugin.ReachOf(ctx, f, via)
-	if len(found.Unread) > 0 {
-		if _, err := fmt.Fprintf(warnings, "Could not read %s: its images are missing here.\n", strings.Join(found.Unread, ", ")); err != nil {
-			return wrapPrint(err)
-		}
-	}
 	for _, item := range append(slices.Compact(charts), found.Images...) {
 		if _, err := fmt.Fprintln(out, item); err != nil {
 			return wrapPrint(err)
 		}
+	}
+	if len(found.Unread) > 0 {
+		return fmt.Errorf("could not read %s: its images are missing here", strings.Join(found.Unread, ", "))
 	}
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -128,7 +129,11 @@ func sayReach(cmd *cobra.Command, found *plugin.Reach) error {
 		{"Privileged or host access", found.Privileged},
 		{"Downloads from", found.Hosts},
 	} {
-		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", line.label, cmp.Or(strings.Join(line.names, ", "), "none")); err != nil {
+		names := line.names
+		if len(found.Unread) > 0 {
+			names = append(slices.Clip(names), "unknown for "+strings.Join(found.Unread, ", "))
+		}
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", line.label, cmp.Or(strings.Join(names, ", "), "none")); err != nil {
 			return wrapPrint(err)
 		}
 	}

@@ -51,7 +51,11 @@ func ClusterChartMirrors(ctx context.Context, kube client.Reader, namespace stri
 // ChartVia fetches a chart from the management cluster's mirror of its host when its own address
 // cannot be reached. caBundle is the authority of the mirrors, empty for the public ones.
 func (s PluginStore) ChartVia(ctx context.Context, caBundle string) plugin.Via {
-	via := plugin.Via{Mirror: ClusterChartMirrors(ctx, s.Kube, s.Namespace).Repository}
+	mirrors := ClusterChartMirrors(ctx, s.Kube, s.Namespace)
+	via := plugin.Via{Mirror: mirrors.Repository}
+	if caBundle == "" && len(mirrors) > 0 {
+		caBundle = s.heldAuthority(ctx)
+	}
 	pool, err := x509.SystemCertPool()
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if caBundle != "" && err == nil && ok && pool.AppendCertsFromPEM([]byte(caBundle)) {
@@ -60,6 +64,16 @@ func (s PluginStore) ChartVia(ctx context.Context, caBundle string) plugin.Via {
 		via.Client = &http.Client{Transport: trusting}
 	}
 	return via
+}
+
+// heldAuthority is what the management cluster's chart installer trusts beside the usual
+// authorities, empty when it holds none or this user may not read it.
+func (s PluginStore) heldAuthority(ctx context.Context) string {
+	held := &corev1.Secret{}
+	if err := s.Kube.Get(ctx, client.ObjectKey{Namespace: "helm-addon-system", Name: "kubehenge-proxy-addon"}, held); err != nil {
+		return ""
+	}
+	return string(held.Data["ca.crt"])
 }
 
 func (s PluginStore) officialKey() string { return cmp.Or(s.OfficialKey, plugin.OfficialIndexKey) }
@@ -84,7 +98,19 @@ func (h *heldVersion) proven() bool {
 	return h.data[pluginSigKey] != "" || h.data[pluginIndexKey] != ""
 }
 
-// held is the stored version asked for, else the one the plugin runs, else the newest.
+func (h *heldVersion) rank(running string) int {
+	rank := 0
+	if h.proven() {
+		rank += 2
+	}
+	if h.file.Version == running {
+		rank++
+	}
+	return rank
+}
+
+// held is the stored version asked for. Without one it is a signed version before an unsigned one,
+// then the one the plugin runs, then the newest.
 func (s PluginStore) held(ctx context.Context, name, version string) (heldVersion, error) {
 	var found heldVersion
 	p := s.plugins()
@@ -96,26 +122,26 @@ func (s PluginStore) held(ctx context.Context, name, version string) (heldVersio
 	if err != nil {
 		return found, err
 	}
-	want := version
-	if want == "" {
+	running := ""
+	if version == "" {
 		obj, err := ReadPlugin(ctx, s.Kube, s.Namespace, name)
 		if err != nil && !apierrors.IsNotFound(err) {
 			return found, err
 		}
 		if err == nil {
-			want = obj.Status.Version
+			running = obj.Status.Version
 		}
 	}
 	for i := range stored {
 		v, bad := origin.storedVersion(name, &stored[i])
-		if bad != nil || stored[i].Annotations[PluginTryClusterAnnotation] != "" || want != "" && v.file.Version != want {
+		if bad != nil || stored[i].Annotations[PluginTryClusterAnnotation] != "" || version != "" && v.file.Version != version {
 			continue
 		}
 		next := heldVersion{pluginVersion: v, data: stored[i].Data}
 		if len(origin.keys) > 0 {
 			next.key = base64.StdEncoding.EncodeToString(origin.keys[0])
 		}
-		if found.file == nil || found.semver.Less(v.semver) || !found.proven() && !v.semver.Less(found.semver) {
+		if found.file == nil || next.rank(running) > found.rank(running) || next.rank(running) == found.rank(running) && found.semver.Less(v.semver) {
 			found = next
 		}
 	}
@@ -148,9 +174,9 @@ func (s PluginStore) Export(ctx context.Context, name, version string) (*plugin.
 	return e, nil
 }
 
-// verifiedExport checks an exported file. An official plugin is taken with the official key alone,
+// VerifiedExport checks an exported file. An official plugin is taken with the official key alone,
 // never with the key the file carries.
-func (s PluginStore) verifiedExport(e *plugin.Export) (*plugin.File, error) {
+func (s PluginStore) VerifiedExport(e *plugin.Export) (*plugin.File, error) {
 	from, key := plugin.Outside, e.PublicKey
 	if officialName(e.Name) {
 		from, key = plugin.Official, s.officialKey()
@@ -167,7 +193,7 @@ func (s PluginStore) verifiedExport(e *plugin.Export) (*plugin.File, error) {
 
 // ReviewExport is the page shown before an exported file installs.
 func (s PluginStore) ReviewExport(ctx context.Context, e *plugin.Export, via plugin.Via) (PluginReview, error) {
-	f, err := s.verifiedExport(e)
+	f, err := s.VerifiedExport(e)
 	if err != nil {
 		return PluginReview{}, err
 	}
@@ -222,7 +248,7 @@ func (s PluginStore) configMap(name string, labels, data map[string]string) *cor
 
 func (s PluginStore) exportedObjects(ctx context.Context, e *plugin.Export) (exported, error) {
 	var out exported
-	f, err := s.verifiedExport(e)
+	f, err := s.VerifiedExport(e)
 	if err != nil {
 		return out, err
 	}

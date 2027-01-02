@@ -59,7 +59,7 @@ func (o *pluginInstall) run(cmd *cobra.Command, args []string) error {
 	name := args[0]
 	switch {
 	case exportedFile:
-		name, err = installExport(cmd, s, e)
+		name, err = o.installExport(cmd, s, e)
 	case o.index == "":
 		name, err = o.installFile(cmd, s, args[0])
 	default:
@@ -88,13 +88,16 @@ func (o *pluginInstall) export(file string) (*plugin.Export, bool, error) {
 	return e, ok, err
 }
 
-func installExport(cmd *cobra.Command, s provisioner.PluginStore, e *plugin.Export) (string, error) {
+func (o *pluginInstall) installExport(cmd *cobra.Command, s provisioner.PluginStore, e *plugin.Export) (string, error) {
 	found, err := s.ReviewExport(cmd.Context(), e, s.ChartVia(cmd.Context(), ""))
 	if err != nil {
 		return "", err //nolint:wrapcheck // says what failed
 	}
 	if err = sayReview(cmd, &found); err != nil {
 		return "", err
+	}
+	if found.KeyChanged && o.key == "" {
+		return "", fmt.Errorf("another key signs %s than the installed one: --key %s accepts it", e.Name, e.PublicKey)
 	}
 	return s.InstallExport(cmd.Context(), e) //nolint:wrapcheck // says what failed
 }

@@ -211,7 +211,7 @@ kubehenge plugin export acme.podview
 kubehenge plugin install acme.podview-1.0.0.plugin-export.yaml
 ```
 
-**Install from file** takes the same file, with no separate signature or key. The key inside the file only proves that the file is whole, so check that it is the publisher's. An official plugin is taken only when the official key signed it. A version that came with Kubehenge has no signature and cannot be exported: every Kubehenge of that release already has it.
+**Install from file** takes the same file, with no separate signature or key. The key inside the file only proves that the file is whole, so check that it is the publisher's. An official plugin is taken only when the official key signed it. Where another key signs it than the installed plugin, the page asks you to trust it, and the command takes `--key` with the new key. A version that came with Kubehenge has no signature and cannot be exported: every Kubehenge of that release already has it.
 
 Charts and images still come from their registries, so mirror them. List them, from an installed plugin or a file:
 
@@ -219,7 +219,7 @@ Charts and images still come from their registries, so mirror them. List them, f
 kubehenge plugin export acme.podview --list
 ```
 
-Set a [chart mirror](clusters.md#mirroring-the-charts) for each chart host and registry mirrors for the images. The page before an install fetches a chart from its mirror when its own host does not answer. If neither does, the page says which chart it could not read, and you can still install.
+Set a [chart mirror](clusters.md#mirroring-the-charts) for each chart host and registry mirrors for the images. The page before an install fetches a chart from its mirror first, then from its own host. If neither answers, the page says which chart it could not read, and you can still install.
 
 `--version` picks another version the management cluster holds. For GitOps, `-o yaml` prints the objects the install makes, to commit:
 

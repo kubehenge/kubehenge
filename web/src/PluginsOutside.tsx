@@ -36,6 +36,8 @@ export function useActing(reload: () => Promise<void>): Acting {
 }
 
 const listNames = (values: string[]): string => (values.length === 0 ? "None" : values.join(", "));
+const listRead = (values: string[], unread: string[]): string =>
+  listNames(unread.length === 0 ? values : [...values, `unknown for ${unread.join(", ")}`]);
 
 function ReviewDialog({
   review,
@@ -71,10 +73,10 @@ function ReviewDialog({
     ...(unread.length > 0 ? [["Not read", listNames(unread)] as const] : []),
     ["Publisher", review.publisher] as const,
     ["Source", review.source] as const,
-    ["Namespaces", listNames(review.namespaces)] as const,
-    ["Cluster-wide roles", listNames(review.roles)] as const,
-    ["Privileged or host access", listNames(review.privileged)] as const,
-    ["Downloads from", listNames(review.hosts)] as const,
+    ["Namespaces", listRead(review.namespaces, unread)] as const,
+    ["Cluster-wide roles", listRead(review.roles, unread)] as const,
+    ["Privileged or host access", listRead(review.privileged, unread)] as const,
+    ["Downloads from", listRead(review.hosts, unread)] as const,
   ];
   return (
     <Dialog
