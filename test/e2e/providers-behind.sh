@@ -3,6 +3,8 @@
 provider_kinds=coreproviders,bootstrapproviders,controlplaneproviders,infrastructureproviders,ipamproviders,addonproviders
 
 # shellcheck disable=SC2034 # read by the scripts that source this.
+behind_kubernetes=v1.36.5
+# shellcheck disable=SC2034 # read by the scripts that source this.
 behind_versions='{"cluster_api":"v1.13.7","capmox":"v0.9.0","rke2":"v0.27.2","k3s":"v0.5.0","ipam_in_cluster":"v1.1.0","helm_addon":"v0.6.4"}'
 # shellcheck disable=SC2034 # read by the scripts that source this.
 behind_images='{

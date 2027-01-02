@@ -57,6 +57,7 @@ cnis_k3s=$(cnis k3s)
 cnis_talos=$(cnis talos)
 nights=24
 night=0
+management_duals=0
 while [ "${night}" -lt "${nights}" ]; do
     sh "${ci}/nightly.sh" $((20000 + night)) > "${scratch}"
     parsed=$(jq -j 'if type == "array" and length == (unique | length) then "ok " else "bad " end, (if type == "array" then .[] | . + " " else empty end)' "${scratch}")
@@ -68,6 +69,14 @@ while [ "${night}" -lt "${nights}" ]; do
             ;;
     esac
     tests=" ${parsed#* }"
+    management=' appliance,management-cluster+dual-stack '
+    case ${tests} in
+        *"${management}"*)
+            management_duals=$((management_duals + 1))
+            tests="${tests%%"${management}"*} appliance,management-cluster ${tests#*"${management}"}"
+            ;;
+        *) ;;
+    esac
     for t in ${queue} ${recreates} ${egress_lanes}; do
         case ${tests} in
             *" ${t} "*) ok ;;
@@ -195,6 +204,7 @@ while [ "${night}" -lt "${nights}" ]; do
     done
     night=$((night + 1))
 done
+if [ "${management_duals}" -eq $((nights / 4)) ]; then ok; else bad "${management_duals} of ${nights} nights run the management cluster dual-stack, not one in four"; fi
 
 others=$(jq -j '(.default | "\(.family)-\(.release)") as $d | .available[] | select(. != $d) | . + " "' "${chart}/files/node-oses.json")
 slurp "${seen}"
@@ -272,6 +282,7 @@ refused management-cluster+management-35x
 refused management-cluster+management-3584+calico
 refused appliance+dual-stack
 refused management-cluster+ipv6-first
+refused management-cluster-upgrade+dual-stack
 refused control-plane-ha+dual-stack
 refused kubeadm+github-releases
 refused talos-addons-a+github-releases
@@ -293,6 +304,7 @@ reads control-plane-ha+management-5120 'export KUBEHENGE_E2E_MANAGEMENT_MEMORY=5
 reads kubeadm-addons-a+calico+management-4096 'export KUBEHENGE_E2E_CNI=calico
 export KUBEHENGE_E2E_MANAGEMENT_MEMORY=4096'
 reads rke2+calico 'export KUBEHENGE_E2E_CNI=calico'
+reads management-cluster+dual-stack 'export KUBEHENGE_E2E_IP_FAMILIES=IPv4,IPv6'
 reads kubeadm+calico+dual-stack 'export KUBEHENGE_E2E_CNI=calico
 export KUBEHENGE_E2E_IP_FAMILIES=IPv4,IPv6'
 reads rke2-etcd+cilium+ipv6-first 'export KUBEHENGE_E2E_CNI=cilium

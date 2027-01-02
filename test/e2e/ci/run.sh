@@ -341,8 +341,8 @@ case " ${balloon_tests} " in
 esac
 # Talos keeps its page cache, so the management node gives memory back only through its balloon.
 export TF_VAR_node_memory_min_mb="${KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN:-3584}"
-case "${KUBEHENGE_E2E_IP_FAMILIES:-}" in
-    IPv6,*) export TF_VAR_ipv6=true ;;
+case "${test}:${KUBEHENGE_E2E_IP_FAMILIES:-}" in
+    *:IPv6,* | management-cluster:IPv4,IPv6) export TF_VAR_ipv6=true ;;
     *) ;;
 esac
 
