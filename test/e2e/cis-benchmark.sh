@@ -141,7 +141,8 @@ cis_benchmark() {
             fail "kube-bench reported nothing on the ${job#cis-}"
         jq -r '.Controls[] | "\(.text): \(.total_pass) passed, \(.total_fail) failed, \(.total_warn) to check by hand"' "${work}/${job}.json"
         failed=$(jq -r --argjson except "${exceptions}" \
-            '[.Controls[].tests[].results[] | select(.status == "FAIL" and (.test_number | IN($except[]) | not)) | "\(.test_number) \(.test_desc), audit found: \(.actual_value // "" | if . == "" then "nothing" else . end)"] | .[]' \
+            'def loopback6: (.test_number | IN("1.3.7", "1.4.2")) and ((.actual_value // "") | test("--bind-address=::1( |$)"));
+            [.Controls[].tests[].results[] | select(.status == "FAIL" and (.test_number | IN($except[]) | not) and (loopback6 | not)) | "\(.test_number) \(.test_desc), audit found: \(.actual_value // "" | if . == "" then "nothing" else . end)"] | .[]' \
             "${work}/${job}.json")
         [ -z "${failed}" ] || fail "the ${job#cis-} fails the CIS benchmark:
 ${failed}"
