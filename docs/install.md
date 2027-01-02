@@ -329,7 +329,7 @@ The one exception is automatic upgrades of the management cluster, on unless swi
 
 The same privileges open Administration later. Its pages are listed in three groups.
 
-A setting of the management cluster changes in one plan. Press **Change** on its box, change the fields, then **Review plan** and **Apply**. The plan collects changes across pages, and **Discard** drops them. Lists, such as backup targets and identity providers, take an entry with **Add to plan**. Other boxes, such as automatic upgrades, save at once with their own button.
+A setting of the management cluster changes in one plan. Press **Change** on its box, change the fields, then **Review plan** and **Apply**. The plan collects changes across pages, and **Discard** drops them. Entries added to a list, such as a backup target or an identity provider, join the plan too. Other boxes, such as automatic upgrades, save at once with their own button.
 
 Platform:
 

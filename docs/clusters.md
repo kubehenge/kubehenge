@@ -1357,7 +1357,7 @@ Headlamp signs in with the first provider. kubectl does so through an OpenID Con
 
 On kubeadm the API server reaches the providers directly, even when the cluster has a proxy. Its nodes need a route to each issuer.
 
-**Providers for every cluster** are set under **Administration > Access**, **Identity providers**, where **Add to plan** stages a provider and **Review plan**, then **Apply**, saves it. Or set them as `cluster_oidc` with Terraform/OpenTofu. Every new cluster trusts them unless it sets its own list, and a change applies to clusters created afterwards. Whoever runs a provider can issue a token for any name. So adding any other provider needs `Sys.Modify` on the pool, as the admin kubeconfig does. A cluster may keep or drop these with no further privilege.
+**Providers for every cluster** are set under **Administration > Access**, **Identity providers**, where **Add identity provider** adds one to the plan and **Review plan**, then **Apply**, saves it. Or set them as `cluster_oidc` with Terraform/OpenTofu. Every new cluster trusts them unless it sets its own list, and a change applies to clusters created afterwards. Whoever runs a provider can issue a token for any name. So adding any other provider needs `Sys.Modify` on the pool, as the admin kubeconfig does. A cluster may keep or drop these with no further privilege.
 
 ## Routes through the Gateway API
 
