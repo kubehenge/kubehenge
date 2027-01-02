@@ -201,6 +201,8 @@ Secrets are left out, and fields and lines that hold tokens, passwords, keys or 
 
 ### Proxmox VE
 
+- **A further Proxmox VE is not reachable.** Every page says since when. Its clusters keep running and are held: nothing of it is replaced or cleaned up, and scaling and upgrades wait until it answers. `kubehenge location check NAME` shows what the management cluster finds there. For a new address or certificate use **Change**. One that is gone for good is given up with **Forget**.
+
 The task log shows what each Kubehenge account did. In an appliance's management cluster, Cluster API acts as `kubehenge-cluster-api@pve` and Kubehenge's controller as `kubehenge-provisioner@pve`. Each cluster's own user is named after its workload pool, namespace and name, such as `kubehenge.clusters.prod@pve`.
 
 ## Common problems

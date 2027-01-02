@@ -69,6 +69,7 @@ import { useDatacenterFirewall } from "./Firewall";
 import { hasTemplate } from "./FirstCluster";
 import { useFleet } from "./fleet";
 import { choosable } from "./node-os";
+import { onPlace, onSame, usePlace } from "./place";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
 import { StepBar, type StepState } from "./SetupParts";
@@ -108,9 +109,8 @@ const customisationRefusal = (error: string | undefined): string | undefined =>
 const checkRefusal = (
   error: string | undefined,
   checked: ReturnType<typeof useCreateCheck>,
-  of: { form: Parameters<typeof request>[0]; cls: Parameters<typeof request>[1] | undefined },
-): string | undefined =>
-  customisationRefusal(error ?? (of.cls ? checked.refusalOf(request(of.form, of.cls)) : undefined));
+  asked: CreateRequest | undefined,
+): string | undefined => customisationRefusal(error ?? (asked ? checked.refusalOf(asked) : undefined));
 
 function enterMovesOn(e: KeyboardEvent<HTMLElement>): boolean {
   const t = e.target;
@@ -126,8 +126,8 @@ function enterMovesOn(e: KeyboardEvent<HTMLElement>): boolean {
 
 const isFormKey = (k: string, f: Form): k is keyof Form => k in f;
 
-const requestOf = (form: Form, cls: ClusterClass | undefined): CreateRequest | undefined =>
-  cls ? request(form, cls) : undefined;
+const requestOf = (form: Form, cls: ClusterClass | undefined, at: string): CreateRequest | undefined =>
+  cls ? onPlace(request(form, cls), at) : undefined;
 
 function networkRefusalOf(
   step: Step,
@@ -352,6 +352,7 @@ function useProposal(
   error: string | undefined;
   reload: () => Promise<void>;
 } {
+  const at = usePlace();
   const distribution = of.block === undefined ? of.cls?.distribution : undefined;
   const formNamespace = chosenNamespace(entered, of.namespaces);
   const namespace = !entered.newNamespace && of.namespaces.includes(formNamespace) ? formNamespace : "";
@@ -377,6 +378,7 @@ function useProposal(
           bridge: chosenBridge,
           namespace,
           nodeOS,
+          location: at,
         });
         if (current) {
           setAnswer({ key, distribution: d, proposal });
@@ -397,7 +399,7 @@ function useProposal(
       current = false;
       clearTimeout(timer);
     };
-  }, [distribution, chosenBridge, namespace, nodeOS, wait, key]);
+  }, [distribution, chosenBridge, namespace, nodeOS, wait, key, at]);
   const last = answer !== undefined && answer.distribution === distribution ? answer : undefined;
   return {
     proposal: last?.proposal,
@@ -417,6 +419,7 @@ function useTemplateWait(
   cls: ClusterClass | undefined,
   show: (read: { classes: ClusterClass[]; versions: { os: string; offered: Versions } | undefined }) => void,
 ): ReturnType<typeof useClassTalos> {
+  const at = usePlace();
   const first = useClassTalos(cls);
   const [again, setAgain] = useState<typeof first | null>(null);
   const talos = again ?? first;
@@ -430,10 +433,12 @@ function useTemplateWait(
     if (!held || cls === undefined) {
       return null;
     }
-    const classes = await api.classes();
-    const releases = releaseHeld ? await api.talosReleases() : null;
+    const classes = await api.classes(at);
+    const releases = releaseHeld ? await api.talosReleases(at) : null;
     const versions =
-      waitingOS === undefined ? undefined : { os: waitingOS, offered: await api.versions(cls.distribution, waitingOS) };
+      waitingOS === undefined
+        ? undefined
+        : { os: waitingOS, offered: await api.versions(cls.distribution, waitingOS, at) };
     if (releases !== null) {
       setAgain(releases);
     }
@@ -446,10 +451,13 @@ function useTemplateWait(
 export function CreateCluster({
   canTrust,
   namespaces,
+  placeField,
 }: {
   canTrust?: boolean | undefined;
   namespaces: string[];
+  placeField?: JSX.Element | undefined;
 }): JSX.Element {
+  const at = usePlace();
   const fleet = useFleet();
   const [classes, setClasses] = useState<ClusterClass[]>([]);
   const [bridgesByNode, setBridgesByNode] = useState<Record<string, Bridge[]>>({});
@@ -519,7 +527,7 @@ export function CreateCluster({
     };
     async function loadVersions(distribution: string): Promise<void> {
       try {
-        store(distribution, await api.versions(distribution, kubeadmOS));
+        store(distribution, await api.versions(distribution, kubeadmOS, at));
       } catch (err) {
         store(distribution, { versions: [], error: errorMessage(err) });
       }
@@ -531,12 +539,12 @@ export function CreateCluster({
     return () => {
       current = false;
     };
-  }, [cls?.distribution, kubeadmOS]);
+  }, [cls?.distribution, kubeadmOS, at]);
 
   useEffect(() => {
     async function loadClasses(): Promise<void> {
       try {
-        const listed = await api.classes();
+        const listed = await api.classes(at);
         const zone = siteZoneOf(listed);
         setEntered((f) => withTalos(zone === "" ? f : withSiteZone(f, zone), listed));
         setClasses(listed);
@@ -547,20 +555,20 @@ export function CreateCluster({
     }
     async function loadStorages(): Promise<void> {
       try {
-        setStorages(await api.storages());
+        setStorages(await api.storages(at));
       } catch (err) {
         failedReads.current.push(loadStorages);
         setReadError(errorMessage(err));
       }
     }
     async function loadBridges(node: string): Promise<void> {
-      const [b, d] = await Promise.all([bridgesOf(node), dnsOf(node)]);
+      const [b, d] = await Promise.all([bridgesOf(node, at), dnsOf(node, at)]);
       setBridgesByNode((all) => ({ ...all, [node]: b }));
       setDNSByNode((all) => ({ ...all, [node]: d }));
     }
     async function loadNodes(): Promise<void> {
       try {
-        const listed = await api.nodes();
+        const listed = await api.nodes(at);
         setNodes(listed);
         await Promise.all(listed.filter((x) => x.online).map(async ({ node }) => loadBridges(node)));
       } catch (err) {
@@ -587,7 +595,7 @@ export function CreateCluster({
     void loadStorages();
     void loadNodes();
     void loadClusters();
-  }, []);
+  }, [at]);
 
   const bridgeOptions = offeredBridges(bridgesByNode, classBridges(cls));
   const usableStorages = offeredStorages(storages, classStorages(cls));
@@ -728,7 +736,7 @@ export function CreateCluster({
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   useOpenAtTop(step, stepsRef, stepHeadingRef);
 
-  const checkedRequest = requestOf(form, cls);
+  const checkedRequest = requestOf(form, cls, at);
   const checked = useCreateCheck(checkedRequest, step === "Confirm");
   const checkedKey = JSON.stringify(checkedRequest);
 
@@ -772,7 +780,7 @@ export function CreateCluster({
         await api.makeNamespace(form.namespace);
         setMaking(false);
       }
-      c = await api.create(request(form, cls));
+      c = await api.create(onPlace(request(form, cls), at));
     } catch (err) {
       setMaking(false);
       setBusy(false);
@@ -874,7 +882,8 @@ export function CreateCluster({
                 namespaces={namespaces}
                 onChooseNamespace={chooseNamespace}
                 onTypeNamespace={typeNamespace}
-                starts={classes.length > 0 ? startable(clusters) : []}
+                starts={classes.length > 0 ? startable(clusters).filter((c) => onSame(c, at)) : []}
+                placeField={placeField}
                 onChooseFrom={chooseFrom}
                 growthWarning={room.growthWarning}
               />
@@ -907,7 +916,7 @@ export function CreateCluster({
                 nodes={nodes}
                 rules={rules}
                 attempted={attempted.has(step)}
-                refusal={checkRefusal(error, checked, { form, cls })}
+                refusal={checkRefusal(error, checked, checkedRequest)}
               />
             )}
             {step === "Add-ons" && (

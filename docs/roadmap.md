@@ -60,4 +60,4 @@ What each release changed is in the [changelog](changelog.md).
   - Add-ons, cluster types and appliance features become plugins that update without a Kubehenge release.
   - A plugin can replace Headlamp with another dashboard.
 
-Driven by what users ask for, such as clusters across several Proxmox VE clusters and more add-ons. OKD clusters may follow once Cluster API's OpenShift Assisted providers support ClusterClass and work with the Proxmox VE provider.
+Driven by what users ask for, such as more add-ons. OKD clusters may follow once Cluster API's OpenShift Assisted providers support ClusterClass and work with the Proxmox VE provider.

@@ -293,7 +293,7 @@ func TestEveryViewReadsItsRoute(t *testing.T) {
 					"{namespace}", "demo", "{cluster}", "demo", "{node}", "demo", "{bridge}", "demo", "{distribution}", "demo",
 					"{pod_namespace}", "demo", "{pod}", "demo", "{backup}", "demo", "{restore}", "demo", "{machine}", "demo",
 				).Replace(v.path)
-				if len(v.query) > 0 && len(v.need) > 0 {
+				if len(v.need) > 0 && slices.Contains(v.query, v.need[0]) {
 					want += "?" + v.need[0] + "=demo"
 				}
 				if v.link {

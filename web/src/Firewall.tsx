@@ -3,6 +3,7 @@ import { useEffect, useState, type JSX } from "react";
 import { api } from "./api";
 import { Submit } from "./blocked";
 import { isSecurityGroup, list } from "./network";
+import { usePlace } from "./place";
 import type { Cluster, DatacenterFirewall } from "./types";
 import { Dialog, ErrorBox, Field, stageLabel, useChange } from "./ui";
 import { quantity, record, text, texts } from "./values";
@@ -73,17 +74,18 @@ export type DatacenterFirewallState = DatacenterFirewall["state"];
 
 export function useDatacenterFirewall(): DatacenterFirewallState | undefined {
   const [state, setState] = useState<DatacenterFirewallState>();
+  const at = usePlace();
   useEffect(() => {
     async function load(): Promise<void> {
       try {
-        const read = await api.datacenterFirewall();
+        const read = await api.datacenterFirewall(at);
         setState(read.state);
       } catch {
         setState("unknown");
       }
     }
     void load();
-  }, []);
+  }, [at]);
   return state;
 }
 

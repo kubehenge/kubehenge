@@ -48,7 +48,7 @@ function useKeepRecent(open: string | undefined): void {
 
 const versionsKey = (c: Cluster): string => {
   const { distribution, os } = versionsAsked(c);
-  return `${distribution}/${os ?? ""}`;
+  return `${distribution}/${os ?? ""}/${c.location ?? ""}`;
 };
 
 function useOfferedVersions(wanted: boolean, clusters: Cluster[]): ReadonlyMap<string, Versions> {
@@ -56,10 +56,10 @@ function useOfferedVersions(wanted: boolean, clusters: Cluster[]): ReadonlyMap<s
   const asked = wanted ? [...new Set(clusters.map((c) => versionsKey(c)))].toSorted().join(" ") : "";
   useEffect(() => {
     for (const key of asked.split(" ").filter((k) => k !== "")) {
-      const [distribution = "", os = ""] = key.split("/");
+      const [distribution = "", os = "", location = ""] = key.split("/");
       void (async () => {
         try {
-          const read = await api.versions(distribution, os === "" ? undefined : os);
+          const read = await api.versions(distribution, os === "" ? undefined : os, location);
           setOffered((m) => new Map(m).set(key, read));
         } catch {}
       })();

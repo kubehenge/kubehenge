@@ -2,13 +2,17 @@ import type { JSX } from "react";
 
 import { api } from "./api";
 import { clusterPath } from "./cluster-paths";
+import { usePlace } from "./place";
 import { Link } from "./router";
 import type { Cluster, PveNode } from "./types";
 import { filled, pollCache, pollIdle, usePoll, type Poll, type Problem } from "./ui";
 
 export const nodesKept = { cache: pollCache<PveNode[]>(), key: "nodes" };
 
-export const useProxmoxNodesRead = (): Poll<PveNode[]> => usePoll(api.nodes, pollIdle, nodesKept);
+export function useProxmoxNodesRead(): Poll<PveNode[]> {
+  const at = usePlace();
+  return usePoll(async () => api.nodes(at), pollIdle, { cache: nodesKept.cache, key: `${nodesKept.key}${at}` });
+}
 
 export const useProxmoxNodes = (): PveNode[] | undefined => useProxmoxNodesRead().data;
 

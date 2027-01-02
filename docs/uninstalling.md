@@ -22,6 +22,10 @@ Deleting a cluster deletes its VMs and persistent volumes and takes it out of Ra
 
 Deleting the cluster that runs Rancher takes every cluster registered there out of Rancher first.
 
+## Remove the further Proxmox VEs
+
+Remove each [further Proxmox VE](install.md#further-proxmox-ves) once it has no clusters: **Remove** on **Administration**, **Proxmox VE**, or `kubehenge location remove NAME`. That takes Kubehenge's users, roles and pools off it.
+
 ## Remove the management cluster
 
 ### In the appliance

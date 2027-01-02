@@ -44,6 +44,8 @@ const (
 	demoGiB            = 1 << 30
 	demoControlPlane   = "controlplane.cluster.x-k8s.io"
 	statusKey          = "status"
+	conditionsKey      = "conditions"
+	annotationsKey     = "annotations"
 	phaseKey           = "phase"
 )
 
@@ -65,6 +67,7 @@ var (
 
 type demoData struct {
 	ProxmoxNodes     []string                   `json:"proxmoxNodes"`
+	Site             demoSite                   `json:"site"`
 	VMStatus         string                     `json:"vmStatus"`
 	Settings         map[string]json.RawMessage `json:"settings"`
 	NodeOS           json.RawMessage            `json:"nodeOS"`
@@ -104,6 +107,7 @@ type demoAddOnData struct {
 
 type demoCluster struct {
 	Name                   string                    `json:"name"`
+	Location               string                    `json:"location"`
 	Distribution           templates.Distribution    `json:"distribution"`
 	Version                string                    `json:"version"`
 	ControlPlanes          int32                     `json:"controlPlanes"`
@@ -196,6 +200,11 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 		return nil, err
 	}
 	f.objects = append(f.objects, classes...)
+	site, err := f.siteObjects()
+	if err != nil {
+		return nil, err
+	}
+	f.objects = append(f.objects, site...)
 	f.objects = append(f.objects, f.settingsObjects()...)
 	f.objects = append(f.objects, &corev1.Secret{
 		Namespace: demoNamespace, Name: provisioner.TargetKeySecretName("offsite"), Type: provisioner.CredentialType,
@@ -598,7 +607,7 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 		}
 		f.objects = append(f.objects, demoReferences(&n)...)
 	}
-	nodes := f.data.ProxmoxNodes
+	nodes := f.nodesOf(d.Location)
 	hosts := slices.DeleteFunc(slices.Clone(nodes), func(n string) bool {
 		return d.AvoidSkewedNode && n == f.skewedNode() || !d.OnUnreachableNode && n == f.unreachable().Node
 	})
@@ -670,6 +679,10 @@ func (f *demoFleet) clusterVariables(d *demoCluster) []clusterv1.ClusterVariable
 			`{"bridge":"vmbr0","addresses":["10.20.%[1]d.11-10.20.%[1]d.60"],"prefix":24,"gateway":"10.20.%[1]d.1","dnsServers":["10.20.0.53"]}`, d.Subnet)),
 	}
 	maps.Copy(vars, f.data.Settings)
+	if d.Location != "" {
+		vars[provisioner.LocationVariable] = json.RawMessage(`"` + d.Location + `"`)
+		vars["storage"] = json.RawMessage(`"` + f.data.Site.Storage + `"`)
+	}
 	vars[etcdVariable] = json.RawMessage(fmt.Sprintf(`{"quotaGiB":%d}`, provisioner.DefaultEtcdQuotaGiB))
 	vars["etcdSnapshots"] = json.RawMessage(`{"enabled":true,"schedule":"0 */12 * * *","keep":14}`)
 	if d.Distribution == templates.Talos {
@@ -887,7 +900,7 @@ func demoControlPlaneObject(d *demoCluster, created time.Time) *unstructured.Uns
 	u.SetName(d.Name + "-control-plane")
 	u.SetLabels(map[string]string{clusterv1.ClusterNameLabel: d.Name})
 	at := created.Add(9 * time.Minute)
-	u.Object[statusKey] = map[string]any{"conditions": []any{
+	u.Object[statusKey] = map[string]any{conditionsKey: []any{
 		demoCondition(clusterv1.AvailableCondition, clusterv1.AvailableReason, at),
 		demoCondition(clusterv1.ReadyCondition, clusterv1.ReadyReason, at),
 	}}
@@ -1069,7 +1082,7 @@ func demoAddOn(d *demoCluster, name string, a demoAddOnData, created time.Time) 
 	u.Object["spec"] = map[string]any{"releaseName": name, "releaseNamespace": a.Namespace, "chartName": a.Chart, "version": a.Version}
 	u.Object[statusKey] = map[string]any{
 		statusKey: "deployed", "revision": int64(3),
-		"conditions": []any{demoCondition(clusterv1.ReadyCondition, clusterv1.ReadyReason, created.Add(12*time.Minute))},
+		conditionsKey: []any{demoCondition(clusterv1.ReadyCondition, clusterv1.ReadyReason, created.Add(12*time.Minute))},
 	}
 	return u
 }
@@ -1229,7 +1242,7 @@ func (f *demoFleet) crashing(d *demoCluster, worker string, objects []runtime.Ob
 			"alertname": "KubePodCrashLooping", "severity": "warning", "namespace": namespace,
 			"pod": pod.Name, "container": pod.Spec.Containers[0].Name,
 		},
-		"annotations": map[string]string{
+		annotationsKey: map[string]string{
 			"summary":     "Pod is crash looping.",
 			"description": "Pod " + namespace + "/" + pod.Name + " (" + pod.Spec.Containers[0].Name + `) is in waiting state (reason: "CrashLoopBackOff") on cluster .`,
 		},
@@ -1357,7 +1370,8 @@ func (f *demoFleet) connect(server string, _ []byte, _ string) (*Workload, error
 }
 
 type demoAccounts struct {
-	fleet *demoFleet
+	fleet    *demoFleet
+	location string
 }
 
 var demoPrivileges = pve.Privileges{
@@ -1428,11 +1442,15 @@ func (*demoAccounts) AllPrivileges(context.Context, *pve.Ticket) (map[string]pve
 }
 
 func (a *demoAccounts) Storages(context.Context, *pve.Ticket) ([]pve.Storage, error) {
-	nodes := a.fleet.data.ProxmoxNodes
+	nodes := a.fleet.nodesOf(a.location)
+	images := "local-lvm"
+	if a.location != "" {
+		images = a.fleet.data.Site.Storage
+	}
 	list := make([]pve.Storage, 0, 2*len(nodes))
 	for i, node := range nodes {
 		list = append(list,
-			pve.Storage{Storage: "local-lvm", Node: node, Content: []string{"images", "rootdir"}, Active: true, Avail: int64(610+40*i) * demoGiB, Total: 900 * demoGiB},
+			pve.Storage{Storage: images, Node: node, Content: []string{"images", "rootdir"}, Active: true, Avail: int64(610+40*i) * demoGiB, Total: 900 * demoGiB},
 			pve.Storage{Storage: "local", Node: node, Content: []string{"iso", "import", "vztmpl"}, Active: true, Avail: 80 * demoGiB, Total: 100 * demoGiB},
 		)
 	}
@@ -1444,7 +1462,7 @@ func (*demoAccounts) NodeVersions(context.Context, *pve.Ticket, []pve.Node) map[
 }
 
 func (a *demoAccounts) Nodes(context.Context, *pve.Ticket) ([]pve.Node, error) {
-	nodes := a.fleet.data.ProxmoxNodes
+	nodes := a.fleet.nodesOf(a.location)
 	list := make([]pve.Node, 0, len(nodes))
 	for i, node := range nodes {
 		n := pve.Node{Node: node, Online: true, Memory: int64(148+22*i) * demoGiB, MaxMemory: 384 * demoGiB}
@@ -1539,11 +1557,11 @@ func (a *demoAccounts) VMs(context.Context, *pve.Ticket) ([]pve.Member, error) {
 			vms = append(vms, m)
 		}
 	}
-	return vms, nil
+	return a.on(vms), nil
 }
 
 func (a *demoAccounts) PoolMembers(_ context.Context, _ *pve.Ticket, pool string) ([]pve.Member, error) {
-	return a.fleet.members[pool], nil
+	return a.on(a.fleet.members[pool]), nil
 }
 
 func (a *demoAccounts) VMLoad(_ context.Context, _ *pve.Ticket, _ string, vmid int) ([]pve.LoadPoint, error) {
@@ -1558,7 +1576,15 @@ func (a *demoAccounts) VMLoad(_ context.Context, _ *pve.Ticket, _ string, vmid i
 }
 
 func (a *demoAccounts) Templates(context.Context, *pve.Ticket, string) ([]pve.Member, error) {
-	return a.fleet.templates, nil
+	if a.location == "" {
+		return a.fleet.templates, nil
+	}
+	nodes := a.fleet.data.Site.Nodes
+	own := slices.Clone(a.fleet.templates)
+	for i := range own {
+		own[i].Node = nodes[i%len(nodes)]
+	}
+	return own, nil
 }
 
 func (*demoAccounts) GuestNode(context.Context, *pve.Ticket, int) (string, error) { return "pve1", nil }

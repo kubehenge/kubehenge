@@ -9,6 +9,7 @@ import { reasonOf } from "./blocked";
 import { SharedDNS01 } from "./Certificates";
 import { Credentials } from "./Credentials";
 import { InterfaceCertificate } from "./InterfaceCertificate";
+import { LocationSection } from "./Locations";
 import { ManagementBackups } from "./ManagementBackups";
 import { ManagementHealthCard } from "./ManagementHealth";
 import { Notifications } from "./Notifications";
@@ -61,6 +62,7 @@ export function AdminPage({
             section="Clusters"
           />
           <CertificateCheck status={status} />
+          {status.settings !== undefined && <LocationSection />}
         </section>
       );
     }

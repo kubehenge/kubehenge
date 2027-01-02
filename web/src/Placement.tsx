@@ -3,6 +3,7 @@ import { useState, type JSX } from "react";
 import { api } from "./api";
 import { Submit } from "./blocked";
 import { certificateCause, nodeCommand, silentWord } from "./offline-nodes";
+import { usePlace } from "./place";
 import type { Cluster, ClusterClass, HARule, HARules, PveNode, Storage } from "./types";
 import {
   Detail,
@@ -63,7 +64,8 @@ export interface HARulesRead {
 }
 
 export function useHARules(): HARulesRead {
-  const { data, error, reload } = useOnce(api.haRules);
+  const at = usePlace();
+  const { data, error, reload } = useOnce(async () => api.haRules(at));
   return { haRules: data, haRulesError: error, reload };
 }
 
@@ -269,7 +271,8 @@ export interface HAOffer {
 }
 
 export function useHAOffered(className: string, storage: string | undefined): HAOffer {
-  const storages = useOnce(api.storages);
+  const at = usePlace();
+  const storages = useOnce(async () => api.storages(at));
   const cls = useClasses().data?.find((c) => c.name === className);
   const offers = cls?.annotations?.[haAnnotation] === "true" && cls.variables.some((v) => v.name === "proxmoxHA");
   if (offers && storages.data === undefined) {
@@ -300,7 +303,8 @@ export function PlacementDialog({ cluster: c, onClose }: { cluster: Cluster; onC
   const kept = texts(c.variables["allowedNodes"]);
   const initial = placeOf(kept);
   const [value, setValue] = useState(initial);
-  const nodesRead = useOnce(api.nodes);
+  const at = usePlace();
+  const nodesRead = useOnce(async () => api.nodes(at));
   const nodes = nodesRead.data ?? noPveNodes;
   const rules = useHARules();
   const { busy, error, send } = useChange(c, onClose);

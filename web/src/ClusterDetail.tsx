@@ -40,6 +40,8 @@ import {
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
+import { PlaceLine } from "./place";
+import { PlaceContext } from "./place-context";
 import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
@@ -511,185 +513,188 @@ export function ClusterDetail({
   };
 
   return (
-    <StagingProvider
-      key={`${c.namespace}/${c.name}`}
-      cluster={c}
-      onApplied={() => {
-        void reload();
-      }}
-    >
-      <section className="page">
-        <div className="page-head">
-          <div className="page-title">
-            <h2>
-              <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
-              <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
-            </h2>
-            <Facts cluster={c} />
-            <PendingDeletions cluster={`${c.namespace}/${c.name}`} />
-            <PodsNote cluster={c} />
-            {c.silenced !== undefined && (
-              <SilenceLine
-                namespace={c.namespace}
-                name={c.name}
-                silenced={c.silenced}
-                can={can}
-                why={why}
-                onDone={close}
-              />
-            )}
+    <PlaceContext.Provider value={c.location ?? ""}>
+      <StagingProvider
+        key={`${c.namespace}/${c.name}`}
+        cluster={c}
+        onApplied={() => {
+          void reload();
+        }}
+      >
+        <section className="page">
+          <div className="page-head">
+            <div className="page-title">
+              <h2>
+                <span className="id">{c.name}</span> <Namespace name={c.namespace} />{" "}
+                <ClusterStatus cluster={c} unread={unread} /> <Marks cluster={marked} />
+              </h2>
+              <Facts cluster={c} />
+              <PlaceLine location={c.location} />
+              <PendingDeletions cluster={`${c.namespace}/${c.name}`} />
+              <PodsNote cluster={c} />
+              {c.silenced !== undefined && (
+                <SilenceLine
+                  namespace={c.namespace}
+                  name={c.name}
+                  silenced={c.silenced}
+                  can={can}
+                  why={why}
+                  onDone={close}
+                />
+              )}
+            </div>
+            <SilenceMenu
+              namespace={c.namespace}
+              name={c.name}
+              silenced={c.silenced}
+              changing={c.changing === true}
+              can={can}
+              why={why}
+              onDone={close}
+            />
+            <ClusterActions
+              note={<PageNote cluster={shown} unread={unread} />}
+              cluster={shown}
+              can={can}
+              why={why}
+              cloneable={canCreate !== false}
+              headlamp={inHeadlamp}
+              bundling={bundling}
+              resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}
+              onAction={setAction}
+              onConfig={setConfigAsk}
+              onBundle={() => {
+                void saveBundle(c);
+              }}
+              onCA={() => {
+                void download(async () => saveCA(c));
+              }}
+            />
           </div>
-          <SilenceMenu
-            namespace={c.namespace}
-            name={c.name}
-            silenced={c.silenced}
-            changing={c.changing === true}
-            can={can}
-            why={why}
-            onDone={close}
+          <Toast what={`Resume ${c.name} failed`} message={resumeError} onDismiss={() => setResumeError(undefined)} />
+          <RunsProgress cluster={c} />
+          <HeldUp cluster={c} />
+          <AddonConflict cluster={c} />
+          <ReadError read={read} />
+          <Toast what="Download failed" message={downloadError} onDismiss={() => setDownloadError(undefined)} />
+          {bundleOutcome !== undefined && (
+            <output className="muted toast">{bundleOutcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
+          )}
+          <SavedNote text={saved} />
+          {configAsk !== undefined && (
+            <Dialog
+              title={`Download ${configAsk}`}
+              onClose={() => setConfigAsk(undefined)}
+              onSubmit={() => {
+                const kind = configAsk;
+                setConfigAsk(undefined);
+                void download(async () => saveConfig(c, kind), configSaved(kind));
+              }}
+              actions={
+                <>
+                  <button type="button" onClick={() => setConfigAsk(undefined)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="primary">
+                    Download
+                  </button>
+                </>
+              }
+            >
+              <p>It gives full admin access to {c.name}. Keep the file private.</p>
+            </Dialog>
+          )}
+          <Deleting
+            cluster={c}
+            onAbandoned={() => {
+              void reload();
+            }}
           />
-          <ClusterActions
-            note={<PageNote cluster={shown} unread={unread} />}
-            cluster={shown}
-            can={can}
+          <RollStalled
+            cluster={c}
             why={why}
-            cloneable={canCreate !== false}
-            headlamp={inHeadlamp}
-            bundling={bundling}
-            resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}
-            onAction={setAction}
-            onConfig={setConfigAsk}
-            onBundle={() => {
-              void saveBundle(c);
-            }}
-            onCA={() => {
-              void download(async () => saveCA(c));
+            onRecovered={() => {
+              void reload();
             }}
           />
-        </div>
-        <Toast what={`Resume ${c.name} failed`} message={resumeError} onDismiss={() => setResumeError(undefined)} />
-        <RunsProgress cluster={c} />
-        <HeldUp cluster={c} />
-        <AddonConflict cluster={c} />
-        <ReadError read={read} />
-        <Toast what="Download failed" message={downloadError} onDismiss={() => setDownloadError(undefined)} />
-        {bundleOutcome !== undefined && (
-          <output className="muted toast">{bundleOutcome === "saved" ? "Bundle saved" : "Bundle failed"}</output>
-        )}
-        <SavedNote text={saved} />
-        {configAsk !== undefined && (
-          <Dialog
-            title={`Download ${configAsk}`}
-            onClose={() => setConfigAsk(undefined)}
-            onSubmit={() => {
-              const kind = configAsk;
-              setConfigAsk(undefined);
-              void download(async () => saveConfig(c, kind), configSaved(kind));
+          <QuorumLost
+            cluster={c}
+            why={why}
+            onRecovered={() => {
+              void reload();
             }}
-            actions={
-              <>
-                <button type="button" onClick={() => setConfigAsk(undefined)}>
-                  Cancel
-                </button>
-                <button type="submit" className="primary">
-                  Download
-                </button>
-              </>
-            }
-          >
-            <p>It gives full admin access to {c.name}. Keep the file private.</p>
-          </Dialog>
-        )}
-        <Deleting
-          cluster={c}
-          onAbandoned={() => {
-            void reload();
-          }}
-        />
-        <RollStalled
-          cluster={c}
-          why={why}
-          onRecovered={() => {
-            void reload();
-          }}
-        />
-        <QuorumLost
-          cluster={c}
-          why={why}
-          onRecovered={() => {
-            void reload();
-          }}
-        />
+          />
 
-        <ClusterViews cluster={c} view={view} />
-        <AttentionStrip cluster={c} view={view} />
-        <DroppedNote />
-        <div className="object">
-          <div className="object-view">
-            {view === "" && (
-              <>
-                <SummaryChecks cluster={c} />
-                <AddonChangesWaiting
-                  cluster={c}
-                  can={can}
-                  why={why}
-                  onApplied={() => {
-                    void reload();
-                  }}
-                />
-                <Placement cluster={c} failed={error !== undefined} />
-                <Summary
-                  cluster={c}
-                  can={can}
-                  why={why}
-                  onChanged={() => {
-                    void reload();
-                  }}
-                />
-              </>
-            )}
-            {view === "health" && (
-              <Suspense fallback={<HealthSkeleton />}>
-                <HealthView cluster={c} headlamp={inHeadlamp} />
-              </Suspense>
-            )}
-            {view === "machines" && (
-              <>
-                <Pools cluster={c} can={can} why={why} />
-                <Machines
-                  cluster={c}
-                  can={can}
-                  why={why}
-                  failed={error !== undefined}
-                  onChanged={() => {
-                    void reload();
-                  }}
-                />
-              </>
-            )}
-            {view === "backups" && (
-              <>
-                <BackupsView cluster={c} can={can} onEdit={setAction} />
-                <EtcdSnapshotsView cluster={c} can={can} onEdit={setAction} />
-                <EtcdSizeView
-                  cluster={c}
-                  can={can}
-                  onEdit={setAction}
-                  onChanged={() => {
-                    void reload();
-                  }}
-                />
-              </>
-            )}
-            {view === "options" && <OptionsView cluster={c} can={can} onEdit={setAction} />}
-            {view === "activity" && <ClusterActivity cluster={c} />}
+          <ClusterViews cluster={c} view={view} />
+          <AttentionStrip cluster={c} view={view} />
+          <DroppedNote />
+          <div className="object">
+            <div className="object-view">
+              {view === "" && (
+                <>
+                  <SummaryChecks cluster={c} />
+                  <AddonChangesWaiting
+                    cluster={c}
+                    can={can}
+                    why={why}
+                    onApplied={() => {
+                      void reload();
+                    }}
+                  />
+                  <Placement cluster={c} failed={error !== undefined} />
+                  <Summary
+                    cluster={c}
+                    can={can}
+                    why={why}
+                    onChanged={() => {
+                      void reload();
+                    }}
+                  />
+                </>
+              )}
+              {view === "health" && (
+                <Suspense fallback={<HealthSkeleton />}>
+                  <HealthView cluster={c} headlamp={inHeadlamp} />
+                </Suspense>
+              )}
+              {view === "machines" && (
+                <>
+                  <Pools cluster={c} can={can} why={why} />
+                  <Machines
+                    cluster={c}
+                    can={can}
+                    why={why}
+                    failed={error !== undefined}
+                    onChanged={() => {
+                      void reload();
+                    }}
+                  />
+                </>
+              )}
+              {view === "backups" && (
+                <>
+                  <BackupsView cluster={c} can={can} onEdit={setAction} />
+                  <EtcdSnapshotsView cluster={c} can={can} onEdit={setAction} />
+                  <EtcdSizeView
+                    cluster={c}
+                    can={can}
+                    onEdit={setAction}
+                    onChanged={() => {
+                      void reload();
+                    }}
+                  />
+                </>
+              )}
+              {view === "options" && <OptionsView cluster={c} can={can} onEdit={setAction} />}
+              {view === "activity" && <ClusterActivity cluster={c} />}
+            </div>
           </div>
-        </div>
 
-        <StagedBar cluster={c} />
-        {action !== undefined && <ActionDialog action={action} cluster={c} onClose={close} />}
-      </section>
-    </StagingProvider>
+          <StagedBar cluster={c} />
+          {action !== undefined && <ActionDialog action={action} cluster={c} onClose={close} />}
+        </section>
+      </StagingProvider>
+    </PlaceContext.Provider>
   );
 }
 
@@ -1008,7 +1013,7 @@ function offeredOf(read: { data: Versions | undefined; error: string | undefined
 function useNoUpgrade(c: Cluster | undefined): Block | undefined {
   const asked = c === undefined ? undefined : versionsAsked(c);
   const read = usePoll(
-    async () => (asked === undefined ? undefined : api.versions(asked.distribution, asked.os)),
+    async () => (asked === undefined ? undefined : api.versions(asked.distribution, asked.os, c?.location)),
     pollIdle,
   );
   const { reload } = read;
@@ -1040,7 +1045,7 @@ function UpgradeDialog({
   const [chosen, setChosen] = useState<string>();
   const { busy, error, send } = useChange(c, onClose);
   const kubeadmOS = c.distribution === "kubeadm" && c.nodeOS ? nodeOSKey(c.nodeOS) : undefined;
-  const versionsRead = usePoll(async () => api.versions(c.distribution, kubeadmOS), pollIdle);
+  const versionsRead = usePoll(async () => api.versions(c.distribution, kubeadmOS, c.location), pollIdle);
   const offered = offeredOf(versionsRead);
   const targets = upgradeTargets(c.version, [...(offered?.versions ?? []), ...(offered?.older ?? [])]);
   const talos = useTalosReleases(c.talos !== undefined);

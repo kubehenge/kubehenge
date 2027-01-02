@@ -40,8 +40,8 @@ const ClusterDetail = lazy(async () => {
   return { default: m.ClusterDetail };
 });
 const CreateCluster = lazy(async () => {
-  const m = await import("./CreateCluster");
-  return { default: m.CreateCluster };
+  const m = await import("./PlacedCreate");
+  return { default: m.PlacedCreate };
 });
 
 export type Route =

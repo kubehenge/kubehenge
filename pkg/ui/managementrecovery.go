@@ -524,9 +524,31 @@ func (s *Server) storeSpecsOnce(ctx context.Context, stored map[string]string) {
 	s.specFailures.keep(failed, s.now())
 }
 
+// unownedVMs are those of every Proxmox VE, as old as the oldest of their records.
 func (s *Server) unownedVMs(ctx context.Context, kube client.Client) *provisioner.UnownedVMs {
+	all := s.unownedVMsOf(ctx, kube, "")
+	for _, l := range s.allLocations(ctx) {
+		u := s.unownedVMsOf(ctx, kube, l.ID)
+		if u == nil {
+			continue
+		}
+		if all == nil {
+			all = &provisioner.UnownedVMs{Checked: u.Checked}
+		}
+		if u.Checked.Before(all.Checked) {
+			all.Checked = u.Checked
+		}
+		for _, vm := range u.VMs {
+			vm.Location = l.ID
+			all.VMs = append(all.VMs, vm)
+		}
+	}
+	return all
+}
+
+func (s *Server) unownedVMsOf(ctx context.Context, kube client.Client, location string) *provisioner.UnownedVMs {
 	cm := &corev1.ConfigMap{}
-	if err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.UnownedVMsName}, cm); err != nil {
+	if err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.UnownedVMsOf(location)}, cm); err != nil {
 		if !apierrors.IsNotFound(err) {
 			s.Log.WarnContext(ctx, "reading the VMs no cluster owns", "error", err)
 		}

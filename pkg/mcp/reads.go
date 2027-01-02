@@ -195,8 +195,8 @@ var reads = map[string][]view{
 		{name: "api_tokens", path: "/api/tokens", spec: "user readOnly tokens[name ~comment expires privsep]"},
 	},
 	"get_capacity": {
-		{name: "nodes", path: routeNodes, wrap: "nodes", spec: nodesSpec},
-		{name: keyStorages, path: "/api/proxmox/storages", wrap: keyStorages, spec: storagesSpec},
+		{name: "nodes", path: routeNodes, query: []string{argLocation}, wrap: "nodes", spec: nodesSpec},
+		{name: keyStorages, path: "/api/proxmox/storages", query: []string{argLocation}, wrap: keyStorages, spec: storagesSpec},
 	},
 	"list_templates": {
 		{
@@ -211,46 +211,48 @@ var reads = map[string][]view{
 	},
 	"get_setting_options": {
 		{
-			name: argClass, path: "/api/classes", need: []string{argClass}, pick: argClass, wrap: keyClasses,
+			name: argClass, path: "/api/classes", need: []string{argClass}, query: []string{argLocation}, pick: argClass, wrap: keyClasses,
 			spec: "classes[name distribution variables[name required schema{openAPIV3Schema{type description enum default}}] " +
 				"versionFormat noTemplate nodeOSes releaseMirror* searchDomains " +
 				"registryMirrors* siteCA blocked]",
 		},
 		{
 			name: "free_addresses", method: http.MethodPost, path: "/api/proxmox/nodes/{node}/bridges/{bridge}/free",
-			body: []string{"vlan", "nodes", "check", "families", "gateway", "prefix", "gateway6", "prefix6"},
-			spec: "network endpoint addresses full network6 endpoint6 addresses6 full6 answering",
+			query: []string{argLocation},
+			body:  []string{"vlan", "nodes", "check", "families", "gateway", "prefix", "gateway6", "prefix6"},
+			spec:  "network endpoint addresses full network6 endpoint6 addresses6 full6 answering",
 		},
 		{
-			name: "versions", path: "/api/versions/{distribution}", query: []string{"nodeOS"},
+			name: "versions", path: "/api/versions/{distribution}", query: []string{"nodeOS", argLocation},
 			spec: "versions older stable error",
 		},
 		{
-			name: "bridges", path: "/api/proxmox/nodes/{node}/bridges", wrap: "bridges",
+			name: "bridges", path: "/api/proxmox/nodes/{node}/bridges", query: []string{argLocation}, wrap: "bridges",
 			spec: "bridges[bridge node vlanAware comment cidr gateway cidr6 gateway6 mtu zone zoneType alias usable]",
 		},
 		{
-			name: keyClasses, path: "/api/classes", wrap: keyClasses,
+			name: keyClasses, path: "/api/classes", query: []string{argLocation}, wrap: keyClasses,
 			spec: "classes[name distribution versionFormat noTemplate nodeOSes releaseMirror* searchDomains " +
 				"registryMirrors* siteCA blocked]",
 		},
-		{name: "talos_releases", path: "/api/talos/releases", spec: "templates releases default kubernetes! error"},
-		{name: "nodes", path: routeNodes, wrap: "nodes", spec: nodesSpec},
-		{name: keyStorages, path: "/api/proxmox/storages", wrap: keyStorages, spec: storagesSpec},
-		{name: keyDNS, path: "/api/proxmox/nodes/{node}/dns", spec: "search dns1 dns2 dns3"},
-		{name: "time_zone", path: "/api/proxmox/nodes/{node}/timezone", spec: argTimeZone},
+		{name: "talos_releases", path: "/api/talos/releases", query: []string{argLocation}, spec: "templates releases default kubernetes! error"},
+		{name: "nodes", path: routeNodes, query: []string{argLocation}, wrap: "nodes", spec: nodesSpec},
+		{name: keyStorages, path: "/api/proxmox/storages", query: []string{argLocation}, wrap: keyStorages, spec: storagesSpec},
+		{name: keyDNS, path: "/api/proxmox/nodes/{node}/dns", query: []string{argLocation}, spec: "search dns1 dns2 dns3"},
+		{name: "time_zone", path: "/api/proxmox/nodes/{node}/timezone", query: []string{argLocation}, spec: argTimeZone},
 		{
-			name: "ha_rules", path: "/api/proxmox/ha-rules",
+			name: "ha_rules", path: "/api/proxmox/ha-rules", query: []string{argLocation},
 			spec: "readable offered rules[rule comment nodes negative strict allowed]",
 		},
-		{name: "datacenter_firewall", path: "/api/proxmox/datacenter-firewall", spec: keyState},
+		{name: "datacenter_firewall", path: "/api/proxmox/datacenter-firewall", query: []string{argLocation}, spec: keyState},
 		{name: "vm_id_range", path: "/api/setup/vm-id-range", spec: "range{start end}"},
+		{name: "locations", path: "/api/locations/choices", wrap: "locations", spec: "id name notReady awaySince create"},
 	},
 	"propose_cluster": {{
 		name: "proposal", method: http.MethodPost, path: "/api/clusters/proposal",
 		body: []string{
 			"name", argDistribution, argVersion, argControlPlanes, argWorkers, "namespace", "bridge", "storage",
-			argTimeZone, "endpoint", "addresses", "gateway", keyDNS,
+			argTimeZone, "endpoint", "addresses", "gateway", keyDNS, argLocation,
 		},
 		spec: "cluster{namespace name class version controlPlaneReplicas workerReplicas " + variablesSpec + "} " +
 			"choices[field value reason] questions[field question answers]",

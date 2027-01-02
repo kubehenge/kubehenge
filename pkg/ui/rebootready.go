@@ -54,7 +54,25 @@ func (s *Server) rebootReadiness(ctx context.Context, kube client.Client, ticket
 	if reach := s.proxmoxReach(ctx, kube); reach != nil {
 		readiness.Unanswering(reach.Unreachable)
 	}
+	for _, l := range s.allLocations(ctx) {
+		other, err := s.rebootReadinessOf(ctx, kube, l.ID)
+		if err != nil {
+			return provisioner.RebootReadiness{}, err
+		}
+		readiness.Add(l.ID, &other)
+	}
 	return readiness, nil
+}
+
+// rebootReadinessOf is for a further Proxmox VE, which holds none of the management cluster.
+func (s *Server) rebootReadinessOf(ctx context.Context, kube client.Client, location string) (provisioner.RebootReadiness, error) {
+	record, found, err := provisioner.ReadEtcdHealthOf(ctx, kube, s.ClassNamespace, location)
+	if err != nil {
+		return provisioner.RebootReadiness{}, err //nolint:wrapcheck // names what it read
+	}
+	seen, _ := s.etcdSeenAt.LoadOrStore(location, &provisioner.EtcdHealthSeen{})
+	age := seen.(*provisioner.EtcdHealthSeen).Age(record, s.now()) //nolint:forcetypeassert,errcheck // only these are stored
+	return provisioner.ReadyForReboot(&record, found, nil, age), nil
 }
 
 func (s *Server) managementEtcd(ctx context.Context) (provisioner.EtcdSet, bool, error) {

@@ -27,6 +27,12 @@ import type {
   InterfaceCertificateReplaced,
   FreeAddresses,
   DatacenterFirewall,
+  LocationCertificate,
+  LocationChoice,
+  LocationForm,
+  LocationRequest,
+  Locations,
+  LocationStarted,
   HARules,
   Job,
   ManagementAutomatic,
@@ -359,6 +365,17 @@ async function followSession(): Promise<void> {
 
 const interfaceCertificatePath = "/api/appliance/certificate";
 
+export const firstLocation = "local";
+
+const atLocation = (path: string, location: string | undefined): string => {
+  if (location === undefined || location === "" || location === firstLocation) {
+    return path;
+  }
+  return `${path}${path.includes("?") ? "&" : "?"}location=${encodeURIComponent(location)}`;
+};
+
+const locationPath = (id: string): string => `/api/locations/${encodeURIComponent(id)}`;
+
 const clusterPath = (ns: string, name: string): string =>
   `/api/clusters/${encodeURIComponent(ns)}/${encodeURIComponent(name)}`;
 
@@ -384,7 +401,7 @@ export interface Api {
   secondFactor: (kind: string, code: string) => Promise<Session>;
   signOut: () => Promise<void>;
 
-  classes: () => Promise<ClusterClass[]>;
+  classes: (location?: string) => Promise<ClusterClass[]>;
   clusters: () => Promise<Cluster[]>;
   cluster: (ns: string, name: string, cancel?: AbortSignal) => Promise<Cluster>;
   create: (req: CreateRequest) => Promise<Cluster>;
@@ -395,6 +412,7 @@ export interface Api {
     bridge: string;
     namespace: string;
     nodeOS?: string | undefined;
+    location?: string | undefined;
   }) => Promise<ClusterProposal>;
   checkNamespace: (name: string) => Promise<unknown>;
   makeNamespace: (name: string) => Promise<unknown>;
@@ -527,8 +545,8 @@ export interface Api {
   upgrades: () => Promise<Upgrades>;
   upgrade: (version: string) => Promise<void>;
   upgradeState: () => Promise<UpgradeState>;
-  versions: (distribution: string, nodeOS?: string) => Promise<Versions>;
-  talosReleases: () => Promise<TalosReleases>;
+  versions: (distribution: string, nodeOS?: string, location?: string) => Promise<Versions>;
+  talosReleases: (location?: string) => Promise<TalosReleases>;
   templates: () => Promise<Templates>;
   createTemplate: (req: TemplateRequest) => Promise<Job>;
   deleteTemplate: (vmid: number) => Promise<void>;
@@ -546,10 +564,10 @@ export interface Api {
   stopAutomaticManagement: () => Promise<ManagementAutomatic>;
   replaceUpgradeToken: () => Promise<ManagementAutomatic>;
 
-  storages: () => Promise<Storage[]>;
-  nodes: () => Promise<PveNode[]>;
-  bridges: (node: string) => Promise<Bridge[]>;
-  dns: (node: string) => Promise<NodeDNS>;
+  storages: (location?: string) => Promise<Storage[]>;
+  nodes: (location?: string) => Promise<PveNode[]>;
+  bridges: (node: string, location?: string) => Promise<Bridge[]>;
+  dns: (node: string, location?: string) => Promise<NodeDNS>;
   timeZone: (node: string) => Promise<{ timeZone: string }>;
   freeAddresses: (
     node: string,
@@ -563,10 +581,19 @@ export interface Api {
       prefix?: number;
       gateway6?: string;
       prefix6?: number;
+      location?: string | undefined;
     },
   ) => Promise<FreeAddresses>;
-  haRules: () => Promise<HARules>;
-  datacenterFirewall: () => Promise<DatacenterFirewall>;
+  haRules: (location?: string) => Promise<HARules>;
+  datacenterFirewall: (location?: string) => Promise<DatacenterFirewall>;
+  locationChoices: () => Promise<LocationChoice[]>;
+  locations: () => Promise<Locations>;
+  locationCertificate: (url: string) => Promise<LocationCertificate>;
+  locationForm: (req: LocationRequest) => Promise<LocationForm>;
+  addLocation: (req: LocationRequest) => Promise<LocationStarted>;
+  changeLocation: (id: string, req: LocationRequest) => Promise<LocationStarted>;
+  removeLocation: (id: string, req: LocationRequest) => Promise<LocationStarted>;
+  forgetLocation: (id: string, req: LocationRequest) => Promise<LocationStarted>;
   addApplianceBackupJob: () => Promise<void>;
 }
 
@@ -589,7 +616,7 @@ export const api: Api = {
     sessionUser = "";
   },
 
-  classes: () => request("GET", "/api/classes"),
+  classes: (location) => request("GET", atLocation("/api/classes", location)),
   clusters: () => request("GET", "/api/clusters"),
   cluster: (ns, name, cancel) => read(clusterPath(ns, name), cancel),
   create: (req) => request("POST", "/api/clusters", req),
@@ -775,12 +802,11 @@ export const api: Api = {
     onUpgrading?.(version, release || undefined);
   },
   upgradeState: () => request("GET", "/api/upgrade"),
-  versions: (distribution, nodeOS) =>
-    request(
-      "GET",
-      `/api/versions/${encodeURIComponent(distribution)}${nodeOS === undefined ? "" : `?nodeOS=${encodeURIComponent(nodeOS)}`}`,
-    ),
-  talosReleases: () => request("GET", "/api/talos/releases"),
+  versions: (distribution, nodeOS, location) => {
+    const query = nodeOS === undefined ? "" : `?nodeOS=${encodeURIComponent(nodeOS)}`;
+    return request("GET", atLocation(`/api/versions/${encodeURIComponent(distribution)}${query}`, location));
+  },
+  talosReleases: (location) => request("GET", atLocation("/api/talos/releases", location)),
   templates: () => request("GET", "/api/templates"),
   createTemplate: (req) => request("POST", "/api/templates", req),
   deleteTemplate: (vmid) => act("DELETE", `/api/templates/${vmid}`),
@@ -799,21 +825,32 @@ export const api: Api = {
   stopAutomaticManagement: () => request("DELETE", "/api/appliance/upgrades/management"),
   replaceUpgradeToken: () => request("POST", "/api/appliance/upgrades/management/token"),
 
-  storages: () => request("GET", "/api/proxmox/storages"),
-  nodes: () => request("GET", "/api/proxmox/nodes"),
-  bridges: (node) => request("GET", `/api/proxmox/nodes/${encodeURIComponent(node)}/bridges`),
-  dns: (node) => request("GET", `/api/proxmox/nodes/${encodeURIComponent(node)}/dns`),
+  storages: (location) => request("GET", atLocation("/api/proxmox/storages", location)),
+  nodes: (location) => request("GET", atLocation("/api/proxmox/nodes", location)),
+  bridges: (node, location) =>
+    request("GET", atLocation(`/api/proxmox/nodes/${encodeURIComponent(node)}/bridges`, location)),
+  dns: (node, location) => request("GET", atLocation(`/api/proxmox/nodes/${encodeURIComponent(node)}/dns`, location)),
   timeZone: (node) => request("GET", `/api/proxmox/nodes/${encodeURIComponent(node)}/timezone`),
-  freeAddresses: (node, bridge, req) =>
-    request("POST", `/api/proxmox/nodes/${encodeURIComponent(node)}/bridges/${encodeURIComponent(bridge)}/free`, req),
-  haRules: () => request("GET", "/api/proxmox/ha-rules"),
-  datacenterFirewall: () => request("GET", "/api/proxmox/datacenter-firewall"),
+  freeAddresses: (node, bridge, { location, ...req }) => {
+    const path = `/api/proxmox/nodes/${encodeURIComponent(node)}/bridges/${encodeURIComponent(bridge)}/free`;
+    return request("POST", atLocation(path, location), req);
+  },
+  haRules: (location) => request("GET", atLocation("/api/proxmox/ha-rules", location)),
+  locationChoices: () => request("GET", "/api/locations/choices"),
+  locations: () => request("GET", "/api/locations"),
+  locationCertificate: (url) => request("POST", "/api/locations/certificate", { url }),
+  locationForm: (req) => request("POST", "/api/locations/form", req),
+  addLocation: (req) => request("POST", "/api/locations", req),
+  changeLocation: (id, req) => request("PUT", locationPath(id), req),
+  removeLocation: (id, req) => request("DELETE", locationPath(id), req),
+  forgetLocation: (id, req) => request("POST", `${locationPath(id)}/forget`, req),
+  datacenterFirewall: (location) => request("GET", atLocation("/api/proxmox/datacenter-firewall", location)),
   addApplianceBackupJob: () => act("POST", "/api/appliance/backup-job"),
 };
 
-export async function dnsOf(node: string): Promise<NodeDNS> {
+export async function dnsOf(node: string, location?: string): Promise<NodeDNS> {
   try {
-    return await api.dns(node);
+    return await api.dns(node, location);
   } catch {
     return { servers: [], search: "" };
   }
@@ -828,9 +865,9 @@ export async function timeZoneOf(node: string): Promise<string> {
   }
 }
 
-export async function bridgesOf(node: string): Promise<Bridge[]> {
+export async function bridgesOf(node: string, location?: string): Promise<Bridge[]> {
   try {
-    return await api.bridges(node);
+    return await api.bridges(node, location);
   } catch {
     return [];
   }

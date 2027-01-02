@@ -170,7 +170,7 @@ func TestClassesWithAReleaseMirrorShowTheManagementOne(t *testing.T) {
 		{"no checks", nil, class("releaseMirror"), ""},
 	} {
 		s := &Server{PinChecks: tc.checks, Log: slog.New(slog.DiscardHandler)}
-		if got := s.classView(t.Context(), tc.class, "k3s").ReleaseMirror; got != tc.want {
+		if got := s.classView(tc.class, "k3s").ReleaseMirror; got != tc.want {
 			t.Errorf("%s: the class shows %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -196,14 +196,14 @@ func TestClassesShowTheApplianceSiteDefaults(t *testing.T) {
 		return c
 	}
 	s := &Server{Appliance: &appliance.Appliance{Dir: dir}, Log: slog.New(slog.DiscardHandler)}
-	got := s.classView(t.Context(), class("registryMirrors", "trustedCAs"), "k3s")
+	got := s.classView(class("registryMirrors", "trustedCAs"), "k3s")
 	want := []siteMirror{{"docker.io", []string{"https://hub.example"}}, {"ghcr.io", []string{"https://mirror.example:5000"}}}
 	if !slices.Equal(got.SearchDomains, []string{"corp.example"}) || !slices.EqualFunc(got.RegistryMirrors, want, func(a, b siteMirror) bool {
 		return a.Registry == b.Registry && slices.Equal(a.Endpoints, b.Endpoints)
 	}) || !got.SiteCA {
 		t.Errorf("a class with the variables shows %+v", got)
 	}
-	bare := s.classView(t.Context(), class(), "k3s")
+	bare := s.classView(class(), "k3s")
 	if len(bare.RegistryMirrors) != 0 || bare.SiteCA || len(bare.SearchDomains) != 1 {
 		t.Errorf("a class without them shows mirrors %v and site CA %v", bare.RegistryMirrors, bare.SiteCA)
 	}

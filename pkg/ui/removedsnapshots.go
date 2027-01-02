@@ -41,7 +41,7 @@ func (s *Server) removedEtcdSnapshots(w http.ResponseWriter, r *http.Request, u 
 	}
 	seen := []provisioner.RemovedCluster{}
 	for _, c := range removed {
-		pool, err := s.poolPath(c.Namespace, c.Name)
+		pool, err := s.namedPool(ctx, c.Namespace, c.Name)
 		if err != nil {
 			continue
 		}
@@ -59,7 +59,7 @@ func (s *Server) removedEtcdSnapshots(w http.ResponseWriter, r *http.Request, u 
 
 func (s *Server) mayDeleteRemoved(w http.ResponseWriter, r *http.Request, u user) bool {
 	namespace, name := r.PathValue("namespace"), r.PathValue("name")
-	pool, err := s.poolPath(namespace, name)
+	pool, err := s.namedPool(r.Context(), namespace, name)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "no such cluster")
 		return false

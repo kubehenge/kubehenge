@@ -20,6 +20,7 @@ import {
 import { ApiError, httpUnauthorised, api, referenceMark } from "./api";
 import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
+import { PlaceContext } from "./place-context";
 import { keepCache, timesEmptied } from "./poll-cache";
 import { useStaging } from "./staging-context";
 import type { ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
@@ -143,7 +144,8 @@ export const pollCache = <T,>(): Map<string, T> => keepCache(new Map<string, T>(
 const classesCache = pollCache<ClusterClass[]>();
 
 export function useClasses(): Poll<ClusterClass[]> {
-  return usePoll(api.classes, pollIdle, { cache: classesCache, key: "" });
+  const at = useContext(PlaceContext);
+  return usePoll(async () => api.classes(at), pollIdle, { cache: classesCache, key: at });
 }
 
 export function usePoll<T>(

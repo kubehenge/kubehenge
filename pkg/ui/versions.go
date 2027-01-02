@@ -16,6 +16,8 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/templates"
 )
 
+const kubeadmClassUnread = "the kubeadm cluster class could not be read"
+
 type versionsView struct {
 	Versions []string `json:"versions"`
 	Older    []string `json:"older,omitempty"`
@@ -35,7 +37,7 @@ type cachedRelease struct {
 
 const releaseCacheFor = 10 * time.Minute
 
-func (s *Server) versions(w http.ResponseWriter, r *http.Request, _ user) {
+func (s *Server) versions(w http.ResponseWriter, r *http.Request, u user) {
 	switch d := r.PathValue("distribution"); d {
 	case string(templates.Kubeadm):
 		nodeOS := templates.DefaultNodeOS
@@ -47,7 +49,7 @@ func (s *Server) versions(w http.ResponseWriter, r *http.Request, _ user) {
 			}
 			nodeOS = o
 		}
-		writeJSON(w, http.StatusOK, s.kubeadmVersions(r.Context(), nodeOS))
+		writeJSON(w, http.StatusOK, s.kubeadmVersions(r.Context(), s.at(r.Context(), u).id(), nodeOS))
 	case string(templates.RKE2), string(templates.K3s), string(templates.Talos):
 		writeJSON(w, http.StatusOK, s.publishedVersions(r.Context(), d))
 	default:
@@ -65,11 +67,14 @@ type talosReleasesView struct {
 
 const talosReleasesCacheKey = "talos-releases"
 
-func (s *Server) talosReleases(w http.ResponseWriter, r *http.Request, _ user) {
+func (s *Server) talosReleases(w http.ResponseWriter, r *http.Request, u user) {
 	view := talosReleasesView{Templates: []string{}, Releases: []string{}, Default: templates.DefaultTalosVersion}
 	if kube := s.currentKube(); kube != nil {
 		class := &clusterv1.ClusterClass{}
 		err := kube.Get(r.Context(), client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.ClassPrefix + string(templates.Talos)}, class)
+		if err == nil {
+			class, err = s.seenAt(r.Context(), class, s.at(r.Context(), u).id())
+		}
 		if err == nil {
 			view.Templates = append(view.Templates, provisioner.ClassTalosTemplates(class)...)
 		}
@@ -150,7 +155,7 @@ func (s *Server) publishedVersions(ctx context.Context, distribution string) ver
 	return view
 }
 
-func (s *Server) kubeadmVersions(ctx context.Context, nodeOS templates.NodeOS) versionsView {
+func (s *Server) kubeadmVersions(ctx context.Context, location string, nodeOS templates.NodeOS) versionsView {
 	kube := s.currentKube()
 	if kube == nil {
 		return versionsView{Versions: []string{}, Error: "the management cluster is not set up yet"}
@@ -158,7 +163,12 @@ func (s *Server) kubeadmVersions(ctx context.Context, nodeOS templates.NodeOS) v
 	class := &clusterv1.ClusterClass{}
 	if err := kube.Get(ctx, client.ObjectKey{Namespace: s.ClassNamespace, Name: provisioner.ClassPrefix + string(templates.Kubeadm)}, class); err != nil {
 		s.Log.WarnContext(ctx, "reading the kubeadm ClusterClass", "error", err)
-		return versionsView{Versions: []string{}, Error: "the kubeadm cluster class could not be read"}
+		return versionsView{Versions: []string{}, Error: kubeadmClassUnread}
+	}
+	class, err := s.seenAt(ctx, class, location)
+	if err != nil {
+		s.Log.WarnContext(ctx, "reading the kubeadm ClusterClass", "error", err)
+		return versionsView{Versions: []string{}, Error: kubeadmClassUnread}
 	}
 	raw, ok := class.Annotations[provisioner.KubeadmVersionsAnnotation]
 	if !ok {
@@ -167,7 +177,7 @@ func (s *Server) kubeadmVersions(ctx context.Context, nodeOS templates.NodeOS) v
 	recorded, err := provisioner.ParseKubeadmVersions(raw)
 	if err != nil {
 		s.Log.WarnContext(ctx, "reading the kubeadm ClusterClass", "error", err)
-		return versionsView{Versions: []string{}, Error: "the kubeadm cluster class could not be read"}
+		return versionsView{Versions: []string{}, Error: kubeadmClassUnread}
 	}
 	view := versionsView{Versions: templates.NewestOfEachMinor(recorded[nodeOS.String()])}
 	if len(view.Versions) == 0 {

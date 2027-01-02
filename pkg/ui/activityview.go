@@ -87,7 +87,7 @@ func (s *Server) settingsReader(ctx context.Context, u user) func(cluster string
 		err := u.kube.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &clusterv1.Cluster{})
 		switch {
 		case err == nil:
-			aclPath, err = s.poolPath(ns, name)
+			aclPath, err = s.namedPool(ctx, ns, name)
 			privs = []string{privSee}
 		case apierrors.IsNotFound(err):
 			err = nil

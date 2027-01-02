@@ -5,6 +5,7 @@ import { Submit } from "./blocked";
 import { autoscales, controlPlaneSizes, mostWorkers, variable } from "./create-form";
 import type { StepProps } from "./CreateSteps";
 import { addressCount, whole } from "./network";
+import { usePlace } from "./place";
 import { useAutoscalerInCluster } from "./Placement";
 import { poolSize, poolSuffix as suffixOf } from "./pool-machine";
 import type {
@@ -385,14 +386,15 @@ export function PoolFields({
 
 export function usePveNodes(): PveNode[] {
   const [nodes, setNodes] = useState<PveNode[]>([]);
+  const at = usePlace();
   useEffect(() => {
     async function load(): Promise<void> {
       try {
-        setNodes(await api.nodes());
+        setNodes(await api.nodes(at));
       } catch {}
     }
     void load();
-  }, []);
+  }, [at]);
   return nodes;
 }
 

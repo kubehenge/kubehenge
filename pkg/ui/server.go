@@ -127,6 +127,7 @@ type Server struct {
 	deployKeyProbes    provisioner.DeployKeyProbes
 	Probe              func(ctx context.Context, addrs []netip.Addr) map[netip.Addr]bool
 	Neighbour          func(addr netip.Addr) string
+	LocationAccounts   func(pve.Config) (Accounts, error)
 	DNSPort            string
 	Appliance          *appliance.Appliance
 	ApplianceVMID      int
@@ -178,6 +179,7 @@ type Server struct {
 	finishing     sync.WaitGroup
 	renewFailed   atomic.Pointer[time.Time]
 	etcdSeen      provisioner.EtcdHealthSeen
+	etcdSeenAt    sync.Map
 	tokens        tokenUsers
 	activeKube    atomic.Pointer[client.Client]
 	slow          slowStorageWatch
@@ -271,21 +273,21 @@ func (s *Server) routes(mux router) {
 	mux.HandleFunc("GET /api/tokens", s.signedIn(s.apiTokens))
 	mux.HandleFunc("POST /api/tokens", s.signedIn(s.createAPIToken))
 	mux.HandleFunc("DELETE /api/tokens/{name}", s.signedIn(s.deleteAPIToken))
-	mux.HandleFunc("GET /api/proxmox/storages", s.signedIn(s.storages))
-	mux.HandleFunc("GET /api/proxmox/nodes", s.signedIn(s.nodes))
-	mux.HandleFunc("GET /api/proxmox/nodes/{node}/bridges", s.signedIn(s.bridges))
-	mux.HandleFunc("GET /api/proxmox/nodes/{node}/dns", s.signedIn(s.dns))
-	mux.HandleFunc("GET /api/proxmox/nodes/{node}/timezone", s.signedIn(s.nodeTimeZone))
-	mux.HandleFunc("POST /api/proxmox/nodes/{node}/bridges/{bridge}/free", s.signedIn(s.freeAddresses))
-	mux.HandleFunc("GET /api/proxmox/ha-rules", s.signedIn(s.haRules))
-	mux.HandleFunc("GET /api/proxmox/datacenter-firewall", s.signedIn(s.datacenterFirewall))
+	mux.HandleFunc("GET /api/proxmox/storages", s.signedIn(s.located(s.storages)))
+	mux.HandleFunc("GET /api/proxmox/nodes", s.signedIn(s.located(s.nodes)))
+	mux.HandleFunc("GET /api/proxmox/nodes/{node}/bridges", s.signedIn(s.located(s.bridges)))
+	mux.HandleFunc("GET /api/proxmox/nodes/{node}/dns", s.signedIn(s.located(s.dns)))
+	mux.HandleFunc("GET /api/proxmox/nodes/{node}/timezone", s.signedIn(s.located(s.nodeTimeZone)))
+	mux.HandleFunc("POST /api/proxmox/nodes/{node}/bridges/{bridge}/free", s.signedIn(s.located(s.freeAddresses)))
+	mux.HandleFunc("GET /api/proxmox/ha-rules", s.signedIn(s.located(s.haRules)))
+	mux.HandleFunc("GET /api/proxmox/datacenter-firewall", s.signedIn(s.located(s.datacenterFirewall)))
 
 	s.applianceRoutes(mux)
 	mux.HandleFunc("POST /api/setup/cancel", s.signedIn(s.cancelRun))
 
-	mux.HandleFunc("GET /api/classes", s.managed(s.classes))
-	mux.HandleFunc("GET /api/versions/{distribution}", s.signedIn(s.versions))
-	mux.HandleFunc("GET /api/talos/releases", s.signedIn(s.talosReleases))
+	mux.HandleFunc("GET /api/classes", s.managed(s.located(s.classes)))
+	mux.HandleFunc("GET /api/versions/{distribution}", s.signedIn(s.located(s.versions)))
+	mux.HandleFunc("GET /api/talos/releases", s.signedIn(s.located(s.talosReleases)))
 	mux.HandleFunc("GET /api/clusters", s.managed(s.listClusters))
 	mux.HandleFunc("GET /api/fleet/health", s.managed(s.fleetHealth))
 	mux.HandleFunc("GET /api/runs", s.managed(s.runs))

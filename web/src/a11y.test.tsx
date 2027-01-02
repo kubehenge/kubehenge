@@ -130,6 +130,8 @@ const signedIn: Record<string, Route> = {
   "GET /api/session": { body: { user: "root@pam", csrf: "c1", canCreate: true, canTrust: true } },
   "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, backup: true } },
   "GET /api/appliance/upgrades": { body: { appliance: true, version: "v0.1.0", available: [], steps: [] } },
+  "GET /api/locations": { body: { locations: [] } },
+  "GET /api/locations/choices": { body: [] },
   "GET /api/clusters": { body: [cluster("web")] },
   "GET /api/assistants/requests": { body: { requests: [] } },
   "GET /api/fleet/health": { body: [] },

@@ -338,7 +338,7 @@ func (s *Server) headlampVisible(ctx context.Context, u user, cluster string) (b
 }
 
 func (s *Server) headlampAccess(ctx context.Context, u user, cluster string) (seenEntry, error) {
-	pool, ok := s.headlampPool(cluster)
+	pool, ok := s.headlampPool(ctx, cluster)
 	if !ok {
 		return seenEntry{}, nil
 	}
@@ -369,12 +369,12 @@ func (s *Server) headlampAccess(ctx context.Context, u user, cluster string) (se
 	return e, nil
 }
 
-func (s *Server) headlampPool(cluster string) (string, bool) {
+func (s *Server) headlampPool(ctx context.Context, cluster string) (string, bool) {
 	namespace, name, ok := strings.Cut(cluster, ".")
 	if !ok {
 		return "", false
 	}
-	pool, err := s.poolPath(namespace, name)
+	pool, err := s.namedPool(ctx, namespace, name)
 	return pool, err == nil
 }
 

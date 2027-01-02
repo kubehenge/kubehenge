@@ -319,6 +319,7 @@ const (
 	argPurpose       = "purpose"
 	argTarget        = "target"
 	argNode          = "node"
+	argLocation      = "location"
 	keyClasses       = "classes"
 	lastHour         = 23
 	keyClusters      = "clusters"

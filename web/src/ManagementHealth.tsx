@@ -206,7 +206,7 @@ function problemsOf(h: ManagementHealth, clusters: readonly Cluster[] | undefine
     found.push({
       key: "unowned",
       severity: "warning",
-      title: `Unowned VMs: ${unowned.map((v) => v.vmid).join(", ")}`,
+      title: `Unowned VMs: ${unowned.map((v) => (v.location === undefined ? v.vmid : `${v.vmid} on ${v.location}`)).join(", ")}`,
       detail: "In Kubehenge's pools, owned by no cluster.",
       remedy: "Nothing deletes them. Remove them in Proxmox VE if they are not needed.",
     });
@@ -324,9 +324,10 @@ function RebootReady({
     <>
       <ul className="health-short reboot-list" aria-label="Ready for reboot">
         {ready.nodes.map((n) => (
-          <li key={`reboot/${n.node ?? ""}`}>
+          <li key={`reboot/${n.location ?? ""}/${n.node ?? ""}`}>
             <Status state={n.ready ? "ok" : "warning"} text={rebootWord(n)} />
             <span className="mono">{n.node}</span>
+            {n.location !== undefined && <span className="muted">{n.location}</span>}
             {rebootReason(n, shared, silent.get(n.node ?? "")) !== "" && (
               <span className="muted">{rebootReason(n, shared, silent.get(n.node ?? ""))}</span>
             )}

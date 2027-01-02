@@ -17,6 +17,14 @@ type vmSet struct {
 	ids     map[string]int
 	unnamed int
 	claimed map[int]bool
+	console string
+}
+
+func (v *vmSet) consoleBase() string {
+	if v == nil {
+		return ""
+	}
+	return v.console
 }
 
 func (s *Server) newVMSet(ctx context.Context, kube client.Reader, c *clusterv1.Cluster, members []pve.Member) *vmSet {

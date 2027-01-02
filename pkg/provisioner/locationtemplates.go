@@ -103,8 +103,16 @@ func writeTemplateRecord(ctx context.Context, c client.Client, namespace, locati
 // classAt is the ClusterClass with the templates of the cluster's own Proxmox VE recorded on it.
 func classAt(ctx context.Context, r client.Reader, class *clusterv1.ClusterClass, c *clusterv1.Cluster) (*clusterv1.ClusterClass, error) {
 	id, err := locationID(c)
-	if err != nil || id == FirstLocation || class == nil {
+	if err != nil {
 		return class, err
+	}
+	return ClassOn(ctx, r, class, id)
+}
+
+// ClassOn is the class as the Proxmox VE of that id sees it: its templates, storages and bridges.
+func ClassOn(ctx context.Context, r client.Reader, class *clusterv1.ClusterClass, id string) (*clusterv1.ClusterClass, error) {
+	if id == "" || id == FirstLocation || class == nil {
+		return class, nil
 	}
 	record, err := templateRecord(ctx, r, class.Namespace, id)
 	if client.IgnoreNotFound(err) != nil {
@@ -120,5 +128,41 @@ func classAt(ctx context.Context, r client.Reader, class *clusterv1.ClusterClass
 		}
 		maps.Copy(at.Annotations, own)
 	}
+	l, err := ReadLocation(ctx, r, class.Namespace, id)
+	if client.IgnoreNotFound(err) != nil {
+		return nil, err
+	}
+	if l != nil {
+		listValues(at, l.Spec.Storages, l.Spec.Bridges)
+	}
 	return at, nil
+}
+
+// listValues puts a location's storages and bridges where the class lists the first one's.
+func listValues(class *clusterv1.ClusterClass, storages, bridges []string) {
+	for i := range class.Spec.Variables {
+		v := &class.Spec.Variables[i]
+		switch v.Name {
+		case "storage":
+			listValue(&v.Schema.OpenAPIV3Schema, storages)
+		case networkVariable:
+			bridge := v.Schema.OpenAPIV3Schema.Properties["bridge"]
+			listValue(&bridge, bridges)
+			if v.Schema.OpenAPIV3Schema.Properties != nil {
+				v.Schema.OpenAPIV3Schema.Properties["bridge"] = bridge
+			}
+		}
+	}
+}
+
+func listValue(schema *clusterv1.JSONSchemaProps, values []string) {
+	listed, err := json.Marshal(values)
+	if err != nil || len(values) == 0 {
+		delete(schema.XMetadata.Annotations, ClassValuesAnnotation)
+		return
+	}
+	if schema.XMetadata.Annotations == nil {
+		schema.XMetadata.Annotations = map[string]string{}
+	}
+	schema.XMetadata.Annotations[ClassValuesAnnotation] = string(listed)
 }

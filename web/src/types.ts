@@ -537,6 +537,7 @@ export interface Usage {
 }
 
 export interface Cluster {
+  location?: string;
   namespace: string;
   name: string;
   class: string;
@@ -1058,6 +1059,87 @@ export interface ControlPlaneRecovery {
   plan?: EtcdRestorePlan;
 }
 
+export interface LocationChoice {
+  id: string;
+  name: string;
+  notReady?: string;
+  awaySince?: string;
+  create: boolean;
+}
+
+export interface LocationCondition {
+  type: string;
+  status: string;
+  message?: string;
+  lastTransitionTime: string;
+}
+
+export interface LocationItem {
+  id: string;
+  displayName: string;
+  url: string;
+  version?: string;
+  unfinished?: boolean;
+  needsSignIn?: boolean;
+  conditions?: LocationCondition[];
+  clusters?: string[];
+}
+
+export interface Locations {
+  locations: LocationItem[];
+  job?: Job | null;
+}
+
+export interface LocationCertificate {
+  trusted: boolean;
+  ca?: string;
+  fingerprint?: string;
+  subject?: string;
+}
+
+export interface LocationSignIn {
+  token?: string;
+  username?: string;
+  password?: string;
+  code?: string;
+}
+
+export interface LocationRequest {
+  id?: string;
+  displayName?: string;
+  url?: string;
+  clusterURL?: string;
+  caCertificate?: string;
+  insecure?: boolean;
+  trusted?: boolean;
+  storages?: string[];
+  bootstrapStorage?: string;
+  bridges?: string[];
+  gateway?: string;
+  dnsServers?: string[];
+  vmidRange?: { start: number; end: number };
+  signIn?: LocationSignIn;
+  passphrase?: string;
+  templates?: boolean;
+  handle?: string;
+}
+
+export interface LocationForm {
+  answers: LocationRequest;
+  storages: string[] | null;
+  bootstrapStorages: string[] | null;
+  bridges: string[] | null;
+  makes?: string[];
+  note?: string;
+  handle?: string;
+}
+
+export interface LocationStarted {
+  makes?: string[];
+  note?: string;
+  job: Job;
+}
+
 export interface Job {
   user: string;
   automatic?: boolean;
@@ -1243,7 +1325,7 @@ export interface ManagementHealth {
   slowStorage?: { share: number };
   unowned?: {
     checked: string;
-    vms: { vmid: number; name?: string; node?: string; pool: string }[];
+    vms: { vmid: number; name?: string; node?: string; pool: string; location?: string }[];
   };
   backups?: BackupSummary;
   specsUnstored?: SpecsUnstored;
@@ -1263,6 +1345,7 @@ export interface BackupSummary {
 }
 
 export interface RebootAnswer {
+  location?: string;
   node?: string;
   ready: boolean;
   blocker?: string;

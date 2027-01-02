@@ -136,9 +136,9 @@ func nodeOSChoices(c *clusterv1.ClusterClass, dist string) []nodeOSChoice {
 }
 
 type classVariable struct {
-	Name     string                          `json:"name"`
-	Required bool                            `json:"required"`
-	Schema   apiextensionsv1.JSONSchemaProps `json:"schema"`
+	Name     string                    `json:"name"`
+	Required bool                      `json:"required"`
+	Schema   clusterv1.JSONSchemaProps `json:"schema"`
 }
 
 type regexpDescription struct {
@@ -156,7 +156,12 @@ func (s *Server) classes(w http.ResponseWriter, r *http.Request, u user) {
 	for i := range list.Items {
 		c := &list.Items[i]
 		if dist, ok := distribution(c.Name); ok {
-			v := s.classView(r.Context(), c, dist)
+			seen, err := s.seenAt(r.Context(), c, s.at(r.Context(), u).id())
+			if err != nil {
+				s.kubeError(w, r, err)
+				return
+			}
+			v := s.classView(seen, dist)
 			if created.Why != "" {
 				v.Blocked = map[string]block{actionCreate: created}
 			}
@@ -167,7 +172,7 @@ func (s *Server) classes(w http.ResponseWriter, r *http.Request, u user) {
 	writeJSON(w, http.StatusOK, views)
 }
 
-func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist string) classView {
+func (s *Server) classView(c *clusterv1.ClusterClass, dist string) classView {
 	v := classView{
 		Name: c.Name, Distribution: dist, Variables: []classVariable{}, Versions: &regexpDescription{Pattern: provisioner.VersionFormats[templates.Distribution(dist)].String()},
 		NoTemplate: provisioner.MissingTemplate(c, dist, "", templates.DefaultNodeOS), NodeOSes: nodeOSChoices(c, dist),
@@ -175,16 +180,8 @@ func (s *Server) classView(ctx context.Context, c *clusterv1.ClusterClass, dist 
 	}
 	for i := range c.Spec.Variables {
 		cv := &c.Spec.Variables[i]
-		var schema apiextensionsv1.JSONSchemaProps
-		raw, err := json.Marshal(cv.Schema.OpenAPIV3Schema)
-		if err == nil {
-			err = json.Unmarshal(raw, &schema)
-		}
-		if err != nil {
-			s.Log.ErrorContext(ctx, "class variable schema", "class", c.Name, "variable", cv.Name, "error", err)
-			continue
-		}
-		v.Variables = append(v.Variables, classVariable{Name: cv.Name, Required: cv.Required != nil && *cv.Required, Schema: schema})
+		schema := cv.Schema.OpenAPIV3Schema.DeepCopy()
+		v.Variables = append(v.Variables, classVariable{Name: cv.Name, Required: cv.Required != nil && *cv.Required, Schema: *schema})
 		if cv.Name == releaseMirrorVariable {
 			v.ReleaseMirror = s.PinChecks.DefaultMirror().URL
 		}
@@ -253,6 +250,7 @@ type clusterView struct {
 	Name                 string                          `json:"name"`
 	Class                string                          `json:"class"`
 	Distribution         string                          `json:"distribution"`
+	Location             string                          `json:"location,omitempty"`
 	Version              string                          `json:"version"`
 	Running              string                          `json:"running,omitempty"`
 	Created              time.Time                       `json:"created"`
@@ -434,6 +432,9 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		Services:           c.Spec.ClusterNetwork.Services.CIDRBlocks,
 		Blocked:            clusterBlocks(c, s.now()),
 		Allowed:            allowedView{Change: ours && privs.Has(privChange), Kubeconfig: ours && privs.Has(privKubeconfig)},
+	}
+	if location, err := provisioner.LocationOf(c); err == nil && added(location) {
+		v.Location = location
 	}
 	if nodes := c.Annotations[provisioner.VolumeNodesAnnotation]; nodes != "" {
 		v.VolumeNodes = strings.Split(nodes, ",")
@@ -675,18 +676,18 @@ func (s *Server) addFootprints(ctx context.Context, u user, views []clusterView)
 	if len(views) == 0 {
 		return
 	}
-	vms, err := s.Accounts.VMs(ctx, u.ticket)
-	if err != nil {
-		s.Log.WarnContext(ctx, "listing the clusters' VMs", "error", err)
-		return
-	}
-	pools := map[string][]pve.Member{}
-	for i := range vms {
-		pools[vms[i].Pool] = append(pools[vms[i].Pool], vms[i])
-	}
+	seen := map[string]footprints{}
 	for i := range views {
 		v := &views[i]
-		members := pools[strings.TrimPrefix(v.Pool, "/pool/")]
+		on, ok := seen[v.Location]
+		if !ok {
+			on = s.footprintsOn(ctx, u, v.Location)
+			seen[v.Location] = on
+		}
+		if on.pools == nil {
+			continue
+		}
+		members := on.pools[on.poolOf(v)]
 		for j := range members {
 			if node := members[j].Node; node != "" && !slices.Contains(v.Hosts, node) {
 				v.Hosts = append(v.Hosts, node)
@@ -695,6 +696,36 @@ func (s *Server) addFootprints(ctx context.Context, u user, views []clusterView)
 		slices.Sort(v.Hosts)
 		v.Usage = usageOf(members)
 	}
+}
+
+type footprints struct {
+	pools  map[string][]pve.Member
+	poolOf func(*clusterView) string
+}
+
+func (s *Server) footprintsOn(ctx context.Context, u user, location string) footprints {
+	p := s.at(ctx, u)
+	poolOf := func(v *clusterView) string { return strings.TrimPrefix(v.Pool, "/pool/") }
+	if added(location) {
+		var err error
+		if p, err = s.placeAt(ctx, location); err != nil {
+			s.Log.WarnContext(ctx, "listing the clusters' VMs", "location", location, "error", err)
+			return footprints{}
+		}
+		workload := p.location.Spec.WorkloadPool
+		poolOf = func(v *clusterView) string {
+			names, err := provisioner.NamesFor(workload, v.Namespace, v.Name)
+			if err != nil {
+				return ""
+			}
+			return names.Pool
+		}
+	}
+	pools, err := membersByPool(ctx, p)
+	if err != nil {
+		s.Log.WarnContext(ctx, "listing the clusters' VMs", "location", location, "error", err)
+	}
+	return footprints{pools: pools, poolOf: poolOf}
 }
 
 const privilegeAsks = 8
@@ -714,7 +745,7 @@ func (s *Server) visibleClusters(ctx context.Context, u user, clusters []cluster
 		if !provisioner.Owns(c, s.ClassNamespace) {
 			continue
 		}
-		pool, err := s.poolPath(c.Namespace, c.Name)
+		pool, err := s.clusterPool(c)
 		if err != nil {
 			continue
 		}
@@ -778,7 +809,7 @@ type poolAccess struct {
 
 func (s *Server) cluster(w http.ResponseWriter, r *http.Request, u user, privs ...string) (*clusterv1.Cluster, poolAccess, bool) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	pool, err := s.poolPath(ns, name)
+	pool, err := s.namedPool(r.Context(), ns, name)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "no such cluster")
 		return nil, poolAccess{}, false
@@ -898,7 +929,7 @@ type machineAccess struct {
 	console, reboot, talos bool
 }
 
-func (s *Server) machineViews(machines []clusterv1.Machine, vms *vmSet, can machineAccess) []machineView {
+func (*Server) machineViews(machines []clusterv1.Machine, vms *vmSet, can machineAccess) []machineView {
 	found := make([]pve.Member, len(machines))
 	matched := make([]bool, len(machines))
 	for i := range machines {
@@ -913,7 +944,7 @@ func (s *Server) machineViews(machines []clusterv1.Machine, vms *vmSet, can mach
 		mv.VMID = vm.VMID
 		mv.NotReporting = !matched[i] && vms.silent() && m.Status.NodeRef.Name != ""
 		if can.console {
-			mv.Console = consoleURL(s.ProxmoxURL, vm)
+			mv.Console = consoleURL(vms.consoleBase(), vm)
 		}
 		mv.Reboot = can.reboot && vm.VMID != 0
 		if can.talos {
@@ -925,11 +956,17 @@ func (s *Server) machineViews(machines []clusterv1.Machine, vms *vmSet, can mach
 }
 
 func (s *Server) clusterVMs(r *http.Request, u user, c *clusterv1.Cluster, poolPath string) (*vmSet, error) {
-	members, err := s.Accounts.PoolMembers(r.Context(), u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
+	ctx, err := s.onCluster(r.Context(), c)
+	if err != nil {
+		return nil, err
+	}
+	members, err := s.poolMembers(ctx, u, poolPath)
 	if err != nil {
 		return nil, fmt.Errorf("listing a cluster's VMs: %w", err)
 	}
-	return s.newVMSet(r.Context(), u.kube, c, members), nil
+	vms := s.newVMSet(ctx, u.kube, c, members)
+	vms.console = s.at(ctx, u).url
+	return vms, nil
 }
 
 func consoleURL(base string, vm *pve.Member) string {
@@ -980,6 +1017,16 @@ func (s *Server) prepareCreate(w http.ResponseWriter, r *http.Request, u user, r
 		writeError(w, http.StatusUnprocessableEntity, msg)
 		return none, false
 	}
+	location := locationVariableOf(req.Variables)
+	ctx, ok := s.onLocation(r.Context(), w, r, u, location)
+	if !ok {
+		return none, false
+	}
+	r = r.WithContext(ctx)
+	if p := s.at(ctx, u); p.location != nil && p.location.NotReady() != "" {
+		writeError(w, http.StatusConflict, capitalised(p.location.NotReady()))
+		return none, false
+	}
 	fresh, ok := s.createNamespace(w, r, req, u)
 	if !ok {
 		return none, false
@@ -991,7 +1038,7 @@ func (s *Server) prepareCreate(w http.ResponseWriter, r *http.Request, u user, r
 	if !ciliumNameFits(w, req, class) {
 		return none, false
 	}
-	pool, err := s.poolPath(req.Namespace, req.Name)
+	pool, err := s.poolOn(location, req.Namespace, req.Name)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "name: "+err.Error())
 		return none, false
@@ -1151,6 +1198,11 @@ func (s *Server) createClass(w http.ResponseWriter, r *http.Request, u user, req
 			return nil, false
 		}
 	}
+	class, err := s.seenAt(r.Context(), class, locationVariableOf(req.Variables))
+	if err != nil {
+		s.kubeError(w, r, err)
+		return nil, false
+	}
 	dist, _ := distribution(req.Class)
 	version := req.Version
 	var nodeOS templates.NodeOS
@@ -1192,8 +1244,13 @@ func requestNodeOS(raw json.RawMessage, dist string) (templates.NodeOS, error) {
 }
 
 func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class *clusterv1.ClusterClass, req *createRequest) bool {
-	if !s.require(w, r, u, s.workloadPoolPath(), privChange) ||
-		!s.mayUseStorage(w, r, u, class, req.Variables["storage"]) ||
+	location := locationVariableOf(req.Variables)
+	ctx, ok := s.onLocation(r.Context(), w, r, u, location)
+	r = r.WithContext(ctx)
+	if !ok || !s.require(w, r, u, s.poolsOf(location), privChange) {
+		return false
+	}
+	if !s.mayUseStorage(w, r, u, class, req.Variables["storage"]) ||
 		!s.mayUseClassStorages(w, r, u, class, req.Variables[provisioner.StorageClassesVariable]) ||
 		!s.mayUseNetwork(w, r, u, class, req.Variables["network"]) ||
 		!s.mayPlace(w, r, u, req.Variables[allowedNodesVariable], nil) ||
@@ -1213,7 +1270,7 @@ func (s *Server) mayCreate(w http.ResponseWriter, r *http.Request, u user, class
 	if !ok && !sharesDNS01(certs) {
 		return true
 	}
-	held, err := s.Accounts.Privileges(r.Context(), u.ticket, s.workloadPoolPath())
+	held, err := s.Accounts.Privileges(ctx, u.ticket, s.workloadPoolPath())
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return false
@@ -1243,9 +1300,17 @@ func (s *Server) mayUseStorage(w http.ResponseWriter, r *http.Request, u user, c
 	if !ok {
 		return true
 	}
-	if allowed := classChoices(class, "storage"); allowed != nil && !slices.Contains(allowed, storage) {
+	p := s.at(r.Context(), u)
+	allowed := classChoices(class, "storage")
+	if p.location != nil {
+		allowed = p.location.Spec.Storages
+	}
+	if (allowed != nil || p.location != nil) && !slices.Contains(allowed, storage) {
 		writeError(w, http.StatusUnprocessableEntity, provisioner.StorageNotListed(storage, allowed))
 		return false
+	}
+	if p.location != nil {
+		return true
 	}
 	return s.require(w, r, u, storagePath(storage), privStorage)
 }
@@ -1255,11 +1320,16 @@ func (s *Server) mayUseNetwork(w http.ResponseWriter, r *http.Request, u user, c
 	if !ok {
 		return true
 	}
-	if allowed := classChoices(class, "network", "bridge"); allowed != nil && !slices.Contains(allowed, bridge) {
+	p := s.at(r.Context(), u)
+	allowed := classChoices(class, "network", "bridge")
+	if p.location != nil {
+		allowed = p.location.Spec.Bridges
+	}
+	if (allowed != nil || p.location != nil) && !slices.Contains(allowed, bridge) {
 		writeError(w, http.StatusUnprocessableEntity, "bridge: choose "+strings.Join(allowed, ", "))
 		return false
 	}
-	network, err := s.Accounts.Network(r.Context(), u.ticket, bridge)
+	network, err := p.accounts.Network(r.Context(), p.ticket, bridge)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return false
@@ -1268,7 +1338,7 @@ func (s *Server) mayUseNetwork(w http.ResponseWriter, r *http.Request, u user, c
 		writeError(w, http.StatusUnprocessableEntity, pve.VLANOnTaggedNetwork(bridge))
 		return false
 	}
-	return s.require(w, r, u, bridgePath(network.Zone, bridge, vlan), privBridge)
+	return p.location != nil || s.require(w, r, u, bridgePath(network.Zone, bridge, vlan), privBridge)
 }
 
 const allowedNodesVariable = "allowedNodes"
@@ -1287,7 +1357,8 @@ func (s *Server) visibleNodes(r *http.Request, u user) ([]pve.Node, error) {
 		read = &nodesRead{}
 	}
 	if !read.done {
-		read.nodes, read.err = s.Accounts.Nodes(r.Context(), u.ticket)
+		p := s.at(r.Context(), u)
+		read.nodes, read.err = p.accounts.Nodes(r.Context(), p.ticket)
 		read.done = true
 		if read.err != nil {
 			read.err = fmt.Errorf("listing the Proxmox VE nodes: %w", read.err)
@@ -1940,7 +2011,15 @@ func (s *Server) allowNodeOS(w http.ResponseWriter, r *http.Request, u user, c *
 		return false
 	}
 	class := &clusterv1.ClusterClass{}
-	if err := u.kube.Get(r.Context(), client.ObjectKey{Namespace: s.ClassNamespace, Name: c.Spec.Topology.ClassRef.Name}, class); err != nil {
+	if err = u.kube.Get(r.Context(), client.ObjectKey{Namespace: s.ClassNamespace, Name: c.Spec.Topology.ClassRef.Name}, class); err != nil {
+		s.kubeError(w, r, err)
+		return false
+	}
+	location, err := provisioner.LocationOf(c)
+	if err == nil {
+		class, err = s.seenAt(r.Context(), class, location)
+	}
+	if err != nil {
 		s.kubeError(w, r, err)
 		return false
 	}

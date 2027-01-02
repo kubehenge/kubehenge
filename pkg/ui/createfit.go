@@ -34,13 +34,14 @@ func (s *Server) machinesFit(w http.ResponseWriter, r *http.Request, u user, cla
 	if fit.Storage == "" {
 		return true
 	}
-	storages, err := s.Accounts.Storages(r.Context(), u.ticket)
+	p := s.at(r.Context(), u)
+	storages, err := p.accounts.Storages(r.Context(), p.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return false
 	}
 	var sites *provisioner.Sites
-	if s.Sites != nil {
+	if s.Sites != nil && p.location == nil {
 		sites, _ = s.Sites(r.Context(), u.ticket)
 	}
 	var names []string

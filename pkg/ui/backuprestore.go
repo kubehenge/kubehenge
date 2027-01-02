@@ -145,7 +145,7 @@ func (s *Server) restoreSource(ctx context.Context, w http.ResponseWriter, r *ht
 		writeError(w, http.StatusConflict, fmt.Sprintf("backup %s is in location %s, which Kubehenge did not set up", req.Backup, location))
 		return "", false
 	}
-	pool, err := s.poolPath(c.Namespace, from)
+	pool, err := s.namedPool(ctx, c.Namespace, from)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return "", false

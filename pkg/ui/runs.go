@@ -120,7 +120,7 @@ func (s *Server) runs(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 func (s *Server) placeVMs(r *http.Request, u user, c *clusterv1.Cluster) placer {
-	pool, err := s.poolPath(c.Namespace, c.Name)
+	pool, err := s.clusterPool(c)
 	if err != nil {
 		return nil
 	}
@@ -143,7 +143,7 @@ func (s *Server) placeVMs(r *http.Request, u user, c *clusterv1.Cluster) placer 
 		}
 		place := vmPlace{Node: vm.Node, ID: vm.VMID}
 		if console {
-			place.Console = consoleURL(s.ProxmoxURL, &vm)
+			place.Console = consoleURL(vms.consoleBase(), &vm)
 		}
 		return place
 	}

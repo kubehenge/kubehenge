@@ -126,6 +126,9 @@ func fillDemo(s *Server, clock func() time.Time, dir string, raw []byte) error {
 	}
 	s.Kube = withDemoWebhook(fake.NewClientBuilder().WithScheme(scheme).WithRESTMapper(mapper).WithObjects(fleet.objects...).Build())
 	s.Accounts = &demoAccounts{fleet: fleet}
+	s.LocationAccounts = func(pve.Config) (Accounts, error) {
+		return &demoAccounts{fleet: fleet, location: fleet.data.Site.ID}, nil
+	}
 	s.ConnectWorkload = fleet.connect
 	s.Probe = func(context.Context, []netip.Addr) map[netip.Addr]bool { return map[netip.Addr]bool{} }
 	s.OpenStore = func(*provisioner.BackupTarget, map[string][]byte) (provisioner.ObjectStore, error) {
@@ -205,7 +208,7 @@ func demoScheme() (*runtime.Scheme, *meta.DefaultRESTMapper, error) {
 			return nil, nil, fmt.Errorf("the demo's scheme: %w", err)
 		}
 	}
-	kinds := []schema.GroupVersionKind{demoHelmReleaseProxy}
+	kinds := []schema.GroupVersionKind{demoHelmReleaseProxy, provisioner.NewLocationObject().GroupVersionKind()}
 	for _, cp := range demoControlPlanes {
 		kinds = append(kinds, cp)
 	}

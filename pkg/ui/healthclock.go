@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -79,7 +78,7 @@ const nodeClockWarn = clockSkewLimit
 const memberQEMU = "qemu"
 
 func (s *Server) poolNodes(ctx context.Context, u user, poolPath string) []string {
-	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
+	members, err := s.poolMembers(ctx, u, poolPath)
 	if err != nil {
 		return nil
 	}
@@ -98,7 +97,8 @@ func (s *Server) addOfflineNodes(ctx context.Context, u user, poolPath string, v
 	if len(names) == 0 {
 		return
 	}
-	nodes, err := s.Accounts.Nodes(ctx, u.ticket)
+	p := s.at(ctx, u)
+	nodes, err := p.accounts.Nodes(ctx, p.ticket)
 	if err != nil {
 		return
 	}
@@ -124,7 +124,7 @@ func (v *healthView) addAttention(a attention) {
 }
 
 func (s *Server) addCrowding(ctx context.Context, u user, c *clusterv1.Cluster, poolPath string, v *healthView) {
-	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
+	members, err := s.poolMembers(ctx, u, poolPath)
 	if err != nil {
 		return
 	}
@@ -180,7 +180,8 @@ func (s *Server) nodeSkews(ctx context.Context, u user, names []string) ([]time.
 			rctx, cancel := context.WithTimeout(ctx, healthDeadline)
 			defer cancel()
 			asked0 := s.now()
-			theirs, err := s.Accounts.NodeTime(rctx, u.ticket, name)
+			p := s.at(ctx, u)
+			theirs, err := p.accounts.NodeTime(rctx, p.ticket, name)
 			if err != nil {
 				if !errors.Is(err, pve.ErrForbidden) {
 					s.Log.DebugContext(ctx, "reading a Proxmox VE node's time", "node", name, "error", err)

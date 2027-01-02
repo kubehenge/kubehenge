@@ -1,5 +1,13 @@
 {
   "proxmoxNodes": ["pve1", "pve2", "pve3", "pve4", "pve5"],
+  "site": {
+    "id": "basel",
+    "name": "Basel",
+    "url": "https://pve.basel.example:8006",
+    "nodes": ["bs-pve1", "bs-pve2"],
+    "storage": "ceph-vm",
+    "kubeadmTemplates": ["v1.36.5", "v1.35.9"]
+  },
   "vmStatus": "running",
   "settings": {
     "storage": "local-lvm",
@@ -177,6 +185,7 @@
     },
     {
       "name": "legacy",
+      "location": "basel",
       "distribution": "rke2",
       "version": "v1.33.9+rke2r1",
       "controlPlanes": 1,

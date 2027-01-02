@@ -67,7 +67,8 @@ func (s *Server) nextMinor(ctx context.Context, c *clusterv1.Cluster, running st
 		if err != nil {
 			nodeOS = templates.DefaultNodeOS
 		}
-		v = s.kubeadmVersions(ctx, nodeOS)
+		location, _ := provisioner.LocationOf(c)
+		v = s.kubeadmVersions(ctx, location, nodeOS)
 	} else {
 		v = s.publishedVersions(ctx, dist)
 	}

@@ -174,7 +174,8 @@ func (s *Server) suggest(ctx context.Context, f bridgeFamily, taken [][2]netip.A
 }
 
 func (s *Server) bridgeNetworks(ctx context.Context, u user, node, bridge string) (bridgeFamily, bridgeFamily, error) {
-	bridges, err := s.Accounts.Bridges(ctx, u.ticket, node)
+	p := s.at(ctx, u)
+	bridges, err := p.accounts.Bridges(ctx, p.ticket, node)
 	if err != nil {
 		return bridgeFamily{}, bridgeFamily{}, fmt.Errorf("reading the bridges of %s: %w", node, err)
 	}
@@ -238,7 +239,8 @@ func searchedIn(bridge bridgeFamily, family, gateway string, prefix int) bridgeF
 
 func (s *Server) knownHosts(ctx context.Context, u user) [][2]netip.Addr {
 	var known []netip.Addr
-	if reported, err := s.Accounts.NodeAddresses(ctx, u.ticket); err == nil {
+	p := s.at(ctx, u)
+	if reported, err := p.accounts.NodeAddresses(ctx, p.ticket); err == nil {
 		for _, text := range reported {
 			if ip, err := netip.ParseAddr(text); err == nil {
 				known = append(known, ip)

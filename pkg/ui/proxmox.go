@@ -47,32 +47,34 @@ func (s *Server) storages(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 func (s *Server) userStorages(ctx context.Context, u user) ([]storageView, error) {
-	storages, err := s.Accounts.Storages(ctx, u.ticket)
+	p := s.at(ctx, u)
+	storages, err := p.accounts.Storages(ctx, p.ticket)
 	if err != nil {
 		return nil, fmt.Errorf("listing the storages: %w", err)
 	}
-	var paths []string
+	names := make([]string, len(storages))
 	for i := range storages {
-		if p := storagePath(storages[i].Storage); !slices.Contains(paths, p) {
-			paths = append(paths, p)
-		}
+		names[i] = storagePath(storages[i].Storage)
 	}
-	asked, err := s.privilegesOn(ctx, u, paths)
-	if err != nil {
+	var listed []bool
+	if p.location != nil {
+		for i := range storages {
+			listed = append(listed, slices.Contains(p.location.Spec.Storages, storages[i].Storage))
+		}
+	} else if listed, err = s.holdsOnEach(ctx, u, names, privStorage); err != nil {
 		return nil, err
 	}
 	views := make([]storageView, 0, len(storages))
 	for i := range storages {
 		st := storages[i]
-		privs := asked[slices.Index(paths, storagePath(st.Storage))]
-		usable := privs.Has(privStorage) && slices.Contains(st.Content, "images")
-		views = append(views, storageView{Storage: st, Usable: usable})
+		views = append(views, storageView{Storage: st, Usable: listed[i] && slices.Contains(st.Content, "images")})
 	}
 	return views, nil
 }
 
 func (s *Server) nodes(w http.ResponseWriter, r *http.Request, u user) {
-	nodes, err := s.Accounts.Nodes(r.Context(), u.ticket)
+	p := s.at(r.Context(), u)
+	nodes, err := p.accounts.Nodes(r.Context(), p.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
@@ -85,7 +87,8 @@ type datacenterFirewallView struct {
 }
 
 func (s *Server) datacenterFirewall(w http.ResponseWriter, r *http.Request, u user) {
-	reach, err := s.Accounts.APIReach(r.Context(), u.ticket)
+	p := s.at(r.Context(), u)
+	reach, err := p.accounts.APIReach(r.Context(), p.ticket)
 	switch {
 	case errors.Is(err, pve.ErrForbidden):
 		writeJSON(w, http.StatusOK, datacenterFirewallView{State: "unknown"})
@@ -112,8 +115,9 @@ type placementRule struct {
 
 func (s *Server) haRules(w http.ResponseWriter, r *http.Request, u user) {
 	view := haRulesView{Readable: true, Rules: []placementRule{}}
-	rules, err := s.Accounts.NodeAffinityRules(r.Context(), u.ticket)
-	if errors.Is(err, pve.ErrForbidden) {
+	p := s.at(r.Context(), u)
+	rules, err := p.accounts.NodeAffinityRules(r.Context(), p.ticket)
+	if errors.Is(err, pve.ErrForbidden) && p.location == nil {
 		rules, view.Offered, err = s.offeredRules(r.Context(), u)
 		view.Readable = view.Offered
 	}
@@ -125,7 +129,7 @@ func (s *Server) haRules(w http.ResponseWriter, r *http.Request, u user) {
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
-	nodes, err := s.Accounts.Nodes(r.Context(), u.ticket)
+	nodes, err := p.accounts.Nodes(r.Context(), p.ticket)
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
@@ -205,7 +209,8 @@ type bridgeView struct {
 }
 
 func (s *Server) dns(w http.ResponseWriter, r *http.Request, u user) {
-	dns, err := s.Accounts.DNS(r.Context(), u.ticket, r.PathValue("node"))
+	p := s.at(r.Context(), u)
+	dns, err := p.accounts.DNS(r.Context(), p.ticket, r.PathValue("node"))
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
@@ -214,7 +219,8 @@ func (s *Server) dns(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 func (s *Server) nodeTimeZone(w http.ResponseWriter, r *http.Request, u user) {
-	zone, err := s.Accounts.NodeTimeZone(r.Context(), u.ticket, r.PathValue("node"))
+	p := s.at(r.Context(), u)
+	zone, err := p.accounts.NodeTimeZone(r.Context(), p.ticket, r.PathValue("node"))
 	if err != nil {
 		s.proxmoxError(w, r, err)
 		return
@@ -232,7 +238,8 @@ func (s *Server) bridges(w http.ResponseWriter, r *http.Request, u user) {
 }
 
 func (s *Server) userBridges(ctx context.Context, u user, node string) ([]bridgeView, error) {
-	bridges, err := s.Accounts.Bridges(ctx, u.ticket, node)
+	p := s.at(ctx, u)
+	bridges, err := p.accounts.Bridges(ctx, p.ticket, node)
 	if err != nil {
 		return nil, fmt.Errorf("listing the bridges of %s: %w", node, err)
 	}
@@ -240,13 +247,29 @@ func (s *Server) userBridges(ctx context.Context, u user, node string) ([]bridge
 	for i := range bridges {
 		paths[i] = bridgePath(bridges[i].InZone(), bridges[i].Bridge, "")
 	}
-	asked, err := s.privilegesOn(ctx, u, paths)
-	if err != nil {
+	var listed []bool
+	if p.location != nil {
+		for i := range bridges {
+			listed = append(listed, slices.Contains(p.location.Spec.Bridges, bridges[i].Bridge))
+		}
+	} else if listed, err = s.holdsOnEach(ctx, u, paths, privBridge); err != nil {
 		return nil, err
 	}
 	views := make([]bridgeView, 0, len(bridges))
 	for i := range bridges {
-		views = append(views, bridgeView{Bridge: bridges[i], Usable: asked[i].Has(privBridge)})
+		views = append(views, bridgeView{Bridge: bridges[i], Usable: listed[i]})
 	}
 	return views, nil
+}
+
+func (s *Server) holdsOnEach(ctx context.Context, u user, paths []string, priv string) ([]bool, error) {
+	held, err := s.privilegesOn(ctx, u, paths)
+	if err != nil {
+		return nil, err
+	}
+	holds := make([]bool, len(held))
+	for i := range held {
+		holds[i] = held[i].Has(priv)
+	}
+	return holds, nil
 }

@@ -31,11 +31,15 @@ const (
 )
 
 type UnownedVM struct {
-	VMID int64  `json:"vmid"`
-	Name string `json:"name,omitempty"`
-	Node string `json:"node,omitempty"`
-	Pool string `json:"pool"`
+	VMID     int64  `json:"vmid"`
+	Name     string `json:"name,omitempty"`
+	Node     string `json:"node,omitempty"`
+	Pool     string `json:"pool"`
+	Location string `json:"location,omitempty"`
 }
+
+// UnownedVMsOf names the record of a Proxmox VE, the first one's where the location is empty.
+func UnownedVMsOf(location string) string { return atLocation(UnownedVMsName, location) }
 
 type UnownedVMs struct {
 	Checked time.Time   `json:"checked"`

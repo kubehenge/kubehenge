@@ -832,7 +832,7 @@ func TestPrintRebootNodesCallsANodeThatDoesNotAnswerUnknown(t *testing.T) {
 	var out testWriter
 	cmd.SetOut(&out)
 	silent := provisioner.RebootAnswer{Node: "pve3", Blocker: "It does not answer.", Unknown: true}
-	if err := printRebootNodes(cmd, []provisioner.RebootAnswer{silent}, provisioner.RebootAnswer{Ready: true}); !errors.Is(err, errNotReadyForReboot) {
+	if err := printRebootNodes(cmd, []provisioner.RebootAnswer{silent}, &provisioner.RebootAnswer{Ready: true}); !errors.Is(err, errNotReadyForReboot) {
 		t.Errorf("a node that does not answer: %v", err)
 	}
 	if want := "NODE  STATE    DETAIL\npve3  Unknown  It does not answer.\n"; string(out) != want {
@@ -847,7 +847,7 @@ func TestPrintRebootNodesListsEachNodeAndFailsWhileOneWaits(t *testing.T) {
 	cmd := &cobra.Command{}
 	var out testWriter
 	cmd.SetOut(&out)
-	err := printRebootNodes(cmd, []provisioner.RebootAnswer{waits, ready}, provisioner.RebootAnswer{Ready: true})
+	err := printRebootNodes(cmd, []provisioner.RebootAnswer{waits, ready}, &provisioner.RebootAnswer{Ready: true})
 	if !errors.Is(err, errNotReadyForReboot) || err.Error() != "not ready for a node reboot: pve1 must wait" {
 		t.Errorf("a node that waits: %v", err)
 	}
@@ -855,7 +855,7 @@ func TestPrintRebootNodesListsEachNodeAndFailsWhileOneWaits(t *testing.T) {
 	if string(out) != want {
 		t.Errorf("got %q\nwant %q", out, want)
 	}
-	if err = printRebootNodes(&cobra.Command{}, []provisioner.RebootAnswer{ready}, provisioner.RebootAnswer{Ready: true}); err != nil {
+	if err = printRebootNodes(&cobra.Command{}, []provisioner.RebootAnswer{ready}, &provisioner.RebootAnswer{Ready: true}); err != nil {
 		t.Errorf("every node ready: %v", err)
 	}
 }

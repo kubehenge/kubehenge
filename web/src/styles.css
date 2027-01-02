@@ -3176,6 +3176,16 @@ fieldset.group {
   }
 }
 
+@container fleet (900px <= width < 1200px) {
+  .fleet-table th.fleet-place {
+    white-space: normal;
+  }
+
+  .fleet-table:has(.fleet-place) td.fleet-hosts {
+    white-space: normal;
+  }
+}
+
 @container fleet (width < 900px) {
   .fleet-table :is(table, tbody) {
     display: block;
@@ -3263,6 +3273,10 @@ fieldset.group {
 
   .fleet-use {
     grid-area: use;
+  }
+
+  .fleet-place {
+    grid-column: 1 / -1;
   }
 
   .fleet-backup {
@@ -4333,6 +4347,7 @@ details.advanced > summary {
 .key.fingerprint {
   display: block;
   word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .log {

@@ -14,7 +14,7 @@ func TestClassesGiveTheInterfaceTheSiteTimeZoneTheControllerRunsSchedulesIn(t *t
 		class := &clusterv1.ClusterClass{}
 		class.Name = "kubehenge-k3s"
 		class.Annotations = map[string]string{siteTimeZoneAnnotation: zone}
-		if got := s.classView(t.Context(), class, "k3s").Annotations[siteTimeZoneAnnotation]; got != want {
+		if got := s.classView(class, "k3s").Annotations[siteTimeZoneAnnotation]; got != want {
 			t.Errorf("site zone %s: the class shows %q, want %q", zone, got, want)
 		}
 	}

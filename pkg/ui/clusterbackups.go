@@ -831,7 +831,7 @@ func (s *Server) allowBackupSources(w http.ResponseWriter, r *http.Request, u us
 		if slices.Contains(before.ReadFrom, source) {
 			continue
 		}
-		pool, err := s.poolPath(namespace, source)
+		pool, err := s.namedPool(r.Context(), namespace, source)
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return false

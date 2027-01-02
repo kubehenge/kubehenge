@@ -210,7 +210,13 @@ func (s *server) kind(a *assist.Action) (map[string]any, map[string]any, call) {
 	return hinted(a.Name, c.input()), nil, s.ask(a, &c)
 }
 
+const locationHint = "A Proxmox VE's id from get_setting_options view locations. Without it, the first. " +
+	"To add one, send the person to /administration/proxmox"
+
 var hints = map[string]map[string]string{
+	"get_capacity":        {argLocation: locationHint},
+	"get_setting_options": {argLocation: locationHint},
+	"propose_cluster":     {argLocation: locationHint},
 	"get_history": {
 		argSince:   "Events since this time, RFC 3339. Without it, the last days, else 24 hours",
 		argCluster: "Leave it and namespace out of view events for the activity and every cluster's events of the last day",

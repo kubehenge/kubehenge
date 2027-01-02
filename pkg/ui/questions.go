@@ -222,10 +222,10 @@ func turnOffAutoscaling(c *clusterv1.Cluster, a *assist.Args, body map[string]an
 	return nil
 }
 
-func (s *Server) publishedFor(ctx context.Context, class string, nodeOS templates.NodeOS) []string {
+func (s *Server) publishedFor(ctx context.Context, class, location string, nodeOS templates.NodeOS) []string {
 	d, _ := distribution(class)
 	if d == string(templates.Kubeadm) {
-		return s.kubeadmVersions(ctx, nodeOS).Versions
+		return s.kubeadmVersions(ctx, location, nodeOS).Versions
 	}
 	view := s.publishedVersions(ctx, d)
 	return slices.Concat(view.Versions, view.Older)
@@ -236,8 +236,9 @@ func (s *Server) settleVersion(ctx context.Context, c *clusterv1.Cluster, a *ass
 	if err != nil {
 		return nil //nolint:nilerr // the preview says what is wrong with the node OS
 	}
+	location, _ := provisioner.LocationOf(c)
 	var options []assist.Option
-	for _, v := range s.publishedFor(ctx, c.Spec.Topology.ClassRef.Name, nodeOS) {
+	for _, v := range s.publishedFor(ctx, c.Spec.Topology.ClassRef.Name, location, nodeOS) {
 		if v != c.Spec.Topology.Version && checkUpgrade(c, v) == "" {
 			options = append(options, option(v, v))
 		}
@@ -346,23 +347,31 @@ func (s *Server) settleCreate(ctx context.Context, u user, a *assist.Args, body 
 	if u.kube == nil || u.kube.List(ctx, &classes, client.InNamespace(s.ClassNamespace)) != nil {
 		classes.Items = nil
 	}
+	ctx, err := s.settleLocation(ctx, u, body)
+	if err != nil {
+		return err
+	}
 	for _, name := range []string{"name", "class", settingVersion, settingReplicas} {
 		if body[name] != nil && body[name] != "" {
 			continue
 		}
 		value := ""
-		options := s.createChoices(ctx, name, textOf(body, "class"), classes.Items)
-		if err := picked(&value, name, "Which "+name+" shall the new cluster have?", options); err != nil {
+		options := s.createChoices(ctx, name, textOf(body, "class"), s.at(ctx, u).id(), classes.Items)
+		if err = picked(&value, name, "Which "+name+" shall the new cluster have?", options); err != nil {
 			return err
 		}
 		body[name] = value
 	}
-	if err := s.askTemplate(ctx, a, body); err != nil {
+	if err = s.askTemplate(ctx, a, body); err != nil {
 		return err
 	}
 	class := textOf(body, "class")
 	if i := slices.IndexFunc(classes.Items, func(c clusterv1.ClusterClass) bool { return c.Name == class }); i >= 0 {
-		if err := s.settleTies(ctx, u, &classes.Items[i], body); err != nil {
+		seen, unread := s.seenAt(ctx, &classes.Items[i], s.at(ctx, u).id())
+		if unread != nil {
+			return unread
+		}
+		if err = s.settleTies(ctx, u, seen, body); err != nil {
 			return err
 		}
 	}
@@ -374,7 +383,27 @@ func (s *Server) settleCreate(ctx context.Context, u user, a *assist.Args, body 
 	return nil
 }
 
-func (s *Server) createChoices(ctx context.Context, field, class string, classes []clusterv1.ClusterClass) []assist.Option {
+// settleLocation makes the questions offer what the new cluster's own Proxmox VE has.
+func (s *Server) settleLocation(ctx context.Context, u user, body map[string]any) (context.Context, error) {
+	id := textOf(objectOf(body, "variables"), provisioner.LocationVariable)
+	if !added(id) {
+		return ctx, nil
+	}
+	held, err := s.privilegesOn(ctx, u, []string{s.poolsOf(id)})
+	if err != nil {
+		return ctx, err
+	}
+	if !held[0].Has(privChange) {
+		return ctx, errors.New("you may not create clusters on the location " + id)
+	}
+	p, err := s.placeAt(ctx, id)
+	if err != nil {
+		return ctx, err
+	}
+	return context.WithValue(ctx, placeKey{}, p), nil
+}
+
+func (s *Server) createChoices(ctx context.Context, field, class, location string, classes []clusterv1.ClusterClass) []assist.Option {
 	var options []assist.Option
 	switch field {
 	case "class":
@@ -384,7 +413,7 @@ func (s *Server) createChoices(ctx context.Context, field, class string, classes
 			}
 		}
 	case settingVersion:
-		for _, v := range s.publishedFor(ctx, class, templates.DefaultNodeOS) {
+		for _, v := range s.publishedFor(ctx, class, location, templates.DefaultNodeOS) {
 			options = append(options, option(v, v))
 		}
 	case settingReplicas:
@@ -396,9 +425,10 @@ func (s *Server) createChoices(ctx context.Context, field, class string, classes
 }
 
 func (s *Server) askTemplate(ctx context.Context, a *assist.Args, body map[string]any) error {
+	location := textOf(objectOf(body, "variables"), provisioner.LocationVariable)
 	class, version := textOf(body, "class"), textOf(body, settingVersion)
 	if d, _ := distribution(class); d != string(templates.Kubeadm) || objectOf(body, "variables")[provisioner.NodeOSVariable] != nil ||
-		slices.Contains(s.publishedFor(ctx, class, templates.DefaultNodeOS), version) {
+		slices.Contains(s.publishedFor(ctx, class, location, templates.DefaultNodeOS), version) {
 		return nil
 	}
 	err := mustAnswer(a, "template", "No template runs "+version+" yet. Build one first?",
@@ -505,7 +535,8 @@ func (s *Server) storageChoices(ctx context.Context, u user, allowed []string) [
 }
 
 func (s *Server) bridgeChoices(ctx context.Context, u user, allowed []string) []string {
-	nodes, err := s.Accounts.Nodes(ctx, u.ticket)
+	p := s.at(ctx, u)
+	nodes, err := p.accounts.Nodes(ctx, p.ticket)
 	if err != nil {
 		return allowed
 	}

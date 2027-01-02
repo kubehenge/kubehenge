@@ -327,11 +327,15 @@ func (s *Server) clusterHealth(w http.ResponseWriter, r *http.Request, u user) {
 	}
 	v := shared
 	v.Nodes.Items = slices.Clone(shared.Nodes.Items)
-	v.VMs = s.addVMs(r.Context(), u, c, access.path, v.Nodes.Items)
 	v.Attention = slices.Clone(shared.Attention)
-	s.addOfflineNodes(r.Context(), u, access.path, &v)
-	s.addCrowding(r.Context(), u, c, access.path, &v)
-	s.addNodeClocks(r.Context(), u, access.path, &v)
+	if on, err := s.onCluster(r.Context(), c); err != nil {
+		v.VMs = capitalised(err.Error()) + "."
+	} else {
+		v.VMs = s.addVMs(on, u, c, access.path, v.Nodes.Items)
+		s.addOfflineNodes(on, u, access.path, &v)
+		s.addCrowding(on, u, c, access.path, &v)
+		s.addNodeClocks(on, u, access.path, &v)
+	}
 	readSilences(r.Context(), u.kube, c, s.now()).apply(c, &v)
 	if slices.ContainsFunc(v.Attention, func(a attentionView) bool { return a.What == tokenTitle(provisioner.TokenCertificate) }) {
 		v.ApplianceNode = s.applianceNode(r.Context(), u)
@@ -405,7 +409,7 @@ type vmLoad struct {
 }
 
 func (s *Server) addVMs(ctx context.Context, u user, c *clusterv1.Cluster, poolPath string, nodes []nodeView) string {
-	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(poolPath, "/pool/"))
+	members, err := s.poolMembers(ctx, u, poolPath)
 	if errors.Is(err, pve.ErrForbidden) {
 		return missingPrivilege(u, privPoolAudit, poolPath) + " to see this cluster's VMs."
 	}
@@ -439,7 +443,8 @@ func (s *Server) addVMs(ctx context.Context, u user, c *clusterv1.Cluster, poolP
 }
 
 func (s *Server) vmLoad(ctx context.Context, u user, m *pve.Member) []*float64 {
-	key := u.ticket.Username + "|" + m.Node + "|" + strconv.Itoa(m.VMID)
+	p := s.at(ctx, u)
+	key := p.id() + "|" + u.ticket.Username + "|" + m.Node + "|" + strconv.Itoa(m.VMID)
 	now := s.now()
 	lc := &s.vmLoads
 	lc.mu.Lock()
@@ -450,7 +455,7 @@ func (s *Server) vmLoad(ctx context.Context, u user, m *pve.Member) []*float64 {
 	}
 	rctx, cancel := context.WithTimeout(ctx, healthDeadline)
 	defer cancel()
-	points, err := s.Accounts.VMLoad(rctx, u.ticket, m.Node, m.VMID)
+	points, err := p.accounts.VMLoad(rctx, p.ticket, m.Node, m.VMID)
 	if err != nil {
 		if !errors.Is(err, pve.ErrForbidden) {
 			s.Log.WarnContext(ctx, "reading a VM's load", "vm", m.VMID, "error", err)

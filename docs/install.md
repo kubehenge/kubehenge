@@ -552,7 +552,9 @@ A further Proxmox VE needs:
 - Proxmox VE 9 or newer with quorum, and no pools of another Kubehenge.
 - A routed network without NAT. The appliance and the management cluster reach its port 8006. For Talos clusters there, ports 6443, 50000 and 2379 are reached too.
 
-Add one in the appliance, signed in with `kubehenge login`:
+Add one on **Administration**, **Proxmox VE**, **Add Proxmox VE**. Give its address and an administrator's sign-in or API token, check the filled-in form, and start. The page then shows each one with its state and clusters, and changes, removes or forgets it.
+
+Or add it in the appliance, signed in with `kubehenge login`:
 
 ```sh
 kubehenge location add pve2.example.org --user root@pam
@@ -576,5 +578,9 @@ People who may create clusters on the first may create them there too. Change th
 Deleting the Location object with `kubectl` waits for the same: its clusters, and the accounts that `remove` takes away.
 
 A location's clusters are made from templates on it, so build them there too ([templates.md](templates.md#templates-on-a-further-proxmox-ve)).
+
+With a further Proxmox VE, the pages say which one each cluster is on, and **Create cluster** asks for it first. One that does not answer is named on every page. Its clusters are held while the others work on.
+
+An assistant reads the list and creates clusters on any of them. It adds none.
 
 While the first Proxmox VE is down, nothing is managed anywhere. Keep the etcd backup target on another installation than the first.

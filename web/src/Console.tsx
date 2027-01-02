@@ -12,7 +12,7 @@ import {
   type Intent,
   type View,
 } from "./cluster-paths";
-import { ApprovalsLink, FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
+import { ApprovalsLink, AwayNotice, FleetRail, clusterLabel, ranked, useFleet, useNotAnswering } from "./fleet";
 import {
   Palette,
   ShortcutsDialog,
@@ -391,7 +391,10 @@ export function Console({
         {!settingUp && <FleetRail current={here} canCreate={canCreate} onCreate={() => navigate("/clusters/new")} />}
         <main id="content" className="content" ref={main} tabIndex={-1} inert={covered}>
           {banner}
-          <div className="frame">{children}</div>
+          <div className="frame">
+            <AwayNotice />
+            {children}
+          </div>
         </main>
         {!settingUp && <div ref={setDock} className="dock" inert={covered} />}
         {runsOpen && <RunsPanel runs={runs} onFold={toggleRuns} />}

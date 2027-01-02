@@ -55,6 +55,7 @@ import { NodeSettingsFields } from "./NodeSettings";
 import { MirrorFields, ReleaseMirrorFields, TrustedCAField } from "./NodeSite";
 import { NodeTimeoutFields } from "./NodeTimeouts";
 import { OIDCProviders } from "./OIDCProviders";
+import { usePlace } from "./place";
 import { HAField, HAGroupsField, PlacementFields, type HARulesRead } from "./Placement";
 import { clusterKey } from "./start-from";
 import { StorageClassesField } from "./StorageClasses";
@@ -398,6 +399,7 @@ export function useFreeAddresses(on: ProbeOn, nodes: number, check: string[]): F
   const checked = check.join("\n");
   const asked = familyNames(on.families).join(",");
   const key = [node, bridge, vlan, nodes, checked, asked, gateway, prefix, gateway6, prefix6].join(" ");
+  const at = usePlace();
   const [found, setFound] = useState<{ key: string; free: FreeAddresses }>();
   useEffect(() => {
     let current = true;
@@ -410,6 +412,7 @@ export function useFreeAddresses(on: ProbeOn, nodes: number, check: string[]): F
           ...(asked === "IPv4" ? {} : { families: asked.split(",") }),
           ...(filled(gateway) && Number.isInteger(prefix) && { gateway, prefix }),
           ...(filled(gateway6) && Number.isInteger(prefix6) && { gateway6, prefix6 }),
+          location: at,
         });
         if (current) {
           setFound({ key, free });
@@ -426,7 +429,7 @@ export function useFreeAddresses(on: ProbeOn, nodes: number, check: string[]): F
       current = false;
       clearTimeout(timer);
     };
-  }, [node, bridge, vlan, nodes, checked, asked, gateway, prefix, gateway6, prefix6, key]);
+  }, [node, bridge, vlan, nodes, checked, asked, gateway, prefix, gateway6, prefix6, key, at]);
   return found?.key === key ? found.free : undefined;
 }
 
@@ -555,6 +558,7 @@ export function GeneralStep({
   starts,
   onChooseFrom,
   growthWarning,
+  placeField,
 }: StepProps & {
   classes: ClusterClass[];
   cls: ClusterClass | undefined;
@@ -567,6 +571,7 @@ export function GeneralStep({
   starts: Cluster[];
   onChooseFrom: (key: string) => void;
   growthWarning?: string | undefined;
+  placeField?: JSX.Element | undefined;
 }): JSX.Element {
   const runs = forRelease(offered, talos, form.talosVersion);
   const typed = typedVersion(cls, runs);
@@ -575,6 +580,7 @@ export function GeneralStep({
   const versionHint = typed ? `Like ${versionExamples[cls?.distribution ?? ""] ?? "v1.36.5"}` : note;
   return (
     <>
+      {placeField}
       <StartFromField from={form.from} starts={starts} onChoose={onChooseFrom} namespaced={namespaces.length > 1} />
       {namespaces.length > 0 && (
         <Field label="Namespace">

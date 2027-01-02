@@ -256,12 +256,12 @@ function PlanDialog({
   useEffect(() => {
     async function load(): Promise<void> {
       try {
-        const classes = await api.classes();
+        const classes = await api.classes(c.location);
         setCls(classes.find((x) => x.name === className));
       } catch {}
     }
     void load();
-  }, [className]);
+  }, [className, c.location]);
   const { staged } = staging;
   const checks = useChecks({ before: c, after: staged?.plan.cluster ?? c, version: staged?.req.version });
   const [acceptedFor, setAcceptedFor] = useState<string>();

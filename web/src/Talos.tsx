@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from "react";
 
 import { api } from "./api";
 import { Submit } from "./blocked";
+import { usePlace } from "./place";
 import type { Cluster, TalosReleases, TalosStatus, Versions } from "./types";
 import {
   dateTime,
@@ -78,11 +79,12 @@ export const loadingReleases = (id: string): JSX.Element => (
 
 export function useTalosReleases(wanted: boolean): TalosReleases | undefined {
   const [releases, setReleases] = useState<TalosReleases>();
+  const at = usePlace();
   useEffect(() => {
     let current = true;
     async function load(): Promise<void> {
       try {
-        const r = await api.talosReleases();
+        const r = await api.talosReleases(at);
         if (current) {
           setReleases(r);
         }
@@ -98,7 +100,7 @@ export function useTalosReleases(wanted: boolean): TalosReleases | undefined {
     return () => {
       current = false;
     };
-  }, [wanted]);
+  }, [wanted, at]);
   return releases;
 }
 

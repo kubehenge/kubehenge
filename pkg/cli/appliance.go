@@ -98,7 +98,7 @@ Patch the nodes one at a time. Run it, reboot one node, wait for it to pass agai
 					}
 					return say(cmd, "Ready to reboot "+node)
 				}
-				return printRebootNodes(cmd, v.Nodes, v.Answer)
+				return printRebootNodes(cmd, v.Nodes, &v.Answer)
 			})
 		},
 	}
@@ -106,25 +106,10 @@ Patch the nodes one at a time. Run it, reboot one node, wait for it to pass agai
 	return cmd
 }
 
-func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, fleet provisioner.RebootAnswer) error {
-	var waiting []string
-	if len(nodes) > 0 {
-		t := table(cmd)
-		row(t, "NODE", "STATE", "DETAIL")
-		for _, n := range nodes {
-			state, detail := "Ready", n.Note
-			if !n.Ready {
-				state, detail = "Wait", n.Blocker
-				if n.Unknown {
-					state = "Unknown"
-				}
-				waiting = append(waiting, n.Node)
-			}
-			row(t, n.Node, state, cmp.Or(detail, "-"))
-		}
-		if err := flush(t); err != nil {
-			return err
-		}
+func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, fleet *provisioner.RebootAnswer) error {
+	waiting, err := printNodeStates(cmd, nodes)
+	if err != nil {
+		return err
 	}
 	switch {
 	case !fleet.Ready:
@@ -135,6 +120,31 @@ func printRebootNodes(cmd *cobra.Command, nodes []provisioner.RebootAnswer, flee
 		return say(cmd, "Ready for a node reboot")
 	}
 	return nil
+}
+
+func printNodeStates(cmd *cobra.Command, nodes []provisioner.RebootAnswer) ([]string, error) {
+	if len(nodes) == 0 {
+		return nil, nil
+	}
+	var waiting []string
+	t := table(cmd)
+	row(t, "NODE", "STATE", "DETAIL")
+	for _, n := range nodes {
+		name := n.Node
+		if n.Location != "" {
+			name += " (" + n.Location + ")"
+		}
+		state, detail := "Ready", n.Note
+		if !n.Ready {
+			state, detail = "Wait", n.Blocker
+			if n.Unknown {
+				state = "Unknown"
+			}
+			waiting = append(waiting, name)
+		}
+		row(t, name, state, cmp.Or(detail, "-"))
+	}
+	return waiting, flush(t)
 }
 
 func (o *applianceOptions) outputFlag(cmd *cobra.Command) {

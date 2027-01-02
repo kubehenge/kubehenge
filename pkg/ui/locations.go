@@ -40,6 +40,7 @@ type locationItem struct {
 
 func (s *Server) locationRoutes(mux router) {
 	mux.HandleFunc("GET /api/locations", s.signedIn(s.listLocations))
+	mux.HandleFunc("GET /api/locations/choices", s.signedIn(s.places))
 	mux.HandleFunc("POST /api/locations/certificate", s.signedIn(s.locationCertificate))
 	mux.HandleFunc("POST /api/locations/form", s.signedIn(s.locationForm))
 	mux.HandleFunc("POST /api/locations", s.signedIn(s.addLocation))
@@ -62,7 +63,7 @@ func (s *Server) locations(w http.ResponseWriter, r *http.Request, u user) (*app
 		writeError(w, http.StatusConflict, "there is no management cluster yet")
 		return nil, false
 	}
-	return &appliance.LocationStore{Client: kube, Namespace: s.Namespace, ClassNamespace: s.ClassNamespace}, true
+	return &appliance.LocationStore{Client: kube, Namespace: s.ClassNamespace, ClassNamespace: s.ClassNamespace}, true
 }
 
 func (s *Server) listLocations(w http.ResponseWriter, r *http.Request, u user) {

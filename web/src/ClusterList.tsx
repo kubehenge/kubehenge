@@ -15,6 +15,10 @@ import {
   healthReadAt,
   ranked,
   shownVersion,
+  PlaceCell,
+  PlaceFilter,
+  PlaceHead,
+  inPlace,
   useClusterLabel,
   useFleet,
   type Group,
@@ -277,12 +281,13 @@ function Clusters({
   const [query, setQuery] = useState(() => readView().query);
   const [show, setShow] = useState<Group | "">(() => readView().show);
   const [sort, setSort] = useState<Sort>(() => readView().sort);
+  const [place, setPlace] = useState("");
   useEffect(() => writeView(query, show, sort), [query, show, sort]);
 
   const rows = useMemo(() => {
     const all = ranked(clusters, found, failed);
     const rank = new Map(all.map((r, i) => [fleetKey(r.cluster), i]));
-    const typed = all.filter((r) => matches(query, r));
+    const typed = all.filter((r) => matches(query, r) && inPlace(r.cluster, place));
     const counts = new Map<Group, number>(
       groups.map((g) => [g.group, typed.filter((r) => r.standing.group === g.group).length]),
     );
@@ -300,11 +305,11 @@ function Clusters({
       matched: typed.length,
       shown: shown.toSorted((a, b) => (sort.descending ? -order(a, b) : order(a, b))),
     };
-  }, [clusters, found, failed, query, show, sort]);
+  }, [clusters, found, failed, query, show, sort, place]);
 
   const silenced = new Set([...(found?.entries() ?? [])].filter(([, h]) => h.silenced !== undefined).map(([k]) => k));
 
-  const narrowed = query !== "";
+  const narrowed = query !== "" || place !== "";
   const result =
     narrowed || rows.shown.length === 0 ? `${String(rows.shown.length)} of ${String(rows.total)} clusters` : "";
   return (
@@ -314,6 +319,7 @@ function Clusters({
           Name, state, node{" "}
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
         </label>
+        <PlaceFilter value={place} onChange={setPlace} />
         <fieldset className="segments">
           <legend className="visually-hidden">Show</legend>
           <button type="button" aria-pressed={show === ""} onClick={() => setShow("")}>
@@ -342,6 +348,7 @@ function Clusters({
             onClick={() => {
               setQuery("");
               setShow("");
+              setPlace("");
             }}
           >
             Clear filter
@@ -470,6 +477,7 @@ function ClusterTable({
             <th className="number">Workers</th>
             <th>Use</th>
             <th>Last backup</th>
+            <PlaceHead />
             <th className="fleet-hosts">Proxmox VE nodes</th>
             <th className="fleet-endpoint">Endpoint</th>
             <SortHeader label="Age" by="age" sort={sort} onSort={onSort} className="fleet-age" />
@@ -529,6 +537,7 @@ function ClusterTable({
                 <td className="nowrap fleet-backup" data-label="Last backup">
                   {lastBackup(c, found?.get(id))}
                 </td>
+                <PlaceCell location={c.location} />
                 <td className="fleet-hosts" title={hostsOf(c).join(", ")}>
                   <Hosts hosts={hostsOf(c)} query={query} />
                 </td>

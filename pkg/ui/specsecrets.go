@@ -438,7 +438,7 @@ func (s *Server) mayOpenFor(ctx context.Context, u user, cluster string) error {
 		return nil
 	}
 	ns, name, _ := strings.Cut(cluster, "/")
-	pool, err := s.poolPath(ns, name)
+	pool, err := s.namedPool(ctx, ns, name)
 	if err != nil {
 		return err
 	}

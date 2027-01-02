@@ -8,6 +8,8 @@ import (
 	"time"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 const fleetHealthItems = 3
@@ -19,6 +21,7 @@ const fleetHealthShared = 10 * time.Second
 type fleetHealthView struct {
 	Namespace   string          `json:"namespace"`
 	Name        string          `json:"name"`
+	Location    string          `json:"location,omitempty"`
 	Read        time.Time       `json:"read"`
 	Verdict     string          `json:"verdict"`
 	Workload    string          `json:"workload,omitempty"`
@@ -76,14 +79,18 @@ func (s *Server) readFleet(ctx context.Context, u user, shown []*clusterv1.Clust
 		}
 		v := shared
 		v.Attention = slices.Clone(shared.Attention)
-		if pool, poolErr := s.poolPath(c.Namespace, c.Name); poolErr == nil {
-			s.addOfflineNodes(ctx, u, pool, &v)
-			s.addCrowding(ctx, u, c, pool, &v)
-			s.addNodeClocks(ctx, u, pool, &v)
+		pool, poolErr := s.clusterPool(c)
+		if on, onErr := s.onCluster(ctx, c); poolErr == nil && onErr == nil {
+			s.addOfflineNodes(on, u, pool, &v)
+			s.addCrowding(on, u, c, pool, &v)
+			s.addNodeClocks(on, u, pool, &v)
 		}
 		sil := readSilences(ctx, u.kube, c, s.now())
 		sil.apply(c, &v)
 		out[i] = summed(c, &v)
+		if location, err := provisioner.LocationOf(c); err == nil && added(location) {
+			out[i].Location = location
+		}
 		out[i].Silenced = sil.cluster
 	})
 

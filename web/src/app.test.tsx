@@ -616,7 +616,7 @@ describe("a session that ends under an open page", () => {
     const dialog = await endSession(routes);
     await signIn(user, dialog);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sign in" })).not.toBeInTheDocument());
-    expect(screen.getByLabelText("Name")).toHaveValue("");
+    await expect(screen.findByLabelText("Name")).resolves.toHaveValue("");
     expect(screen.getByText("bob@pve", { selector: ".user" })).toBeInTheDocument();
   });
 

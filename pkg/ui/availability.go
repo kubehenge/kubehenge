@@ -163,6 +163,11 @@ func clusterBlocks(c *clusterv1.Cluster, now time.Time) map[string]block {
 			b[action] = block{Why: backupsOff}
 		}
 	}
+	if away := provisioner.LocationAway(c); away != "" {
+		for _, action := range []string{actionScale, actionUpgrade, actionAddPool, actionOptions, actionAddonChanges, actionEtcdRestore} {
+			b[action] = block{Why: capitalised(away), Link: locationsPage}
+		}
+	}
 	return b
 }
 
@@ -216,12 +221,17 @@ func (s *Server) busyClusters(ctx context.Context) []string {
 
 const managementUnanswered = "Management cluster not answering"
 
+const locationsPage = "/administration/proxmox"
+
 func (s *Server) createBlock(r *http.Request, u user) block {
 	if b := s.managementHolding(); b.Why != "" {
 		return b
 	}
 	if !s.managementAnswers(r.Context(), u.kube) {
 		return block{Why: managementUnanswered, Link: managementPage}
+	}
+	if p := s.at(r.Context(), u); p.location != nil && p.location.NotReady() != "" {
+		return block{Why: capitalised(p.location.NotReady()), Link: locationsPage}
 	}
 	nodes, err := s.visibleNodes(r, u)
 	if err == nil && !slices.ContainsFunc(nodes, func(n pve.Node) bool { return n.Online }) {

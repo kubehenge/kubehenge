@@ -136,17 +136,21 @@ func (s *Server) neighbourMAC(a netip.Addr) string {
 }
 
 func (s *Server) clusterMACs(ctx context.Context, u user, c *clusterv1.Cluster) ([]string, bool) {
-	pool, err := s.poolPath(c.Namespace, c.Name)
+	pool, err := s.clusterPool(c)
 	if err != nil {
 		return nil, false
 	}
-	members, err := s.Accounts.PoolMembers(ctx, u.ticket, strings.TrimPrefix(pool, "/pool/"))
+	if ctx, err = s.onCluster(ctx, c); err != nil {
+		return nil, false
+	}
+	members, err := s.poolMembers(ctx, u, pool)
 	if err != nil {
 		return nil, false
 	}
 	var macs []string
 	for i := range members {
-		found, err := s.Accounts.VMMACs(ctx, u.ticket, members[i].Node, members[i].VMID)
+		p := s.at(ctx, u)
+		found, err := p.accounts.VMMACs(ctx, p.ticket, members[i].Node, members[i].VMID)
 		if err != nil {
 			return nil, false
 		}

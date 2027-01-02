@@ -7,6 +7,7 @@ import { clusterPath, type View } from "./cluster-paths";
 import { upgradePolicy } from "./ClusterUpgrades";
 import { keptCache } from "./kept-state";
 import { useClusterChanges } from "./live";
+import { onSame, placeOf, usePlaces } from "./place";
 import { useSend } from "./proof";
 import { delayedWords } from "./request-words";
 import { listRequests, refuseRequest, toDecide, type AssistantRequest } from "./requests-api";
@@ -28,6 +29,7 @@ import {
   settled,
   shortVersion,
   usePoll,
+  dateTime,
 } from "./ui";
 
 export { hasKeptPlan } from "./staging-context";
@@ -79,6 +81,57 @@ export const clusterLabel = (c: Named, all: readonly Named[] | undefined): strin
 export function useClusterLabel(): (c: Named) => string {
   const clusters = use(FleetContext)?.clusters;
   return (c) => clusterLabel(c, clusters);
+}
+
+export function AwayNotice(): JSX.Element | null {
+  const away = (usePlaces() ?? []).filter((p) => p.awaySince !== undefined);
+  return away.length === 0 ? null : (
+    <output className="notice warning">
+      {away.map((p) => (
+        <div key={p.id}>
+          Proxmox VE {p.name} is not reachable since {dateTime(p.awaySince ?? "")}. Its clusters are held.
+        </div>
+      ))}
+    </output>
+  );
+}
+
+export const inPlace = (c: Cluster, place: string): boolean => place === "" || onSame(c, place);
+
+export function PlaceFilter({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (place: string) => void;
+}): JSX.Element | null {
+  const places = usePlaces() ?? [];
+  return places.length === 0 ? null : (
+    <label className="filter">
+      Proxmox VE{" "}
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">All</option>
+        {places.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function PlaceHead(): JSX.Element | null {
+  return (usePlaces() ?? []).length === 0 ? null : <th className="fleet-place">Proxmox VE</th>;
+}
+
+export function PlaceCell({ location }: { location: string | undefined }): JSX.Element | null {
+  const places = usePlaces() ?? [];
+  return places.length === 0 ? null : (
+    <td className="nowrap fleet-place" data-label="Proxmox VE">
+      {placeOf(places, location)?.name ?? location}
+    </td>
+  );
 }
 
 const keptClusters = keptCache<Cluster[]>("clusters");

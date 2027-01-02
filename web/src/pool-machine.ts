@@ -4,6 +4,7 @@ import { api } from "./api";
 import { coresText, machineMinimums, maxMachine, memoryStepMiB } from "./create-form";
 import { sizeOf } from "./MachineFields";
 import { whole } from "./network";
+import { usePlace } from "./place";
 import type { Cluster, ClusterClass, HealthNode, Machine, MachineSize, WorkerPool } from "./types";
 import { filled, type Health } from "./ui";
 
@@ -56,15 +57,16 @@ export function sizeProblem(m: MachineSize, min: MachineSize): string | undefine
 
 export function useClass(name: string): ClusterClass | undefined {
   const [cls, setCls] = useState<ClusterClass>();
+  const at = usePlace();
   useEffect(() => {
     async function load(): Promise<void> {
       try {
-        const classes = await api.classes();
+        const classes = await api.classes(at);
         setCls(classes.find((x) => x.name === name));
       } catch {}
     }
     void load();
-  }, [name]);
+  }, [name, at]);
   return cls;
 }
 

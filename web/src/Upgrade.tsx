@@ -321,7 +321,7 @@ export function useChecks({
   const found = useUpgradeChecks(before, on ? version : undefined);
   const [health, setHealth] = useState<ClusterHealth | string>();
   const [nodes, setNodes] = useState<NodesRead>();
-  const { namespace, name } = before;
+  const { namespace, name, location: at } = before;
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let current = true;
@@ -337,7 +337,7 @@ export function useChecks({
         }
       }
       try {
-        const listed = await api.nodes();
+        const listed = await api.nodes(at);
         if (current) {
           setNodes(listed);
         }
@@ -354,7 +354,7 @@ export function useChecks({
       current = false;
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- tries asks for the reads again
-  }, [namespace, name, on, tries]);
+  }, [namespace, name, on, tries, at]);
   const tightened = useTightensTo(before, after);
   const pods = usePods(before, on ? tightened : undefined, tries);
   const backups = useBackups(before, on && version !== undefined, tries);

@@ -59,8 +59,13 @@ func ParseEtcdHealth(cm *corev1.ConfigMap) (EtcdHealth, error) {
 }
 
 func ReadEtcdHealth(ctx context.Context, r client.Reader, namespace string) (EtcdHealth, bool, error) {
+	return ReadEtcdHealthOf(ctx, r, namespace, "")
+}
+
+// ReadEtcdHealthOf is ReadEtcdHealth for the clusters on a further Proxmox VE.
+func ReadEtcdHealthOf(ctx context.Context, r client.Reader, namespace, location string) (EtcdHealth, bool, error) {
 	cm := &corev1.ConfigMap{}
-	err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: EtcdHealthName}, cm)
+	err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: atLocation(EtcdHealthName, location)}, cm)
 	if apierrors.IsNotFound(err) {
 		return EtcdHealth{}, false, nil
 	}
@@ -163,6 +168,8 @@ type RebootAnswer struct {
 	Blocker string `json:"blocker,omitempty"`
 	Note    string `json:"note,omitempty"`
 	Unknown bool   `json:"unknown,omitempty"`
+	// Location is set for a node of a further Proxmox VE.
+	Location string `json:"location,omitempty"`
 }
 
 type RebootReadiness struct {
@@ -170,6 +177,17 @@ type RebootReadiness struct {
 	Ready   bool           `json:"ready"`
 	Blocker string         `json:"blocker,omitempty"`
 	Nodes   []RebootAnswer `json:"nodes"`
+}
+
+// Add puts the Proxmox VE nodes of a further location after the others.
+func (r *RebootReadiness) Add(location string, other *RebootReadiness) {
+	for _, a := range other.Nodes {
+		a.Location = location
+		r.Nodes = append(r.Nodes, a)
+	}
+	if r.Ready && !other.Ready {
+		r.Ready, r.Blocker = false, "Proxmox VE "+location+": "+other.Blocker
+	}
 }
 
 func ReadyForReboot(record *EtcdHealth, haveRecord bool, management *EtcdSet, age time.Duration) RebootReadiness {
@@ -261,7 +279,10 @@ func (r *RebootReadiness) For(node string) RebootAnswer {
 	if node == "" {
 		return RebootAnswer{Ready: r.Ready, Blocker: r.Blocker}
 	}
-	i := slices.IndexFunc(r.Nodes, func(a RebootAnswer) bool { return a.Node == node })
+	i := slices.IndexFunc(r.Nodes, func(a RebootAnswer) bool { return a.Node == node && !a.Ready })
+	if i < 0 {
+		i = slices.IndexFunc(r.Nodes, func(a RebootAnswer) bool { return a.Node == node })
+	}
 	if i < 0 {
 		return RebootAnswer{Node: node, Blocker: "Proxmox VE node " + node + " holds none of Kubehenge's control planes, or is not in the cluster."}
 	}

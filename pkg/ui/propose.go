@@ -21,6 +21,7 @@ import (
 type proposalRequest struct {
 	Name                 string   `json:"name"`
 	Distribution         string   `json:"distribution"`
+	Location             string   `json:"location,omitempty"`
 	Version              string   `json:"version"`
 	NodeOS               string   `json:"nodeOS"`
 	ControlPlaneReplicas *int32   `json:"controlPlaneReplicas"`
@@ -85,9 +86,13 @@ func (p *proposal) variable(name string) *classVariable {
 }
 
 func (p *proposal) set(name string, value any) {
-	if p.variable(name) == nil {
-		return
+	if p.variable(name) != nil {
+		p.record(name, value)
 	}
+}
+
+// set0 writes a variable before the class is read.
+func (p *proposal) record(name string, value any) {
 	raw, err := json.Marshal(value)
 	if err == nil {
 		p.Cluster.Variables[name] = raw
@@ -99,14 +104,19 @@ func (s *Server) proposeCluster(w http.ResponseWriter, r *http.Request, u user) 
 	defer cancel()
 	ctx = context.WithValue(ctx, nodesReadKey{}, &nodesRead{})
 	r = r.WithContext(ctx)
-	if s.refuseCreate(w, r, u) {
-		return
-	}
 	p := &proposal{Choices: []proposalChoice{}, Questions: []proposalQuestion{}}
-	if !readJSON(w, r, &p.in) || !s.startProposal(w, r, u, p) {
+	if !readJSON(w, r, &p.in) {
 		return
 	}
-	if !s.proposeRelease(w, r, p) {
+	ctx, ok := s.onLocation(ctx, w, r, u, p.in.Location)
+	r = r.WithContext(ctx)
+	if !ok || s.refuseCreate(w, r, u) {
+		return
+	}
+	if !s.startProposal(w, r, u, p) {
+		return
+	}
+	if !s.proposeRelease(w, r, u, p) {
 		return
 	}
 	if err := s.proposeAddOns(ctx, u, p); err != nil {
@@ -163,7 +173,10 @@ func (s *Server) startProposal(w http.ResponseWriter, r *http.Request, u user, p
 			return false
 		}
 	}
-	if _, ok := s.createNamespace(w, r, &p.Cluster, u); !ok || !s.require(w, r, u, s.workloadPoolPath(), privChange) {
+	if added(in.Location) {
+		p.record(provisioner.LocationVariable, in.Location)
+	}
+	if _, ok := s.createNamespace(w, r, &p.Cluster, u); !ok || !s.require(w, r, u, s.poolsOf(in.Location), privChange) {
 		return false
 	}
 	p.class = &clusterv1.ClusterClass{}
@@ -171,7 +184,13 @@ func (s *Server) startProposal(w http.ResponseWriter, r *http.Request, u user, p
 		s.kubeError(w, r, err)
 		return false
 	}
-	p.view = s.classView(r.Context(), p.class, in.Distribution)
+	seen, err := s.seenAt(r.Context(), p.class, in.Location)
+	if err != nil {
+		s.kubeError(w, r, err)
+		return false
+	}
+	p.class = seen
+	p.view = s.classView(p.class, in.Distribution)
 	nodes, err := s.visibleNodes(r, u)
 	if err != nil {
 		s.proxmoxError(w, r, err)
@@ -196,7 +215,7 @@ func (s *Server) startProposal(w http.ResponseWriter, r *http.Request, u user, p
 	return true
 }
 
-func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *proposal) bool {
+func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, u user, p *proposal) bool {
 	ctx := r.Context()
 	dist := p.in.Distribution
 	nodeOS, osReason := templates.DefaultNodeOS, "default"
@@ -217,7 +236,7 @@ func (s *Server) proposeRelease(w http.ResponseWriter, r *http.Request, p *propo
 	}
 	var offered versionsView
 	if dist == string(templates.Kubeadm) {
-		offered = s.kubeadmVersions(ctx, nodeOS)
+		offered = s.kubeadmVersions(ctx, s.at(ctx, u).id(), nodeOS)
 	} else {
 		offered = s.publishedVersions(ctx, dist)
 	}
@@ -386,7 +405,8 @@ func (s *Server) proposeStorage(ctx context.Context, u user, p *proposal) error 
 }
 
 func (s *Server) nodeBridges(ctx context.Context, u user) ([]bridgeView, error) {
-	nodes, err := s.Accounts.Nodes(ctx, u.ticket)
+	at := s.at(ctx, u)
+	nodes, err := at.accounts.Nodes(ctx, at.ticket)
 	if err != nil {
 		return nil, fmt.Errorf("listing the nodes: %w", err)
 	}
@@ -517,7 +537,8 @@ func (s *Server) proposeDNS(ctx context.Context, u user, p *proposal, node strin
 	var search []string
 	dns, reason := p.in.DNS, givenReason
 	if node != "" {
-		if resolver, err := s.Accounts.DNS(ctx, u.ticket, node); err == nil {
+		at := s.at(ctx, u)
+		if resolver, err := at.accounts.DNS(ctx, at.ticket, node); err == nil {
 			search = strings.Fields(strings.ReplaceAll(resolver.Search, ",", " "))
 			if len(dns) == 0 {
 				reason = "the node's"

@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -16,6 +17,12 @@ type LocationPools struct {
 
 func (p *LocationPools) location(id string) string {
 	return p.WorkloadPool + "/" + id
+}
+
+// LocationPool is the pool on the first Proxmox VE that stands for a cluster's pool on an added one.
+func LocationPool(workloadPool, id, pool string) string {
+	at := &LocationPools{WorkloadPool: workloadPool}
+	return cmp.Or(at.cluster(id, pool), at.location(id))
 }
 
 // Proxmox VE allows three pool levels, so a nested workload pool has none per cluster.

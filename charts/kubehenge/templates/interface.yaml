@@ -183,10 +183,10 @@ rules:
     verbs: [create]
   # Whether the controller reaches the Proxmox VE API, which of the management cluster's etcd members
   # the controller finds healthy, and the VMs no cluster owns: what the Administration page and the
-  # reboot check show.
+  # reboot check show. Each further Proxmox VE has records of its own, whose names the chart
+  # cannot know.
   - apiGroups: [""]
     resources: [configmaps]
-    resourceNames: [kubehenge-proxmox-reach, kubehenge-etcd-health, kubehenge-unowned-vms]
     verbs: [get]
   # The release pins administrators add, which they list, add and remove. A pin is a line of the
   # file the ConfigMap holds, so adding and removing both update it.

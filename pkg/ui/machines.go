@@ -222,7 +222,7 @@ func (s *Server) rebootTarget(w http.ResponseWriter, r *http.Request, u user) (*
 	if !ok {
 		return nil, nil, nil
 	}
-	pool, err := s.poolPath(c.Namespace, c.Name)
+	pool, err := s.clusterPool(c)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "no such cluster")
 		return nil, nil, nil
@@ -249,7 +249,13 @@ func (s *Server) rebootMachine(w http.ResponseWriter, r *http.Request, u user) {
 	if vm == nil {
 		return
 	}
-	if err := s.Accounts.RebootVM(r.Context(), u.ticket, vm.Node, vm.VMID); err != nil {
+	ctx, err := s.onCluster(r.Context(), c)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	p := s.at(ctx, u)
+	if err := p.accounts.RebootVM(ctx, p.ticket, vm.Node, vm.VMID); err != nil {
 		s.proxmoxError(w, r, err)
 		return
 	}
@@ -413,7 +419,7 @@ func (s *Server) annotateMachine(w http.ResponseWriter, r *http.Request, u user,
 }
 
 func annotate(ctx context.Context, kube client.Client, obj client.Object, values map[string]any) error {
-	raw, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": values}})
+	raw, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: values}})
 	if err != nil {
 		return fmt.Errorf("encoding the annotations: %w", err)
 	}
