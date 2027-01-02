@@ -571,7 +571,7 @@ People who may create clusters on the first may create them there too. Change th
 | `location check NAME` | shows what the management cluster finds there |
 | `location change NAME` | takes a new address or certificate. With a sign-in it also updates the accounts after an upgrade |
 | `location remove NAME` | removes it and Kubehenge's users, roles and pools there, once it has no clusters |
-| `location forget NAME` | for one that is gone for good: gives up its clusters and lists what is left there |
+| `location forget NAME --yes` | for one that is gone for good: gives up its clusters and lists what is left there |
 
 Deleting the Location object with `kubectl` waits for the same: its clusters, and the accounts that `remove` takes away.
 

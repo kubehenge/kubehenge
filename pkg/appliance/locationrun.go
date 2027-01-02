@@ -32,6 +32,9 @@ type LocationChange struct {
 // ApplyChange makes the accounts where a ticket is given, then writes the location and waits for its check.
 func (a *Appliance) ApplyChange(ctx context.Context, j *Job, c *LocationChange) error {
 	r := c.Record
+	if c.Ticket != nil {
+		r.Applied = ""
+	}
 	if err := a.SaveLocation(r); err != nil {
 		return err
 	}

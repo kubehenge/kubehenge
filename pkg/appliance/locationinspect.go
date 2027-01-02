@@ -39,6 +39,7 @@ type LocationRequest struct {
 	ClusterURL       string     `json:"clusterURL,omitempty"`
 	CACertificate    string     `json:"caCertificate,omitempty"`
 	Insecure         bool       `json:"insecure,omitempty"`
+	Trusted          bool       `json:"trusted,omitempty"`
 	Storages         []string   `json:"storages,omitempty"`
 	BootstrapStorage string     `json:"bootstrapStorage,omitempty"`
 	Bridges          []string   `json:"bridges,omitempty"`
@@ -282,6 +283,7 @@ type LocationForm struct {
 	Bridges           []string        `json:"bridges"`
 	Makes             []string        `json:"makes,omitempty"`
 	Note              string          `json:"note,omitempty"`
+	Handle            string          `json:"handle,omitempty"`
 }
 
 var locationID = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
