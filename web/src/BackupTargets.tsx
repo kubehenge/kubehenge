@@ -273,6 +273,9 @@ const targetAction = (planned: boolean, added: boolean, keyNow: KeyDraft): strin
   return added ? "Add target" : "Update target";
 };
 
+const storedAtOnce = (keys: TargetKeys | undefined, next: BackupTarget[], key: KeyDraft): KeyDraft =>
+  keys?.savesNow?.(next) === true ? key : undefined;
+
 export function BackupTargets({
   initial,
   showAll = false,
@@ -320,7 +323,6 @@ export function BackupTargets({
   const missing = halfTyped(key) ? "Enter both parts of the key" : "Enter a name and a bucket";
   const withDraft = (added: BackupTarget): BackupTarget[] =>
     editing === undefined ? [...targets, added] : targets.map((t) => (t.name === editing ? added : t));
-  const savesKeyNow = draft !== undefined && keys?.savesNow?.(withDraft(draft)) === true;
   const add = () => {
     if (draft !== undefined && complete) {
       const next = withDraft(draft);
@@ -476,7 +478,7 @@ export function BackupTargets({
               Cancel
             </button>
             <GateButton reason={complete ? undefined : missing} onClick={add}>
-              {targetAction(planned, editing === undefined, savesKeyNow ? key : undefined)}
+              {targetAction(planned, editing === undefined, storedAtOnce(keys, withDraft(draft), key))}
             </GateButton>
             {!complete && <span className="action-reason">{missing}</span>}
           </div>

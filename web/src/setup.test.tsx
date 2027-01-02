@@ -2913,7 +2913,7 @@ describe("setup", () => {
   });
 
   it("shows a restored export's settings in the wizard and creates with them", async () => {
-    let restored = false;
+    let restored = {};
     const saved = { ...settings(form), nodeAddresses: ["192.0.2.99/24"] };
     const calls = fakeServer({
       ...administrator,
@@ -2923,11 +2923,11 @@ describe("setup", () => {
           appliance: true,
           ready: false,
           allowed: true,
-          ...(restored ? { settings: saved, settingsStamp: "restored" } : {}),
+          ...restored,
         },
       }),
       "POST /api/appliance/import": () => {
-        restored = true;
+        restored = { settings: saved, settingsStamp: "restored" };
         return { body: { targets: [], keysStored: false } };
       },
       "POST /api/setup": { status: 202, body: {} },
@@ -2940,7 +2940,7 @@ describe("setup", () => {
     await user.click(screen.getByRole("button", { name: "Restore" }));
     await expect(screen.findByText("192.0.2.99/24", { exact: false })).resolves.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create management cluster" }));
-    await waitFor(() => expect(calls.some((c) => c.key === "POST /api/setup")).toBe(true));
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("POST /api/setup"));
     const sent = calls.find((c) => c.key === "POST /api/setup");
     expect(sent?.headers.get("X-Kubehenge-Settings")).toBe("restored");
   });
