@@ -23,6 +23,7 @@ import (
 
 type locationBuilder struct {
 	o             *controllerOptions
+	pools         *provisioner.LocationPools
 	mgr           manager.Manager
 	hooks         *provisioner.Hooks
 	holds         *provisioner.AddressHolds
@@ -68,8 +69,10 @@ func (b *locationBuilder) build(a provisioner.LocationAccess) (*provisioner.Inst
 	hooks := *b.hooks
 	hooks.Nodes, hooks.Sites, hooks.Bridges, hooks.SecurityGroups, hooks.APIReach = at.cloud, at.cloud, at.cloud, at.cloud, at.cloud
 	hooks.Endpoint, hooks.Management = endpoint.URL, &sources
+	cluster := b.o.r.AtLocation(at.cloud, l.Spec.WorkloadPool, endpoint)
+	cluster.Pools, cluster.PoolsOf = b.pools, l.ID
 	inst := &provisioner.Installation{
-		Cluster: b.o.r.AtLocation(at.cloud, l.Spec.WorkloadPool, endpoint),
+		Cluster: cluster,
 		VMFirewall: &provisioner.VMFirewall{
 			Client: b.mgr.GetClient(), Reader: b.mgr.GetAPIReader(), ClassNamespace: b.o.r.ClassNamespace, WorkloadPool: l.Spec.WorkloadPool,
 			Proxmox: c, Sources: &sources, Events: b.mgr.GetEventRecorder("kubehenge"), Workload: b.remotes.Workload,

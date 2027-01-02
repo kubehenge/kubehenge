@@ -79,6 +79,8 @@ type Reconciler struct {
 	sharedIDs *ciliumIDs
 
 	Locations *Installations
+	Pools     *LocationPools
+	PoolsOf   string
 }
 
 func (r *Reconciler) meshIDs() *ciliumIDs {
@@ -356,6 +358,21 @@ func (r *Reconciler) cloudObjects(ctx context.Context, cluster *clusterv1.Cluste
 	return names, held, nil
 }
 
+// Sharing only: a failure here never holds the cluster back.
+func (r *Reconciler) ensureSharingPools(ctx context.Context, names Names) {
+	if p := r.Pools; p != nil {
+		logFailure(ctrl.LoggerFrom(ctx), p.ensure(ctx, p.location(r.PoolsOf), p.cluster(r.PoolsOf, names.Pool)), "making the cluster's pools for sharing")
+	}
+}
+
+func (r *Reconciler) removeCloud(ctx context.Context, names Names, held Credentials, storages []string, force bool) ([]string, error) { //nolint:revive // force is the caller's choice to go on
+	left, err := r.Cloud.Remove(ctx, names, held, storages, force)
+	if err != nil || r.Pools == nil {
+		return left, err
+	}
+	return left, r.Pools.drop(ctx, r.Pools.cluster(r.PoolsOf, names.Pool))
+}
+
 func (r *Reconciler) access(ctx context.Context, cluster *clusterv1.Cluster) (Access, error) {
 	audit, refused, err := sysAudit(cluster, r.SysAuditGroup)
 	if err != nil {
@@ -387,6 +404,7 @@ func (r *Reconciler) ensureCloud(ctx context.Context, cluster *clusterv1.Cluster
 	ensureCtx, tokenReplaced := withTokenReplaced(ctx)
 	ensureCtx, remakeRefused := withTokenRemakeRefused(ensureCtx)
 	ensureCtx, ownerRestored := withOwnerRestored(ensureCtx)
+	r.ensureSharingPools(ctx, names)
 	creds, err := r.Cloud.Ensure(ensureCtx, names, access, held, record)
 	if wasReady && held.VolumeOwner != 0 && creds.VolumeOwner != held.VolumeOwner && r.Events != nil {
 		r.Events.Eventf(cluster, nil, corev1.EventTypeWarning, "VolumeOwnerMissing", "CreateVolumeOwner",
@@ -454,7 +472,7 @@ func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Clust
 	if err != nil {
 		return false, err
 	}
-	left, err := r.Cloud.Remove(ctx, names, held, storages, r.storageWaitOver(cluster))
+	left, err := r.removeCloud(ctx, names, held, storages, r.storageWaitOver(cluster))
 	if inactive, ok := errors.AsType[*StorageInactiveError](err); ok {
 		return true, r.waitForStorage(ctx, cluster, inactive)
 	}

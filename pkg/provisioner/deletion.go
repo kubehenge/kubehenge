@@ -424,7 +424,7 @@ func (r *Reconciler) removeAbandoned(ctx context.Context, cluster *clusterv1.Clu
 	}
 	rctx, cancel := context.WithTimeout(ctx, abandonRemoveTimeout)
 	defer cancel()
-	left, err := r.Cloud.Remove(rctx, names, held, storages, true)
+	left, err := r.removeCloud(rctx, names, held, storages, true)
 	if err != nil {
 		return fmt.Errorf("removing the Proxmox VE objects: %w", err)
 	}

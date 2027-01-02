@@ -372,13 +372,15 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err = o.addWatches(mgr, remotes, cloud.Client, holds); err != nil {
 		return err
 	}
+	pools := &provisioner.LocationPools{Proxmox: cloud, WorkloadPool: o.r.WorkloadPool}
 	if err = mgr.Add(&provisioner.LocationKeeper{
+		Pools:  pools,
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, ClassNamespace: o.r.ClassNamespace,
 		CapmoxNamespace: o.capmoxNamespace, ClusterGroup: o.settings.Group, Interval: locationInterval,
 	}); err != nil {
 		return fmt.Errorf("the locations: %w", err)
 	}
-	builder := &locationBuilder{o: o, mgr: mgr, hooks: hooks, holds: holds, remotes: remotes, rancherMinors: rancherMinors}
+	builder := &locationBuilder{o: o, mgr: mgr, hooks: hooks, holds: holds, remotes: remotes, rancherMinors: rancherMinors, pools: pools}
 	o.locations.Build = builder.build
 	if err = mgr.Add(o.locations); err != nil {
 		return fmt.Errorf("the locations' loops: %w", err)

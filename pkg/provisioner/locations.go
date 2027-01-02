@@ -162,6 +162,8 @@ type LocationKeeper struct {
 	Interval        time.Duration
 	Now             func() time.Time
 
+	Pools *LocationPools
+
 	relay sync.Mutex
 }
 
@@ -213,7 +215,11 @@ func (k *LocationKeeper) keep(ctx context.Context, u *unstructured.Unstructured)
 	probe, cancel := context.WithTimeout(ctx, locationProbeBudget)
 	defer cancel()
 	found := k.probe(probe, l, string(secret.Data[LocationTokenKey]))
-	return errors.Join(relayErr, k.writeStatus(ctx, u, l, &found))
+	var poolErr error
+	if k.Pools != nil {
+		poolErr = k.Pools.ensure(ctx, k.Pools.location(l.ID))
+	}
+	return errors.Join(relayErr, poolErr, k.writeStatus(ctx, u, l, &found))
 }
 
 func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructured, l *Location) error {
@@ -233,6 +239,9 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 	}
 	if err := k.writeRelay(ctx, l.ID, nil); err != nil {
 		return err
+	}
+	if k.Pools != nil {
+		logFailure(ctrl.LoggerFrom(ctx), k.Pools.drop(ctx, k.Pools.location(l.ID)), "removing the pool of location "+l.ID)
 	}
 	patch := client.MergeFrom(u.DeepCopy())
 	controllerutil.RemoveFinalizer(u, locationFinalizer)
