@@ -142,6 +142,17 @@ func TestClusterAddonSwitchesOneAddonAndKeepsItsSettings(t *testing.T) {
 	}
 }
 
+func TestRemovingAPluginTheClusterDoesNotHaveFails(t *testing.T) {
+	t.Parallel()
+	_, api, err := parityRun(t, "plugin", "remove", "web", "acme.web")
+	if err == nil || !strings.Contains(err.Error(), "does not have the plugin acme.web") {
+		t.Errorf("got %v", err)
+	}
+	if got := api.changes(); len(got) > 0 {
+		t.Errorf("it sent %v", got)
+	}
+}
+
 func TestClusterBackupScheduleKeepsTheRest(t *testing.T) {
 	t.Parallel()
 	_, api, err := parityRun(t, "backup-schedule", "web", "--schedule", "0 3 * * *", "--time-zone", "Europe/Zurich", "--retention-days", "14")

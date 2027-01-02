@@ -161,7 +161,7 @@ func (p *Plugins) selected(ctx context.Context, cluster *clusterv1.Cluster, name
 		version = obj.Status.Candidate
 	}
 	if version == "" && !officialName(name) {
-		version = p.newest(&pluginTrial{obj: obj, known: k}, release.SemVer{})
+		version = p.proven(&pluginTrial{obj: obj, known: k})
 	}
 	if version == "" {
 		return none, false, errors.New(strings.Join(append(k.problems, "no version is chosen yet"), " "))
@@ -394,6 +394,9 @@ func (p *Plugins) proven(t *pluginTrial) string {
 	if len(running) > 0 {
 		return slices.MinFunc(running, compareVersions).String()
 	}
+	if asked := p.asked(t, release.SemVer{}); asked != "" {
+		return asked
+	}
 	return p.newest(t, release.SemVer{})
 }
 
@@ -407,6 +410,16 @@ func (p *Plugins) newest(t *pluginTrial, base release.SemVer) string {
 		}
 	}
 	return found
+}
+
+// asked is the version a person installed, if it is above base and usable.
+func (p *Plugins) asked(t *pluginTrial, base release.SemVer) string {
+	version := reviewedOf(t.obj).Version
+	v, ok := t.known.versions[version]
+	if !ok || !v.fetched || !base.Less(v.semver) || p.unusable(&t.known, t.obj.Metadata.Name, version) != "" || t.obj.Status.holds(version) {
+		return ""
+	}
+	return version
 }
 
 func (s *PluginStatus) endTrial() {
@@ -448,8 +461,8 @@ func (p *Plugins) decide(ctx context.Context, t *pluginTrial, try string) error 
 	return p.trial(ctx, t)
 }
 
-// choose sets the version to try next. A major one, or any with automatic off, waits for a click,
-// unless this Kubehenge bundles it.
+// choose sets the version to try next. A major one, an outside plugin's minor one too, or any with
+// automatic off, waits for a click, unless this Kubehenge bundles it or a person just installed it.
 func (p *Plugins) choose(t *pluginTrial, try string) {
 	s, name := &t.obj.Status, t.obj.Metadata.Name
 	if s.Candidate != "" && p.unusable(&t.known, name, s.Candidate) != "" {
@@ -463,15 +476,20 @@ func (p *Plugins) choose(t *pluginTrial, try string) {
 	if cand, err := release.ParseVersion(s.Candidate); err == nil {
 		above = cand
 	}
-	target := p.newest(t, above)
+	newest := p.newest(t, above)
+	target := cmp.Or(p.asked(t, above), newest)
 	if target == "" {
 		return
 	}
 	v := t.known.versions[target]
 	manual := t.obj.Spec.Automatic != nil && !*t.obj.Spec.Automatic
-	if !v.bundled && (v.semver.Major > proven.Major || manual) && target != try {
+	waits := v.semver.Major > proven.Major || manual || (!officialName(name) && v.semver.Minor > proven.Minor)
+	if !v.bundled && waits && target != try && target != reviewedOf(t.obj).Version {
 		s.Available = target
 		return
+	}
+	if newest != target {
+		s.Available = newest
 	}
 	s.endTrial()
 	s.Candidate, s.Step = target, PluginStepFirst
@@ -684,7 +702,12 @@ func (p *Plugins) save(ctx context.Context, t *pluginTrial, was *PluginStatus) e
 // settle ends what the stored status no longer needs: a request that was acted on and old files.
 func (p *Plugins) settle(ctx context.Context, t *pluginTrial, try string) error {
 	s := &t.obj.Status
-	if try != "" {
+	// What a person installed is forgotten once it runs, so that a later rollback holds.
+	took := s.Version != "" && s.Version == reviewedOf(t.obj).Version
+	if took {
+		delete(t.obj.Metadata.Annotations, pluginReviewedAnnotation)
+	}
+	if try != "" || took {
 		delete(t.obj.Metadata.Annotations, PluginTryAnnotation)
 		if err := SavePlugin(ctx, p.R.Client, t.obj); err != nil {
 			return err

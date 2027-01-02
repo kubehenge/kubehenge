@@ -107,7 +107,7 @@ func (w *pluginWorld) apply(c *clusterv1.Cluster) []*unstructured.Unstructured {
 			w.t.Fatal(err)
 		}
 	}
-	if err = w.p.R.removePlugins(ctx, c, addons.Outside); err != nil {
+	if _, err = w.p.R.removePlugins(ctx, c, addons.Outside); err != nil {
 		w.t.Fatal(err)
 	}
 	have, err := outsideReleases(ctx, w.kube, c, "acme.web")
@@ -165,6 +165,32 @@ func TestAPluginThatWantsAReservedReleaseIsRefused(t *testing.T) {
 	}
 	if errs := v.validatePlugins(context.Background(), c, c); len(errs) > 0 {
 		t.Errorf("an entry the cluster already had holds up its other changes: %v", errs)
+	}
+}
+
+func TestAReleaseStaysWithItsPlugin(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "east")
+	w.p.R.Plugins = w.p
+	first := w.install("acme.web", "web")
+	w.pass()
+	c := w.cluster("east")
+	c.Spec.Topology.Variables = append(c.Spec.Topology.Variables, variableJSON(PluginsVariable, `{"acme.web":{}}`))
+	w.apply(c)
+	if err := w.kube.Delete(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
+	second := w.install("acme.copy", "web")
+	w.pass()
+	c.Spec.Topology.Variables[len(c.Spec.Topology.Variables)-1] = variableJSON(PluginsVariable, `{"acme.web":{},"acme.copy":{}}`)
+	addons, err := addonsOf(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addons.plugins = map[string]pluginRelease{}
+	proxies, err := w.p.R.pluginProxies(context.Background(), c, &addons)
+	if err != nil || len(proxies) != 0 {
+		t.Fatalf("%s takes the release: %v, %v", second.Name, proxies, err)
 	}
 }
 

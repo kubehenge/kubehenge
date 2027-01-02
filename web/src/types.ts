@@ -1459,6 +1459,8 @@ export interface PluginSource {
   file?: string;
   signature?: string;
   publicKey?: string;
+  version?: string;
+  sha256?: string;
 }
 
 export interface PluginReview {
@@ -1472,6 +1474,9 @@ export interface PluginReview {
   roles: string[];
   privileged: string[];
   hosts: string[];
+  sha256: string;
+  replaces?: string;
+  keyChanged?: boolean;
 }
 
 export interface PluginList {

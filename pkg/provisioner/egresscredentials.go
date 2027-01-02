@@ -61,7 +61,7 @@ func (r *Reconciler) putProxySecrets(ctx context.Context, cluster *clusterv1.Clu
 		httpsProxyVar: []byte(withUserinfo(env.https(), env.auth.userinfo)),
 	}}
 	for _, ns := range namespaces {
-		if err := putSecrets(ctx, workload.client, ns, data); err != nil {
+		if err := putSecrets(ctx, workload.client, ns, data, nil); err != nil {
 			return false, err
 		}
 	}

@@ -35,6 +35,13 @@ type pluginFrom struct {
 	File      string `json:"file,omitempty"`
 	Signature string `json:"signature,omitempty"`
 	PublicKey string `json:"publicKey,omitempty"`
+	// Version and SHA256 are those of the index's file as it was reviewed.
+	Version string `json:"version,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
+}
+
+func (f *pluginFrom) spec() *provisioner.PluginSpec {
+	return &provisioner.PluginSpec{Index: f.Index, PublicKey: f.PublicKey}
 }
 
 func (s *Server) outsidePluginRoutes(mux router) {
@@ -92,13 +99,17 @@ func (s *Server) reviewed(ctx context.Context, kube client.Client, name string, 
 	if err == nil && found.Name != name {
 		err = fmt.Errorf("the file is of %s, not %s", found.Name, name)
 	}
-	return found, err
+	if err != nil {
+		return found, err
+	}
+	err = s.pluginStore(kube).Compare(ctx, &found, raw, from.Signature, from.spec())
+	return found, err //nolint:wrapcheck // says what failed
 }
 
 func (s *Server) install(ctx context.Context, kube client.Client, name string, from *pluginFrom) error {
 	store := s.pluginStore(kube)
 	if from.Index != "" {
-		return store.InstallListed(ctx, from.Index, name) //nolint:wrapcheck // says what failed
+		return store.InstallListed(ctx, from.Index, name, provisioner.Reviewed{Version: from.Version, SHA256: from.SHA256}) //nolint:wrapcheck // says what failed
 	}
 	if _, err := provisioner.ReviewedName([]byte(from.File), name); err != nil {
 		return err //nolint:wrapcheck // says what failed

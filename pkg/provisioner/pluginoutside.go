@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,17 @@ import (
 
 // pluginFinalizer keeps an outside Plugin while a cluster names it, however it is deleted.
 const pluginFinalizer = "kubehenge.dev/in-use"
+
+// pluginReviewedAnnotation is the version and digest a person installed, until it runs.
+const pluginReviewedAnnotation = "kubehenge.dev/plugin-reviewed"
+
+// Reviewed is the file a person saw before installing: its version and the SHA-256 of its bytes.
+type Reviewed struct{ Version, SHA256 string }
+
+func reviewedOf(p *Plugin) Reviewed {
+	version, digest, _ := strings.Cut(p.Metadata.Annotations[pluginReviewedAnnotation], "@")
+	return Reviewed{version, digest}
+}
 
 // PluginStore is where the management cluster keeps the plugins from outside, for the interface and
 // the CLI alike.
@@ -54,18 +66,33 @@ func (s PluginStore) InstallFile(ctx context.Context, raw []byte, signature, pub
 	if err = s.keepFile(ctx, name, file.Name, nil, data); err != nil {
 		return "", err
 	}
-	return file.Name, s.save(ctx, file.Name, &PluginSpec{PublicKey: strings.TrimSpace(publicKey)})
+	reviewed := Reviewed{file.Version, sha256Of(raw)}
+	if err = s.dropOtherBytes(ctx, file.Name, reviewed); err != nil {
+		return "", err
+	}
+	return file.Name, s.save(ctx, file.Name, &PluginSpec{PublicKey: strings.TrimSpace(publicKey)}, reviewed)
 }
 
-// InstallListed installs a plugin that an added index lists. The controller fetches its file.
-func (s PluginStore) InstallListed(ctx context.Context, index, name string) error {
+// InstallListed installs a plugin that an added index lists, if the index still lists what was
+// reviewed. The controller fetches its file.
+func (s PluginStore) InstallListed(ctx context.Context, index, name string, reviewed Reviewed) error {
 	if err := outsideName(name); err != nil {
 		return err
 	}
 	if _, err := ReadPluginIndex(ctx, s.Kube, s.Namespace, index); err != nil {
 		return err
 	}
-	return s.save(ctx, name, &PluginSpec{Index: index})
+	listed, err := s.newestOf(ctx, index, name)
+	if err != nil {
+		return err
+	}
+	if reviewed != (Reviewed{listed.Version, listed.SHA256}) {
+		return fmt.Errorf("the index %s now lists %s %s, which you have not reviewed: review it again", index, name, listed.Version)
+	}
+	if err := s.dropOtherBytes(ctx, name, reviewed); err != nil {
+		return err
+	}
+	return s.save(ctx, name, &PluginSpec{Index: index}, reviewed)
 }
 
 // Remove deletes an outside plugin that no cluster names.
@@ -132,11 +159,15 @@ func (s PluginStore) RemoveIndex(ctx context.Context, name string) error {
 	return nil
 }
 
-// Try stores an unsigned file for one cluster alone and switches it on there.
-func (s PluginStore) Try(ctx context.Context, cluster client.ObjectKey, raw []byte, settings map[string]any) (string, error) {
+// Try stores an unsigned file for one cluster alone and switches it on there. kubehenge is the
+// version that runs.
+func (s PluginStore) Try(ctx context.Context, kubehenge string, cluster client.ObjectKey, raw []byte, settings map[string]any) (string, error) {
 	file, faults := plugin.Check(raw, plugin.Outside)
 	if len(faults) > 0 {
 		return "", fmt.Errorf("the plugin file: %s", faults[0].String())
+	}
+	if !file.Fits(kubehenge) {
+		return "", fmt.Errorf("%s %s needs Kubehenge %s", file.Name, file.Version, file.Requires)
 	}
 	if err := dropTries(ctx, s.Kube, s, cluster, func(name string) bool { return name == file.Name }); err != nil {
 		return "", err
@@ -192,11 +223,74 @@ func (s PluginStore) Offers(ctx context.Context, index string) ([]plugin.Entry, 
 	return accepted.Plugins, nil
 }
 
-func (s PluginStore) save(ctx context.Context, name string, from *PluginSpec) error {
+// dropOtherBytes deletes stored files that carry the reviewed version with other bytes.
+func (s PluginStore) dropOtherBytes(ctx context.Context, name string, reviewed Reviewed) error {
+	list := &corev1.ConfigMapList{}
+	if err := s.Kube.List(ctx, list, client.InNamespace(s.Namespace), client.MatchingLabels{pluginFileLabel: name}); err != nil {
+		return fmt.Errorf("listing the files of %s: %w", name, err)
+	}
+	for i := range list.Items {
+		cm := &list.Items[i]
+		raw := []byte(cm.Data[pluginFileKey])
+		f, faults := plugin.Check(raw, plugin.Outside)
+		if cm.Annotations[PluginTryClusterAnnotation] != "" || len(faults) > 0 || f.Version != reviewed.Version || sha256Of(raw) == reviewed.SHA256 {
+			continue
+		}
+		if err := client.IgnoreNotFound(s.Kube.Delete(ctx, cm)); err != nil {
+			return fmt.Errorf("removing %s: %w", cm.Name, err)
+		}
+	}
+	return nil
+}
+
+// replaced says what an install from there would replace, and whether another key signs it.
+func (s PluginStore) replaced(ctx context.Context, name string, from *PluginSpec) (string, bool, error) {
+	obj, err := ReadPlugin(ctx, s.Kube, s.Namespace, name)
+	if apierrors.IsNotFound(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	source := "a signed file"
+	if obj.Spec.Index != "" {
+		source = "the index " + obj.Spec.Index
+	}
+	old, err := s.signingKey(ctx, &obj.Spec)
+	if err != nil {
+		return "", false, err
+	}
+	next, err := s.signingKey(ctx, from)
+	if err != nil {
+		return "", false, err
+	}
+	version := cmp.Or(obj.Status.Version, reviewedOf(obj).Version, "no version yet")
+	return version + " from " + source, old != "" && next != "" && old != next, nil
+}
+
+func (s PluginStore) signingKey(ctx context.Context, spec *PluginSpec) (string, error) {
+	if spec.Index == "" {
+		return strings.TrimSpace(spec.PublicKey), nil
+	}
+	index, err := ReadPluginIndex(ctx, s.Kube, s.Namespace, spec.Index)
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return index.Spec.PublicKey, nil
+}
+
+// save installs the plugin or replaces its source. A version older than the running one is what
+// the person asked for, so the plugin is kept at it.
+func (s PluginStore) save(ctx context.Context, name string, from *PluginSpec, reviewed Reviewed) error {
+	mark := reviewed.Version + "@" + reviewed.SHA256
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		obj, err := ReadPlugin(ctx, s.Kube, s.Namespace, name)
 		if apierrors.IsNotFound(err) {
 			obj = &Plugin{Metadata: metav1.ObjectMeta{Name: name, Namespace: s.Namespace, Finalizers: []string{pluginFinalizer}}, Spec: *from}
+			obj.Metadata.Annotations = map[string]string{pluginReviewedAnnotation: mark}
 			u, convert := obj.unstructured()
 			if convert != nil {
 				return convert
@@ -207,10 +301,40 @@ func (s PluginStore) save(ctx context.Context, name string, from *PluginSpec) er
 			return err
 		}
 		obj.Spec.Index, obj.Spec.PublicKey = from.Index, from.PublicKey
-		return SavePlugin(ctx, s.Kube, obj)
+		switch running := obj.Status.Version; {
+		case NewerVersion(running, reviewed.Version):
+			obj.Spec.Version = reviewed.Version
+		case running != reviewed.Version:
+			obj.Spec.Version = ""
+		}
+		if obj.Metadata.Annotations == nil {
+			obj.Metadata.Annotations = map[string]string{}
+		}
+		obj.Metadata.Annotations[pluginReviewedAnnotation] = mark
+		if err = SavePlugin(ctx, s.Kube, obj); err != nil {
+			return err
+		}
+		return s.lookAgain(ctx, name)
 	})
 	if err != nil {
 		return fmt.Errorf("installing %s: %w", name, err)
+	}
+	return nil
+}
+
+// lookAgain has the next pass read the index at once.
+func (s PluginStore) lookAgain(ctx context.Context, name string) error {
+	obj, err := ReadPlugin(ctx, s.Kube, s.Namespace, name)
+	if err != nil || obj.Status.Checked == nil {
+		return err
+	}
+	obj.Status.Checked = nil
+	u, err := obj.unstructured()
+	if err != nil {
+		return err
+	}
+	if err = s.Kube.Status().Update(ctx, u); err != nil {
+		return fmt.Errorf("writing the status of %s: %w", name, err)
 	}
 	return nil
 }

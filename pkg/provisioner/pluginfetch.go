@@ -15,11 +15,9 @@ import (
 )
 
 const (
-	pluginFetchTimeout = time.Minute
-	pluginMaxBytes     = 1 << 20
-	pluginRedirects    = 5
-	pluginLookEvery    = 24 * time.Hour
-	githubAddress      = "https://github.com"
+	pluginMaxBytes  = 1 << 20
+	pluginLookEvery = 24 * time.Hour
+	githubAddress   = "https://github.com"
 )
 
 type PluginIndexSource struct{ URL, Key string }
@@ -28,22 +26,11 @@ func (p *Plugins) download(ctx context.Context, address string) ([]byte, error) 
 	if rest, ok := strings.CutPrefix(address, githubAddress+"/"); ok && p.Mirror != "" {
 		address = p.Mirror + "/" + rest
 	}
-	bounded := *p.HTTP
-	bounded.Timeout = pluginFetchTimeout
-	bounded.CheckRedirect = func(next *http.Request, via []*http.Request) error {
-		if len(via) > pluginRedirects {
-			return errors.New("too many redirects")
-		}
-		if via[0].URL.Scheme == schemeHTTPS && next.URL.Scheme != schemeHTTPS {
-			return errors.New("a redirect leaves https")
-		}
-		return nil
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", address, err)
 	}
-	res, err := bounded.Do(req)
+	res, err := plugin.Bounded(p.HTTP).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("downloading: %w", err)
 	}
@@ -117,15 +104,36 @@ func (p *Plugins) fetchVersions(ctx context.Context, obj *Plugin, got *fetchedIn
 		}
 		return fits
 	}
-	if _, listed := indexed(got.accepted, name, obj.Spec.Version); listed {
-		store(obj.Spec.Version)
+	reviewed := reviewedOf(obj)
+	other := movedFrom(got.accepted, name, reviewed)
+	if other != "" {
+		problems = append(problems, "The index lists another file as "+other+" than you reviewed: install it again.")
+	} else if _, listed := indexed(got.accepted, name, reviewed.Version); listed {
+		store(reviewed.Version)
+	}
+	if pin := obj.Spec.Version; pin != reviewed.Version {
+		if _, listed := indexed(got.accepted, name, pin); listed {
+			store(pin)
+		}
+	}
+	// A first install takes only what was reviewed.
+	if reviewed.Version != "" && obj.Status.Version == "" {
+		return problems
 	}
 	for _, version := range newerThan(got.accepted, name, base) {
-		if store(version) {
+		if version != other && store(version) {
 			break
 		}
 	}
 	return problems
+}
+
+// movedFrom is the reviewed version when the index lists another file under it now.
+func movedFrom(ix *plugin.Index, name string, reviewed Reviewed) string {
+	if listed, ok := indexed(ix, name, reviewed.Version); ok && listed.SHA256 != reviewed.SHA256 {
+		return reviewed.Version
+	}
+	return ""
 }
 
 func bundledVersion(k *knownPlugin) string {

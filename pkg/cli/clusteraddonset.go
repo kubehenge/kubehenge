@@ -162,7 +162,7 @@ func (o *clusterOptions) pluginCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return o.setPlugin(cmd, args[0], func(chosen map[string]any) {
+			return o.setPlugin(cmd, args[0], func(chosen map[string]any) error {
 				entry, held := chosen[args[1]].(map[string]any)
 				if !held {
 					entry = map[string]any{}
@@ -171,6 +171,7 @@ func (o *clusterOptions) pluginCommand() *cobra.Command {
 					entry["settings"] = settings
 				}
 				chosen[args[1]] = entry
+				return nil
 			})
 		},
 	}
@@ -180,7 +181,13 @@ func (o *clusterOptions) pluginCommand() *cobra.Command {
 		Short: "Remove a plugin's add-on from a cluster",
 		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the plugin's"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return o.setPlugin(cmd, args[0], func(chosen map[string]any) { delete(chosen, args[1]) })
+			return o.setPlugin(cmd, args[0], func(chosen map[string]any) error {
+				if _, on := chosen[args[1]]; !on {
+					return fmt.Errorf("%s does not have the plugin %s", args[0], args[1])
+				}
+				delete(chosen, args[1])
+				return nil
+			})
 		},
 	}
 	for _, sub := range []*cobra.Command{add, remove} {
@@ -191,7 +198,7 @@ func (o *clusterOptions) pluginCommand() *cobra.Command {
 	return cmd
 }
 
-func (o *clusterOptions) setPlugin(cmd *cobra.Command, name string, edit func(map[string]any)) error {
+func (o *clusterOptions) setPlugin(cmd *cobra.Command, name string, edit func(map[string]any) error) error {
 	ctx := cmd.Context()
 	path, err := o.clusterPath(ctx, name)
 	if err != nil {
@@ -201,7 +208,9 @@ func (o *clusterOptions) setPlugin(cmd *cobra.Command, name string, edit func(ma
 	if err != nil {
 		return err
 	}
-	edit(chosen)
+	if err = edit(chosen); err != nil {
+		return err
+	}
 	return o.change(withGeneration(ctx, generation), cmd.OutOrStdout(), name,
 		map[string]any{variablesKey: map[string]any{provisioner.PluginsVariable: chosen}})
 }

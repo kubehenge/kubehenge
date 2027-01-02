@@ -131,7 +131,8 @@ func sayReach(cmd *cobra.Command, f *plugin.File) error {
 			return wrapPrint(err)
 		}
 	}
-	return nil
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), "Settings can change what a chart asks for.")
+	return wrapPrint(err)
 }
 
 func newPluginCheckCommand() *cobra.Command {

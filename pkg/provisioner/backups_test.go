@@ -386,7 +386,7 @@ func TestPutVeleroSecrets(t *testing.T) {
 	err := putSecrets(context.Background(), workload, VeleroNamespace, map[string]map[string][]byte{
 		veleroRepoSecret: {veleroRepoKey: []byte("ours")},
 		veleroSSECSecret: {veleroSSECKey: []byte(strings.Repeat("k", 32))},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

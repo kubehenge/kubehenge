@@ -13,6 +13,7 @@ import (
 
 	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 const (
@@ -69,19 +70,34 @@ func (o *pluginInstall) installListed(cmd *cobra.Command, s provisioner.PluginSt
 	if err != nil {
 		return err //nolint:wrapcheck // says what failed
 	}
-	if err = sayInstalled(cmd, raw); err != nil {
+	reviewed, err := sayInstalled(cmd, s, raw, "", &provisioner.PluginSpec{Index: o.index})
+	if err != nil {
 		return err
 	}
-	return s.InstallListed(cmd.Context(), o.index, name) //nolint:wrapcheck // says what failed
+	return s.InstallListed(cmd.Context(), o.index, name, reviewed) //nolint:wrapcheck // says what failed
 }
 
 // sayInstalled prints what the page before an install shows.
-func sayInstalled(cmd *cobra.Command, raw []byte) error {
+func sayInstalled(cmd *cobra.Command, s provisioner.PluginStore, raw []byte, signature string, from *provisioner.PluginSpec) (provisioner.Reviewed, error) {
 	f, faults := plugin.Check(raw, plugin.Outside)
 	if len(faults) > 0 {
-		return fmt.Errorf("the plugin file: %s", faults[0].String())
+		return provisioner.Reviewed{}, fmt.Errorf("the plugin file: %s", faults[0].String())
 	}
-	return sayReach(cmd, f)
+	found := provisioner.PluginReview{Name: f.Name}
+	if err := s.Compare(cmd.Context(), &found, raw, signature, from); err != nil {
+		return provisioner.Reviewed{}, err //nolint:wrapcheck // says what failed
+	}
+	if found.Replaces != "" {
+		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Replaces", found.Replaces); err != nil {
+			return provisioner.Reviewed{}, wrapPrint(err)
+		}
+	}
+	if found.KeyChanged {
+		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Warning: another key signs it than the installed one."); err != nil {
+			return provisioner.Reviewed{}, wrapPrint(err)
+		}
+	}
+	return provisioner.ReviewedFile(f, raw), sayReach(cmd, f)
 }
 
 func (o *pluginInstall) installFile(cmd *cobra.Command, s provisioner.PluginStore, file string) (string, error) {
@@ -93,10 +109,11 @@ func (o *pluginInstall) installFile(cmd *cobra.Command, s provisioner.PluginStor
 	if err != nil {
 		return "", fmt.Errorf("the plugin file's signature: %w", err)
 	}
-	if err = sayInstalled(cmd, raw); err != nil {
+	signed := strings.TrimSpace(string(signature))
+	if _, err = sayInstalled(cmd, s, raw, signed, &provisioner.PluginSpec{PublicKey: o.key}); err != nil {
 		return "", err
 	}
-	return s.InstallFile(cmd.Context(), raw, strings.TrimSpace(string(signature)), o.key) //nolint:wrapcheck // says what failed
+	return s.InstallFile(cmd.Context(), raw, signed, o.key) //nolint:wrapcheck // says what failed
 }
 
 func newPluginInstallCommand() *cobra.Command {
@@ -161,7 +178,7 @@ func (o *pluginTry) run(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	tried, err := s.Try(cmd.Context(), client.ObjectKey{Namespace: namespace, Name: name}, raw, settings)
+	tried, err := s.Try(cmd.Context(), release.Version, client.ObjectKey{Namespace: namespace, Name: name}, raw, settings)
 	if err != nil {
 		return err //nolint:wrapcheck // says what failed
 	}

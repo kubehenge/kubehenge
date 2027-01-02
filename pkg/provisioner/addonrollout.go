@@ -129,11 +129,16 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 	}
 	desired := p.Object["spec"]
 	settings := settingsStamp(cluster, suffix)
+	plugin := p.GetLabels()[pluginLabel]
 	var held *AddonChange
 	var removing bool
 	mutate := func(got *unstructured.Unstructured) {
 		if !got.GetDeletionTimestamp().IsZero() {
 			removing = true
+			return
+		}
+		// One plugin's release never becomes another's.
+		if got.GetLabels()[pluginLabel] != plugin {
 			return
 		}
 		if got.GetResourceVersion() != "" {

@@ -23,6 +23,9 @@ const (
 	fileKind   = "PluginFile"
 	// ReservedPrefix starts the names of official plugins.
 	ReservedPrefix = "kubehenge."
+	// SecretKeyword marks a setting that names a stored credential.
+	SecretKeyword = "x-kubehenge-secret" //nolint:gosec // a schema keyword, not a credential
+	schemeHTTPS   = "https"
 )
 
 type Publisher string
@@ -264,7 +267,7 @@ func (l *faults) header(f *File, from Publisher) {
 			l.addf(text[0], "is missing")
 		}
 	}
-	if u, err := url.Parse(f.Homepage); f.Homepage != "" && (err != nil || u.Scheme != "https" || u.Host == "") {
+	if u, err := url.Parse(f.Homepage); f.Homepage != "" && (err != nil || u.Scheme != schemeHTTPS || u.Host == "") {
 		l.addf("homepage", "%q is not an https:// address", f.Homepage)
 	}
 }
@@ -317,6 +320,7 @@ func (l *faults) addon(a *Addon) {
 		}
 		l.plain("addon.settings", a.Settings)
 		l.refs("addon.settings", a.Settings)
+		l.secrets("addon.settings", a.Settings)
 	}
 	l.opening(a)
 }
@@ -345,7 +349,7 @@ func reservedNamespace(namespace string) bool {
 
 func (l *faults) chart(at, repository, name, version string) {
 	u, err := url.Parse(repository)
-	if err != nil || u.Scheme != "https" && u.Scheme != "oci" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != schemeHTTPS && u.Scheme != "oci" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		l.addf(at+".repository", "%q is not an https:// or oci:// address without credentials, query or fragment", repository)
 	}
 	if !label.MatchString(name) {
@@ -384,6 +388,46 @@ func (l *faults) refs(at string, v any) {
 	case []any:
 		for i := range v {
 			l.refs(fmt.Sprintf("%s[%d]", at, i), v[i])
+		}
+	}
+}
+
+// secrets walks the properties, the only places where a secret is read as one.
+func (l *faults) secrets(at string, schema map[string]any) {
+	at = clip(at)
+	for _, k := range slices.Sorted(maps.Keys(schema)) {
+		properties, ok := schema[k].(map[string]any)
+		if k != "properties" || !ok {
+			l.noSecrets(at+"."+k, map[string]any{k: schema[k]})
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(properties)) {
+			if property, object := properties[name].(map[string]any); object {
+				below := maps.Clone(property)
+				delete(below, SecretKeyword)
+				l.secrets(at+".properties."+name, below)
+			}
+		}
+	}
+}
+
+func (l *faults) noSecrets(at string, v any) {
+	if len(*l) >= maxFaults {
+		return
+	}
+	at = clip(at)
+	switch v := v.(type) {
+	case map[string]any:
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			if k == SecretKeyword {
+				l.addf(at, "only a setting of its own can name a stored credential, not one inside a list or a map")
+				continue
+			}
+			l.noSecrets(at+"."+k, v[k])
+		}
+	case []any:
+		for i := range v {
+			l.noSecrets(fmt.Sprintf("%s[%d]", at, i), v[i])
 		}
 	}
 }

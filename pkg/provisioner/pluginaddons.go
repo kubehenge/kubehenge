@@ -10,12 +10,15 @@ import (
 	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apiextensions-apiserver/pkg/apis/apiextensions"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	structuralschema "k8s.io/apiextensions-apiserver/pkg/apiserver/schema"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/schema/pruning"
 	"k8s.io/apiextensions-apiserver/pkg/apiserver/validation"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -28,12 +31,12 @@ const (
 	PluginsVariable    = "plugins"
 	pluginLabel        = "kubehenge.dev/plugin"
 	pluginSecretPrefix = "plugin-"
-	storedKeyword      = "x-kubehenge-secret"
-	globalKubehengeKey = "kubehenge"
-	globalProxyKey     = "proxy"
-	globalValues       = "global"
-	maxObjectName      = 63
-	nameHashLength     = 8
+	// pluginSecretsAnnotation names the plugins whose secrets were copied into the cluster.
+	pluginSecretsAnnotation = "kubehenge.dev/plugin-secrets" //nolint:gosec // an annotation key, not a credential
+	storedKeyword           = plugin.SecretKeyword
+	globalValues            = "global"
+	maxObjectName           = 63
+	nameHashLength          = 8
 )
 
 // PluginChoice is what a cluster says about one plugin it has switched on.
@@ -236,13 +239,13 @@ func globalKubehenge(cluster *clusterv1.Cluster, addons *Addons) map[string]any 
 	if env := addons.viaProxy; env.url != "" {
 		proxy = map[string]any{"httpProxy": env.url, "httpsProxy": env.https(), "noProxy": strings.Join(env.noProxy, ",")}
 	}
-	return map[string]any{globalKubehengeKey: map[string]any{
-		"clusterName":  cluster.Name,
-		"distribution": string(distributionOf(cluster)),
-		"domain":       addons.Certificates.Domain,
-		"storageClass": defaultStorageClass,
-		globalProxyKey: proxy,
-	}}
+	return plugin.Globals{
+		ClusterName:  cluster.Name,
+		Distribution: string(distributionOf(cluster)),
+		Domain:       addons.Certificates.Domain,
+		StorageClass: defaultStorageClass,
+		Proxy:        proxy,
+	}.Values()
 }
 
 func (c *chosenPlugin) proxies(cluster *clusterv1.Cluster, addons *Addons, mirrors ChartMirrors) ([]*unstructured.Unstructured, error) {
@@ -273,12 +276,13 @@ func (c *chosenPlugin) proxies(cluster *clusterv1.Cluster, addons *Addons, mirro
 }
 
 // pluginProxies are the releases of the cluster's plugins. One that cannot be installed now waits
-// with a reason, and what it already runs is left alone.
+// with a reason, and what it already runs is left alone. One plugin's failure leaves the others'.
 func (r *Reconciler) pluginProxies(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) ([]*unstructured.Unstructured, error) {
 	if r.Plugins == nil {
 		return nil, nil
 	}
 	var all []*unstructured.Unstructured
+	var failed []error
 	releases := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(addons.Outside)) {
 		chosen, faults := r.Plugins.resolve(ctx, cluster, name, addons.Outside[name], releases)
@@ -286,17 +290,13 @@ func (r *Reconciler) pluginProxies(ctx context.Context, cluster *clusterv1.Clust
 			addons.pluginWaits = append(addons.pluginWaits, chartWait(name, "the plugin "+name+": "+faults.ToAggregate().Error()))
 			continue
 		}
-		waits, err := r.copyPluginSecrets(ctx, cluster, &chosen)
+		proxies, waits, err := r.pluginReleases(ctx, cluster, addons, &chosen)
 		if err != nil {
-			return nil, err
+			failed = append(failed, fmt.Errorf("the plugin %s: %w", name, err))
+			continue
 		}
 		if waits != "" {
 			addons.pluginWaits = append(addons.pluginWaits, chartWait(name, waits))
-			continue
-		}
-		proxies, err := chosen.proxies(cluster, addons, r.Charts.Mirrors)
-		if err != nil {
-			addons.pluginWaits = append(addons.pluginWaits, chartWait(name, "the plugin "+name+": "+err.Error()))
 			continue
 		}
 		for _, proxy := range proxies {
@@ -304,7 +304,45 @@ func (r *Reconciler) pluginProxies(ctx context.Context, cluster *clusterv1.Clust
 		}
 		all = append(all, proxies...)
 	}
-	return all, nil
+	return all, errors.Join(failed...)
+}
+
+// pluginReleases are one plugin's releases, or what they wait for.
+func (r *Reconciler) pluginReleases(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons, chosen *chosenPlugin) ([]*unstructured.Unstructured, string, error) {
+	taken, err := r.releaseTaken(ctx, cluster, chosen)
+	if err != nil || taken != "" {
+		return nil, taken, err
+	}
+	waits, err := r.copyPluginSecrets(ctx, cluster, chosen)
+	if err != nil || waits != "" {
+		return nil, waits, err
+	}
+	proxies, err := chosen.proxies(cluster, addons, r.Charts.Mirrors)
+	if err != nil {
+		return nil, "the plugin " + chosen.name + ": " + err.Error(), nil //nolint:nilerr // this plugin waits, the others go on
+	}
+	return proxies, "", nil
+}
+
+// releaseTaken says which other plugin a release of this one belongs to. That plugin may be
+// switched on with a file that cannot be used now, which keeps its releases.
+func (r *Reconciler) releaseTaken(ctx context.Context, cluster *clusterv1.Cluster, chosen *chosenPlugin) (string, error) {
+	for i := range chosen.addon.Charts {
+		release := chosen.addon.Charts[i].Release
+		proxy := &unstructured.Unstructured{}
+		proxy.SetGroupVersionKind(helmChartProxyGVK)
+		err := r.Client.Get(ctx, client.ObjectKey{Namespace: cluster.Namespace, Name: pluginProxyName(cluster.Name, release)}, proxy)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("reading the release %s: %w", release, err)
+		}
+		if owner := proxy.GetLabels()[pluginLabel]; owner != "" && owner != chosen.name {
+			return "the plugin " + chosen.name + ": the release name " + release + " belongs to the plugin " + owner, nil
+		}
+	}
+	return "", nil
 }
 
 // copyPluginSecrets puts each stored credential the settings name into the plugin's namespaces,
@@ -328,12 +366,17 @@ func (r *Reconciler) copyPluginSecrets(ctx context.Context, cluster *clusterv1.C
 	if err != nil || !found {
 		return "the cluster's API server", err
 	}
+	if copied := copiedSecretsOf(cluster); !slices.Contains(copied, chosen.name) {
+		if err := r.recordCopiedSecrets(ctx, cluster, append(copied, chosen.name)); err != nil {
+			return "", err
+		}
+	}
 	namespaces := map[string]bool{}
 	for i := range chosen.addon.Charts {
 		namespaces[chosen.addon.Charts[i].Namespace] = true
 	}
 	for _, namespace := range slices.Sorted(maps.Keys(namespaces)) {
-		if err := putSecrets(ctx, workload.client, namespace, data); err != nil {
+		if err := putSecrets(ctx, workload.client, namespace, data, map[string]string{pluginLabel: chosen.name}); err != nil {
 			r.Remotes.forget(cluster)
 			return "", err
 		}
@@ -341,29 +384,90 @@ func (r *Reconciler) copyPluginSecrets(ctx context.Context, cluster *clusterv1.C
 	return "", nil
 }
 
+func copiedSecretsOf(cluster *clusterv1.Cluster) []string {
+	return strings.FieldsFunc(cluster.Annotations[pluginSecretsAnnotation], func(c rune) bool { return c == ',' })
+}
+
+func (r *Reconciler) recordCopiedSecrets(ctx context.Context, cluster *clusterv1.Cluster, names []string) error {
+	slices.Sort(names)
+	var value any
+	if len(names) > 0 {
+		value = strings.Join(names, ",")
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: map[string]any{pluginSecretsAnnotation: value}}})
+	if err == nil {
+		err = r.Client.Patch(ctx, cluster.DeepCopy(), client.RawPatch(types.MergePatchType, patch))
+	}
+	if err != nil {
+		return fmt.Errorf("recording whose secrets the cluster holds: %w", err)
+	}
+	if cluster.Annotations == nil {
+		cluster.Annotations = map[string]string{}
+	}
+	cluster.Annotations[pluginSecretsAnnotation] = strings.Join(names, ",")
+	return nil
+}
+
 // removePlugins removes what a plugin installed once a person took it out of the cluster's
 // plugins. Nothing else removes it: not a missing, withdrawn, damaged or unfitting file.
-func (r *Reconciler) removePlugins(ctx context.Context, cluster *clusterv1.Cluster, chosen map[string]PluginChoice) error {
+// It says whether copied secrets still wait for a release to be gone.
+func (r *Reconciler) removePlugins(ctx context.Context, cluster *clusterv1.Cluster, chosen map[string]PluginChoice) (bool, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(helmChartProxyGVK.GroupVersion().WithKind("HelmChartProxyList"))
 	err := r.Client.List(ctx, list, client.InNamespace(cluster.Namespace),
 		client.MatchingLabels{clusterv1.ClusterNameLabel: cluster.Name}, client.HasLabels{pluginLabel})
 	if err != nil {
-		return fmt.Errorf("listing the plugin releases: %w", err)
+		return false, fmt.Errorf("listing the plugin releases: %w", err)
 	}
 	store := PluginStore{Kube: r.Client, Namespace: r.ClassNamespace}
 	gone := client.ObjectKeyFromObject(cluster)
+	var failed []error
+	installed := map[string]bool{}
 	for i := range list.Items {
 		name := list.Items[i].GetLabels()[pluginLabel]
+		installed[name] = true
 		if _, on := chosen[name]; on {
 			continue
 		}
 		if err := dropTries(ctx, r.Reader, store, gone, func(tried string) bool { return tried == name }); err != nil {
-			return err
+			failed = append(failed, err)
+			continue
 		}
 		if err := client.IgnoreNotFound(r.Client.Delete(ctx, &list.Items[i])); err != nil {
-			return fmt.Errorf("removing add-on %s: %w", list.Items[i].GetName(), err)
+			failed = append(failed, fmt.Errorf("removing add-on %s: %w", list.Items[i].GetName(), err))
 		}
 	}
-	return nil
+	waiting := false
+	for _, name := range copiedSecretsOf(cluster) {
+		if _, on := chosen[name]; on {
+			continue
+		}
+		if installed[name] {
+			waiting = true
+			continue
+		}
+		if err := r.deleteCopiedSecrets(ctx, cluster, name); err != nil {
+			failed = append(failed, err)
+		}
+	}
+	return waiting, errors.Join(failed...)
+}
+
+// deleteCopiedSecrets deletes the secrets Kubehenge created for a plugin that is gone.
+func (r *Reconciler) deleteCopiedSecrets(ctx context.Context, cluster *clusterv1.Cluster, name string) error {
+	workload, found, err := r.Remotes.get(ctx, cluster)
+	if err != nil || !found {
+		return err
+	}
+	list := &corev1.SecretList{}
+	if err := workload.client.List(ctx, list, client.MatchingLabels{pluginLabel: name}); err != nil {
+		r.Remotes.forget(cluster)
+		return fmt.Errorf("listing the secrets of the plugin %s: %w", name, err)
+	}
+	for i := range list.Items {
+		if err := client.IgnoreNotFound(workload.client.Delete(ctx, &list.Items[i])); err != nil {
+			return fmt.Errorf("deleting Secret %s/%s: %w", list.Items[i].Namespace, list.Items[i].Name, err)
+		}
+	}
+	return r.recordCopiedSecrets(ctx, cluster, slices.DeleteFunc(copiedSecretsOf(cluster), func(n string) bool { return n == name }))
 }

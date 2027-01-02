@@ -541,7 +541,7 @@ func (r *Reconciler) removeSwitchedOff(ctx context.Context, cluster *clusterv1.C
 	if !addons.LoadBalancer.Enabled || addons.LoadBalancer.implementation() != kubeVip {
 		off = append(off, kubeVipProviderProxy(cluster))
 	}
-	if err := errors.Join(r.removeProxies(ctx, cluster, off...), r.removePlugins(ctx, cluster, addons.Outside)); err != nil {
+	if err := r.removeProxies(ctx, cluster, off...); err != nil {
 		return false, err
 	}
 	if !addons.logsOn() {
@@ -595,10 +595,8 @@ func (r *Reconciler) applyAddons(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil {
 		return false, err
 	}
-	outside, err := r.pluginProxies(ctx, cluster, addons)
-	if err != nil {
-		return false, err
-	}
+	removing, removeErr := r.removePlugins(ctx, cluster, addons.Outside)
+	outside, pluginErr := r.pluginProxies(ctx, cluster, addons)
 	proxies = append(proxies, outside...)
 	secrets, err := resourceSetSecrets(cluster, resources, cni, addons, r.Charts.CalicoImages)
 	if err != nil {
@@ -616,10 +614,11 @@ func (r *Reconciler) applyAddons(ctx context.Context, cluster *clusterv1.Cluster
 	if err := applyOwned(ctx, r.Client, cluster, crs, func(got *addonsv1.ClusterResourceSet) { got.Spec = *desired }); err != nil {
 		return false, err
 	}
-	if installing, err := r.applyProxies(ctx, cluster, proxies, addons); err != nil || installing {
-		return installing, err
+	installing, proxyErr := r.applyProxies(ctx, cluster, proxies, addons)
+	if failed := errors.Join(proxyErr, removeErr, pluginErr); failed != nil {
+		return false, failed
 	}
-	return waiting, nil
+	return installing || removing || waiting, nil
 }
 
 func resourceSetSecrets(cluster *clusterv1.Cluster, resources *corev1.Secret, cni CNI, addons *Addons, calicoImages []Image) ([]*corev1.Secret, error) {

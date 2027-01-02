@@ -41,39 +41,51 @@ function ReviewDialog({
   review,
   from,
   onClose,
+  onReviewed,
   reload,
 }: {
   review: PluginReview;
   from: PluginSource;
   onClose: () => void;
+  onReviewed: (r: Reviewed) => void;
   reload: () => Promise<void>;
 }): JSX.Element {
   const { busy, problem, run } = useActing(reload);
+  const [trusted, setTrusted] = useState(false);
+  const keyChanged = review.keyChanged === true;
+  const install = async (): Promise<void> => {
+    const listed = from.index !== undefined;
+    const asked = listed ? { ...from, version: review.version, sha256: review.sha256 } : from;
+    if (await run(async () => api.installPlugin(review.name, asked))) {
+      onClose();
+    } else if (listed) {
+      // The index may have moved since the review: show what it lists now.
+      setTrusted(false);
+      onReviewed({ review: await api.reviewPlugin(review.name, from).catch(() => review), from });
+    }
+  };
   const facts = [
-    ["Publisher", review.publisher],
-    ["Source", review.source],
-    ["Namespaces", listNames(review.namespaces)],
-    ["Cluster-wide roles", listNames(review.roles)],
-    ["Privileged or host access", listNames(review.privileged)],
-    ["Downloads from", listNames(review.hosts)],
-  ] as const;
+    ...(filled(review.replaces) ? [["Replaces", review.replaces] as const] : []),
+    ["Publisher", review.publisher] as const,
+    ["Source", review.source] as const,
+    ["Namespaces", listNames(review.namespaces)] as const,
+    ["Cluster-wide roles", listNames(review.roles)] as const,
+    ["Privileged or host access", listNames(review.privileged)] as const,
+    ["Downloads from", listNames(review.hosts)] as const,
+  ];
   return (
     <Dialog
       title={`Install ${review.title} ${review.version}`}
       onClose={onClose}
       onSubmit={() => {
-        void (async () => {
-          if (await run(async () => api.installPlugin(review.name, from))) {
-            onClose();
-          }
-        })();
+        void install();
       }}
       actions={
         <>
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="submit" className="primary" disabled={busy || (keyChanged && !trusted)}>
             Install
           </button>
         </>
@@ -88,6 +100,17 @@ function ReviewDialog({
           </div>
         ))}
       </dl>
+      <p className="muted">Settings can change what a chart asks for.</p>
+      {keyChanged && (
+        <>
+          <p className="warning" role="alert">
+            Another key signs it than the installed one.
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={trusted} onChange={(e) => setTrusted(e.target.checked)} /> Trust the new key
+          </label>
+        </>
+      )}
       <ErrorBox message={problem} />
     </Dialog>
   );
@@ -316,7 +339,13 @@ export function OutsidePlugins({ list, reload }: { list: PluginList; reload: () 
         />
       )}
       {reviewed !== undefined && (
-        <ReviewDialog review={reviewed.review} from={reviewed.from} reload={reload} onClose={closeReview} />
+        <ReviewDialog
+          review={reviewed.review}
+          from={reviewed.from}
+          reload={reload}
+          onClose={closeReview}
+          onReviewed={setReviewed}
+        />
       )}
     </div>
   );

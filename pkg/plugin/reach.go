@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,7 +19,6 @@ import (
 	"helm.sh/helm/v4/pkg/chart/common"
 	"helm.sh/helm/v4/pkg/chart/common/util"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
-	"helm.sh/helm/v4/pkg/chart/v2/loader"
 	"helm.sh/helm/v4/pkg/engine"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 )
@@ -40,7 +38,7 @@ type Reach struct {
 
 // ReachOf fetches each chart by its digest and renders it. It takes a file that passed Check.
 func ReachOf(ctx context.Context, f *File) (Reach, error) {
-	found := reached{namespaces: map[string]bool{}, roles: map[string]bool{}, privileged: map[string]bool{}, hosts: map[string]bool{}}
+	found := newReached()
 	if f.Addon != nil {
 		for i := range f.Addon.Charts {
 			if err := found.chart(ctx, &f.Addon.Charts[i]); err != nil {
@@ -48,42 +46,70 @@ func ReachOf(ctx context.Context, f *File) (Reach, error) {
 			}
 		}
 	}
-	sorted := func(set map[string]bool) []string {
-		return slices.AppendSeq([]string{}, slices.Values(slices.Sorted(maps.Keys(set))))
-	}
-	return Reach{Namespaces: sorted(found.namespaces), Roles: sorted(found.roles), Privileged: sorted(found.privileged), Hosts: sorted(found.hosts)}, nil
+	return found.reach(), nil
 }
 
 type reached struct {
 	namespaces, roles, privileged, hosts map[string]bool
 }
 
+func newReached() reached {
+	return reached{namespaces: map[string]bool{}, roles: map[string]bool{}, privileged: map[string]bool{}, hosts: map[string]bool{}}
+}
+
+func (r *reached) reach() Reach {
+	sorted := func(set map[string]bool) []string {
+		return slices.AppendSeq([]string{}, slices.Values(slices.Sorted(maps.Keys(set))))
+	}
+	return Reach{Namespaces: sorted(r.namespaces), Roles: sorted(r.roles), Privileged: sorted(r.privileged), Hosts: sorted(r.hosts)}
+}
+
+func (r *reached) add(other *Reach) {
+	for _, into := range []struct {
+		set   map[string]bool
+		names []string
+	}{{r.namespaces, other.Namespaces}, {r.roles, other.Roles}, {r.privileged, other.Privileged}, {r.hosts, other.Hosts}} {
+		for _, n := range into.names {
+			into.set[n] = true
+		}
+	}
+}
+
 func (r *reached) chart(ctx context.Context, c *Chart) error {
 	r.namespaces[c.Namespace] = true
 	r.hosts[hostOf(c.Repository)] = true
-	archive, err := fetchArchive(ctx, c)
+	limited, cancel := context.WithTimeout(ctx, FetchTimeout)
+	defer cancel()
+	archive, err := fetchArchive(limited, c)
 	if err != nil {
 		return err
 	}
-	loaded, err := loader.LoadArchive(bytes.NewReader(archive))
-	if err != nil {
-		return fmt.Errorf("reading it: %w", err)
-	}
-	manifests, err := renderChart(loaded, c)
+	found, err := renderApart(ctx, &renderJob{*c, archive})
 	if err != nil {
 		return err
 	}
-	for _, manifest := range manifests {
-		if err = r.read(manifest, c.Namespace); err != nil {
-			return err
-		}
-	}
+	r.add(&found)
 	return nil
+}
+
+// sampleValues are the chart's values with the globals an install gives, for a sample cluster.
+func sampleValues(own map[string]any) map[string]any {
+	values := maps.Clone(own)
+	if values == nil {
+		values = map[string]any{}
+	}
+	global := map[string]any{}
+	if given, ok := values["global"].(map[string]any); ok {
+		global = maps.Clone(given)
+	}
+	maps.Copy(global, Globals{ClusterName: "cluster", Distribution: "talos", Domain: "example.com", StorageClass: DefaultStorageClass}.Values())
+	values["global"] = global
+	return values
 }
 
 func renderChart(loaded *chart.Chart, c *Chart) ([]string, error) {
 	// A schema may point at an address to fetch, so none is validated here.
-	values, err := util.ToRenderValuesWithSchemaValidation(loaded, c.Values,
+	values, err := util.ToRenderValuesWithSchemaValidation(loaded, sampleValues(c.Values),
 		common.ReleaseOptions{Name: c.Release, Namespace: c.Namespace, Revision: 1, IsInstall: true}, nil, true)
 	if err != nil {
 		return nil, fmt.Errorf("its values: %w", err)
@@ -125,11 +151,7 @@ func (r *reached) object(doc map[string]any, namespace string) {
 		r.namespaces[own] = true
 		namespace = own
 	}
-	if doc["kind"] == "ClusterRoleBinding" {
-		if role, ok := doc["roleRef"].(map[string]any); ok {
-			r.roles[fmt.Sprint(role["name"])] = true
-		}
-	}
+	r.grants(doc, metadata, namespace)
 	found := map[string]bool{}
 	runningImages(doc, found)
 	for image := range found {
@@ -142,27 +164,61 @@ func (r *reached) object(doc map[string]any, namespace string) {
 	}
 }
 
+// grants notes the rights an object hands out beyond its chart's own.
+func (r *reached) grants(doc, metadata map[string]any, namespace string) {
+	role, bound := doc["roleRef"].(map[string]any)
+	switch doc["kind"] {
+	case "ClusterRoleBinding":
+		if bound {
+			r.roles[fmt.Sprint(role["name"])] = true
+		}
+	case "RoleBinding":
+		if role["kind"] == "ClusterRole" {
+			r.roles[fmt.Sprintf("%v in %s", role["name"], namespace)] = true
+		}
+	case "ClusterRole":
+		labels, labelled := metadata["labels"].(map[string]any)
+		if !labelled {
+			return
+		}
+		for _, into := range []string{"view", "edit", "admin"} {
+			if labels["rbac.authorization.k8s.io/aggregate-to-"+into] == "true" {
+				r.roles[fmt.Sprintf("%v, added to %s", metadata["name"], into)] = true
+			}
+		}
+	}
+}
+
 // hostAccess says whether anything in the object runs privileged or reaches into its node.
 func hostAccess(v any) bool {
 	switch v := v.(type) {
 	case map[string]any:
 		for key, below := range v {
-			switch key {
-			case "privileged", "hostNetwork", "hostPID", "hostIPC":
-				if on, ok := below.(bool); ok && on {
-					return true
-				}
-			case "hostPath":
-				if _, ok := below.(map[string]any); ok {
-					return true
-				}
-			}
-			if hostAccess(below) {
+			if reachesNode(key, below) || hostAccess(below) {
 				return true
 			}
 		}
 	case []any:
 		return slices.ContainsFunc(v, hostAccess)
+	}
+	return false
+}
+
+func reachesNode(key string, below any) bool {
+	switch key {
+	case "privileged", "hostNetwork", "hostPID", "hostIPC", "allowPrivilegeEscalation":
+		on, ok := below.(bool)
+		return ok && on
+	case "capabilities":
+		c, ok := below.(map[string]any)
+		if !ok {
+			return false
+		}
+		added, some := c["add"].([]any)
+		return some && len(added) > 0
+	case "hostPath":
+		_, ok := below.(map[string]any)
+		return ok
 	}
 	return false
 }
@@ -227,7 +283,7 @@ func download(ctx context.Context, address string, limit int) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetching %s: %w", address, err)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := Bounded(http.DefaultClient).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetching: %w", err)
 	}

@@ -74,6 +74,7 @@ type pluginView struct {
 	Addon   bool           `json:"addon,omitempty"`
 	Schema  map[string]any `json:"schema,omitempty"`
 	missing bool
+	broken  bool
 }
 
 type pluginClusterView struct {
@@ -177,9 +178,7 @@ func (s *Server) pluginView(ctx context.Context, kube client.Client, p *provisio
 		HeldAt: p.Spec.Version, Available: st.Available, Message: st.Message, Look: st.Look,
 		Clusters: []pluginClusterView{}, Actions: pluginActions(p),
 	}
-	if err := s.describePlugin(ctx, kube, p, &v); err != nil {
-		return v, err
-	}
+	s.describePlugin(ctx, kube, p, &v)
 	if !st.Checked.Equal(st.Read) {
 		v.Look = ""
 	}
@@ -223,30 +222,35 @@ func (s *Server) pluginView(ctx context.Context, kube client.Client, p *provisio
 }
 
 // describePlugin adds what the plugin's file says: its settings, and for one from outside its name.
-func (s *Server) describePlugin(ctx context.Context, kube client.Client, p *provisioner.Plugin, v *pluginView) error {
+func (s *Server) describePlugin(ctx context.Context, kube client.Client, p *provisioner.Plugin, v *pluginView) {
 	v.Outside = !strings.HasPrefix(p.Metadata.Name, plugin.ReservedPrefix)
 	if !v.Outside {
-		return nil
+		return
 	}
 	v.Source = "Signed file"
 	if p.Spec.Index != "" {
 		v.Source = "Index " + p.Spec.Index
 	}
 	f, err := s.pluginStore(kube).File(ctx, p)
-	if err != nil || f == nil {
-		return err //nolint:wrapcheck // says what failed
+	if err != nil {
+		// One plugin's file never takes the others off the page.
+		v.broken, v.Message = true, err.Error()
+	}
+	if f == nil {
+		return
 	}
 	v.Title, v.Description = f.Title, f.Description
 	if f.Addon != nil {
 		v.Addon, v.Schema = true, f.Addon.Settings
 	}
-	return nil
 }
 
 // pluginState is the one thing to say about a plugin, the most pressing first.
 func pluginState(p *provisioner.Plugin, v *pluginView, first string) (string, string) {
 	st := &p.Status
 	switch {
+	case v.broken:
+		return "Cannot be read", toneError
 	case st.Step == provisioner.PluginStepHeld:
 		on := ""
 		if i := slices.IndexFunc(v.Stopped, func(h provisioner.PluginHold) bool { return h.Version == st.Candidate }); i >= 0 {

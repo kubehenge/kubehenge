@@ -50,6 +50,14 @@ func (s *Server) previewOutsidePlugin(ctx context.Context, u user, rep *assist.R
 			p.touch("Plugin", name)
 			p.note("plugin", found.Warning)
 			installReview(p, &found)
+			// What the person approves is what installs: a moved index asks again.
+			req.Version, req.SHA256 = found.Version, found.SHA256
+			p.readValue("PluginFile", name, found.SHA256)
+			body, err := json.Marshal(req.pluginFrom)
+			if err != nil {
+				return !refuse(w, err.Error())
+			}
+			rep.Body = body
 		}
 		return true
 	})
@@ -60,7 +68,10 @@ func (s *Server) previewOutsidePlugin(ctx context.Context, u user, rep *assist.R
 }
 
 func installReview(p *preview, found *provisioner.PluginReview) {
-	p.change("plugin", "", found.Name+" "+found.Version+" from "+found.Source)
+	p.change("plugin", found.Replaces, found.Name+" "+found.Version+" from "+found.Source)
+	if found.KeyChanged {
+		p.note("plugin", "Another key signs it than the installed one.")
+	}
 	for _, line := range []struct {
 		name   string
 		values []string

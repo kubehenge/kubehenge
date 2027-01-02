@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -57,7 +58,10 @@ func TestAPluginFromAnAddedIndex(t *testing.T) {
 	if offers, unread := w.outside().Offers(ctx, "acme"); unread != nil || len(offers) != 1 {
 		t.Fatalf("offers: %v, %v", offers, unread)
 	}
-	if err = w.outside().InstallListed(ctx, "acme", "acme.web"); err != nil {
+	if err = w.outside().InstallListed(ctx, "acme", "acme.web", Reviewed{Version: "1.0.0", SHA256: sha256Of(index)}); err == nil {
+		t.Error("another file than the reviewed one installs")
+	}
+	if err = w.outside().InstallListed(ctx, "acme", "acme.web", Reviewed{Version: "1.0.0", SHA256: sha256Of(file)}); err != nil {
 		t.Fatal(err)
 	}
 	w.pass()
@@ -94,13 +98,52 @@ func TestAPluginFromAnAddedIndex(t *testing.T) {
 	}
 }
 
+func TestOnlyAPatchOfAnOutsidePluginInstallsByItself(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	w := newPluginWorld(t, "east")
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(public)
+	publish := func(version, serial string) {
+		file := bytes.Replace(outsideFile("acme.web", "web"), []byte("\nversion: 1.0.0\n"), []byte("\nversion: "+version+"\n"), 1)
+		w.server.set("/web-"+version, file)
+		index := []byte("apiVersion: kubehenge.dev/v1beta1\nkind: PluginIndexFile\nserial: " + serial + "\nexpires: 2090-01-01T00:00:00Z\nplugins:\n" +
+			"  - name: acme.web\n    publisher: acme\n    publicKey: " + encoded + "\n    versions:\n" +
+			"      - {version: " + version + ", url: \"" + w.address + "/web-" + version + "\", sha256: " + sha256Of(file) + "}\n")
+		w.server.set("/acme.yaml", index)
+		w.server.set("/acme.yaml.sig", []byte(plugin.Sign(index, key)))
+	}
+	publish("1.0.0", "1")
+	if err = w.outside().AddIndex(ctx, "acme", w.address+"/acme.yaml", encoded); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	file := outsideFile("acme.web", "web")
+	if err = w.outside().InstallListed(ctx, "acme", "acme.web", Reviewed{Version: "1.0.0", SHA256: sha256Of(file)}); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	publish("1.1.0", "2")
+	w.tomorrow()
+	p, err := ReadPlugin(ctx, w.kube, w.p.R.ClassNamespace, "acme.web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Status.Version != "1.0.0" || p.Status.Available != "1.1.0" {
+		t.Errorf("a minor version waits: %+v", p.Status)
+	}
+}
+
 func TestATriedFileRunsOnItsClusterAloneAndGoesWithItsAddon(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w := newPluginWorld(t, "east", "west")
 	w.p.R.Plugins = w.p
 	east := client.ObjectKey{Namespace: "team-a", Name: "east"}
-	if _, err := w.outside().Try(ctx, east, outsideFile("acme.web", "web"), map[string]any{"replicas": 2}); err != nil {
+	if _, err := w.outside().Try(ctx, "0.9.0", east, outsideFile("acme.web", "web"), map[string]any{"replicas": 2}); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.reconcileEast(); got != 1 {

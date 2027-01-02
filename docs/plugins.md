@@ -66,7 +66,7 @@ The command makes the offline check, writes the signature to `plugin.yaml.sig` a
 
 ## Plugins from outside
 
-A plugin from outside reaches you from an index, or as one signed file with its publisher's public key. Before it installs, one page shows its publisher and source, its namespaces, the cluster-wide roles and privileged pods it brings and the hosts it downloads from. Its charts get full rights in each cluster you switch it on for, so install only what you trust.
+A plugin from outside reaches you from an index, or as one signed file with its publisher's public key. Before it installs, one page shows its publisher and source, its namespaces, the cluster-wide roles and privileged pods it brings and the hosts it downloads from. Settings can change what a chart asks for. Its charts get full rights in each cluster you switch it on for, so install only what you trust.
 
 Installing, removing and adding an index need the rights that set up the management cluster.
 
@@ -74,7 +74,9 @@ Installing, removing and adding an index need the rights that set up the managem
 
 On **Plugins**, **Install from file** takes `plugin.yaml`, its signature and the publisher's public key. **Add index** takes a name, the index's `https://` address and its public key, and lists what the index offers. **Remove** takes out a plugin that no cluster uses.
 
-Switch an installed plugin on under **Add-ons**, in the new cluster form or on a cluster's **Options** tab. Kubehenge draws the settings form from the plugin's schema. Settings the form cannot show, such as maps and lists of objects, are set with `kubectl`.
+The install takes the version you reviewed: if the index lists another file by then, the page shows it again. The page also says what an install replaces, and asks you to trust the new key when another key signs it. Installing an older version than the running one keeps that version, as `hold` does.
+
+Switch an installed plugin on under **Add-ons**, in the new cluster form or on a cluster's **Options** tab. Kubehenge draws the settings form from the plugin's schema. Settings the form cannot show, such as maps and lists of objects, are set with `kubectl`. A list or a map cannot hold a [secret setting](#secret-settings).
 
 ### Install with commands
 
@@ -118,21 +120,21 @@ A cluster names its plugins and their settings in the `plugins` variable, withou
         replicaCount: 2
 ```
 
-The settings become values of the plugin's charts. Settings that do not fit the schema are refused and named, as are two plugins with one release name. Taking the key out removes the add-on. Nothing else does: when the index or a file can no longer be read, clusters keep the releases they run.
+The settings become values of the plugin's charts. Settings that do not fit the schema are refused and named, as are two plugins with one release name. A release stays with the plugin that has it, also while that plugin's file cannot be read. Taking the key out removes the add-on. Nothing else does: when the index or a file can no longer be read, clusters keep the releases they run.
 
 ### Secret settings
 
-A setting marked `x-kubehenge-secret: true` in the schema takes the name of a stored credential, never the value. For `token: demo`, store the credential `plugin-demo`:
+A setting marked `x-kubehenge-secret: true` in the schema takes the name of a stored credential, never the value. Only a setting of its own, or of an object, can be marked, not one inside a list or a map. For `token: demo`, store the credential `plugin-demo`:
 
 ```sh
 kubehenge cluster credential set web plugin-demo --from-file token=token.txt
 ```
 
-Its keys may be `secret`, `username`, `password` and `token`. Kubehenge copies it into a Secret named `demo` in each of the plugin's namespaces, and a changed value reaches the cluster within ten minutes. The Secret stays in the cluster after the add-on is removed.
+Its keys may be `secret`, `username`, `password` and `token`. Kubehenge copies it into a Secret named `demo` in each of the plugin's namespaces, and a changed value reaches the cluster within ten minutes. Removing the add-on removes the Secrets Kubehenge copied, once its releases are gone. A Secret that was already there stays.
 
 ### Newer versions
 
-A newer minor or patch version installs by itself, one cluster first and in its upgrade window, [as for official plugins](#official-plugins-and-their-versions). A major version waits for you. A chart that a newer version no longer lists stays until you remove the add-on.
+A newer patch version installs by itself, one cluster first and in its upgrade window, [as for official plugins](#official-plugins-and-their-versions). A minor or major version waits for you. A chart that a newer version no longer lists stays until you remove the add-on.
 
 ## Official plugins and their versions
 

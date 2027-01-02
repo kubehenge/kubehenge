@@ -742,7 +742,7 @@ func veleroSecrets(keys *corev1.Secret, creds map[string][]byte, sources []backu
 }
 
 func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets map[string]map[string][]byte, sources []backupSource) error {
-	if err := putSecrets(ctx, workload, VeleroNamespace, secrets); err != nil {
+	if err := putSecrets(ctx, workload, VeleroNamespace, secrets, nil); err != nil {
 		return err
 	}
 	if err := removeOldSources(ctx, workload, sources); err != nil {
@@ -758,7 +758,8 @@ func fillVeleroNamespace(ctx context.Context, workload client.Client, secrets ma
 	return nil
 }
 
-func putSecrets(ctx context.Context, workload client.Client, namespace string, secrets map[string]map[string][]byte) error {
+// putSecrets puts the labels only on a Secret it creates.
+func putSecrets(ctx context.Context, workload client.Client, namespace string, secrets map[string]map[string][]byte, created map[string]string) error {
 	ns := &corev1.Namespace{Name: namespace}
 	if err := workload.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("creating the %s namespace: %w", namespace, err)
@@ -772,6 +773,9 @@ func putSecrets(ctx context.Context, workload client.Client, namespace string, s
 		data := secrets[name]
 		s := &corev1.Secret{Namespace: namespace, Name: name}
 		_, err := controllerutil.CreateOrUpdate(ctx, workload, s, func() error {
+			if s.ResourceVersion == "" {
+				s.Labels = created
+			}
 			s.Type = corev1.SecretTypeOpaque
 			s.Data = data
 			return nil

@@ -14,9 +14,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+
+	"github.com/kubehenge/kubehenge/pkg/plugin"
 )
 
-const defaultStorageClass = "proxmox"
+const defaultStorageClass = plugin.DefaultStorageClass
 
 func driveParameters() map[string]any {
 	return map[string]any{"discard": "on", "ssd": "true"}

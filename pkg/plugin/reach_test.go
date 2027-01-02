@@ -12,7 +12,21 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestAnEndlessChartIsNotRead(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	job := &renderJob{Chart{Release: "web", Namespace: "web"}, archive(t, map[string]string{
+		"web/Chart.yaml":         "apiVersion: v2\nname: web\nversion: 1.0.0\n",
+		"web/templates/all.yaml": "{{ range until 10000 }}{{ range until 10000 }}{{ range until 10000 }}{{ end }}{{ end }}{{ end }}",
+	})}
+	if _, err := renderApart(ctx, job); err == nil || !strings.Contains(err.Error(), "could not be read") {
+		t.Errorf("got %v", err)
+	}
+}
 
 func TestReachOfNamesWhatAChartPutsIntoACluster(t *testing.T) {
 	t.Parallel()
@@ -30,6 +44,38 @@ spec:
     spec:
       hostNetwork: true
       containers: [{name: web, image: "{{ .Values.image }}"}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api}
+spec:
+  template:
+    spec:
+      containers: [{name: api, image: ghcr.io/acme/api, securityContext: {allowPrivilegeEscalation: true}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: net}
+spec:
+  template:
+    spec:
+      containers: [{name: net, image: ghcr.io/acme/net, securityContext: {capabilities: {add: [NET_ADMIN]}}}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: web, namespace: kube-system}
+roleRef: {kind: ClusterRole, name: secret-reader}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: web-edit
+  labels: {rbac.authorization.k8s.io/aggregate-to-edit: "true"}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: web}
+data: {cluster: '{{ required "the cluster name" .Values.global.kubehenge.clusterName }}'}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -65,8 +111,10 @@ roleRef: {kind: ClusterRole, name: cluster-admin}
 		t.Fatal(err)
 	}
 	want := Reach{
-		Namespaces: []string{"web"}, Roles: []string{"cluster-admin"}, Privileged: []string{"DaemonSet web/web"},
-		Hosts: []string{strings.TrimPrefix(server.URL, "http://"), "ghcr.io"},
+		Namespaces: []string{"kube-system", "web"},
+		Roles:      []string{"cluster-admin", "secret-reader in kube-system", "web-edit, added to edit"},
+		Privileged: []string{"DaemonSet web/web", "Deployment web/api", "Deployment web/net"},
+		Hosts:      []string{strings.TrimPrefix(server.URL, "http://"), "ghcr.io"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
