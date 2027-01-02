@@ -14,6 +14,7 @@ memory_floor_hold=60
 pressure_line=10
 swap_in_line=256
 stall_ceiling=50
+sync_ceiling=5
 disk_floor=2048
 runner_memory=$((1024 * 1048576))
 
@@ -155,12 +156,22 @@ strained() {
         }' "$1"
 }
 
+stalled() {
+    [ -s "$1" ] || return 0
+    awk -v ceiling="${sync_ceiling}" '
+        /slow disk syncs/ && $(NF - 1) + 0 > longest { longest = $(NF - 1) + 0 }
+        END { if (longest >= ceiling) printf "the disk stalled: etcd waited %.1f s for one sync\n", longest }' "$1"
+}
+
 starved() {
     stretch=$(short "$1")
     strain=$(strained "$1")
     pressure=$(printf '%s\n' "${strain}" | sed -n 's/^\(every task waited on memory[^;]*\).*/\1/p')
-    [ -n "${stretch}${pressure}" ] || return 1
-    printf '%s\n' "${stretch}${stretch:+${pressure:+; }}${pressure}"
+    why="${stretch}${stretch:+${pressure:+; }}${pressure}"
+    disk=$(stalled "${2:-}")
+    why="${why}${why:+${disk:+; }}${disk}"
+    [ -n "${why}" ] || return 1
+    printf '%s\n' "${why}"
 }
 
 report() {
@@ -346,7 +357,7 @@ protect() {
     done
 }
 
-usage="usage: $0 protect | watch <pid file> <record> [<vmstat record>] [<path>...] | run <pid file> <record> <command>... | peaks <record> | crossed <sample> | short <record> | strained <record> | starved <record>"
+usage="usage: $0 protect | watch <pid file> <record> [<vmstat record>] [<path>...] | run <pid file> <record> <command>... | peaks <record> | crossed <sample> | short <record> | strained <record> | starved <record> [<etcd report>]"
 command=${1:-}
 [ "$#" -eq 0 ] || shift
 case ${command} in
@@ -369,7 +380,7 @@ case ${command} in
     crossed) crossed "${1:?${usage}}" ;;
     short) short "${1:?${usage}}" ;;
     strained) strained "${1:?${usage}}" ;;
-    starved) starved "${1:?${usage}}" ;;
+    starved) starved "${1:?${usage}}" "${2:-}" ;;
     *)
         echo "${usage}" >&2
         exit 2
