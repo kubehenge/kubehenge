@@ -1351,6 +1351,10 @@ async function openNetwork(user: UserEvent): Promise<HTMLElement> {
 describe("create", () => {
   const form: Form = {
     from: "",
+    servicesHost: false,
+    registry: true,
+    registryGiB: 50,
+    servicesHostname: "",
     newNamespace: false,
     typedNamespace: "",
     namespaceRefusal: "",
