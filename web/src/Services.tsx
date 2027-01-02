@@ -5,7 +5,8 @@ import { changeRefusal, createNeeds, GateButton, Submit } from "./blocked";
 import { clusterPath } from "./cluster-paths";
 import { useFleet } from "./fleet";
 import { Link, navigate } from "./router";
-import type { Cluster, SharedServices, ServicesState, Session, RegistryPush } from "./types";
+import { Others, SetUp, states, UsedBy } from "./ServiceBoxes";
+import type { Cluster, SharedServices, Session, RegistryPush } from "./types";
 import {
   Copy,
   Dialog,
@@ -20,18 +21,8 @@ import {
   saveFile,
   useChange,
   usePoll,
-  type Health,
 } from "./ui";
 import { record } from "./values";
-
-const states: Record<ServicesState, { state: Health | "idle"; text: string }> = {
-  settingUp: { state: "progress", text: "Setting up" },
-  ready: { state: "ok", text: "Ready" },
-  full: { state: "error", text: "Full" },
-  off: { state: "idle", text: "Off" },
-  lost: { state: "error", text: "Cluster deleted" },
-  deleting: { state: "progress", text: "Deleting" },
-};
 
 const pushNeeds = "Needs the setup rights on /.";
 
@@ -65,17 +56,7 @@ function Shown({
   const noCreate = session.canCreate === true ? undefined : createNeeds;
   const { cluster, registry } = s;
   if (cluster === undefined) {
-    return (
-      <div className="box">
-        <p>A services cluster runs a registry for your other clusters.</p>
-        <div className="actions">
-          <GateButton className="primary" reason={noCreate} onClick={() => navigate("/clusters/new?services=new")}>
-            Set up
-          </GateButton>
-          {noCreate !== undefined && <span className="action-reason">{noCreate}</span>}
-        </div>
-      </div>
-    );
+    return <SetUp noCreate={noCreate} />;
   }
   const lost = s.state === "lost";
   const address = registry?.address;
@@ -119,6 +100,7 @@ function Shown({
               </dd>
             </>
           )}
+          <UsedBy clients={s.clients} />
           {s.message !== undefined && (
             <>
               <dt>Last error</dt>
@@ -130,6 +112,7 @@ function Shown({
           <Lost address={s.address ?? ""} noCreate={noCreate} maySetUp={session.canUseTargetKeys} reload={reload} />
         )}
       </div>
+      {!lost && <Others services={s} />}
       {(s.state === "ready" || s.state === "full") && address !== undefined && (
         <Push address={address} maySetUp={session.canUseTargetKeys} />
       )}

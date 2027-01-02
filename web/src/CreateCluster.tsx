@@ -49,6 +49,7 @@ import {
   withRoom,
   withTalosRelease,
   withServices,
+  withTicks,
   servicesKeys,
   withSiteZone,
   templateMissing,
@@ -73,6 +74,7 @@ import { useFleet } from "./fleet";
 import { choosable } from "./node-os";
 import { offersHA, offersHAGroups, useHARules } from "./Placement";
 import { navigate, pushQuery, replaceQuery, useQuery } from "./router";
+import { ticksFrom } from "./ServiceTicks";
 import { StepBar, type StepState } from "./SetupParts";
 import { clusterKey, fromCluster, startable, startKeys, withOfferedVersion } from "./start-from";
 import { notCopied } from "./start-from-features";
@@ -685,11 +687,16 @@ export function CreateCluster({
     }
   }, [asked, classes, clusters]);
   const servicesMode = useQuery("services");
+  const servicesTicks = useQuery("with");
   const servicesAsked = useRef(false);
   const startServices = useEffectEvent(async function readServices(): Promise<void> {
     try {
       const view = await api.services();
-      setEntered((f) => withServices(f, view, servicesMode === "again"));
+      const ticks = servicesTicks === null ? undefined : ticksFrom(servicesTicks);
+      setEntered((f) => {
+        const next = withServices(f, view, servicesMode === "again");
+        return ticks === undefined ? next : withTicks(next, ticks);
+      });
     } catch (err) {
       failedReads.current.push(readServices);
       setReadError(errorMessage(err));

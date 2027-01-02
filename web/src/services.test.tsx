@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { expectNoViolations } from "./axe";
 import { createNeeds } from "./blocked";
-import { newForm, request, servicesKeys, summary, withClass, withServices } from "./create-form";
+import { newForm, request, servicesKeys, summary, withClass, withServices, withTicks } from "./create-form";
 import { fakeServer, type Route } from "./fake-server";
+import { ticksFrom } from "./ServiceTicks";
 import type { ClusterClass, SharedServices } from "./types";
 
 const defaults = { name: "services", nodes: 1, memoryMiB: 4096, cores: 2, registryGiB: 50 };
@@ -46,8 +47,12 @@ describe("the Services page", () => {
     const { container } = open({ "GET /api/services": { body: none } });
     const setUp = await screen.findByRole("button", { name: "Set up" });
     await expectNoViolations(container, "services, not set up");
-    await userEvent.setup().click(setUp);
-    expect(window.location.pathname + window.location.search).toBe("/clusters/new?services=new");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("checkbox", { name: "Argo CD" }));
+    await user.click(setUp);
+    expect(window.location.pathname + window.location.search).toBe(
+      "/clusters/new?services=new&with=registry,backups,metrics,logs",
+    );
   });
 
   it("says why before any form to a person who cannot create", async () => {
@@ -158,13 +163,24 @@ describe("the create form of a services cluster", () => {
     })),
   };
 
-  it("is filled in with one node and the registry, and keeps that through a class change", () => {
+  it("is sized and filled in from the ticks, and keeps that through a class change", () => {
     const form = withClass(withServices(newForm(), none, false), talos, kept);
     expect(form).toMatchObject({ name: "services", controlPlaneReplicas: 1, workerReplicas: 0 });
-    expect(form.controlPlaneMachine).toMatchObject({ cores: 2, memoryMiB: 4096 });
+    expect(form.controlPlaneMachine).toMatchObject({ cores: 4, memoryMiB: 12_288 });
     expect(request(form, talos).variables["servicesHost"]).toStrictEqual({
       registry: { enabled: true, sizeGiB: 50 },
+      backups: { enabled: true },
+      metrics: true,
+      logs: true,
+      gitops: true,
     });
+    const small = withTicks(form, ticksFrom("registry,backups"));
+    expect(small.controlPlaneMachine).toMatchObject({ cores: 2, memoryMiB: 4096 });
+    expect(request(small, talos).variables["servicesHost"]).toStrictEqual({
+      registry: { enabled: true, sizeGiB: 50 },
+      backups: { enabled: true },
+    });
+    expect(small).toMatchObject({ monitoring: false, logs: { enabled: false }, gitops: { engine: "" } });
     expect(Object.fromEntries(summary(form, talos))["Registry"]).toBe("50 GiB");
   });
 

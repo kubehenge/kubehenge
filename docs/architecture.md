@@ -933,7 +933,7 @@ With `servicesHost.gitops`, which needs GitOps on there with Argo CD, other clus
 
 ### Using the registry from other clusters
 
-A cluster's `sharedServices.registry` makes its nodes pull through the services cluster's registry. New clusters get it filled in. Other clusters are connected with the variable, `kubehenge cluster shared-registry NAME on` or the interface. A node tries the mirror first and the registry itself when the mirror does not answer. A cluster with its own mirror for a registry, or for `*`, keeps it. The services cluster and the management cluster do not use the mirror.
+A cluster's `sharedServices.registry` makes its nodes pull through the services cluster's registry. New clusters get it filled in. Other clusters are connected with the variable, `kubehenge cluster shared-registry NAME on` or the interface. Metrics and logs have `kubehenge cluster shared-metrics` and `shared-logs`. A node tries the mirror first and the registry itself when the mirror does not answer. A cluster with its own mirror for a registry, or for `*`, keeps it. The services cluster and the management cluster do not use the mirror.
 
 - **Talos** nodes take the mirror while they run, without a reboot. A new or reset node gets it at the next resync.
 - **kubeadm, RKE2 and k3s** take it when their nodes are next replaced. It arrives with a node image or Kubernetes update, so the nodes are replaced once. The annotation `kubehenge.dev/apply-services`, or `kubehenge cluster apply-services NAME`, replaces them now, a few clusters at a time. On kubeadm a node waits up to 3 seconds for a mirror that does not answer at all. k3s and RKE2 have no such setting and can wait minutes for each pull.

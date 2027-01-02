@@ -164,6 +164,7 @@ import {
   podSecurityVariable,
   type PodSecurity,
 } from "./PodSecurity";
+import { everyService, tickedNames, type Ticks } from "./ServiceTicks";
 import { forRelease, talosRelease } from "./Talos";
 import type {
   Bridge,
@@ -338,6 +339,10 @@ export interface Form {
   registry: boolean;
   registryGiB: number;
   servicesHostname: string;
+  servicesBackups: boolean;
+  servicesMetrics: boolean;
+  servicesLogs: boolean;
+  servicesArgocd: boolean;
 }
 
 export const newUpgrades = ({
@@ -1048,6 +1053,10 @@ export const newForm = (): Form => ({
   registry: true,
   registryGiB: 50,
   servicesHostname: "",
+  servicesBackups: false,
+  servicesMetrics: false,
+  servicesLogs: false,
+  servicesArgocd: false,
 });
 
 export const servicesKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
@@ -1056,10 +1065,45 @@ export const servicesKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "controlPlaneMachine",
 ]);
 
+export const ticksOf = (f: Form): Ticks => ({
+  registry: f.registry,
+  backups: f.servicesBackups,
+  metrics: f.servicesMetrics && f.monitoring,
+  logs: f.servicesLogs && f.monitoring && f.logs.enabled,
+  argocd: f.servicesArgocd && f.gitops.engine === "argocd",
+});
+
+const fullSize = { cores: 4, memoryMiB: 12_288 };
+const smallSize = { cores: 2, memoryMiB: 4096 };
+const sharedLogsGiB = 20;
+
+const presetSize = (m: Form["controlPlaneMachine"]): boolean =>
+  [fullSize, smallSize].some((s) => s.cores === m.cores && s.memoryMiB === m.memoryMiB);
+
+export function withTicks(f: Form, t: Ticks): Form {
+  const size = t.metrics || t.logs || t.argocd ? fullSize : smallSize;
+  const machine = f.controlPlaneMachine;
+  const engine = f.servicesArgocd || t.argocd ? "" : f.gitops.engine;
+  return {
+    ...f,
+    registry: t.registry,
+    servicesBackups: t.backups,
+    servicesMetrics: t.metrics,
+    servicesLogs: t.logs,
+    servicesArgocd: t.argocd,
+    monitoring: t.metrics || t.logs || (!f.servicesMetrics && !f.servicesLogs && f.monitoring),
+    logs: t.logs
+      ? { ...f.logs, enabled: true, sizeGiB: sharedLogsGiB }
+      : { ...f.logs, enabled: !f.servicesLogs && f.logs.enabled },
+    gitops: { ...f.gitops, engine: t.argocd ? "argocd" : engine },
+    controlPlaneMachine: presetSize(machine) ? { ...machine, ...size } : machine,
+  };
+}
+
 export function withServices(f: Form, s: SharedServices, again: boolean): Form {
   const d = s.defaults;
   const stored = again ? s.cluster : undefined;
-  return {
+  const hosted: Form = {
     ...f,
     servicesHost: true,
     name: stored?.name ?? d.name,
@@ -1071,7 +1115,15 @@ export function withServices(f: Form, s: SharedServices, again: boolean): Form {
     workerReplicas: 0,
     controlPlaneMachine: { ...f.controlPlaneMachine, cores: d.cores, memoryMiB: d.memoryMiB },
   };
+  return withTicks(hosted, everyService);
 }
+
+const sharedHosted = (t: Ticks): Record<string, unknown> => ({
+  ...(t.backups ? { backups: { enabled: true } } : {}),
+  ...(t.metrics ? { metrics: true } : {}),
+  ...(t.logs ? { logs: true } : {}),
+  ...(t.argocd ? { gitops: true } : {}),
+});
 
 function servicesVariable(form: Form): Record<string, unknown> {
   if (!form.servicesHost) {
@@ -1080,6 +1132,7 @@ function servicesVariable(form: Form): Record<string, unknown> {
   return {
     servicesHost: {
       registry: form.registry ? { enabled: true, sizeGiB: form.registryGiB } : { enabled: false },
+      ...sharedHosted(ticksOf(form)),
       ...(form.servicesHostname === "" ? {} : { hostname: form.servicesHostname }),
     },
   };
@@ -1731,6 +1784,7 @@ function servicesRows(form: Form): [string, string][] {
   }
   return [
     ["Registry", form.registry ? `${form.registryGiB} GiB` : "Off"],
+    ["Services", tickedNames(ticksOf(form)).join(", ") || "None"],
     ["DNS name", form.servicesHostname || "None"],
   ];
 }
@@ -1926,6 +1980,10 @@ export type FieldKey =
   | "name"
   | "registryGiB"
   | "servicesHostname"
+  | "servicesBackups"
+  | "servicesMetrics"
+  | "servicesLogs"
+  | "servicesArgocd"
   | "namespace"
   | "class"
   | "nodeOS"

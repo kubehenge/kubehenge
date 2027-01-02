@@ -23,20 +23,7 @@ mirror does not answer.`,
 		Example: "  kubehenge cluster shared-registry web on",
 		Args:    argsSay(cobra.ExactArgs(2), "give the cluster's name and on or off"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if args[1] != "on" && args[1] != "off" {
-				return errors.New("give on or off")
-			}
-			path, err := o.clusterPath(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			shared, generation, err := o.variableOf(cmd.Context(), path, provisioner.SharedServicesVariable)
-			if err != nil {
-				return err
-			}
-			shared["registry"] = args[1] == "on"
-			vars := map[string]any{provisioner.SharedServicesVariable: shared}
-			return o.change(withGeneration(cmd.Context(), generation), cmd.OutOrStdout(), args[0], map[string]any{variablesKey: vars})
+			return o.setShared(cmd, args[0], "registry", args[1])
 		},
 	}
 	o.namespaceFlag(registry.Flags())
@@ -63,7 +50,40 @@ window is waited for.`,
 		},
 	}
 	o.namespaceFlag(apply.Flags())
-	return []*cobra.Command{registry, apply}
+	return []*cobra.Command{registry, o.sendingCommand("metrics", "monitoring"), o.sendingCommand("logs", "logs"), apply}
+}
+
+func (o *clusterOptions) sendingCommand(service, addon string) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "shared-" + service + " NAME on|off",
+		Short:   "Set whether a cluster sends its " + service + " to the services cluster",
+		Long:    "Set whether a cluster sends its " + service + " to the services cluster.\n\nThe cluster needs the " + addon + " add-on.",
+		Example: "  kubehenge cluster shared-" + service + " web on",
+		Args:    argsSay(cobra.ExactArgs(2), "give the cluster's name and on or off"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.setShared(cmd, args[0], service, args[1])
+		},
+	}
+	o.namespaceFlag(cmd.Flags())
+	o.changeFlags(cmd.Flags())
+	return cmd
+}
+
+func (o *clusterOptions) setShared(cmd *cobra.Command, name, service, value string) error {
+	if value != "on" && value != "off" {
+		return errors.New("give on or off")
+	}
+	path, err := o.clusterPath(cmd.Context(), name)
+	if err != nil {
+		return err
+	}
+	shared, generation, err := o.variableOf(cmd.Context(), path, provisioner.SharedServicesVariable)
+	if err != nil {
+		return err
+	}
+	shared[service] = value == "on"
+	vars := map[string]any{provisioner.SharedServicesVariable: shared}
+	return o.change(withGeneration(cmd.Context(), generation), cmd.OutOrStdout(), name, map[string]any{variablesKey: vars})
 }
 
 type servicesClientRow struct {
@@ -72,8 +92,13 @@ type servicesClientRow struct {
 	Registry  bool   `json:"registry"`
 	State     string `json:"state"`
 	Message   string `json:"message"`
-	Why       string `json:"why"`
 	Own       string `json:"own"`
+	Ticks     []struct {
+		Service   string `json:"service"`
+		On        bool   `json:"on"`
+		Why       string `json:"why"`
+		MemoryMiB int    `json:"memoryMiB"`
+	} `json:"ticks"`
 }
 
 func newServicesPlanCommand() *cobra.Command {
@@ -99,9 +124,22 @@ func printServicesClients(out io.Writer, rows []servicesClientRow) error {
 			registry = "on"
 		}
 		line := fmt.Sprintf("%s/%s  registry %s", row.Namespace, row.Name, registry)
-		for _, part := range []string{row.State, row.Message, row.Why, row.Own} {
+		for _, part := range []string{row.State, row.Message, row.Own} {
 			if part != "" {
 				line += "  " + part
+			}
+		}
+		for _, tick := range row.Ticks {
+			state := "off"
+			if tick.On {
+				state = "on"
+			}
+			line += fmt.Sprintf("\n  %-9s %s", tick.Service, state)
+			if tick.MemoryMiB > 0 {
+				line += fmt.Sprintf("  needs %d MiB", tick.MemoryMiB)
+			}
+			if tick.Why != "" {
+				line += "  " + tick.Why
 			}
 		}
 		if _, err := fmt.Fprintln(out, line); err != nil {

@@ -118,6 +118,19 @@ func (r addonRoom) short() int { return r.Need - r.Have }
 
 func (r addonRoom) controlPlaneShort() int { return r.ControlPlaneNeed - r.ControlPlaneHave }
 
+// MoreAddonMemory says what a change to the add-ons takes on the workers, or why they do not fit.
+func MoreAddonMemory(old, cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) (int, error) {
+	if err := checkAddonRoom(old, cluster, class); err != nil {
+		return 0, err
+	}
+	was, err := addonRoomOf(addonMemory, old, class)
+	if err != nil {
+		return 0, err
+	}
+	room, err := addonRoomOf(addonMemory, cluster, class)
+	return room.Need - was.Need, err
+}
+
 func checkAddonRoom(old, cluster *clusterv1.Cluster, class *clusterv1.ClusterClass) error {
 	for _, r := range []*addonResource{addonMemory, addonMemoryRequests, addonCPU} {
 		if err := checkRoomFor(r, old, cluster, class); err != nil {

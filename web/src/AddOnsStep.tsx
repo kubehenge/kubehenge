@@ -636,7 +636,7 @@ function MonitoringAddOn({
 
 function SharedServicesCard({ form, set }: Pick<StepProps, "form" | "set">): JSX.Element | null {
   const { data } = useOnce(api.services);
-  if (data?.metrics === undefined && data?.logs === undefined) {
+  if (data?.metrics === undefined && data?.logs === undefined && data?.registry?.enabled !== true) {
     return null;
   }
   return (
@@ -650,7 +650,7 @@ function SharedServicesCard({ form, set }: Pick<StepProps, "form" | "set">): JSX
         Shared services
       </label>
       <Info about="shared services">
-        The services cluster gets its metrics and logs. Whoever administers that cluster reads them.
+        Images come through the services cluster. It reads this cluster's metrics and logs.
       </Info>
     </AddonCard>
   );

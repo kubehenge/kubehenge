@@ -537,6 +537,20 @@ export interface Usage {
 
 export type ServicesState = "settingUp" | "ready" | "full" | "off" | "lost" | "deleting";
 
+export interface ServiceUser {
+  namespace: string;
+  name: string;
+  message?: string;
+  lastError?: string;
+}
+
+export interface SharedService {
+  state: ServicesState;
+  address: string;
+  sizeGiB?: number;
+  clients: (ServiceUser & { connected?: boolean })[];
+}
+
 export interface SharedServices {
   exists: boolean;
   cluster?: { namespace: string; name: string };
@@ -546,6 +560,18 @@ export interface SharedServices {
   hostname?: string;
   ca?: string;
   registry?: { enabled: boolean; sizeGiB?: number; address?: string };
+  clients?: ServiceUser[];
+  metrics?: SharedService;
+  logs?: SharedService;
+  argocd?: { offered: boolean; clients?: ServiceUser[] };
+  backups?: {
+    enabled: boolean;
+    sizeGiB?: number;
+    state?: ServicesState;
+    message?: string;
+    address?: string;
+    clients?: ServiceUser[];
+  };
   defaults: { name: string; nodes: number; memoryMiB: number; cores: number; registryGiB: number };
 }
 

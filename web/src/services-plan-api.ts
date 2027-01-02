@@ -1,15 +1,36 @@
 import { request } from "./api";
 
+export type ServiceName = "registry" | "backups" | "metrics" | "logs" | "argocd";
+
+export const serviceNames: Record<ServiceName, string> = {
+  registry: "Registry",
+  backups: "Backups",
+  metrics: "Metrics",
+  logs: "Logs",
+  argocd: "Argo CD",
+};
+
+type VariableFields = Record<string, Record<string, unknown>>;
+
+export interface PlanTick {
+  service: ServiceName;
+  on: boolean;
+  start: boolean;
+  why?: string;
+  memoryMiB?: number;
+  set?: VariableFields;
+  unset?: VariableFields;
+}
+
 export interface PlanRow {
   namespace: string;
   name: string;
-  registry: boolean;
   state?: string;
   message?: string;
-  shared?: { registry?: boolean };
+  variables?: VariableFields;
   live: boolean;
-  why?: string;
   own?: string;
+  ticks?: PlanTick[];
 }
 
 const clusterPath = (r: PlanRow): string =>
@@ -17,7 +38,14 @@ const clusterPath = (r: PlanRow): string =>
 
 export const servicesPlan = (): Promise<PlanRow[]> => request("GET", "/api/services/plan");
 
-export const connectRegistry = (r: PlanRow, registry: boolean): Promise<unknown> =>
-  request("PATCH", clusterPath(r), { variables: { sharedServices: { ...r.shared, registry } } });
+export const connectServices = (r: PlanRow, changes: { tick: PlanTick; on: boolean }[]): Promise<unknown> => {
+  const variables: VariableFields = {};
+  for (const { tick, on } of changes) {
+    for (const [name, fields] of Object.entries((on ? tick.set : tick.unset) ?? {})) {
+      variables[name] = { ...r.variables?.[name], ...variables[name], ...fields };
+    }
+  }
+  return request("PATCH", clusterPath(r), { variables });
+};
 
 export const applyServices = (r: PlanRow): Promise<unknown> => request("POST", `${clusterPath(r)}/services-apply`);

@@ -5,16 +5,32 @@ import { describe, expect, it } from "vitest";
 import { fakeServer } from "./fake-server";
 import { ServicesPlan } from "./ServicesPlan";
 
+const registry = (on: boolean, why?: string): object => ({
+  service: "registry",
+  on,
+  start: why === undefined,
+  why,
+  set: { sharedServices: { registry: true } },
+  unset: { sharedServices: { registry: false } },
+});
+const metrics = {
+  service: "metrics",
+  on: false,
+  start: true,
+  memoryMiB: 2048,
+  set: { sharedServices: { metrics: true }, monitoring: { enabled: true } },
+};
+
 const rows = [
-  { namespace: "default", name: "web", registry: false, live: true },
-  { namespace: "default", name: "far", registry: false, live: false, why: "no route" },
+  { namespace: "default", name: "web", live: true, ticks: [registry(false), metrics] },
+  { namespace: "default", name: "far", live: false, ticks: [registry(false, "no route")] },
   {
     namespace: "default",
     name: "old",
-    registry: true,
     live: false,
     state: "WaitingForNodes",
-    shared: { registry: true },
+    variables: { sharedServices: { registry: true } },
+    ticks: [registry(true)],
   },
 ];
 
@@ -30,12 +46,14 @@ describe("services plan", () => {
 
     await expect(screen.findByRole("checkbox", { name: "Registry for web" })).resolves.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Registry for far" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Metrics for web" })).toBeChecked();
+    expect(screen.getByText("+2 GiB")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Apply now" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     expect(calls.map((c) => c.key)).toContain("POST /api/clusters/default/old/services-apply");
     expect(calls.find((c) => c.key === "PATCH /api/clusters/default/web")?.body).toStrictEqual({
-      variables: { sharedServices: { registry: true } },
+      variables: { sharedServices: { registry: true, metrics: true }, monitoring: { enabled: true } },
     });
     expect(calls.map((c) => c.key)).not.toContain("PATCH /api/clusters/default/far");
   });

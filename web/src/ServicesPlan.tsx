@@ -1,6 +1,15 @@
 import { useState, type JSX } from "react";
 
-import { applyServices, connectRegistry, servicesPlan, type PlanRow } from "./services-plan-api";
+import { gibText } from "./create-form";
+import {
+  applyServices,
+  connectServices,
+  serviceNames,
+  servicesPlan,
+  type PlanRow,
+  type PlanTick,
+  type ServiceName,
+} from "./services-plan-api";
 import { pollIdle, ErrorBox, errorMessage, usePoll } from "./ui";
 
 const stateNames: Record<string, string> = {
@@ -17,7 +26,41 @@ const waiting = new Set(["WaitingForNodes", "SwitchedOff"]);
 
 const idOf = (r: PlanRow): string => `${r.namespace}/${r.name}`;
 
-const offered = (r: PlanRow): boolean => r.shared?.registry ?? r.why === undefined;
+const order = Object.keys(serviceNames) as ServiceName[];
+
+const tickOf = (r: PlanRow, service: ServiceName): PlanTick | undefined => r.ticks?.find((t) => t.service === service);
+
+const locked = (t: PlanTick, ticked: boolean): boolean =>
+  t.on ? t.unset === undefined : t.why !== undefined && !ticked;
+
+function TickCell({
+  row,
+  tick,
+  ticked,
+  busy,
+  onTick,
+}: {
+  row: PlanRow;
+  tick: PlanTick;
+  ticked: boolean;
+  busy: boolean;
+  onTick: (on: boolean) => void;
+}): JSX.Element {
+  const needs = !tick.on && (tick.memoryMiB ?? 0) > 0 ? `+${gibText(tick.memoryMiB ?? 0)}` : undefined;
+  const note = tick.why ?? needs;
+  return (
+    <>
+      <input
+        type="checkbox"
+        aria-label={`${serviceNames[tick.service]} for ${row.name}`}
+        checked={ticked}
+        disabled={busy || locked(tick, ticked)}
+        onChange={(e) => onTick(e.target.checked)}
+      />
+      {note !== undefined && <div className="muted">{note}</div>}
+    </>
+  );
+}
 
 export function ServicesPlan(): JSX.Element {
   const plan = usePoll(servicesPlan, pollIdle);
@@ -25,8 +68,11 @@ export function ServicesPlan(): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const rows = plan.data ?? [];
-  const ticked = (r: PlanRow): boolean => ticks[idOf(r)] ?? offered(r);
-  const changed = rows.filter((r) => ticked(r) !== (r.shared?.registry ?? false));
+  const ticked = (r: PlanRow, t: PlanTick): boolean => ticks[`${idOf(r)} ${t.service}`] ?? t.start;
+  const changesOf = (r: PlanRow): { tick: PlanTick; on: boolean }[] =>
+    (r.ticks ?? []).map((tick) => ({ tick, on: ticked(r, tick) })).filter((c) => c.on !== c.tick.on);
+  const changed = rows.filter((r) => changesOf(r).length > 0);
+  const columns = order.filter((service) => rows.some((r) => tickOf(r, service) !== undefined));
 
   const run = async (work: PlanRow[], one: (r: PlanRow) => Promise<unknown>): Promise<void> => {
     setBusy(true);
@@ -51,7 +97,9 @@ export function ServicesPlan(): JSX.Element {
           <thead>
             <tr>
               <th>Cluster</th>
-              <th>Registry</th>
+              {columns.map((service) => (
+                <th key={service}>{serviceNames[service]}</th>
+              ))}
               <th>Nodes</th>
               <th>Status</th>
             </tr>
@@ -60,18 +108,25 @@ export function ServicesPlan(): JSX.Element {
             {rows.map((r) => (
               <tr key={idOf(r)}>
                 <td>{idOf(r)}</td>
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label={`Registry for ${r.name}`}
-                    checked={ticked(r)}
-                    disabled={busy || (r.why !== undefined && !ticked(r))}
-                    onChange={(e) => setTicks({ ...ticks, [idOf(r)]: e.target.checked })}
-                  />
-                </td>
+                {columns.map((service) => {
+                  const tick = tickOf(r, service);
+                  return (
+                    <td key={service}>
+                      {tick !== undefined && (
+                        <TickCell
+                          row={r}
+                          tick={tick}
+                          ticked={ticked(r, tick)}
+                          busy={busy}
+                          onTick={(on) => setTicks({ ...ticks, [`${idOf(r)} ${service}`]: on })}
+                        />
+                      )}
+                    </td>
+                  );
+                })}
                 <td>{r.live ? "Kept running" : "Replaced later"}</td>
                 <td>
-                  {[stateNames[r.state ?? ""], r.why ?? r.message, r.own].filter(Boolean).join(". ")}
+                  {[stateNames[r.state ?? ""], r.message, r.own].filter(Boolean).join(". ")}
                   {waiting.has(r.state ?? "") && (
                     <button
                       type="button"
@@ -94,7 +149,7 @@ export function ServicesPlan(): JSX.Element {
         className="primary"
         disabled={busy || changed.length === 0}
         onClick={() => {
-          void run(changed, (r) => connectRegistry(r, ticked(r)));
+          void run(changed, (r) => connectServices(r, changesOf(r)));
         }}
       >
         Apply

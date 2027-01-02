@@ -81,6 +81,16 @@ func (l Logs) sizeGiB() int {
 	return l.SizeGiB
 }
 
+// SharedDisks is what the services cluster keeps for the metrics and the logs, in GiB.
+func SharedDisks(holder *clusterv1.Cluster) (metrics, logs int) {
+	size := resource.MustParse(prometheusStorage)
+	metrics = int(size.Value() >> 30)
+	if a, err := addonsOf(holder); err == nil {
+		logs = a.Logs.sizeGiB()
+	}
+	return metrics, logs
+}
+
 func (a *Addons) logsOn() bool {
 	return a.Logs.Enabled && a.Monitoring.Enabled
 }

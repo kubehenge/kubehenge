@@ -64,6 +64,7 @@ type storeView struct {
 type sharedView struct {
 	State   string         `json:"state"`
 	Address string         `json:"address"`
+	SizeGiB int            `json:"sizeGiB,omitempty"`
 	Clients []sharedClient `json:"clients"`
 }
 
@@ -143,6 +144,15 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 	if kept != nil {
 		view.Metrics = sharedOf(kept.Metrics, kept.MetricsURL(), seen, func(s provisioner.SharedServices) bool { return s.Metrics })
 		view.Logs = sharedOf(kept.Logs, kept.LogsURL(), seen, func(s provisioner.SharedServices) bool { return s.Logs })
+	}
+	if holder != nil {
+		metrics, logs := provisioner.SharedDisks(holder)
+		if view.Metrics != nil {
+			view.Metrics.SizeGiB = metrics
+		}
+		if view.Logs != nil {
+			view.Logs.SizeGiB = logs
+		}
 	}
 	view.ArgoCD = sharedArgoCDOf(holder, seen)
 	if view.Backups != nil && view.Cluster != nil {

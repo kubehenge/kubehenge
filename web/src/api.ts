@@ -552,7 +552,6 @@ export interface Api {
   upgradeState: () => Promise<UpgradeState>;
   versions: (distribution: string, nodeOS?: string) => Promise<Versions>;
   talosReleases: () => Promise<TalosReleases>;
-  services: () => Promise<{ metrics?: object; logs?: object }>;
   templates: () => Promise<Templates>;
   createTemplate: (req: TemplateRequest) => Promise<Job>;
   deleteTemplate: (vmid: number) => Promise<void>;
@@ -811,7 +810,6 @@ export const api: Api = {
       `/api/versions/${encodeURIComponent(distribution)}${nodeOS === undefined ? "" : `?nodeOS=${encodeURIComponent(nodeOS)}`}`,
     ),
   talosReleases: () => request("GET", "/api/talos/releases"),
-  services: () => request("GET", "/api/services"),
   templates: () => request("GET", "/api/templates"),
   createTemplate: (req) => request("POST", "/api/templates", req),
   deleteTemplate: (vmid) => act("DELETE", `/api/templates/${vmid}`),

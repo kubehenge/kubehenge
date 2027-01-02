@@ -26,6 +26,8 @@ import {
   maxNamespaceName,
   newNamespaceChoice,
   snapshotsProblems,
+  ticksOf,
+  withTicks,
   type FieldKey,
   type Form,
 } from "./create-form";
@@ -57,6 +59,7 @@ import { MirrorFields, ReleaseMirrorFields, TrustedCAField } from "./NodeSite";
 import { NodeTimeoutFields } from "./NodeTimeouts";
 import { OIDCProviders } from "./OIDCProviders";
 import { HAField, HAGroupsField, PlacementFields, type HARulesRead } from "./Placement";
+import { ServiceTicks } from "./ServiceTicks";
 import { clusterKey } from "./start-from";
 import { StorageClassesField } from "./StorageClasses";
 import {
@@ -547,15 +550,41 @@ function StartFromField({
 const distributionInfo =
   "kubeadm is upstream Kubernetes. RKE2 suits compliance, k3s is light, Talos is immutable with no shell.";
 
+const tickedKeys = [
+  "registry",
+  "servicesBackups",
+  "servicesMetrics",
+  "servicesLogs",
+  "servicesArgocd",
+  "monitoring",
+  "logs",
+  "gitops",
+  "controlPlaneMachine",
+] as const;
+
 function ServicesFields({ form, set, shown }: StepProps): JSX.Element {
   return (
     <>
       <p className="warning">
         Other clusters keep using its name and address. Changing them later means changing every cluster.
       </p>
-      <label className="check">
-        <input type="checkbox" checked={form.registry} onChange={(e) => set("registry", e.target.checked)} /> Registry
-      </label>
+      <ServiceTicks
+        ticks={ticksOf(form)}
+        onChange={(t) => {
+          const next = withTicks(form, t);
+          const take = <K extends keyof Form>(key: K): void => {
+            if (next[key] !== form[key]) {
+              set(key, next[key]);
+            }
+          };
+          for (const key of tickedKeys) {
+            take(key);
+          }
+        }}
+      />
+      {(form.servicesLogs || form.servicesArgocd) && (
+        <p className="warning">Its administrators can read all shared logs and deploy through shared Argo CD.</p>
+      )}
       {form.registry && (
         <Field label="Registry size, GiB" error={shown("registryGiB")}>
           {(id) => (
