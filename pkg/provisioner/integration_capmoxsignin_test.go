@@ -219,7 +219,7 @@ func TestIntegrationCapmoxSignInRollBackAndRemoval(t *testing.T) {
 		t.Fatal("a roll-back's sign-in was removed")
 	}
 
-	// capmox holds the Secret; the ProxmoxCluster is then removed by force.
+	// capmox holds the Secret. The ProxmoxCluster is then removed by force.
 	held := &corev1.Secret{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: "team-a", Name: "byhand.capmox"}, held); err != nil {
 		t.Fatal(err)
