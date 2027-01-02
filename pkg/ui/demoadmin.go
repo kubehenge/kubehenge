@@ -30,6 +30,7 @@ const (
 	demoSnapshotBytes     = 160 * demoMiB
 	demoStoredBytes       = 38 * demoMiB
 	demoSnapshotEveryHour = 24
+	demoSnapshotsKept     = 14
 )
 
 type demoSink struct{}
@@ -125,7 +126,7 @@ func fillDemoEtcdBackups(a *appliance.Appliance, target string, now time.Time) e
 		return fmt.Errorf("the demo's backups: %w", err)
 	}
 	for name, v := range map[string]any{
-		"settings.json": appliance.EtcdBackupSettings{Target: target, EveryHours: demoSnapshotEveryHour, Keep: 14, By: demoUser, Since: now.AddDate(0, -2, 0)},
+		"settings.json": appliance.EtcdBackupSettings{Target: target, EveryHours: demoSnapshotEveryHour, Keep: demoSnapshotsKept, By: demoUser, Since: now.AddDate(0, -2, 0)},
 		"keys.json":     map[string]any{"accessKeyID": demoName, "secretAccessKey": demoName, "recipient": demoName},
 		"status.json":   map[string]any{"last": last},
 	} {

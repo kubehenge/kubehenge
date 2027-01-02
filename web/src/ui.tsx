@@ -1171,7 +1171,7 @@ function shows(node: ReactNode): boolean {
 }
 
 function ownMargin(element: HTMLElement): number {
-  return Number.parseFloat(getComputedStyle(element).marginBlockStart) || 0;
+  return Number(getComputedStyle(element).marginBlockStart.replace("px", "")) || 0;
 }
 
 function InfoToggle({
