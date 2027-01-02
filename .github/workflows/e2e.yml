@@ -145,6 +145,26 @@ jobs:
       test: ${{ matrix.test }}
       fresh: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
 
+  bundle-medium-elsewhere:
+    name: medium made on ${{ matrix.os }}
+    needs: scope
+    if: contains(needs.scope.outputs.tests, 'bundle-medium')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: bash
+        env:
+          GOTOOLCHAIN: auto
+          KUBEHENGE_PROOF_MEDIUM: ${{ runner.temp }}/medium
+        run: go test -tags e2e -run '^TestProofMediumMake$' -count=1 -v -timeout 50m ./pkg/templates
+
   result:
     name: ${{ github.event.pull_request.draft && 'e2e (draft, not run)' || 'e2e' }}
     needs: [scope, build, test]

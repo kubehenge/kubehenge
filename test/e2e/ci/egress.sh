@@ -16,7 +16,7 @@ usage="usage: $0 start <work directory> <kind> | stop <work directory> | check <
 
 kind_known() {
     case $1 in
-        tls-inspection | tls-inspection-recovery | proxy | proxy-inspecting) ;;
+        tls-inspection | tls-inspection-recovery | proxy | proxy-inspecting | isolated) ;;
         *)
             echo "unknown kind $1" >&2
             exit 2
@@ -158,7 +158,21 @@ time_server() {
     done
 }
 
+isolate() {
+    command -v nft > /dev/null || sudo apt-get install -y -qq nftables > /dev/null
+    mkdir -p "${dir}"
+    echo "${kind}" > "${dir}/kind"
+    time_server
+    guest_nat -I
+    nft_rules | sudo nft -f -
+    echo "the guests have no way out"
+}
+
 start() {
+    if [ "${kind}" = isolated ]; then
+        isolate
+        return 0
+    fi
     command -v mitmdump > /dev/null || {
         echo "mitmdump is not installed: scripts/tools.sh installs it" >&2
         exit 1
@@ -251,15 +265,14 @@ start() {
 }
 
 stop() {
-    [ -s "${dir}/pid" ] || return 0
+    [ -s "${dir}/kind" ] || return 0
     kind=$(cat "${dir}/kind")
     sudo nft list table ip "${table}" 2> /dev/null || true
     sudo nft delete table ip "${table}" 2> /dev/null || true
     # shellcheck disable=SC2310 # a rule already gone is no error
     guest_nat -D 2> /dev/null || true
-    pid=$(cat "${dir}/pid")
-    kill "${pid}" 2> /dev/null || true
-    rm -f "${dir}/pid"
+    [ ! -s "${dir}/pid" ] || kill "$(cat "${dir}/pid")" 2> /dev/null || true
+    rm -f "${dir}/pid" "${dir}/kind"
     [ ! -s "${dir}/ntp.pid" ] || sudo -n kill "$(cat "${dir}/ntp.pid")" 2> /dev/null || true
     rm -f "${dir}/ntp.pid"
 }

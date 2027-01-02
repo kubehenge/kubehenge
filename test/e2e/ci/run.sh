@@ -61,6 +61,7 @@ case "${test}" in
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
     control-plane-ha | two-nodes | change-mix) ;;
     offline-templates | templates-talos | templates-os-a | templates-os-b | host-networks) ;;
+    bundle-talos | bundle-medium | bundle-upload) ;;
     *)
         echo "unknown test ${test}" >&2
         exit 2
@@ -85,6 +86,10 @@ if [ "${test}" = two-nodes ]; then
 fi
 : "${KUBEHENGE_PROXMOX_URL:?}" "${KUBEHENGE_PROXMOX_TOKEN:?}" "${KUBEHENGE_PROXMOX_CA:?}" "${KUBEHENGE_E2E_NODE:?}"
 : "${KUBEHENGE_E2E_GATEWAY:?}" "${KUBEHENGE_E2E_DNS:?}" "${KUBEHENGE_E2E_REGISTRY:?}"
+case "${test}" in
+    bundle-*) exec sh "${repo}/test/e2e/bundle/${test#bundle-}.sh" "${work}" ;;
+    *) ;;
+esac
 
 egress=${KUBEHENGE_E2E_EGRESS:-}
 if [ -n "${egress}" ]; then
