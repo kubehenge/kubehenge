@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { gibText } from "./create-form";
+import { sentence } from "./pem";
 import {
   applyServices,
   connectServices,
@@ -95,7 +96,7 @@ export function ServicesPlan(): JSX.Element {
   };
 
   const statusOf = (r: PlanRow): string => {
-    const now = [stateNames[r.state ?? ""], r.message, r.own].filter(Boolean).join(". ");
+    const now = [stateNames[r.state ?? ""], sentence(r.message ?? ""), r.own].filter(Boolean).join(". ");
     const idle = r.ticks?.some((t) => t.on) === true ? "Services on" : "Not connected";
     return [results[idOf(r)], now || idle].filter(Boolean).join(". ");
   };
