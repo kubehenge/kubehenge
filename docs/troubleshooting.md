@@ -207,7 +207,7 @@ The task log shows what each Kubehenge account did. In an appliance's management
 
 ### Calls to Proxmox VE fail while one node is down
 
-On a Proxmox VE of several nodes, a pod's `kubehenge-pve-relay` container logs each call it could not pass on, with the address it tried. The relay answers `502` when no address answers. Check the `proxmox-fallbacks.json` file in the appliance's directory, which lists the other nodes' addresses, and that the certificate authority covers each address. The relay is absent on a Proxmox VE of one node.
+On a Proxmox VE of several nodes, a pod's `kubehenge-pve-relay` container logs each call it could not pass on, with the address it tried. The relay answers `502` when no address answers, and `500` to the Cluster API provider. Check the `proxmox-fallbacks.json` file in the appliance's directory, which lists the other nodes' addresses, and that the certificate authority covers each address. The relay is absent on a Proxmox VE of one node.
 
 ### Installation fails
 
@@ -375,6 +375,8 @@ Cluster API's Proxmox VE provider selects the template that carries all of a mac
 ### Template on a node that is down
 
 Cluster API's Proxmox VE provider clones every VM through its template's node. While that node is down, scaling, rolling updates and replacements stay at cloning, with a 595 from Proxmox VE in the machine's message.
+
+On a Proxmox VE of several nodes, the message shows `500 Internal Server Error` instead. The `kubehenge-pve-relay` container beside the Cluster API provider logs `Proxmox VE answered with an error`, with the status Proxmox VE gave and the call's path.
 
 The Templates list on the Administration page names each such template (`Template <name> is on node <node>, which is down.`).
 

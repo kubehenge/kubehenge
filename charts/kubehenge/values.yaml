@@ -485,7 +485,17 @@ addons:
         image:
           # renovate: datasource=docker depName=docker.io/grafana/grafana
           tag: 13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: grafana
+          periodSeconds: 10
+          failureThreshold: 60
+          timeoutSeconds: 30
+        # Above the startup probe's ten minutes, so the rollout does not fail first.
+        progressDeadlineSeconds: 900
         sidecar:
+          useUniqueHealthPorts: true
           image:
             # renovate: datasource=docker depName=quay.io/kiwigrid/k8s-sidecar
             tag: 2.20.0@sha256:938a2115249efe1b4505444844760222303ea0965f6a640944f83612c819006a

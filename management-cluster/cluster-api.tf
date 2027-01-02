@@ -59,7 +59,7 @@ locals {
     { op = "add", path = "/spec/template/spec/containers/0/volumeMounts/-", value = { name = "proxmox-ca", mountPath = "/etc/proxmox-ca", readOnly = true } },
     { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxmox-ca", secret = { secretName = "proxmox-ca" } } },
     ], local.pve_relay ? [
-    { op = "add", path = "/spec/template/spec/initContainers", value = [local.pve_relay_container] },
+    { op = "add", path = "/spec/template/spec/initContainers", value = [merge(local.pve_relay_container, { args = concat(local.pve_relay_container.args, ["--errors-as-500"]) })] },
   ] : [])
 
   pve_relay = length(var.proxmox_fallback_endpoints) > 0
