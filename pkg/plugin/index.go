@@ -21,6 +21,8 @@ type Index struct {
 	Expires    time.Time `json:"expires"    yaml:"expires"`
 	Plugins    []Entry   `json:"plugins"    yaml:"plugins"`
 	Skipped    []string  `json:"-"          yaml:"-"`
+	// Unread names the skipped entries, "" for one whose name cannot be read.
+	Unread []string `json:"unread,omitempty" yaml:"-"`
 }
 
 type Entry struct {
@@ -72,6 +74,7 @@ func ReadIndex(raw []byte, signatures string, keys []ed25519.PublicKey, from Pub
 		}
 		if len(bad) > 0 {
 			ix.Skipped = append(ix.Skipped, fmt.Sprintf("Skipped an entry of %v.", joined("the plugin index", bad)))
+			ix.Unread = append(ix.Unread, e.Name)
 			continue
 		}
 		names[e.Name] = true

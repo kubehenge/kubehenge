@@ -4,12 +4,16 @@ package provisioner
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubehenge/kubehenge/pkg/plugin"
 )
 
 func TestIntegrationPluginObjectsAndFiles(t *testing.T) { //nolint:paralleltest // starts an API server and ends every child process of the binary after it
@@ -79,6 +83,26 @@ func TestIntegrationPluginObjectsAndFiles(t *testing.T) { //nolint:paralleltest 
 	if err = controller.Delete(ctx, stored); err != nil {
 		t.Errorf("the controller cannot delete a plugin file: %v", err)
 	}
+	ui, err := client.New(interfaceAccount(cfg), client.Options{Scheme: admin.Scheme()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := PluginStore{Kube: ui, Namespace: classNamespace}
+	first := outsideFile("acme.web", "web")
+	for _, raw := range [][]byte{first, append(first, "# other bytes\n"...)} {
+		if _, err = store.InstallFile(ctx, raw, plugin.Sign(raw, key), base64.StdEncoding.EncodeToString(public)); err != nil {
+			t.Fatalf("the interface installs a file: %v", err)
+		}
+	}
+	err = admin.List(ctx, files, client.InNamespace(PluginFilesNamespace(classNamespace)), client.MatchingLabels{pluginFileLabel: "acme.web"})
+	if err != nil || len(files.Items) != 1 {
+		t.Errorf("files of the reviewed version: %d, want the later bytes alone, %v", len(files.Items), err)
+	}
+
 	kept, err := obj.unstructured()
 	if err != nil {
 		t.Fatal(err)

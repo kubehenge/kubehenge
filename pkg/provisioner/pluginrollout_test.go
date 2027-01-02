@@ -639,6 +639,23 @@ func TestAWithdrawnVersionThatRunsStays(t *testing.T) {
 	w.expect(map[string]string{"web": "1.0.1"})
 }
 
+func TestASkippedIndexEntryIsNotAWithdrawal(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "web")
+	w.publish("1.0.1")
+	w.tomorrow()
+	w.try("web", metav1.ConditionTrue)
+	w.sign()
+	ix := bytes.Replace(w.server.files["/index.yaml"], []byte("publicKey: "), []byte("publicKey: x"), 1)
+	w.server.set("/index.yaml", ix)
+	w.server.set("/index.yaml.sig", []byte(plugin.Sign(ix, w.key)))
+	w.tomorrow()
+	if s := w.status(); s.Unusable != "The index entry of version 1.0.1 cannot be read." || strings.Contains(s.Message, "withdrawn") {
+		t.Errorf("unusable %q, message %q", s.Unusable, s.Message)
+	}
+	w.expect(map[string]string{"web": "1.0.1"})
+}
+
 func TestTheFileOfAVersionAClusterRunsStays(t *testing.T) {
 	t.Parallel()
 	w := newPluginWorld(t, "small", "large")

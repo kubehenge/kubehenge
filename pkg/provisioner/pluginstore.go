@@ -270,12 +270,20 @@ func (k *knownPlugin) withdrawn(name, version string) bool {
 	return !listed
 }
 
+// unread says whether the accepted index skipped what may be the plugin's entry.
+func (k *knownPlugin) unread(name string) bool {
+	return !slices.ContainsFunc(k.accepted.Plugins, func(e plugin.Entry) bool { return e.Name == name }) &&
+		slices.ContainsFunc(k.accepted.Unread, func(n string) bool { return n == name || n == "" })
+}
+
 // unusable says why a version cannot be installed, or nothing.
 func (p *Plugins) unusable(k *knownPlugin, name, version string) string {
 	v, ok := k.versions[version]
 	switch {
 	case !ok:
 		return "Version " + version + " is not there."
+	case k.withdrawn(name, version) && k.accepted != nil && k.unread(name):
+		return "The index entry of version " + version + " cannot be read."
 	case k.withdrawn(name, version):
 		return "Version " + version + " was withdrawn."
 	case !v.file.Fits(p.Kubehenge):
