@@ -95,6 +95,7 @@ export function BackupTargetsSection({
   const keys: TargetKeys = {
     state: status.targetKeys ?? {},
     pending: plan.keys,
+    savesNow: unchanged,
     change: (name, values, list) => {
       const changed = { ...plan.keys, [name]: values };
       writePlan((p) => ({ ...p, keys: changed, opened: p.opened ?? saved }));

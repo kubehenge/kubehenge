@@ -205,11 +205,14 @@ func (s *Server) TargetKey(ctx context.Context, target string) (appliance.Stored
 }
 
 func (s *Server) deleteDroppedKeys(ctx context.Context, dropped []string) {
-	kube := s.currentKube()
-	if kube == nil {
+	kube, saved := s.currentKube(), s.Appliance.SavedSettings()
+	if kube == nil || saved == nil {
 		return
 	}
 	for _, name := range dropped {
+		if slices.ContainsFunc(saved.BackupTargets, func(t appliance.BackupTarget) bool { return t.Name == name }) {
+			continue
+		}
 		secret := &corev1.Secret{Namespace: s.Namespace, Name: provisioner.TargetKeySecretName(name)}
 		if err := kube.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
 			s.Log.WarnContext(ctx, "the key of a removed backup target stays", "target", name, "error", err)

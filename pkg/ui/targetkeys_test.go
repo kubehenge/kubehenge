@@ -2,12 +2,14 @@ package ui
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -69,6 +71,43 @@ func TestAnAssistantSetsUpManagementBackupsWithATargetsKey(t *testing.T) {
 	a.entered(t, q.ID, passphrased)
 	if !h.server.managementBackupsOf(t.Context()).FollowsTarget {
 		t.Error("the backups do not take the target's key")
+	}
+}
+
+func TestARemovedTargetsKeyGoesOnlyWithTheSettingsThatDropIt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	a := withManagementCluster(t, h)
+	h.clock = time.Now()
+	b := h.browser()
+	b.signIn("admin@pve")
+	save := func(targets []appliance.BackupTarget) string {
+		s := *a.SavedSettings()
+		s.BackupTargets = targets
+		expect(t, b.do("POST", "/api/setup", string(marshalled(t, map[string]any{"settings": s, "passphrase": statePassphrase}))), http.StatusAccepted)
+		state := jobEnded(t, a).State
+		h.server.finishing.Wait()
+		return state
+	}
+	stored := func() bool {
+		_, ok := storedSecret(t, h, provisioner.TargetKeySecretName("offsite"))
+		return ok
+	}
+	save([]appliance.BackupTarget{{Name: "offsite", Endpoint: "https://s3.example.invalid", Bucket: "backups"}})
+	expect(t, b.do("PUT", "/api/backup-targets/offsite/key", `{"values":{"accessKeyID":"AKID","secretAccessKey":"secret"}}`), http.StatusOK)
+	config := filepath.Join(a.Dir, "management", "main.tf")
+	if err := errors.Join(os.Remove(config), os.Mkdir(config, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if state := save(nil); state != "failed" || !stored() {
+		t.Fatalf("after a %s run that kept the target in the settings, the key is stored: %v", state, stored())
+	}
+	if err := os.Remove(config); err != nil {
+		t.Fatal(err)
+	}
+	a.Tofu = filepath.Join(t.TempDir(), "missing")
+	if state := save(nil); state != "failed" || stored() {
+		t.Errorf("after a %s run that saved the settings without the target, the key is stored: %v", state, stored())
 	}
 }
 
