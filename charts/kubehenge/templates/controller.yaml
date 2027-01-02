@@ -324,6 +324,34 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
+{{- with .Values.proxmox.capmoxNamespace }}
+---
+# Cluster API's Proxmox VE provider is restarted once its own sign-in is removed.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-capmox
+  namespace: {{ . }}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [capmox-controller-manager]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-capmox
+  namespace: {{ . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-capmox
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
 {{- range $class, $namespaces := .Values.providerNamespaces }}
 {{- range $namespaces }}
 ---
@@ -492,6 +520,9 @@ spec:
             {{- end }}
             {{- with .Values.proxmox.capmoxSecret }}
             - --test-capmox-token={{ . }}
+            {{- end }}
+            {{- with .Values.proxmox.capmoxNamespace }}
+            - --capmox-namespace={{ . }}
             {{- end }}
             {{- if .Values.proxmox.ha }}
             - --proxmox-ha

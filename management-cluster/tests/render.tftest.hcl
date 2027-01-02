@@ -486,10 +486,10 @@ run "cluster_api_token_is_least_privilege" {
 
   assert {
     condition = (
-      helm_release.cluster_api_providers.set_sensitive[0].name == "secrets.capmox-variables.data.PROXMOX_SECRET" &&
+      helm_release.cluster_api_providers.set_sensitive[0].name == "secrets.kubehenge-locations.data.local\\.secret" &&
       helm_release.cluster_api_providers.set_sensitive[0].value == "00000000-0000-0000-0000-000000000000"
     )
-    error_message = "capmox must get the token secret without the token ID"
+    error_message = "the relay beside capmox must get the token secret without the token ID"
   }
 }
 
@@ -580,7 +580,8 @@ run "controller_and_clusters_are_least_privilege" {
         fallbackUrls     = []
         insecure         = false
         secret           = "kubehenge-proxmox"
-        capmoxSecret     = "proxmox-infrastructure-system/capmox-variables"
+        capmoxSecret     = "proxmox-infrastructure-system/kubehenge-locations"
+        capmoxNamespace  = "proxmox-infrastructure-system"
         trustHash        = local.controller_trust_hash
         bootstrapStorage = "local"
         clusterGroup     = "kubehenge-clusters"
@@ -2834,17 +2835,25 @@ run "proxy_password_change_changes_the_hash" {
   }
 }
 
-run "one_node_has_no_relay" {
+run "one_node_has_the_relay_beside_capmox" {
   command = plan
 
   assert {
     condition = alltrue([
       for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
-      !strcontains(p.spec.patches[0].patch, "initContainers") &&
-      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data.PROXMOX_URL == "https://pve.example.org:8006"
+      anytrue([for op in yamldecode(p.spec.patches[0].patch) : try(op.value[0].name == "kubehenge-location-relay" && op.value[0].restartPolicy == "Always" && jsonencode(op.value[0].args) == jsonencode(["pve-proxy", "--listen=127.0.0.1:8006", "--locations=/etc/locations"]), false)])
       if p.name == "proxmox"
     ])
-    error_message = "without fallback addresses capmox gets the endpoint and no relay"
+    error_message = "the relay runs beside capmox as a native sidecar with its locations"
+  }
+
+  assert {
+    condition = (
+      jsonencode(keys(yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data)) == jsonencode(["ClusterTopology"]) &&
+      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.kubehenge-locations.data["local.url"] == "https://pve.example.org:8006" &&
+      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.kubehenge-locations.data["local.fallbacks"] == ""
+    )
+    error_message = "capmox gets no sign-in of its own; the relay gets the endpoint"
   }
 
   assert {
@@ -2853,7 +2862,7 @@ run "one_node_has_no_relay" {
   }
 }
 
-run "fallback_endpoints_put_the_relay_beside_capmox" {
+run "fallback_endpoints_reach_the_relay_beside_capmox" {
   command = plan
 
   variables {
@@ -2861,31 +2870,13 @@ run "fallback_endpoints_put_the_relay_beside_capmox" {
   }
 
   assert {
-    condition = alltrue([
-      for p in yamldecode(helm_release.cluster_api_providers.values[0]).providers :
-      anytrue([for op in yamldecode(p.spec.patches[0].patch) : op.path == "/spec/template/spec/initContainers" && op.value[0].restartPolicy == "Always" && op.value[0].args[0] == "pve-proxy" && contains(op.value[0].args, "--proxmox-fallback-urls=https://pve2.example.org:8006") && contains(op.value[0].args, "--errors-as-500")]) &&
-      yamldecode(helm_release.cluster_api_providers.values[0]).secrets.capmox-variables.data.PROXMOX_URL == "http://127.0.0.1:8006"
-      if p.name == "proxmox"
-    ])
-    error_message = "capmox must name the relay on loopback, which runs as a native sidecar with the fallback addresses"
+    condition     = yamldecode(helm_release.cluster_api_providers.values[0]).secrets.kubehenge-locations.data["local.fallbacks"] == "https://pve2.example.org:8006"
+    error_message = "the relay beside capmox must get the fallback addresses"
   }
 
   assert {
     condition     = yamldecode(helm_release.kubehenge.values[0]).proxmox.fallbackUrls == ["https://pve2.example.org:8006"]
     error_message = "the chart must get the fallback addresses"
-  }
-}
-
-run "fallback_endpoints_change_capmoxs_config_hash" {
-  command = plan
-
-  variables {
-    proxmox_fallback_endpoints = ["https://pve2.example.org:8006"]
-  }
-
-  assert {
-    condition     = local.config_hash["capmox-variables"] != nonsensitive(sha256(jsonencode([{ PROXMOX_URL = "https://pve.example.org:8006", PROXMOX_TOKEN = proxmox_user_token.cluster_api.id, ClusterTopology = "true" }, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure, []])))
-    error_message = "a fallback address must roll capmox"
   }
 }
 

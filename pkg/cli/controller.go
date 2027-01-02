@@ -65,6 +65,7 @@ const (
 	credentialOrphansInterval   = time.Minute
 	credentialOrphansGrace      = 10 * time.Minute
 	specSecretsInterval         = 30 * time.Second
+	capmoxSignInInterval        = 10 * time.Second
 	certificateWatchInterval    = 5 * time.Minute
 	certificateRenewingInterval = time.Minute
 	vmWatchInterval             = 15 * time.Second
@@ -142,6 +143,7 @@ type controllerOptions struct {
 	nodeImageSoak     time.Duration
 	templateRefresh   bool
 	probeCapmox       string
+	capmoxNamespace   string
 	probeBuilder      string
 	tokenPlaces       string
 	places            provisioner.Places
@@ -209,6 +211,7 @@ chart's PodTemplate, the only pod that mounts that token.`,
 	f.BoolVar(&o.proxmoxHA, "proxmox-ha", false, "keep clusters' control-plane VMs on separate nodes with Proxmox VE HA, writing HA through Jobs of the PodTemplate "+provisioner.HAJobTemplate)
 	f.BoolVar(&o.etcdRestore, "etcd-restore", false, "restore clusters' etcd through the VMs' guest agents, through Jobs of the PodTemplate "+provisioner.GuestJobTemplate)
 	f.StringVar(&o.probeCapmox, "test-capmox-token", "", "NAMESPACE/NAME of the Secret with the token of Cluster API's Proxmox VE provider, to test it for the privileges it needs. Empty, it is not tested")
+	f.StringVar(&o.capmoxNamespace, "capmox-namespace", "", "the namespace of Cluster API's Proxmox VE provider. Once every ProxmoxCluster has its sign-in through the relay, the provider's own is removed. Empty, it is kept")
 	f.StringVar(&o.probeBuilder, "test-template-builder-token", "", "NAMESPACE/NAME of the Secret with the template builder's token, to test it for the privileges it needs. Empty, it is not tested")
 	f.StringVar(&o.tokenPlaces, "token-places", "{}", `the places the tokens are tested on, as a JSON object: "templatePool", "storages" (the clusters' storages) and "builder" with "node", "storage", "import" and "iso". The workload pool, the clusters' group and boot logs come from their own flags`)
 	f.IntVar(&o.port, "extension-port", defaultExtensionPort, "port of the Runtime Extension server")
@@ -769,7 +772,7 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err = vmFirewall.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the VM firewall: %w", err)
 	}
-	if err = addSweeps(mgr); err != nil {
+	if err = addSweeps(mgr, o.capmoxNamespace); err != nil {
 		return err
 	}
 	for _, refresh := range []*provisioner.WebhookRefresh{
@@ -794,7 +797,10 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	return nil
 }
 
-func addSweeps(mgr manager.Manager) error {
+func addSweeps(mgr manager.Manager, capmoxNamespace string) error {
+	if err := mgr.Add(&provisioner.CapmoxSignIn{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: capmoxNamespace, Interval: capmoxSignInInterval}); err != nil {
+		return fmt.Errorf("the ProxmoxClusters' sign-in: %w", err)
+	}
 	if err := mgr.Add(&provisioner.CredentialOrphans{Client: mgr.GetClient(), Interval: credentialOrphansInterval, Grace: credentialOrphansGrace}); err != nil {
 		return fmt.Errorf("the credentials stored ahead of their clusters: %w", err)
 	}

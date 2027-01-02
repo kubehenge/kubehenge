@@ -353,6 +353,36 @@ providers:
                 "name": "proxmox-ca"
                 "secret":
                   "secretName": "proxmox-ca"
+            - "op": "add"
+              "path": "/spec/template/spec/volumes/-"
+              "value":
+                "name": "locations"
+                "secret":
+                  "secretName": "kubehenge-locations"
+            - "op": "add"
+              "path": "/spec/template/spec/initContainers"
+              "value":
+              - "args":
+                - "pve-proxy"
+                - "--listen=127.0.0.1:8006"
+                - "--locations=/etc/locations"
+                "image": "registry.example/kubehenge@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+                "name": "kubehenge-location-relay"
+                "resources":
+                  "requests":
+                    "cpu": "10m"
+                    "memory": "32Mi"
+                "restartPolicy": "Always"
+                "securityContext":
+                  "allowPrivilegeEscalation": false
+                  "capabilities":
+                    "drop":
+                    - "ALL"
+                  "readOnlyRootFilesystem": true
+                "volumeMounts":
+                - "mountPath": "/etc/locations"
+                  "name": "locations"
+                  "readOnly": true
           target:
             kind: Deployment
             name: capmox-controller-manager
@@ -442,22 +472,30 @@ providers:
       version: v0.0.0
 secrets:
   capmox-variables:
+    annotations:
+      kubehenge.dev/capmox-sign-in: relay
     data:
       ClusterTopology: "true"
-      PROXMOX_TOKEN: kubehenge-cluster-api@pve!capmox
-      PROXMOX_URL: https://pve.example.org:8006
     namespace: proxmox-infrastructure-system
   cluster-api-variables:
     data:
       CLUSTER_TOPOLOGY: "true"
       EXP_RUNTIME_SDK: "true"
     namespace: kubehenge-system
-  kubehenge-proxmox:
+  kubehenge-locations:
     data:
-      ca.crt: &ca |
+      local.ca: &ca |
         -----BEGIN CERTIFICATE-----
         MIIB
         -----END CERTIFICATE-----
+      local.fallbacks: ""
+      local.insecure: "false"
+      local.token: kubehenge-cluster-api@pve!capmox
+      local.url: https://pve.example.org:8006
+    namespace: proxmox-infrastructure-system
+  kubehenge-proxmox:
+    data:
+      ca.crt: *ca
     namespace: kubehenge-system
   kubehenge-proxmox-restore:
     data: {}

@@ -141,8 +141,8 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	web := cluster()
 	id, value, _ := strings.Cut(clusterTk, "=")
 	creds := credentialsSecret(web, Credentials{TokenID: id, TokenSecret: value}, true)
-	provider := &corev1.Secret{ObjectMeta: objectMeta("proxmox-infrastructure-system", "capmox-variables"), Data: map[string][]byte{"PROXMOX_TOKEN": []byte("capmox@pve!capmox")}}
-	provider.Data["PROXMOX_"+"SECRET"] = []byte("m")
+	provider := &corev1.Secret{ObjectMeta: objectMeta("proxmox-infrastructure-system", "kubehenge-locations"), Data: map[string][]byte{"local.token": []byte("capmox@pve!capmox")}}
+	provider.Data["local."+"secret"] = []byte("m")
 	builder := &corev1.Secret{ObjectMeta: objectMeta("kubehenge-system", "kubehenge-template-builder"), Data: map[string][]byte{"token": []byte(builderTk)}}
 	kube := fake.NewClientBuilder().WithScheme(scheme).WithObjects(creds, provider, builder, web).WithStatusSubresource(&clusterv1.Cluster{}).Build()
 	places := testPlaces()
@@ -158,7 +158,7 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 		HA:         jobRunner{clientFor(t, srv, haTk), ServeHARequest},
 		Restore:    jobRunner{clientFor(t, srv, restoreTk), ServeGuestRequest},
 		Secrets: []SecretProbe{
-			{Name: "Cluster API provider", Namespace: "proxmox-infrastructure-system", From: "capmox-variables", Needs: CapmoxNeeds(&places)},
+			{Name: "Cluster API provider", Namespace: "proxmox-infrastructure-system", From: "kubehenge-locations", Needs: CapmoxNeeds(&places)},
 			{Name: "Template builder", Namespace: "kubehenge-system", From: "kubehenge-template-builder", Needs: TemplateBuilderNeeds(&places)},
 		},
 		Connect: func(token string) (*proxmox.Client, error) { return clientFor(t, srv, token), nil },

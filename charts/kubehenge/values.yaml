@@ -193,9 +193,12 @@ proxmox:
   # controller, since it reads both once.
   trustHash: ""
   # <namespace>/<name> of the Secret with Cluster API's Proxmox VE provider token (keys
-  # PROXMOX_TOKEN and PROXMOX_SECRET). The controller tests it for the privileges it needs. Empty,
+  # local.token and local.secret). The controller tests it for the privileges it needs. Empty,
   # it is not tested.
   capmoxSecret: ""
+  # Namespace of Cluster API's Proxmox VE provider, whose own sign-in the controller removes once
+  # every ProxmoxCluster has one through the relay beside it. Empty keeps it.
+  capmoxNamespace: ""
   # Storage the Proxmox VE provider uploads each machine's cloud-init ISO to, the one its token may
   # write to. Empty leaves the choice to the provider.
   bootstrapStorage: ""

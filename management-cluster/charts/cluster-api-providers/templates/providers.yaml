@@ -12,6 +12,10 @@ kind: Secret
 metadata:
   name: {{ $name }}
   namespace: {{ $secret.namespace }}
+  {{- with $secret.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 type: Opaque
 stringData:
   {{- toYaml $secret.data | nindent 2 }}

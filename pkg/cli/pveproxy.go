@@ -24,6 +24,7 @@ import (
 func newPVEProxyCommand(conn *pve.Config) *cobra.Command {
 	var listen string
 	var errorsAs500 bool
+	var locations string
 	var useFallbacks func() error
 	cmd := &cobra.Command{
 		Use:   "pve-proxy",
@@ -31,9 +32,20 @@ func newPVEProxyCommand(conn *pve.Config) *cobra.Command {
 		Long: `Pass every call on to the Proxmox VE API over verified HTTPS, with the credentials the call carries.
 It runs beside a component that takes one Proxmox VE address, such as Cluster API's Proxmox provider
 or the cloud controller manager, and gives that component failover between the nodes' addresses.
-It holds no token and listens on loopback over plain HTTP.`,
+It listens on loopback over plain HTTP.
+
+With --locations it reads each Proxmox VE's address and token from that folder instead of the flags,
+again once they change, and signs the calls under /location/<name>/ with that token.`,
 		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if locations != "" {
+				if err := checkLoopback(listen); err != nil {
+					return err
+				}
+				log := relayLog()
+				log.Info("serving", "address", listen, "locations", locations)
+				return serveProxy(cmd.Context(), listen, newLocationRelay(cmd.Context(), locations, log))
+			}
 			if err := useFallbacks(); err != nil {
 				return err
 			}
@@ -47,6 +59,7 @@ It holds no token and listens on loopback over plain HTTP.`,
 	useFallbacks = proxmoxFlags(cmd.Flags(), conn)
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:8006", "address the component reaches the relay on. It must be a loopback address, since calls carry tokens over plain HTTP")
 	cmd.Flags().BoolVar(&errorsAs500, "errors-as-500", false, "answer every failure that Cluster API's Proxmox provider would take for success with 500 in plain text")
+	cmd.Flags().StringVar(&locations, "locations", "", "folder with the files <name>.url, .fallbacks, .ca, .insecure, .token and .secret of each Proxmox VE, with local as the one for paths outside /location/")
 	return cmd
 }
 
@@ -60,16 +73,25 @@ func loopbackAddress(listen string) bool {
 }
 
 func runPVEProxy(ctx context.Context, conn *pve.Config, listen string, relay func(*url.URL, http.RoundTripper, *slog.Logger) http.Handler) error {
-	if !loopbackAddress(listen) {
-		return fmt.Errorf("--listen %q must be a loopback address and port, since calls carry tokens over plain HTTP", listen)
+	if err := checkLoopback(listen); err != nil {
+		return err
 	}
 	upstream, transport, err := conn.Upstream()
 	if err != nil {
 		return fmt.Errorf("reaching Proxmox VE: %w", err)
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	log := relayLog()
 	log.Info("serving", "address", listen, "proxmox", upstream.String())
 	return serveProxy(ctx, listen, relay(upstream, transport, log))
+}
+
+func relayLog() *slog.Logger { return slog.New(slog.NewJSONHandler(os.Stderr, nil)) }
+
+func checkLoopback(listen string) error {
+	if !loopbackAddress(listen) {
+		return fmt.Errorf("--listen %q must be a loopback address and port, since calls carry tokens over plain HTTP", listen)
+	}
+	return nil
 }
 
 const maxRelayBody = 1 << 20

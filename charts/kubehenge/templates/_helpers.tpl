@@ -2601,6 +2601,10 @@ Call with the root context.
         matchResources:
           infrastructureCluster: true
       jsonPatches:
+        - op: add
+          path: /spec/template/spec/credentialsRef
+          valueFrom:
+            template: {{ "name: {{ .builtin.cluster.name }}.capmox" | quote }}
         - op: replace
           path: /spec/template/spec/controlPlaneEndpoint/host
           valueFrom:

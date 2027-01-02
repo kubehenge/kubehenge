@@ -158,13 +158,13 @@ check_network_policies() {
 }
 
 check_capmox_privileges() {
-    creds=$(kubectl get secret --all-namespaces -l cluster.x-k8s.io/provider=infrastructure-proxmox -o json |
-        jq -c '.items[] | select(.metadata.name == "capmox-manager-credentials") | .data | map_values(@base64d)')
-    [ -n "${creds}" ] || fail 'capmox has no credentials secret'
-    capmox_url=$(printf '%s' "${creds}" | jq -r .url)
-    [ -n "${capmox_url}" ] || fail 'capmox has no Proxmox VE URL'
-    capmox_token=$(printf '%s' "${creds}" | jq -r .token)
-    capmox_secret=$(printf '%s' "${creds}" | jq -r .secret)
+    creds=$(kubectl get secret -n proxmox-infrastructure-system kubehenge-locations -o json |
+        jq -c '.data | map_values(@base64d)')
+    [ -n "${creds}" ] || fail 'the relay beside capmox has no credentials secret'
+    capmox_url=$(printf '%s' "${creds}" | jq -r '."local.url"')
+    [ -n "${capmox_url}" ] || fail 'the relay beside capmox has no Proxmox VE URL'
+    capmox_token=$(printf '%s' "${creds}" | jq -r '."local.token"')
+    capmox_secret=$(printf '%s' "${creds}" | jq -r '."local.secret"')
     capmox_auth="Authorization: PVEAPIToken=${capmox_token}=${capmox_secret}"
     # shellcheck disable=SC2086 # curl_ca is empty or one option and its argument.
     capmox_get() { curl -sS --fail ${curl_ca} -H "${capmox_auth}" "${capmox_url}/api2/json/$1"; }

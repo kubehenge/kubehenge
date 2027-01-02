@@ -64,6 +64,7 @@
         "properties": {
           "namespace": { "$ref": "#/$defs/name" },
           "data": { "type": "object", "additionalProperties": { "type": "string" } },
+          "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
           "encodedData": {
             "description": "More keys, each value base64-encoded, so that a value passed with --set survives its escaping.",
             "type": "object",

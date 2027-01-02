@@ -222,9 +222,9 @@ func SecretToken(s *corev1.Secret) (string, error) {
 	if t := string(s.Data["token"]); t != "" {
 		return t, nil
 	}
-	id, secret := string(s.Data["PROXMOX_TOKEN"]), string(s.Data["PROXMOX_SECRET"])
+	id, secret := string(s.Data["local.token"]), string(s.Data["local.secret"])
 	if id == "" || secret == "" {
-		return "", fmt.Errorf("secret %s/%s holds neither token nor PROXMOX_TOKEN with PROXMOX_SECRET", s.Namespace, s.Name)
+		return "", fmt.Errorf("secret %s/%s holds neither token nor local.token with local.secret", s.Namespace, s.Name)
 	}
 	return id + "=" + secret, nil
 }

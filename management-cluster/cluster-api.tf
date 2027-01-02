@@ -31,10 +31,20 @@ locals {
   capmox_variables = {
     name      = "capmox-variables"
     namespace = local.capmox_namespace
+    data      = { ClusterTopology = "true" }
+    # With it the controller removes capmox's own sign-in once every ProxmoxCluster has one through
+    # the relay. An earlier release's apply takes it off as it writes the sign-in back.
+    annotations = { "kubehenge.dev/capmox-sign-in" = "relay" }
+  }
+  locations_secret = {
+    name      = "kubehenge-locations"
+    namespace = local.capmox_namespace
     data = {
-      PROXMOX_URL     = local.pve_relay ? "http://127.0.0.1:8006" : var.proxmox_endpoint
-      PROXMOX_TOKEN   = proxmox_user_token.cluster_api.id
-      ClusterTopology = "true"
+      "local.url"       = var.proxmox_endpoint
+      "local.fallbacks" = join(",", var.proxmox_fallback_endpoints)
+      "local.ca"        = var.proxmox_ca_certificate
+      "local.insecure"  = tostring(var.proxmox_insecure)
+      "local.token"     = proxmox_user_token.cluster_api.id
     }
   }
 
@@ -42,7 +52,7 @@ locals {
   # wait for the providers would pass against pods still running the old ones.
   config_hash = {
     (local.cluster_api_variables.name) = sha256(jsonencode(local.cluster_api_variables.data))
-    (local.capmox_variables.name)      = nonsensitive(sha256(jsonencode([local.capmox_variables.data, local.cluster_api_token_secret, var.proxmox_ca_certificate, var.proxmox_insecure, var.proxmox_fallback_endpoints])))
+    (local.capmox_variables.name)      = nonsensitive(sha256(jsonencode([local.capmox_variables.data, var.proxmox_ca_certificate, var.proxmox_insecure])))
   }
   config_hash_patch = { for name, hash in local.config_hash : name => {
     target = { kind = "Deployment" }
@@ -52,15 +62,20 @@ locals {
   cluster_api_config    = { name = local.cluster_api_variables.name, namespace = local.cluster_api_variables.namespace }
   capmox_config         = { name = local.capmox_variables.name, namespace = local.capmox_variables.namespace }
 
-  # capmox takes only one address, so with fallback addresses it names Kubehenge's relay, which fails over.
+  # capmox reaches Proxmox VE through Kubehenge's relay beside it, which holds the address and token.
   capmox_verify_tls = concat([
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-insecure=${var.proxmox_insecure}" },
     { op = "add", path = "/spec/template/spec/containers/0/args/-", value = "--proxmox-root-cert-file=/etc/proxmox-ca/ca.crt" },
     { op = "add", path = "/spec/template/spec/containers/0/volumeMounts/-", value = { name = "proxmox-ca", mountPath = "/etc/proxmox-ca", readOnly = true } },
     { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "proxmox-ca", secret = { secretName = "proxmox-ca" } } },
-    ], local.pve_relay ? [
-    { op = "add", path = "/spec/template/spec/initContainers", value = [merge(local.pve_relay_container, { args = concat(local.pve_relay_container.args, ["--errors-as-500"]) })] },
-  ] : [])
+    ], [
+    { op = "add", path = "/spec/template/spec/volumes/-", value = { name = "locations", secret = { secretName = local.locations_secret.name } } },
+    { op = "add", path = "/spec/template/spec/initContainers", value = [merge(local.pve_relay_container, {
+      name         = "kubehenge-location-relay"
+      args         = ["pve-proxy", "--listen=127.0.0.1:8006", "--locations=/etc/locations"]
+      volumeMounts = [{ name = "locations", mountPath = "/etc/locations", readOnly = true }]
+    })] },
+  ])
 
   pve_relay = length(var.proxmox_fallback_endpoints) > 0
   pve_relay_container = {
@@ -374,7 +389,12 @@ resource "helm_release" "cluster_api_providers" {
     secrets = merge(
       {
         (local.cluster_api_variables.name) = { namespace = local.cluster_api_variables.namespace, data = local.cluster_api_variables.data }
-        (local.capmox_variables.name)      = { namespace = local.capmox_variables.namespace, data = local.capmox_variables.data }
+        (local.capmox_variables.name) = {
+          namespace   = local.capmox_variables.namespace
+          data        = local.capmox_variables.data
+          annotations = local.capmox_variables.annotations
+        }
+        (local.locations_secret.name) = { namespace = local.locations_secret.namespace, data = local.locations_secret.data }
         (local.controller_secret.name) = {
           namespace = local.controller_secret.namespace
           data      = { "ca.crt" = var.proxmox_ca_certificate }
@@ -402,7 +422,7 @@ resource "helm_release" "cluster_api_providers" {
     }
     ]]) : [], [
     {
-      name  = "secrets.${local.capmox_variables.name}.data.PROXMOX_SECRET"
+      name  = "secrets.${local.locations_secret.name}.data.local\\.secret"
       value = local.cluster_api_token_secret
       type  = "string"
     },
@@ -503,7 +523,8 @@ resource "helm_release" "kubehenge" {
         fallbackUrls     = var.proxmox_fallback_endpoints
         insecure         = var.proxmox_insecure
         secret           = local.controller_secret.name
-        capmoxSecret     = "${local.capmox_variables.namespace}/${local.capmox_variables.name}"
+        capmoxSecret     = "${local.locations_secret.namespace}/${local.locations_secret.name}"
+        capmoxNamespace  = local.capmox_namespace
         trustHash        = local.controller_trust_hash
         bootstrapStorage = var.bootstrap_datastore
         clusterGroup     = proxmox_virtual_environment_group.clusters.group_id
