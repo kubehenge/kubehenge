@@ -94,7 +94,7 @@ func (s *Server) locationItems(ctx context.Context, store *appliance.LocationSto
 		}
 	}
 	for i := range objects {
-		l := &objects[i]
+		l := objects[i]
 		if strings.HasPrefix(l.ID, appliance.LocationProbeName) {
 			continue
 		}
@@ -137,7 +137,7 @@ func (s *Server) locationCertificate(w http.ResponseWriter, r *http.Request, u u
 
 // locationHost signs in to a further Proxmox VE with what the request carries, for this run only.
 func locationHost(ctx context.Context, address string, req *locationBody) (*pve.Accounts, *pve.Ticket, error) {
-	accounts, err := pve.NewAccounts(pve.Config{URL: address, CA: []byte(req.CACertificate), Insecure: req.Insecure})
+	accounts, err := pve.NewAccounts(pve.Config{URL: address, CA: req.CACertificate, Insecure: req.Insecure})
 	if err != nil {
 		return nil, nil, err //nolint:wrapcheck // says what failed
 	}
@@ -225,7 +225,7 @@ func (s *Server) notYetAdded(ctx context.Context, store *appliance.LocationStore
 		return nil, err //nolint:wrapcheck // says what failed
 	}
 	for i := range objects {
-		l := &objects[i]
+		l := objects[i]
 		ours := unfinished != nil && unfinished.ID == l.ID
 		if u, err := appliance.LocationURL(l.Spec.URL); err == nil && u == address && !ours && !strings.HasPrefix(l.ID, appliance.LocationProbeName) {
 			return nil, added

@@ -274,6 +274,9 @@ func (w *VMWatch) holdMachine(ctx context.Context, vm *clusterVM, cause *machine
 	since, _ := time.Parse(time.RFC3339, sinceText)
 	_, skipping := m.Annotations[clusterv1.MachineSkipRemediationAnnotation]
 	expired := hasSince && ceiling > 0 && now.Sub(since) >= ceiling
+	if cause == nil && ours && !hasSince {
+		cause = awaitingReady(m)
+	}
 	switch {
 	case cause != nil && skipping && !ours && !hasSince:
 		return "", "", nil
@@ -313,6 +316,13 @@ func (w *VMWatch) holdMachine(ctx context.Context, vm *clusterVM, cause *machine
 		})
 	}
 	return "", "", nil
+}
+
+func awaitingReady(m *clusterv1.Machine) *machineHold {
+	if meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineNodeReadyCondition) {
+		return nil
+	}
+	return &machineHold{HeldNodeRecovering, "its node is not Ready yet"}
 }
 
 func holdLine(machine, why string, since time.Time, ceiling time.Duration) string {

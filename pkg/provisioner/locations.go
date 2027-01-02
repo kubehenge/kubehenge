@@ -163,8 +163,8 @@ func (a LocationAccess) Unusable(use string, cause error) error {
 
 func (l *Location) config(token string) pve.Config {
 	return pve.Config{
-		URL: strings.TrimSuffix(l.Spec.URL, "/"), Token: token, CA: []byte(l.Spec.CACertificate), Insecure: l.Spec.Insecure,
-		ReadTimeout: locationReadTimeout, WriteTimeout: locationWriteTimeout,
+		URL: strings.TrimSuffix(l.Spec.URL, "/"), Token: token, CA: l.Spec.CACertificate, Insecure: l.Spec.Insecure,
+		Timeouts: &pve.Timeouts{Read: locationReadTimeout, Write: locationWriteTimeout},
 	}
 }
 
@@ -189,35 +189,14 @@ func (k *LocationKeeper) Start(ctx context.Context) error {
 	})
 }
 
-func listLocationObjects(ctx context.Context, r client.Reader, namespace string) (*unstructured.UnstructuredList, error) {
+func (k *LocationKeeper) RunOnce(ctx context.Context) error {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(locationKind.GroupVersion().WithKind(locationKind.Kind + "List"))
-	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil && !meta.IsNoMatchError(err) {
-		return nil, fmt.Errorf("listing the locations: %w", err)
-	}
-	return list, nil
-}
-
-func ListLocations(ctx context.Context, r client.Reader, namespace string) ([]Location, error) {
-	list, err := listLocationObjects(ctx, r, namespace)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Location, 0, len(list.Items))
-	for i := range list.Items {
-		l, err := locationFrom(&list.Items[i])
-		if err != nil {
-			return nil, err
+	if err := k.Reader.List(ctx, list, client.InNamespace(k.Namespace)); err != nil {
+		if meta.IsNoMatchError(err) {
+			return nil
 		}
-		out = append(out, *l)
-	}
-	return out, nil
-}
-
-func (k *LocationKeeper) RunOnce(ctx context.Context) error {
-	list, err := listLocationObjects(ctx, k.Reader, k.Namespace)
-	if err != nil {
-		return err
+		return fmt.Errorf("listing the locations: %w", err)
 	}
 	errs := make([]error, len(list.Items))
 	var wg sync.WaitGroup
@@ -290,18 +269,34 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 
 // ClustersOn names the clusters on a location, as namespace/name.
 func ClustersOn(ctx context.Context, r client.Reader, classNamespace, id string) ([]string, error) {
-	clusters := &clusterv1.ClusterList{}
-	if err := r.List(ctx, clusters); err != nil {
-		return nil, fmt.Errorf("listing the clusters: %w", err)
+	return (&LocationKeeper{Reader: r, ClassNamespace: classNamespace}).clustersOn(ctx, id)
+}
+
+func (k *LocationKeeper) clustersOn(ctx context.Context, id string) ([]string, error) {
+	clusters, err := k.clustersAt(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	var out []string
-	for i := range clusters.Items {
-		c := &clusters.Items[i]
-		if at, err := LocationOf(c); err == nil && at == id && Owns(c, classNamespace) {
-			out = append(out, c.Namespace+"/"+c.Name)
-		}
+	for _, c := range clusters {
+		out = append(out, c.Namespace+"/"+c.Name)
 	}
 	slices.Sort(out)
+	return out, nil
+}
+
+func (k *LocationKeeper) clustersAt(ctx context.Context, id string) ([]*clusterv1.Cluster, error) {
+	clusters := &clusterv1.ClusterList{}
+	if err := k.Reader.List(ctx, clusters); err != nil {
+		return nil, fmt.Errorf("listing the clusters: %w", err)
+	}
+	var out []*clusterv1.Cluster
+	for i := range clusters.Items {
+		c := &clusters.Items[i]
+		if at, err := LocationOf(c); err == nil && at == id && Owns(c, k.ClassNamespace) {
+			out = append(out, c)
+		}
+	}
 	return out, nil
 }
 
@@ -422,7 +417,7 @@ func (k *LocationKeeper) writeStatus(ctx context.Context, u *unstructured.Unstru
 		kind, failed string
 		err          error
 	}{{LocationReachable, "Unreachable", found.reach}, {LocationTokenAccepted, "TokenRefused", found.token}, {LocationRightsComplete, "RightsMissing", found.rights}} {
-		set := metav1.Condition{Type: c.kind, Status: metav1.ConditionTrue, Reason: c.kind, ObservedGeneration: u.GetGeneration()}
+		set := metav1.Condition{Type: c.kind, Status: metav1.ConditionTrue, Reason: c.kind, ObservedGeneration: u.GetGeneration(), LastTransitionTime: metav1.NewTime(k.now())}
 		if c.err != nil {
 			set.Status, set.Reason, set.Message = metav1.ConditionFalse, c.failed, pve.Reason(c.err)
 			if why == "" {
@@ -437,17 +432,23 @@ func (k *LocationKeeper) writeStatus(ctx context.Context, u *unstructured.Unstru
 	}
 	meta.SetStatusCondition(&status.Conditions, ready)
 	if found.reach == nil {
-		now := time.Now
-		if k.Now != nil {
-			now = k.Now
+		// Before the status says it is back, so a failed touch is tried again.
+		if _, back := l.UnreachableSince(k.now()); back {
+			if err := k.touchReturned(ctx, l.ID); err != nil {
+				return err
+			}
 		}
-		at := metav1.NewTime(now().Truncate(time.Minute))
+		at := metav1.NewTime(k.now().Truncate(time.Minute))
 		status.LastReachable = &at
 	}
 	if found.version != "" {
 		status.Version = found.version
 	}
-	return k.patchStatus(ctx, u, l.ID, &status)
+	var held error
+	if since, away := unreachableSince(status.Conditions, k.now()); away {
+		held = k.holdClusters(ctx, l, since)
+	}
+	return errors.Join(held, k.patchStatus(ctx, u, l.ID, &status))
 }
 
 func (k *LocationKeeper) patchStatus(ctx context.Context, u *unstructured.Unstructured, id string, status *LocationStatus) error {

@@ -3,6 +3,7 @@ package appliance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -129,8 +130,11 @@ type fakeReads struct {
 	nodes     []pve.Node
 	noMigrate bool
 	err       error
+	diskErr   error
 	// detachedAfter, where set, is how many reads of a VM's disks list a volume's before only its own.
 	detachedAfter, diskReads int
+	// afterFirstCheck changes what Proxmox VE lists once the first check has read the disks.
+	afterFirstCheck, afterSecondCheck func(*fakeReads)
 }
 
 func (f *fakeReads) ClusterMembers(context.Context, *pve.Ticket) ([]string, error) {
@@ -155,10 +159,17 @@ func (f *fakeReads) Privileges(context.Context, *pve.Ticket, string) (pve.Privil
 
 func (f *fakeReads) VMDisks(context.Context, *pve.Ticket, string, int) ([]string, error) {
 	f.diskReads++
+	disks, err := f.disks, f.diskErr
 	if f.detachedAfter > 0 && f.diskReads > f.detachedAfter {
-		return f.disks[:1], nil
+		disks = disks[:1]
 	}
-	return f.disks, nil
+	if f.afterFirstCheck != nil && f.diskReads == 1 {
+		f.afterFirstCheck(f)
+	}
+	if f.afterSecondCheck != nil && f.diskReads == 2 {
+		f.afterSecondCheck(f)
+	}
+	return disks, err
 }
 
 func stateOn(t *testing.T, a *Appliance) {
@@ -354,6 +365,115 @@ func TestAMemberWithAVolumesDiskDoesNotMove(t *testing.T) { //nolint:paralleltes
 	if j := waitFor(t, a); j.State == "succeeded" || !strings.Contains(j.Error, "kubehenge-cp-2 holds a volume's disk. Try again when the backup is done") {
 		t.Errorf("job %s: %v", j.State, j.Log)
 	}
+}
+
+func TestAMoveIsCheckedAgainRightBeforeItIsApplied(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, 50*time.Millisecond)
+	reads := volumeDiskOnAMover()
+	foreign := reads.disks
+	reads.disks = foreign[:1]
+	reads.afterFirstCheck = func(f *fakeReads) { f.disks = foreign }
+	a := appliedOn(t, reads)
+	before := len(applies(t, a))
+	moveOffA(t, a)
+	j := waitFor(t, a)
+	if j.State == "succeeded" || !strings.Contains(j.Error, "kubehenge-cp-2 holds a volume's disk") || len(applies(t, a)) != before {
+		t.Errorf("job %s: %q, %d applies, %d before: %v", j.State, j.Error, len(applies(t, a)), before, j.Log)
+	}
+}
+
+func TestAMoveIsPlannedAgainAfterItWaitedForAVolumesDisk(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, time.Minute)
+	reads := volumeDiskOnAMover()
+	foreign := reads.disks
+	reads.disks, reads.detachedAfter = foreign[:1], 2
+	reads.afterFirstCheck = func(f *fakeReads) { f.disks = foreign }
+	a := appliedOn(t, reads)
+	before := tofuRuns(t, a, "plan")
+	moveOffA(t, a)
+	j := waitFor(t, a)
+	if plans := tofuRuns(t, a, "plan") - before; j.State != "succeeded" || plans != 2 || strings.Count(strings.Join(j.Log, "\n"), "Moving kubehenge-cp-2 to d while it runs") != 1 {
+		t.Errorf("job %s: %q, %d plans: %v", j.State, j.Error, plans, j.Log)
+	}
+}
+
+func TestAMoveGoesOnWhenItCannotBeCheckedAgain(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, 50*time.Millisecond)
+	reads := volumeDiskOnAMover()
+	reads.disks = reads.disks[:1]
+	reads.afterFirstCheck = func(f *fakeReads) { f.diskErr = errors.New("500 Internal Server Error") }
+	a := appliedOn(t, reads)
+	before := len(applies(t, a))
+	moveOffA(t, a)
+	j := waitFor(t, a)
+	if j.State != "succeeded" || len(applies(t, a)) != before+1 || strings.Count(strings.Join(j.Log, "\n"), "could not be checked again") != 1 {
+		t.Errorf("job %s: %q: %v", j.State, j.Error, j.Log)
+	}
+}
+
+func TestALostNodeIsMadeAgainWhileAMoveIsPending(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, 50*time.Millisecond)
+	reads := volumeDiskOnAMover()
+	reads.disks = reads.disks[:1]
+	rejoined := reads.vms
+	reads.vms = []pve.Member{rejoined[0], rejoined[2]}
+	reads.afterSecondCheck = func(f *fakeReads) { f.vms = rejoined }
+	a := appliedOn(t, reads)
+	a.ManagementEtcd = func(context.Context) (provisioner.EtcdSet, bool, error) { return etcdOf(true, false, true), true, nil }
+	before := len(applies(t, a))
+	moveOffA(t, a)
+	j := waitFor(t, a)
+	log := strings.Join(j.Log, "\n")
+	if j.State != "succeeded" || len(applies(t, a)) != before+2 || !strings.Contains(log, "Making kubehenge-cp-1 again") || strings.Count(log, "Moving kubehenge-cp-2 to d while it runs") != 1 {
+		t.Errorf("job %s: %q: %v", j.State, j.Error, j.Log)
+	}
+}
+
+func TestAnApplyRunAgainAfterTheMoveIsNotCheckedAgain(t *testing.T) { //nolint:paralleltest // shortens package variables
+	shortenMoveDisk(t, 50*time.Millisecond)
+	reads := volumeDiskOnAMover()
+	reads.disks = reads.disks[:1]
+	reads.afterSecondCheck = func(f *fakeReads) {
+		f.vms = []pve.Member{f.vms[0], f.vms[1], {VMID: 102, Node: "d", Name: "kubehenge-cp-2"}}
+		f.members = []string{"a", "c", "d"}
+	}
+	a := appliedOn(t, reads)
+	a.stallPause = time.Millisecond
+	if err := os.WriteFile(filepath.Join(a.Dir, "stalls"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := threeNodes("a", "b", "d")
+	s.ControllerImage = "stall"
+	if err := a.Apply(s, []string{"a", "b", "a"}, "correct horse battery staple", ticket(), func(context.Context, []byte) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitFor(t, a); j.State != "succeeded" || !strings.Contains(strings.Join(j.Log, "\n"), "Running again in") {
+		t.Errorf("job %s: %q: %v", j.State, j.Error, j.Log)
+	}
+}
+
+func tofuRuns(t *testing.T, a *Appliance, command string) int {
+	t.Helper()
+	log, err := os.ReadFile(filepath.Join(a.Dir, "fake-tofu.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(log), `"args":["`+command+`"`)
+}
+
+func applies(t *testing.T, a *Appliance) []string {
+	t.Helper()
+	log, err := os.ReadFile(filepath.Join(a.Dir, "fake-tofu.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run []string
+	for line := range strings.Lines(string(log)) {
+		if strings.Contains(line, `"args":["apply"`) && !strings.Contains(line, "-target=") {
+			run = append(run, line)
+		}
+	}
+	return run
 }
 
 func TestCancelEndsTheWaitForAVolumesDisk(t *testing.T) { //nolint:paralleltest // shortens package variables

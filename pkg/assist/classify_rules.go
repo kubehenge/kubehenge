@@ -167,7 +167,7 @@ func fieldRules() map[string]rule {
 		allowedNodes autoscaler.expander autoscaler.scaleDownDelayAfterAddMinutes autoscaler.scaleDownUnneededMinutes
 		backups.timeZone cni controlPlaneEndpoint controlPlaneMachine.cores controlPlaneMachine.diskGiB controlPlaneMachine.memoryMiB csi.datastoreAllocate
 		etcd.quotaGiB etcdSnapshots.timeZone headlamp.enabled headlamp.hostname headlamp.tlsSecret
-		hostOutageGraceMinutes istio.enabled loadBalancer.addresses loadBalancer.bgp.asn loadBalancer.bgp.peers.asn
+		hostOutageGraceMinutes istio.enabled loadBalancer.addresses location loadBalancer.bgp.asn loadBalancer.bgp.peers.asn
 		loadBalancer.bgp.routerID loadBalancer.enabled loadBalancer.implementation loadBalancer.mode logs.collector logs.enabled
 		logs.retentionDays logs.sizeGiB monitoring.enabled monitoring.hostname monitoring.tlsSecret network.addresses
 		network.bridge network.dnsServers network.gateway network.ipFamilies network.ipv6.addresses network.ipv6.gateway

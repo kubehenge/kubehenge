@@ -563,5 +563,5 @@ func (a *Appliance) applyVMs(ctx context.Context, j *Job, r *recreation) error {
 		return err
 	}
 	j.Add("Making the VMs and configuring the nodes")
-	return a.applyPlanned(ctx, j, env, r.ticket, r.targets...)
+	return a.applyPlanned(ctx, j, env, r.ticket, a.moveCheck(j, r.ticket, r.settings, nil, change), r.targets...)
 }

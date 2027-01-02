@@ -140,6 +140,10 @@ const uncheckedChange = "Proxmox VE did not answer, so this change was not fully
 
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
 	at, unreached := v.Hooks.at(ctx, c)
+	// A location that does not answer is not asked: each read would take the webhook's time.
+	if old != nil && LocationAway(old) != "" {
+		unreached = errors.New(LocationAway(old))
+	}
 	if unreached != nil {
 		at = v.Hooks.withoutProxmox()
 	}
@@ -160,7 +164,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
-	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
+	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class), cniMemoryWarnings(old, c, class))
 	if unreached != nil && old != nil {
 		warnings = append(warnings, uncheckedChange)
 	}

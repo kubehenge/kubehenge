@@ -73,21 +73,21 @@ func (a *Appliance) lostNodes(ctx context.Context, change *foundNodes) ([]string
 	return LostNodes(set, change.vms, change.members, a.Remaking()), nil
 }
 
-func (a *Appliance) applyCluster(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, change *foundNodes) error {
+func (a *Appliance) applyCluster(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, change *foundNodes, check moveCheck) error {
 	lost, err := a.lostNodes(ctx, change)
 	if err != nil {
 		return err
 	}
 	if len(lost) > 0 {
-		if err = a.remake(ctx, j, env, s, ids, ticket, lost); err != nil {
+		if err = a.remake(ctx, j, env, s, ids, ticket, lost, check); err != nil {
 			return err
 		}
 	}
 	j.Add("Applying the management cluster")
-	return a.applyWatched(ctx, j, env, s, ticket)
+	return a.applyWatched(ctx, j, env, s, ticket, check)
 }
 
-func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, lost []string) error {
+func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Settings, ids VMIDRange, ticket *pve.Ticket, lost []string, check moveCheck) error {
 	pulled, err := a.read(ctx, env, "state", "pull")
 	if err != nil {
 		return err
@@ -104,7 +104,7 @@ func (a *Appliance) remake(ctx context.Context, j *Job, env []string, s *Setting
 	}
 	names := strings.Join(lost, ", ")
 	j.Add("Making " + names + " again before anything else changes")
-	if err = a.applyWatched(ctx, j, env, s, ticket); err != nil {
+	if err = a.applyWatched(ctx, j, env, s, ticket, check); err != nil {
 		return fmt.Errorf("%s did not come back, and the Talos and Kubernetes versions are as before: %w", names, err)
 	}
 	if err = a.ForgetRemaking(); err != nil {

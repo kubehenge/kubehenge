@@ -103,6 +103,11 @@ func (h *Hooks) BeforeClusterUpgrade(ctx context.Context, req *runtimehooksv1.Be
 		resp.Message = fmt.Sprintf("the cluster is at %s, not %s", cluster.Spec.Topology.Version, req.ToKubernetesVersion)
 		return
 	}
+	if why := LocationAway(cluster); why != "" {
+		resp.RetryAfterSeconds = 60
+		resp.Message = why
+		return
+	}
 	hold, held, err := h.upgradeHolds().hold(ctx, cluster, cluster.Spec.Topology.Version)
 	if err != nil {
 		resp.RetryAfterSeconds = rancherHoldRetry
@@ -259,6 +264,7 @@ func (h *Hooks) refusal(ctx context.Context, cluster *clusterv1.Cluster, class *
 			return err //nolint:wrapcheck // the fields' own refusals, shown as admission words them
 		},
 		func() error { return checkStorageListed(cluster, class) },
+		func() error { return h.checkLocationStorage(ctx, cluster) },
 		func() error { return checkRanges(cluster, class) },
 		func() error { return checkVMIDRange(cluster) },
 		func() error { return h.checkAddresses(ctx, cluster) },

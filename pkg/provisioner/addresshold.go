@@ -125,9 +125,10 @@ func (h *AddressHolds) Handle(ctx context.Context, req admission.Request) admiss
 	if askCtx.Err() != nil {
 		return admission.Denied("the addresses of the VMs that no machine owns could not all be read in time. Try again shortly.")
 	}
-	if i := slices.IndexFunc(answers, func(a vmAddresses) bool {
+	stillStarting := func(a vmAddresses) bool {
 		return a.err != nil && time.Duration(a.guest.Uptime)*time.Second < addressWait
-	}); i >= 0 {
+	}
+	if i := slices.IndexFunc(answers, stillStarting); i >= 0 {
 		starting := answers[i].guest
 		return admission.Denied(fmt.Sprintf("VM %d (%s), which no machine owns, is still starting and its addresses are not known yet. Try again shortly.", starting.VMID, starting.Name))
 	}

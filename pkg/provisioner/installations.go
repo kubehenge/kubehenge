@@ -126,7 +126,7 @@ func (s *Installations) Of(ctx context.Context, id string) (*Installation, error
 		parts = append(parts, *t.into)
 	}
 	if access.Token == "" {
-		return nil, fmt.Errorf("location %s: the Secret %s holds no %s", id, locationSecretName(id, ""), LocationTokenKey)
+		return nil, unusableError{fmt.Errorf("location %s: the Secret %s holds no %s", id, locationSecretName(id, ""), LocationTokenKey)}
 	}
 	key := strings.Join(parts, "\x00")
 	s.mu.Lock()
@@ -136,7 +136,7 @@ func (s *Installations) Of(ctx context.Context, id string) (*Installation, error
 	}
 	inst, err := s.Build(access)
 	if err != nil {
-		return nil, fmt.Errorf("location %s: %w", id, err)
+		return nil, unusableError{fmt.Errorf("location %s: %w", id, err)}
 	}
 	if s.built == nil {
 		s.built = map[string]builtInstallation{}
@@ -162,6 +162,10 @@ func (s *Installations) Start(ctx context.Context) error {
 		for _, id := range ids {
 			inst, err := s.Of(ctx, id)
 			if err != nil {
+				// What was built before holds a token or settings the location no longer has.
+				if _, unusable := errors.AsType[unusableError](err); unusable {
+					stopLoops(running, id)
+				}
 				logFailure(log, err, "starting the loops of a location", "location", id)
 				continue
 			}
@@ -183,13 +187,23 @@ func (s *Installations) Start(ctx context.Context) error {
 }
 
 func stopGone(running map[string]runningLoops, ids []string) {
-	for id, loops := range running {
+	for id := range running {
 		if !slices.Contains(ids, id) {
-			loops.stop()
-			delete(running, id)
+			stopLoops(running, id)
 		}
 	}
 }
+
+func stopLoops(running map[string]runningLoops, id string) {
+	if loops, ok := running[id]; ok {
+		loops.stop()
+		delete(running, id)
+	}
+}
+
+type unusableError struct{ error }
+
+func (e unusableError) Unwrap() error { return e.error }
 
 type runningLoops struct {
 	inst *Installation
@@ -254,6 +268,7 @@ type locationRoute struct {
 
 	mu   sync.Mutex
 	busy map[string]int
+	was  map[reconciling.Request]string
 }
 
 //nolint:ireturn // a controller takes any reconciler
@@ -261,7 +276,7 @@ func (s *Installations) Route(first reconciling.Reconciler, key RouteKey, pick f
 	if s == nil {
 		return first
 	}
-	return &locationRoute{installations: s, first: first, key: key, pick: pick, busy: map[string]int{}}
+	return &locationRoute{installations: s, first: first, key: key, pick: pick, busy: map[string]int{}, was: map[reconciling.Request]string{}}
 }
 
 func (r *locationRoute) Reconcile(ctx context.Context, req reconciling.Request) (reconciling.Result, error) {
@@ -276,11 +291,22 @@ func (r *locationRoute) Reconcile(ctx context.Context, req reconciling.Request) 
 	if err != nil {
 		return reconciling.Result{}, err
 	}
-	leave, ok := r.enter(id)
+	r.mu.Lock()
+	r.was[req] = id
+	r.mu.Unlock()
+	share := locationShare
+	if LocationAway(cluster) != "" {
+		share = 1
+	}
+	leave, ok := r.enter(id, share)
 	if !ok {
 		return reconciling.Result{RequeueAfter: locationBusyAgain}, nil
 	}
 	defer leave()
+	return r.at(ctx, id, req)
+}
+
+func (r *locationRoute) at(ctx context.Context, id string, req reconciling.Request) (reconciling.Result, error) {
 	at := r.first
 	if id != FirstLocation {
 		inst, err := r.installations.Of(ctx, id)
@@ -292,13 +318,13 @@ func (r *locationRoute) Reconcile(ctx context.Context, req reconciling.Request) 
 	return at.Reconcile(ctx, req) //nolint:wrapcheck // the reconciler's own error
 }
 
-func (r *locationRoute) enter(id string) (func(), bool) {
+func (r *locationRoute) enter(id string, share int) (func(), bool) {
 	r.installations.mu.Lock()
 	further := len(r.installations.built)
 	r.installations.mu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if further > 0 && r.busy[id] >= locationShare {
+	if further > 0 && r.busy[id] >= share {
 		return nil, false
 	}
 	r.busy[id]++
@@ -311,6 +337,12 @@ func (r *locationRoute) enter(id string) (func(), bool) {
 
 // A cluster that is gone names no location: what it may have left is its own name's, wherever it was.
 func (r *locationRoute) everywhere(ctx context.Context, req reconciling.Request) (reconciling.Result, error) {
+	r.mu.Lock()
+	was, known := r.was[req]
+	r.mu.Unlock()
+	if known {
+		return r.at(ctx, was, req)
+	}
 	ids, err := r.installations.ids(ctx)
 	if err != nil {
 		return reconciling.Result{}, err

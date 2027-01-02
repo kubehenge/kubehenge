@@ -429,18 +429,25 @@ func (r *Reconciler) reconcileDelete(ctx context.Context, cluster *clusterv1.Clu
 	if Abandoned(cluster) {
 		return r.abandon(ctx, cluster, objects)
 	}
-	waiting, removeErr := r.removeProxmox(ctx, cluster)
+	waiting, removeErr := r.removeUnlessAway(ctx, cluster)
 	st := r.deletionStatus(cluster, objects, removeErr)
 	if err := errors.Join(r.recordDeletion(ctx, cluster, &st), r.reportStall(ctx, cluster, &st)); err != nil {
 		return ctrl.Result{}, errors.Join(removeErr, err)
 	}
-	if removeErr != nil {
+	if removeErr != nil && !errors.Is(removeErr, errLocationAway) {
 		return ctrl.Result{}, removeErr
 	}
 	if waiting {
 		return ctrl.Result{RequeueAfter: waitInterval}, nil
 	}
 	return ctrl.Result{RequeueAfter: deletionLook}, nil
+}
+
+func (r *Reconciler) removeUnlessAway(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {
+	if why := LocationAway(cluster); why != "" && controllerutil.ContainsFinalizer(cluster, Finalizer) {
+		return true, fmt.Errorf("%s: %w", why, errLocationAway)
+	}
+	return r.removeProxmox(ctx, cluster)
 }
 
 func (r *Reconciler) removeProxmox(ctx context.Context, cluster *clusterv1.Cluster) (bool, error) {

@@ -39,8 +39,8 @@ type LocationStore struct {
 	Poll, Wait time.Duration
 }
 
-func (s *LocationStore) List(ctx context.Context) ([]provisioner.Location, error) {
-	return provisioner.ListLocations(ctx, s.Client, s.Namespace) //nolint:wrapcheck // says what it read
+func (s *LocationStore) List(ctx context.Context) ([]*provisioner.Location, error) {
+	return provisioner.Locations(ctx, s.Client, s.Namespace) //nolint:wrapcheck // says what it read
 }
 
 func (s *LocationStore) Read(ctx context.Context, id string) (*provisioner.Location, error) {

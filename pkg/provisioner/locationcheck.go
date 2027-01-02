@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const ClassValuesAnnotation = "kubehenge.dev/values"
@@ -38,8 +39,18 @@ func SchemaValues(s *clusterv1.JSONSchemaProps, property string) []string {
 		metadata = p.XMetadata
 	}
 	var out []string
-	if json.Unmarshal([]byte(metadata.Annotations[ClassValuesAnnotation]), &out) != nil {
-		return nil
+	if json.Unmarshal([]byte(metadata.Annotations[ClassValuesAnnotation]), &out) == nil {
+		return out
+	}
+	enum := s.Enum
+	if property != "" {
+		enum = s.Properties[property].Enum
+	}
+	for _, e := range enum {
+		var v string
+		if json.Unmarshal(e.Raw, &v) == nil {
+			out = append(out, v)
+		}
 	}
 	return out
 }
@@ -73,6 +84,28 @@ func (h *Hooks) validateLocation(ctx context.Context, old, c *clusterv1.Cluster,
 		storages, bridges = l.Spec.Storages, l.Spec.Bridges
 	}
 	return listedChoices(old, c, storages, bridges)
+}
+
+func (h *Hooks) checkLocationStorage(ctx context.Context, c *clusterv1.Cluster) error {
+	id, err := LocationOf(c)
+	if err != nil || id == "" {
+		return err
+	}
+	l, err := ReadLocation(ctx, h.Reader, h.ClassNamespace, id)
+	if err != nil {
+		return client.IgnoreNotFound(err) //nolint:wrapcheck // ReadLocation's error names the location
+	}
+	chosen, err := clusterStorages(c)
+	if err != nil || len(l.Spec.Storages) == 0 {
+		return err
+	}
+	for _, s := range chosen {
+		if !slices.Contains(l.Spec.Storages, s) {
+			return fmt.Errorf("storage %s is not in the storages of location %s (%s). Add it to spec.storages of the Location",
+				s, id, strings.Join(l.Spec.Storages, ", "))
+		}
+	}
+	return nil
 }
 
 func listedChoices(old, c *clusterv1.Cluster, storages, bridges []string) field.ErrorList {
