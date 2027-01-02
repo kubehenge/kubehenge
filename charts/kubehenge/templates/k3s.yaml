@@ -402,6 +402,20 @@ spec:
                 permissions: "0600"
                 content: |
                   flannel-ipv6-masq: true
+    # The k3s provider's etcd-proxy dials the node's primary address with socat's TCP4, which an IPv6
+    # address is not, so its etcd reads as unhealthy.
+    - name: k3s-etcd-proxy-ipv6
+      enabledIf: {{ printf "{{ with .network }}{{ if eq %q (join %q (.ipFamilies | default (list \"IPv4\"))) }}true{{ end }}{{ end }}" "IPv6,IPv4" "," | quote }}
+      definitions:
+        - selector:
+            apiVersion: controlplane.cluster.x-k8s.io/v1beta2
+            kind: KThreesControlPlaneTemplate
+            matchResources:
+              controlPlane: true
+          jsonPatches:
+            - op: add
+              path: /spec/template/spec/kthreesConfigSpec/preK3sCommands/-
+              value: sed -i 's/TCP4:$(HOSTIP):/TCP6:[$(HOSTIP)]:/' /var/lib/rancher/k3s/server/manifests/etcd-proxy.yaml
     # Last, so that Kubehenge's own settings come first.
     {{- include "kubehenge.nodeCustomisationPatches" "k3s" | nindent 4 }}
 ---

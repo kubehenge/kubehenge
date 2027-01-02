@@ -280,6 +280,30 @@ func TestOneFamilyNodesAreAsWithoutDualStack(t *testing.T) {
 	}
 }
 
+func TestEtcdProxyReachesAnIPv6NodeAddress(t *testing.T) {
+	t.Parallel()
+	class := renderClass(t, "k3s.yaml")
+	for name, tc := range map[string]struct {
+		network string
+		want    bool
+	}{
+		"IPv4":                   {network: ipv4Net},
+		"dual-stack, IPv4 first": {network: dualNet},
+		"dual-stack, IPv6 first": {network: dualIPv6Net, want: true},
+		"IPv6 only":              {network: ipv6OnlyNet},
+	} {
+		variables := map[string]any{"controlPlaneEndpoint": "10.0.0.5", "network": jsonValue(t, tc.network), "cni": "flannel"}
+		raw, err := json.Marshal(class.patched(t, "KThreesControlPlaneTemplate", variables))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rewrite := "sed -i 's/TCP4:$(HOSTIP):/TCP6:[$(HOSTIP)]:/' /var/lib/rancher/k3s/server/manifests/etcd-proxy.yaml"
+		if got := strings.Contains(string(raw), rewrite); got != tc.want {
+			t.Errorf("%s: etcd-proxy dials TCP6 %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 func TestNodesGetTheirAddressOfEachFamily(t *testing.T) {
 	t.Parallel()
 	kinds := map[string][]string{
