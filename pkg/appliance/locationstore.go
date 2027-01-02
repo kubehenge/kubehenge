@@ -2,8 +2,10 @@ package appliance
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -15,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
+	"github.com/kubehenge/kubehenge/pkg/pve"
 )
 
 // LocationProbeLabel marks the Location that only asks whether the management cluster reaches an address.
@@ -35,7 +38,7 @@ var locationSecretUses = []string{"", "ha", "restore", "builder"}
 type LocationStore struct {
 	Client                    client.Client
 	Namespace, ClassNamespace string
-	Poll, Wait time.Duration
+	Poll, Wait                time.Duration
 }
 
 func (s *LocationStore) List(ctx context.Context) ([]*provisioner.Location, error) {
@@ -97,6 +100,7 @@ func (s *LocationStore) Write(ctx context.Context, r *LocationRecord) error {
 		u.SetAnnotations(notes)
 	}
 	if u.GetResourceVersion() == "" {
+		u.SetFinalizers([]string{provisioner.LocationFinalizer})
 		err = s.Client.Create(ctx, u)
 	} else {
 		err = s.Client.Update(ctx, u)
@@ -179,17 +183,18 @@ func (s *LocationStore) Await(ctx context.Context, id, condition string) error {
 }
 
 // Reaches asks the management cluster to reach an address, through a Location that holds no token.
-func (s *LocationStore) Reaches(ctx context.Context, spec *provisioner.LocationSpec, name string) error {
+func (s *LocationStore) Reaches(ctx context.Context, spec *provisioner.LocationSpec) error {
+	s.clearChecks(ctx)
 	u := provisioner.NewLocationObject()
 	u.SetNamespace(s.Namespace)
-	u.SetName(LocationProbeName + name)
+	u.SetName(LocationProbeName + strings.ToLower(rand.Text()))
 	u.SetLabels(map[string]string{LocationProbeLabel: "true"})
 	body := map[string]any{fieldURL: spec.URL, fieldInsecure: spec.Insecure}
 	if spec.CACertificate != "" {
 		body["caCertificate"] = spec.CACertificate
 	}
 	u.Object["spec"] = body
-	if err := s.Client.Create(ctx, u); err != nil && !apierrors.IsAlreadyExists(err) {
+	if err := s.Client.Create(ctx, u); err != nil {
 		return fmt.Errorf("asking the management cluster to reach it: %w", err)
 	}
 	defer func() { _ = s.Client.Delete(context.WithoutCancel(ctx), u) }()
@@ -197,6 +202,45 @@ func (s *LocationStore) Reaches(ctx context.Context, spec *provisioner.LocationS
 		return fmt.Errorf("the management cluster cannot reach %s: %w", spec.URL, err)
 	}
 	return nil
+}
+
+// TokenHolds says whether the kept token is accepted at an address, which only the same Proxmox VE does.
+func (s *LocationStore) TokenHolds(ctx context.Context, spec *provisioner.LocationSpec, id string) error {
+	secret := &corev1.Secret{}
+	err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: provisioner.SecretOfLocation(id, "")}, secret)
+	if client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("reading the Secret of location %s: %w", id, err)
+	}
+	token := string(secret.Data[provisioner.LocationTokenKey])
+	if token == "" {
+		return nil
+	}
+	c, err := pve.Connect(pve.Config{URL: spec.URL, Token: token, Insecure: spec.Insecure, Remote: &pve.Remote{CA: []byte(spec.CACertificate)}})
+	if err == nil {
+		err = c.Get(ctx, "/version", &struct{}{})
+	}
+	switch {
+	case pve.Unauthenticated(err):
+		return fmt.Errorf("%s refuses the kept token, so it is another Proxmox VE", spec.URL)
+	case err != nil:
+		return fmt.Errorf("trying the kept token at %s: %w", spec.URL, err)
+	}
+	return nil
+}
+
+// clearChecks drops the checks a stopped appliance left, and none that may still be waited for.
+func (s *LocationStore) clearChecks(ctx context.Context) {
+	list := &unstructured.UnstructuredList{}
+	kind := provisioner.NewLocationObject().GroupVersionKind()
+	list.SetGroupVersionKind(kind.GroupVersion().WithKind(kind.Kind + "List"))
+	if err := s.Client.List(ctx, list, client.InNamespace(s.Namespace), client.MatchingLabels{LocationProbeLabel: "true"}); err != nil {
+		return
+	}
+	for i := range list.Items {
+		if made := list.Items[i].GetCreationTimestamp(); time.Since(made.Time) > 2*locationCheckWait {
+			_ = s.Client.Delete(ctx, &list.Items[i])
+		}
+	}
 }
 
 func (s *LocationStore) object(ctx context.Context, id string) (*unstructured.Unstructured, error) {

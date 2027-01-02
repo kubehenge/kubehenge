@@ -139,6 +139,7 @@ func (f *locationTrustFlags) trust(ctx context.Context, s *applianceSession, add
 	}
 	switch {
 	case found.Trusted:
+		req.Trusted = true
 		return nil
 	case f.fingerprint == "":
 		return fmt.Errorf("the certificate of %s is not trusted. Its CA is %s with fingerprint %s. "+
@@ -222,10 +223,11 @@ there, it also finishes a run that stopped half way and makes the accounts this 
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
 				address := req.URL
 				if address == "" && (trust.fingerprint != "" || trust.insecure) {
-					var err error
-					if address, err = locationAddress(ctx, s, args[0]); err != nil {
+					l, err := findLocation(ctx, s, args[0])
+					if err != nil {
 						return err
 					}
+					address = l.URL
 				}
 				if address != "" {
 					if err := trust.trust(ctx, s, address, &req); err != nil {
@@ -267,17 +269,34 @@ func (o *applianceOptions) removeLocationCommand() *cobra.Command {
 }
 
 func (o *applianceOptions) forgetLocationCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "forget NAME",
+	var yes bool
+	cmd := &cobra.Command{
+		Use:   "forget NAME --yes",
 		Short: "Give up a Proxmox VE that is gone for good, with its clusters, and list what is left there",
 		Args:  argsSay(cobra.ExactArgs(1), "give the location's name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				if !yes {
+					return refuseForget(ctx, s, args[0])
+				}
 				path := locationsPath + "/" + url.PathEscape(args[0]) + "/forget"
 				return runLocation(ctx, cmd, s, http.MethodPost, path, &locationRequest{})
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "confirm that its clusters are given up, which cannot be undone")
+	return cmd
+}
+
+func refuseForget(ctx context.Context, s *applianceSession, id string) error {
+	l, err := findLocation(ctx, s, id)
+	if err != nil {
+		return err
+	}
+	if len(l.Clusters) == 0 {
+		return errors.New("forgetting a location cannot be undone: add --yes")
+	}
+	return fmt.Errorf("forgetting %s gives up the clusters %s, which cannot be undone: add --yes", id, strings.Join(l.Clusters, ", "))
 }
 
 func runLocation(ctx context.Context, cmd *cobra.Command, s *applianceSession, method, path string, req *locationRequest) error {
@@ -316,17 +335,17 @@ func runLocation(ctx context.Context, cmd *cobra.Command, s *applianceSession, m
 	return say(cmd, "Done")
 }
 
-func locationAddress(ctx context.Context, s *applianceSession, id string) (string, error) {
+func findLocation(ctx context.Context, s *applianceSession, id string) (*locationRow, error) {
 	var v locationsAnswer
 	if _, err := s.call(ctx, http.MethodGet, locationsPath, nil, &v); err != nil {
-		return "", err
+		return nil, err
 	}
 	for i := range v.Locations {
 		if v.Locations[i].ID == id {
-			return v.Locations[i].URL, nil
+			return &v.Locations[i], nil
 		}
 	}
-	return "", fmt.Errorf("there is no location %s", id)
+	return nil, fmt.Errorf("there is no location %s", id)
 }
 
 func (o *applianceOptions) listLocationsCommand() *cobra.Command {

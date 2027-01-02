@@ -108,7 +108,7 @@ func TestAStoppedLocationRunIsFinishedLaterAndRemoveLeavesNothing(t *testing.T) 
 	if err = store.Client.List(ctx, &secrets); err != nil || len(secrets.Items) != 0 {
 		t.Errorf("Secrets left: %d, %v", len(secrets.Items), err)
 	}
-	if l, readErr := store.Read(ctx, r.ID); l != nil || readErr != nil {
+	if l, readErr := store.Read(ctx, r.ID); l != nil && !l.Deleting || readErr != nil {
 		t.Errorf("the location is left: %+v, %v", l, err)
 	}
 	if _, err = a.Location(r.ID); !errors.Is(err, fs.ErrNotExist) {
@@ -218,7 +218,7 @@ func TestForgettingALocationAbandonsItsClustersAndListsWhatIsLeft(t *testing.T) 
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if l, err := store.Read(ctx, r.ID); l != nil || err != nil {
+	if l, err := store.Read(ctx, r.ID); l != nil && !l.Deleting || err != nil {
 		t.Errorf("the location is left: %+v, %v", l, err)
 	}
 	if _, err := a.Location(r.ID); !errors.Is(err, fs.ErrNotExist) {

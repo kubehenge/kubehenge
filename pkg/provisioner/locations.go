@@ -41,7 +41,6 @@ const (
 	LocationCapmoxTokenKey = "capmoxToken"
 
 	locationsSecretName = "kubehenge-locations" //nolint:gosec // the name of a Secret, not a credential
-	locationFinalizer   = "kubehenge.dev/location"
 
 	locationReadTimeout  = 10 * time.Second
 	locationWriteTimeout = 30 * time.Second
@@ -148,6 +147,9 @@ func (l *Location) NotReady() string {
 // LocationAccountsAnnotation marks a Location whose accounts Kubehenge made on its Proxmox VE.
 const LocationAccountsAnnotation = "kubehenge.dev/accounts"
 
+// LocationFinalizer holds a Location until its clusters and accounts are gone.
+const LocationFinalizer = "kubehenge.dev/location"
+
 // SecretOfLocation names a location's Secret for one use, "" for the main one.
 func SecretOfLocation(id, use string) string { return locationSecretName(id, use) }
 
@@ -218,9 +220,9 @@ func (k *LocationKeeper) keep(ctx context.Context, u *unstructured.Unstructured)
 	if l.Deleting {
 		return k.remove(ctx, u, l)
 	}
-	if !controllerutil.ContainsFinalizer(u, locationFinalizer) {
+	if !controllerutil.ContainsFinalizer(u, LocationFinalizer) {
 		patch := client.MergeFrom(u.DeepCopy())
-		controllerutil.AddFinalizer(u, locationFinalizer)
+		controllerutil.AddFinalizer(u, LocationFinalizer)
 		if err = k.Client.Patch(ctx, u, patch); err != nil {
 			return fmt.Errorf("adding the finalizer of location %s: %w", l.ID, err)
 		}
@@ -242,7 +244,7 @@ func (k *LocationKeeper) keep(ctx context.Context, u *unstructured.Unstructured)
 }
 
 func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructured, l *Location) error {
-	if !controllerutil.ContainsFinalizer(u, locationFinalizer) {
+	if !controllerutil.ContainsFinalizer(u, LocationFinalizer) {
 		return nil
 	}
 	using, err := ClustersOn(ctx, k.Reader, k.ClassNamespace, l.ID)
@@ -267,7 +269,7 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 		logFailure(ctrl.LoggerFrom(ctx), k.Pools.drop(ctx, k.Pools.location(l.ID)), "removing the pool of location "+l.ID)
 	}
 	patch := client.MergeFrom(u.DeepCopy())
-	controllerutil.RemoveFinalizer(u, locationFinalizer)
+	controllerutil.RemoveFinalizer(u, LocationFinalizer)
 	if err := client.IgnoreNotFound(k.Client.Patch(ctx, u, patch)); err != nil {
 		return fmt.Errorf("letting location %s go: %w", l.ID, err)
 	}

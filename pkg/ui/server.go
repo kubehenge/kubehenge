@@ -162,6 +162,7 @@ type Server struct {
 	OpenStore          provisioner.OpenStore
 	Volume             provisioner.BackupVolume
 	volumeHold         time.Duration
+	formSignIns        formSignIns
 	NewClientset       func() (kubernetes.Interface, error)
 	Log                *slog.Logger
 

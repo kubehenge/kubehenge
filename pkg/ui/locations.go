@@ -24,6 +24,7 @@ type locationBody struct {
 	SignIn     appliance.LocationSignIn `json:"signIn"`
 	Passphrase string                   `json:"passphrase"`
 	Templates  bool                     `json:"templates"`
+	Handle     string                   `json:"handle"`
 }
 
 type locationItem struct {
@@ -156,24 +157,29 @@ func locationHost(ctx context.Context, address string, req *locationBody) (*pve.
 type locationPlan struct {
 	record *appliance.LocationRecord
 	form   *appliance.LocationForm
-	ticket *pve.Ticket
+	signIn *formSignIn
 }
 
 // planLocation reads a Proxmox VE that is to be added, and says why it cannot be before anything is asked.
-func (s *Server) planLocation(ctx context.Context, store *appliance.LocationStore, req *locationBody) (*locationPlan, error) {
+func (s *Server) planLocation(ctx context.Context, store *appliance.LocationStore, person string, req *locationBody) (*locationPlan, error) {
 	address, err := appliance.LocationURL(req.URL)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // says what failed
 	}
 	req.URL = address
-	unfinished, err := s.notYetAdded(ctx, store, address)
+	unfinished, err := s.notYetAdded(ctx, store, address, "")
 	if err != nil {
 		return nil, err
 	}
-	host, ticket, err := locationHost(ctx, address, req)
-	if err != nil {
-		return nil, err
+	at := signInAt{person: person, address: address, ca: req.CACertificate, insecure: req.Insecure}
+	signIn, held := s.formSignIns.take(req.Handle, at)
+	if !held {
+		signIn = &formSignIn{at: at}
+		if signIn.host, signIn.ticket, err = locationHost(ctx, address, req); err != nil {
+			return nil, err
+		}
 	}
+	host, ticket := signIn.host, signIn.ticket
 	found, err := appliance.InspectLocation(ctx, host, ticket)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // says what failed
@@ -193,15 +199,16 @@ func (s *Server) planLocation(ctx context.Context, store *appliance.LocationStor
 	if err = s.nameFree(ctx, store, record.ID, address); err != nil {
 		return nil, err
 	}
-	if err = store.Reaches(ctx, &record.Spec, ticketName(record.ID)); err != nil {
+	if err = store.Reaches(ctx, &record.Spec); err != nil {
 		return nil, err //nolint:wrapcheck // says what failed
 	}
 	form.Makes, form.Note = record.Objects(), locationPoolNote+record.ID+"."
-	return &locationPlan{record: record, form: form, ticket: ticket}, nil
+	return &locationPlan{record: record, form: form, signIn: signIn}, nil
 }
 
 // notYetAdded refuses an address that is a location already, and returns the record of a run that stopped half way.
-func (s *Server) notYetAdded(ctx context.Context, store *appliance.LocationStore, address string) (*appliance.LocationRecord, error) {
+// A location that is changed gives itself, and no other may hold the address.
+func (s *Server) notYetAdded(ctx context.Context, store *appliance.LocationStore, address, self string) (*appliance.LocationRecord, error) {
 	added := errors.New("this Proxmox VE is added already")
 	for _, own := range s.Appliance.Endpoints() {
 		if u, err := appliance.LocationURL(own); err == nil && u == address {
@@ -214,7 +221,7 @@ func (s *Server) notYetAdded(ctx context.Context, store *appliance.LocationStore
 	}
 	var unfinished *appliance.LocationRecord
 	for i := range records {
-		if records[i].Spec.URL != address {
+		if records[i].Spec.URL != address || records[i].ID == self {
 			continue
 		}
 		if records[i].Applied != "" {
@@ -228,10 +235,13 @@ func (s *Server) notYetAdded(ctx context.Context, store *appliance.LocationStore
 	}
 	for i := range objects {
 		l := objects[i]
-		ours := unfinished != nil && unfinished.ID == l.ID
+		ours := l.ID == self || unfinished != nil && unfinished.ID == l.ID
 		if u, err := appliance.LocationURL(l.Spec.URL); err == nil && u == address && !ours && !strings.HasPrefix(l.ID, appliance.LocationProbeName) {
 			return nil, added
 		}
+	}
+	if self != "" && unfinished != nil {
+		return nil, added
 	}
 	return unfinished, nil
 }
@@ -252,12 +262,6 @@ func (s *Server) nameFree(ctx context.Context, store *appliance.LocationStore, i
 		return taken
 	}
 	return err //nolint:wrapcheck // says what failed
-}
-
-// ticketName keeps the name of a check within a Location's 32 characters.
-func ticketName(id string) string {
-	const room = 32 - len(appliance.LocationProbeName)
-	return strings.Trim(id[:min(len(id), room)], "-")
 }
 
 func (s *Server) readLocationRequest(w http.ResponseWriter, r *http.Request, u user) (*appliance.LocationStore, *locationBody, bool) {
@@ -281,11 +285,12 @@ func (s *Server) locationForm(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
-	plan, err := s.planLocation(r.Context(), store, req)
+	plan, err := s.planLocation(r.Context(), store, u.ticket.Username, req)
 	if err != nil {
 		s.locationRefused(w, r, err)
 		return
 	}
+	plan.form.Handle = s.formSignIns.keep(plan.signIn)
 	writeJSON(w, http.StatusOK, plan.form)
 }
 
@@ -301,7 +306,7 @@ func (s *Server) addLocation(w http.ResponseWriter, r *http.Request, u user) {
 	if !ok {
 		return
 	}
-	plan, err := s.planLocation(r.Context(), store, req)
+	plan, err := s.planLocation(r.Context(), store, u.ticket.Username, req)
 	if err == nil {
 		err = plan.form.Open()
 	}
@@ -310,7 +315,7 @@ func (s *Server) addLocation(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	answer := map[string]any{"makes": plan.form.Makes, "note": plan.form.Note}
-	s.startLocation(w, r, u, req, answer, s.applyLocation(store, plan.record, plan.ticket, req.Passphrase))
+	s.startLocation(w, r, u, req, answer, s.applyLocation(store, plan.record, plan.signIn.ticket, req.Passphrase))
 }
 
 type locationRun func(context.Context, *appliance.Job) error
@@ -349,15 +354,20 @@ func (s *Server) forgetLocation(w http.ResponseWriter, r *http.Request, u user) 
 	if !ok {
 		return
 	}
-	var address string
+	var addresses []string
 	var ready bool
 	if object != nil {
-		address, ready = object.Spec.URL, meta.IsStatusConditionTrue(object.Status.Conditions, provisioner.LocationReachable)
+		addresses = append([]string{object.Spec.URL}, object.Spec.FallbackURLs...)
+		ready = meta.IsStatusConditionTrue(object.Status.Conditions, provisioner.LocationReachable)
 	}
 	if record != nil {
-		address = record.Spec.URL
+		addresses = append(append(addresses, record.Spec.URL), record.Spec.FallbackURLs...)
 	}
-	if ready || appliance.LocationAnswers(r.Context(), address) {
+	answers := func(address string) bool {
+		u, err := appliance.LocationURL(address)
+		return err == nil && appliance.LocationAnswers(r.Context(), u)
+	}
+	if ready || slices.ContainsFunc(slices.Compact(addresses), answers) {
 		writeError(w, http.StatusConflict, "it still answers: remove it instead")
 		return
 	}
@@ -398,6 +408,7 @@ func changedRecord(record *appliance.LocationRecord, object *provisioner.Locatio
 		record = &appliance.LocationRecord{ID: object.ID, Spec: object.Spec}
 	}
 	spec := &record.Spec
+	before := spec.URL
 	if req.URL != "" {
 		address, err := appliance.LocationURL(req.URL)
 		if err != nil {
@@ -416,9 +427,31 @@ func changedRecord(record *appliance.LocationRecord, object *provisioner.Locatio
 		spec.CACertificate, spec.Insecure = req.CACertificate, false
 	case req.Insecure:
 		spec.CACertificate, spec.Insecure = "", true
+	case req.Trusted || spec.URL != before:
+		spec.CACertificate, spec.Insecure = "", false
 	}
 	req.ID, req.URL, req.CACertificate, req.Insecure = record.ID, spec.URL, spec.CACertificate, spec.Insecure
 	return record, nil
+}
+
+// checkMove tries a new address or certificate from the management cluster before anything is written.
+func (s *Server) checkMove(ctx context.Context, store *appliance.LocationStore, before *provisioner.LocationSpec, record *appliance.LocationRecord, signIn *appliance.LocationSignIn) error {
+	to := &record.Spec
+	if to.URL == before.URL && to.CACertificate == before.CACertificate && to.Insecure == before.Insecure {
+		return nil
+	}
+	if to.URL != before.URL {
+		if _, err := s.notYetAdded(ctx, store, to.URL, record.ID); err != nil {
+			return err
+		}
+	}
+	if err := store.Reaches(ctx, to); err != nil {
+		return err //nolint:wrapcheck // says what failed
+	}
+	if signIn.Given() {
+		return nil
+	}
+	return store.TokenHolds(ctx, to, record.ID) //nolint:wrapcheck // says what failed
 }
 
 func (s *Server) changeLocation(w http.ResponseWriter, r *http.Request, u user) {
@@ -431,9 +464,18 @@ func (s *Server) changeLocation(w http.ResponseWriter, r *http.Request, u user) 
 		return
 	}
 	kept := record != nil
+	var before provisioner.LocationSpec
+	if kept {
+		before = record.Spec
+	} else {
+		before = object.Spec
+	}
 	record, err := changedRecord(record, object, req)
+	if err == nil {
+		err = s.checkMove(r.Context(), store, &before, record, &req.SignIn)
+	}
 	if err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		s.locationRefused(w, r, err)
 		return
 	}
 	var ticket *pve.Ticket

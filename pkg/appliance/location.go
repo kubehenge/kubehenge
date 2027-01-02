@@ -384,6 +384,11 @@ func (a *Appliance) exportLocations() ([]exportLocation, error) {
 
 func (a *Appliance) importLocations(locations []exportLocation) error {
 	for _, l := range locations {
+		if !ValidLocationID(l.ID) {
+			return fmt.Errorf("the export holds a location named %q, which is no location's name", l.ID)
+		}
+	}
+	for _, l := range locations {
 		dir := a.locationDir(l.ID)
 		if err := os.MkdirAll(dir, privateDir); err != nil {
 			return fmt.Errorf("preparing the location's folder: %w", err)
