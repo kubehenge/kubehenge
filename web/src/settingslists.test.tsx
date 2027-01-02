@@ -1,11 +1,13 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "./api";
+import { fakeServer } from "./fake-server";
 import { minimalSettings } from "./settings-fixture";
 import { BackupTargetsSection, IdentityProvidersSection } from "./SettingsLists";
 import type { ManagementSettings, SetupStatus } from "./types";
+import { StatePassphrase } from "./ui";
 
 const offsite = { name: "offsite", bucket: "backups" };
 const provider = { issuerURL: "https://id.example.net", clientID: "kubehenge" };
@@ -19,6 +21,56 @@ const statusOf = (settings: ManagementSettings, why?: string): SetupStatus => ({
 });
 
 const none = (): void => undefined;
+
+const job = { user: "root@pam", kind: "apply", started: new Date().toISOString(), state: "running" };
+
+const newest = (settings: ManagementSettings) =>
+  fakeServer({
+    "GET /api/setup": { body: { appliance: true, ready: true, allowed: true, settings, settingsStamp: "b" } },
+    "POST /api/setup": { status: 202, body: job },
+  });
+
+async function deleteAndApply(shown: ManagementSettings): Promise<ReturnType<typeof userEvent.setup>> {
+  const user = userEvent.setup({ delay: null });
+  render(
+    <StatePassphrase value={false}>
+      <BackupTargetsSection status={statusOf(shown)} onStarted={none} />
+    </StatePassphrase>,
+  );
+  await user.click(screen.getByRole("button", { name: "Delete offsite" }));
+  await user.click(screen.getByRole("button", { name: "Apply" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }));
+  return user;
+}
+
+describe("a list applied after someone else saved", () => {
+  const onsite = { name: "onsite", bucket: "local" };
+  const shown = { ...minimalSettings, backupTargets: [offsite] };
+
+  it("changes only its own part of the newest settings, and says which version it read", async () => {
+    const calls = newest({ ...shown, mtu: 1450 });
+    await deleteAndApply(shown);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const sent = calls.findLast((c) => c.key === "POST /api/setup");
+    expect(sent?.body).toStrictEqual({ settings: { ...minimalSettings, mtu: 1450 }, passphrase: "" });
+    expect(sent?.headers.get("X-Kubehenge-Settings")).toBe("b");
+  });
+
+  it("stops where the same list changed, and applies on the next press", async () => {
+    const calls = newest({ ...shown, backupTargets: [offsite, onsite] });
+    const user = await deleteAndApply(shown);
+    await expect(screen.findByRole("alert")).resolves.toHaveTextContent(
+      "Backup targets changed meanwhile. Apply again to keep yours.",
+    );
+    expect(calls.map((c) => c.key)).not.toContain("POST /api/setup");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.findLast((c) => c.key === "POST /api/setup")?.body).toStrictEqual({
+      settings: minimalSettings,
+      passphrase: "",
+    });
+  });
+});
 
 describe("backup targets section", () => {
   it("offers no Apply until the list has changed", async () => {

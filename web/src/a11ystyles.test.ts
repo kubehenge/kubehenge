@@ -42,12 +42,37 @@ describe("accessible styles", () => {
     }
   });
 
+  it("keeps a switch's popover at its own padding", () => {
+    const setup = readFileSync(`${process.cwd()}/src/setup.css`, "utf8");
+    const indented = [...setup.matchAll(/(?<selector>[^{}]*)\{[^}]*padding-inline-start[^}]*\}/gu)]
+      .map((m) => String(m.groups?.["selector"]))
+      .filter((s) => s.includes(".switch-row >"));
+    expect(indented).not.toHaveLength(0);
+    expect(indented.join("\n")).not.toContain(".info-text");
+  });
+
   it("leaves an add-on's cost unfaded", () => {
     expect(css).not.toMatch(/\.addon-cost \{[^}]*opacity/u);
   });
 
+  it("greys the cost of an add-on that is not chosen", () => {
+    expect(rule(".addon-cost")).toContain("var(--dim)");
+    expect(rule(".addon-card.chosen .addon-cost")).toContain("var(--text)");
+  });
+
+  it("gives a fault's title room for the usual length, so the details line up", () => {
+    expect(rule(".fault-what > :first-child,\n.silenced-alerts .fault-line > :first-child")).toContain(
+      "min-inline-size: 18rem",
+    );
+  });
+
   it("leaves an option's value column room in a narrow box", () => {
     expect(css).toContain("inline-size: min(200px, 40cqi);");
+  });
+
+  it("scrolls a long list of choices in place", () => {
+    expect(rule(".kinds-list")).toContain("max-block-size: 20em");
+    expect(rule(".kinds-list")).toContain("overflow-y: auto");
   });
 
   it("marks a stale glance without fading its text", () => {

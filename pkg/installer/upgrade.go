@@ -2,9 +2,11 @@ package installer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/x509"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -394,7 +396,7 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	if err = r.ensureKeyVolume(ctx, out); err != nil {
 		return nil, err
 	}
-	if err = r.stageSoftware(ctx, tofu); err != nil {
+	if err = r.stage(out, "Copy the software into container "+c.CTID, func() error { return r.stageSoftware(ctx, tofu) }); err != nil {
 		return nil, userErr("copying the software into container "+c.CTID+" failed", "See "+r.LogPath+" for the command's message")
 	}
 	if plan.newCA {
@@ -408,16 +410,17 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	if err = r.recordNetwork(ctx); err != nil {
 		return nil, userErr("recording container "+c.CTID+"'s network failed", "See "+r.LogPath+" for the command's message")
 	}
-	r.sayf(out, "== starting Kubehenge %s, and checking that it serves", r.version)
 	proxies := strings.Join(c.TrustedProxies, ",")
 	if c.NoTrustedProxy {
 		proxies = optNone
 	}
-	timeServers := ""
-	if r.S.Facts != nil {
-		timeServers = strings.Join(r.S.Facts.TimeServers, ",")
-	}
-	reason, err := r.inCT(ctx, "flock", "-n", "-E", "75", "/var/lib/kubehenge", "sh", "-c", upgradeScript, "sh", "", c.CTID, plan.insecure, units, plan.newURL, proxies, timeServers)
+	timeServers := strings.Join(r.S.Node.timeServers(), ",")
+	var reason string
+	err = r.stage(out, "Start Kubehenge "+r.version+" and check that it serves", func() error {
+		var runErr error
+		reason, runErr = r.inCT(ctx, "flock", "-n", "-E", "75", "/var/lib/kubehenge", "sh", "-c", upgradeScript, "sh", "", c.CTID, plan.insecure, units, plan.newURL, proxies, timeServers)
+		return runErr
+	})
 	if err != nil {
 		return nil, r.upgradeFailure(ctx, err, strings.TrimSpace(reason), installed)
 	}
@@ -429,7 +432,8 @@ func (r *Runner) Upgrade(ctx context.Context, out io.Writer) (*Result, error) {
 	if !c.NoBackupJob {
 		r.upgradeBackupJob(ctx, out)
 	}
-	r.sayf(out, "\nKubehenge %s is running in container %s. Apply the management cluster again from the interface to upgrade it too.", r.version, c.CTID)
+	r.sayf(out, "\nKubehenge %s is running in container %s.", r.version, c.CTID)
+	r.sayNext(ctx, out)
 	if plan.newURL != "" {
 		r.sayf(out, "The appliance reaches the Proxmox VE API at %s. The management cluster and the clusters do from its next apply.", plan.newURL)
 	}
@@ -506,11 +510,72 @@ func (r *Runner) prepareTofu(ctx context.Context, out io.Writer) (tofuPlan, erro
 			r.sayf(out, "keeping OpenTofu %s, newer than the installer's %s", have, r.TofuV)
 			return false, nil
 		}
+		if have == r.TofuV && !r.shellPending(ctx) {
+			r.sayf(out, "ok   OpenTofu %s, already installed", have)
+			return false, nil
+		}
 	}
-	if err := r.stepTofu(ctx); err != nil {
+	if err := r.stage(out, "OpenTofu "+r.TofuV, func() error { return r.stepTofu(ctx) }); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func (r *Runner) shellPending(ctx context.Context) bool {
+	_, err := r.inCT(ctx, "test", "-e", "/usr/local/share/.kubehenge-rollback/shell-pending")
+	return err == nil
+}
+
+func (r *Runner) stage(out io.Writer, label string, run func() error) error {
+	r.sayf(out, "...  %s", label)
+	start := r.Now()
+	err := run()
+	state := "ok  "
+	if err != nil {
+		state = "fail"
+	}
+	r.sayf(out, "%s %s (%s)", state, label, r.Now().Sub(start).Round(time.Second))
+	return err
+}
+
+func (r *Runner) sayNext(ctx context.Context, out io.Writer) {
+	address := cmp.Or(r.envValue(ctx, "KUBEHENGE_PUBLIC_URL"), "the interface")
+	workdir := stateDir + "/management"
+	raw, _ := r.inCT(ctx, "cat", workdir+"/applied.json")
+	var applied appliance.Applied
+	if json.Unmarshal([]byte(raw), &applied) != nil {
+		r.sayf(out, "Go on with the set-up at %s", address)
+		return
+	}
+	if !versionLess(applied.Release, r.version) {
+		r.sayf(out, "Sign in at %s", address)
+		return
+	}
+	_, err := r.inCT(ctx, "test", "-e", stateDir+"/unattended.json", "-a", "-e", keyDir+"/unattended.key")
+	kept := err == nil
+	raw, _ = r.inCT(ctx, "cat", stateDir+"/unattended-choice.json")
+	var choice appliance.UnattendedChoice
+	_ = json.Unmarshal([]byte(raw), &choice)
+	followed, _ := r.inCT(ctx, "cat", workdir+"/followed")
+	used := strings.TrimSpace(followed) == r.version
+	if kept && !choice.Off {
+		next := "next"
+		if used {
+			next = "in the next daily upgrade hour"
+		}
+		r.sayf(out, "The management cluster is upgraded by itself %s, once its nodes and clusters allow it. Watch it at %s", next, address)
+		return
+	}
+	choose := "To upgrade the management cluster, choose Upgrade… on the Administration page at " + address
+	if _, err := r.inCT(ctx, "test", "-e", workdir+"/state.key.age"); err == nil {
+		r.sayf(out, "%s. It needs the state's passphrase.", choose)
+		return
+	}
+	if used || kept {
+		r.sayf(out, "%s", choose)
+		return
+	}
+	r.sayf(out, "The management cluster is upgraded when an administrator who may set it up next signs in at %s", address)
 }
 
 type apiPlan struct {

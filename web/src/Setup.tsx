@@ -14,10 +14,11 @@ import {
 } from "react";
 
 import { ApiError, api, bridgesOf, dnsOf, timeZoneOf } from "./api";
-import { SetupUpgrades } from "./ApplianceUpgrades";
+import { policyLabel, pollReleases, SetupUpgrades } from "./ApplianceUpgrades";
 import { BackupTargets, cleanTargets, targetProblems, targetSummary } from "./BackupTargets";
 import { Reason, blockOf, GateButton, Submit } from "./blocked";
 import { settingsApplied } from "./consequences";
+import { mibPerGiB } from "./create-form";
 import { useFreeAddresses } from "./CreateSteps";
 import { DiscardDialog, useEditedPrompt } from "./Discard";
 import { FamiliesField } from "./Families";
@@ -1354,7 +1355,7 @@ function FailedRun({
           {log.length > 0 && (
             <>
               <LogActions job={job} />
-              <pre className="log">{log.slice(-logLines).join("\n")}</pre>
+              <LogBox lines={log.slice(-logLines)} />
             </>
           )}
         </Detail>
@@ -1530,6 +1531,9 @@ function summaryGroups(
             : "None",
         ],
         ["etcd restores", restores ?? (s.etcdRestore === false ? "By hand" : "Guest agent")],
+        ...(s.controllerImage === undefined
+          ? []
+          : [["Controller image", s.controllerImage] satisfies [string, string]]),
       ],
     ],
   ];
@@ -1656,11 +1660,42 @@ function SkipToReview({
   );
 }
 
+function vmSize({ cores, memoryMiB, diskGiB }: NonNullable<SetupStatus["managementVM"]>): string {
+  return `${cores} vCPU, ${memoryMiB / mibPerGiB} GiB memory, ${diskGiB} GiB disk`;
+}
+
+const eachVM = (vm: SetupStatus["managementVM"]): string | undefined =>
+  vm === undefined ? undefined : `Each VM: ${vmSize(vm)}`;
+
+function ReviewRuns({ vm, count }: { vm: SetupStatus["managementVM"]; count: number }): JSX.Element {
+  const { data } = usePoll(api.upgrades, pollReleases);
+  return (
+    <dl className="summary">
+      {vm !== undefined && (
+        <>
+          <dt>Management VMs</dt>
+          <dd>
+            {count} × {vmSize(vm)}
+          </dd>
+        </>
+      )}
+      {data?.appliance === true && (
+        <>
+          <dt>Automatic upgrades</dt>
+          <dd>{policyLabel(data.settings.policy, data.version)}</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
 function ReviewSettings({
   settings: s,
   ranges,
   onGo,
+  children,
 }: {
+  children: ReactNode;
   settings: ManagementSettings;
   ranges?: { pods: string[]; services: string[] } | undefined;
   onGo: (step: SetupStep) => void;
@@ -1712,6 +1747,7 @@ function ReviewSettings({
           </Fragment>
         );
       })}
+      {children}
       {kept.length > 0 && (
         <details className="advanced">
           <summary>Defaults</summary>
@@ -1815,10 +1851,13 @@ function BusyClusters({ names }: { names?: string[] | undefined }): JSX.Element 
   ) : null;
 }
 
+const asSaved = (newest: ManagementSettings): ManagementSettings => newest;
+
 export function ApplyDialog({
   title,
   action,
   settings: s,
+  merge = asSaved,
   targetKeys,
   unchanged = false,
   busy: busyNames,
@@ -1829,6 +1868,7 @@ export function ApplyDialog({
   title: string;
   action: string;
   settings: ManagementSettings;
+  merge?: ((newest: ManagementSettings) => ManagementSettings) | undefined;
   targetKeys?: TargetKeyChanges | undefined;
   busy?: string[] | undefined;
   unchanged?: boolean;
@@ -1848,7 +1888,8 @@ export function ApplyDialog({
     setBusy(true);
     setError(undefined);
     try {
-      await api.setup(s, passphrase, { targetKeys });
+      const { settings: newest = s, settingsStamp } = await api.setupStatus();
+      await api.setup(merge(newest), passphrase, { stamp: settingsStamp, targetKeys });
       onStarted();
     } catch (err) {
       setError(errorMessage(err));
@@ -1906,25 +1947,74 @@ export const logFileName = (job: Job): string => `${job.kind ?? "apply"}-${job.s
 
 function LogActions({ job }: { job: Job }): JSX.Element {
   const [copied, setCopied] = useState(false);
-  const text = `${(job.log ?? []).join("\n")}\n`;
+  const [error, setError] = useState<string>();
+  const text = async (): Promise<string> => {
+    let whole = job;
+    if (job.lines !== undefined) {
+      const status = await api.wholeRunLog();
+      if (status.job?.started === job.started) {
+        whole = status.job;
+      }
+    }
+    return `${(whole.log ?? []).join("\n")}\n`;
+  };
+  const blob = async (): Promise<Blob> => new Blob([await text()], { type: "text/plain" });
   const copy = async (): Promise<void> => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
+    setError(undefined);
+    const log = text();
+    const asBlob = async (): Promise<Blob> => new Blob([await log], { type: "text/plain" });
+    try {
+      // Safari takes the clipboard only at the click, so the item gets the text as a promise.
+      if (typeof ClipboardItem === "undefined") {
+        await navigator.clipboard.writeText(await log);
+      } else {
+        const item = asBlob();
+        await Promise.all([item, navigator.clipboard.write([new ClipboardItem({ "text/plain": item })])]);
+      }
+      setCopied(true);
+    } catch {
+      try {
+        await log;
+        setError("Log not copied. Download it instead.");
+      } catch (err) {
+        setError(errorMessage(err));
+      }
+    }
+  };
+  const download = async (): Promise<void> => {
+    setError(undefined);
+    try {
+      saveFile(await blob(), logFileName(job));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   };
   return (
-    <div className="actions">
-      <button
-        type="button"
-        onClick={() => {
-          void copy();
-        }}
-      >
-        {copied ? "Copied" : "Copy log"}
-      </button>
-      <button type="button" onClick={() => saveFile(new Blob([text], { type: "text/plain" }), logFileName(job))}>
-        Download log
-      </button>
-    </div>
+    <>
+      <div className="actions">
+        <button
+          type="button"
+          onClick={() => {
+            void copy();
+          }}
+        >
+          {copied ? "Copied" : "Copy log"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void download();
+          }}
+        >
+          Download log
+        </button>
+      </div>
+      {error !== undefined && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1977,21 +2067,49 @@ function CancelRun({ job }: { job: Job }): JSX.Element {
 function stageOf(s: JobStage): Stage {
   const stage: Stage = { name: s.name, state: s.state };
   if (s.total !== undefined && s.total > 0) {
-    stage.note = `${s.done ?? 0} of ${s.total}`;
+    const waits = s.awaits === undefined ? "" : `, ${s.awaits}`;
+    stage.note = `${s.done ?? 0} of ${s.total}${waits}`;
   }
   return stage;
 }
 
-function Progress({ job }: { job: Job }): JSX.Element {
-  const log = job.log ?? [];
+function LogBox({ lines }: { lines: string[] }): JSX.Element {
   const box = useRef<HTMLPreElement>(null);
   const atEnd = useRef(true);
   useLayoutEffect(() => {
     const b = box.current;
-    if (b && atEnd.current) {
-      b.scrollTop = b.scrollHeight;
-    }
+    const toEnd = (): void => {
+      if (b && atEnd.current) {
+        b.scrollTop = b.scrollHeight;
+      }
+    };
+    toEnd();
+    // A box inside closed details has no height until they open.
+    const fold = b?.closest("details");
+    fold?.addEventListener("toggle", toEnd);
+    return () => fold?.removeEventListener("toggle", toEnd);
   });
+  return (
+    <pre
+      ref={box}
+      className="confirm log"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
+      role="region"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- same
+      tabIndex={0}
+      aria-label="Log"
+      onScroll={(e) => {
+        const b = e.currentTarget;
+        atEnd.current = b.scrollTop + b.clientHeight >= b.scrollHeight - scrollSlack;
+      }}
+    >
+      {lines.join("\n")}
+    </pre>
+  );
+}
+
+function Progress({ job }: { job: Job }): JSX.Element {
+  const log = job.log ?? [];
   return (
     <section className="panel setup-run">
       <div className="toolbar">
@@ -2014,21 +2132,7 @@ function Progress({ job }: { job: Job }): JSX.Element {
           </p>
         )}
         <LogActions job={job} />
-        <pre
-          ref={box}
-          className="confirm log"
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a log that scrolls takes the focus so the keyboard can read it in every browser
-          role="region"
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- same
-          tabIndex={0}
-          aria-label="Log"
-          onScroll={(e) => {
-            const b = e.currentTarget;
-            atEnd.current = b.scrollTop + b.clientHeight >= b.scrollHeight - scrollSlack;
-          }}
-        >
-          {log.join("\n")}
-        </pre>
+        <LogBox lines={log} />
       </details>
     </section>
   );
@@ -3120,6 +3224,7 @@ function SetupWizard({
     missing,
     sameHost: sharesHost(storages, nodes, form.vmDatastore),
     ranges: review.ranges,
+    vm: status.managementVM,
   });
 
   return (
@@ -3822,6 +3927,7 @@ function setupFields({
   missing: { images: string | undefined; isos: string | undefined };
   sameHost: boolean;
   ranges: { pods: string[]; services: string[] } | undefined;
+  vm: SetupStatus["managementVM"];
 }): Record<SetupStep, ReactNode> {
   const { nodes, toggle, fixed, members = [] } = more;
   const advancedProblem = (step: SetupStep): boolean => advancedFields[step].some((k) => shown(k) !== undefined);
@@ -3962,7 +4068,7 @@ function setupFields({
               set("families", choice);
             }}
           />
-          <Field label="Node count">
+          <Field label="Node count" hint={eachVM(more.vm)}>
             {(id) => (
               <select id={id} value={more.nodeCount} onChange={(e) => more.onNodeCount(Number(e.target.value))}>
                 {[...nodeCounts].map((n) => (
@@ -4122,7 +4228,11 @@ function setupFields({
       </>
     ),
     Passphrase: <PassphraseFields form={form} set={set} shown={shown} />,
-    Review: <ReviewSettings settings={more.review} ranges={more.ranges} onGo={more.handleGo} />,
+    Review: (
+      <ReviewSettings settings={more.review} ranges={more.ranges} onGo={more.handleGo}>
+        <ReviewRuns vm={more.vm} count={more.nodeCount} />
+      </ReviewSettings>
+    ),
   };
 }
 

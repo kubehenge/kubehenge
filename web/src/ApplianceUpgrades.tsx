@@ -29,7 +29,7 @@ import { oneOf } from "./values";
 
 const policies: readonly UpgradePolicy[] = ["off", "keep-machines", "patch"];
 
-const pollReleases = 60_000;
+export const pollReleases = 60_000;
 
 const hoursPerDay = 24;
 
@@ -39,6 +39,11 @@ function series(version: string): string {
     return "";
   }
   return ` (${major}.${minor}.x)`;
+}
+
+export function policyLabel(policy: UpgradePolicy, version: string): string {
+  const named = { off: "Off", "keep-machines": "Patches without rebuilds", patch: "All patches" }[policy];
+  return policy === "off" ? named : `${named}${series(version)}`;
 }
 
 function upgradeStages(steps: string[], step: string | undefined, away: boolean): Stage[] {
@@ -433,9 +438,11 @@ function PolicyField({
             }
           }}
         >
-          <option value="off">Off</option>
-          <option value="keep-machines">Patches without rebuilds{series(version)}</option>
-          <option value="patch">All patches{series(version)}</option>
+          {policies.map((p) => (
+            <option key={p} value={p}>
+              {policyLabel(p, version)}
+            </option>
+          ))}
         </select>
       )}
     </Field>

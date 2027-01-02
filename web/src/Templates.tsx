@@ -29,6 +29,7 @@ import {
   Choice,
   Detail,
   Dialog,
+  OtherChoice,
   ErrorBox,
   Field,
   Info,
@@ -62,6 +63,27 @@ export function Templates({ status, onStarted }: { status: SetupStatus; onStarte
 
 const templatesPace = (d: TemplatesRead | undefined): number =>
   d?.job?.state === "running" || refreshBusy(d?.refresh) || anyBlocked(d?.blocked) ? pollRunning : pollIdle;
+
+const asksRefresh = (r: TemplateRefresh): boolean => r.requested.includes("refresh");
+
+const rebuildWaits = (r: TemplateRefresh): boolean => asksRefresh(r) || r.last?.state === "running";
+
+const rebuildState = (d: TemplatesRead | undefined): boolean | undefined =>
+  d?.refresh === undefined ? undefined : rebuildWaits(d.refresh);
+
+const buildOff = (d: TemplatesRead | undefined, building: boolean): boolean =>
+  !d || (building && rebuildState(d) !== false);
+
+const noTemplates = (d: TemplatesRead | undefined): boolean => d?.templates.length === 0;
+
+const leftOut = (d: TemplatesRead | undefined): boolean => (d?.down?.length ?? 0) + (d?.unread?.length ?? 0) > 0;
+
+function builtOutcome(d: TemplatesRead | undefined): string {
+  if (!noTemplates(d)) {
+    return ". New clusters can use it within 30 s";
+  }
+  return leftOut(d) ? "" : ". That template is gone";
+}
 
 const buildBlock = (d: TemplatesRead | undefined): Block | undefined => blockOf(d?.blocked, "template");
 const buildReason = (d: TemplatesRead | undefined, down: string | undefined): string | undefined =>
@@ -109,7 +131,7 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
         <GateButton
           type="button"
           className="primary"
-          disabled={!data || building}
+          disabled={buildOff(data, building)}
           title={!data && filled(read.error) ? unreadTemplates : undefined}
           reason={why}
           onClick={() => setCreating(true)}
@@ -124,22 +146,14 @@ function TemplatesBox({ status, onStarted }: { status: SetupStatus; onStarted: (
       {data && data.templates.length > 0 && (
         <TemplateTable templates={data.templates} building={building} onRollout={setRolling} onDelete={setDeleting} />
       )}
-      {job && <BuildJob job={job} />}
+      {job && <BuildJob job={job} outcome={builtOutcome(data)} />}
       {!data && filled(read.error) && <p className="muted">{unreadTemplates}</p>}
-      {data && (
-        <AutomaticBuilds
-          status={status}
-          onStarted={onStarted}
-          refresh={data.refresh}
-          why={why}
-          onAsked={() => {
-            void reload();
-          }}
-        />
-      )}
+      {data && <AutomaticBuilds status={status} onStarted={onStarted} refresh={data.refresh} />}
       {creating && (
         <BuildDialog
           nodeOSes={data?.nodeOSes ?? []}
+          building={building}
+          rebuildWaits={rebuildState(data)}
           onClose={() => setCreating(false)}
           onStarted={() => {
             setCreating(false);
@@ -296,13 +310,13 @@ export function hardwareText(h: TemplateHardware | undefined): JSX.Element | str
   return [h.cpuType, ...options].join(", ");
 }
 
-function BuildJob({ job }: { job: Job }): JSX.Element {
+function BuildJob({ job, outcome }: { job: Job; outcome: string }): JSX.Element {
   const log = job.log ?? [];
   return (
     <div aria-live="polite">
       <div className={job.state === "failed" ? "error" : "muted"}>
         {job.state === "running" && `Building, started by ${job.user}…`}
-        {job.state === "succeeded" && `Built by ${job.user}. New clusters can use it within 30 s`}
+        {job.state === "succeeded" && `Built by ${job.user}${outcome}`}
         {job.state === "failed" && `Build by ${job.user} failed`}
         {job.state === "failed" && filled(job.error) && <Detail>{job.error}</Detail>}
       </div>
@@ -336,18 +350,11 @@ function AutomaticBuilds({
   status,
   onStarted,
   refresh,
-  why,
-  onAsked,
 }: {
   status: SetupStatus;
   onStarted: () => void;
   refresh?: TemplateRefresh | undefined;
-  why: string | undefined;
-  onAsked: () => void;
 }): JSX.Element {
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState(false);
   if (refresh === undefined) {
     return (
       <section aria-label="Automatic builds">
@@ -358,26 +365,15 @@ function AutomaticBuilds({
       </section>
     );
   }
-  const asked = refresh.requested.includes("refresh");
+  const asked = asksRefresh(refresh);
   const running = refresh.last?.state === "running";
-  const buildNow = async (): Promise<void> => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await api.refreshTemplates();
-      setAsking(false);
-      onAsked();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <section aria-label="Automatic builds">
       <h4>
         Automatic builds{" "}
-        <Info about="automatic builds">Rebuilds every node OS template weekly. Build now does that at once.</Info>
+        <Info about="automatic builds">
+          Rebuilds every node OS template weekly. Build template can do that at once.
+        </Info>
       </h4>
       <dl className="summary">
         <dt>Schedule</dt>
@@ -425,36 +421,6 @@ function AutomaticBuilds({
           </details>
         )}
       </div>
-      <ErrorBox message={error} />
-      <div className="actions">
-        <GateButton type="button" disabled={busy || asked || running} reason={why} onClick={() => setAsking(true)}>
-          Build now
-        </GateButton>
-      </div>
-      {asking && (
-        <Dialog
-          title="Build now"
-          onClose={() => setAsking(false)}
-          onSubmit={() => {
-            void buildNow();
-          }}
-          actions={
-            <>
-              <button type="button" onClick={() => setAsking(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="primary" disabled={busy}>
-                Build now
-              </button>
-            </>
-          }
-        >
-          <p>
-            Rebuilds every node OS template with its updates, as the weekly build does. It occupies a Proxmox VE node.
-          </p>
-          <ErrorBox message={error} />
-        </Dialog>
-      )}
     </section>
   );
 }
@@ -579,61 +545,6 @@ function NodeOSField({
   );
 }
 
-const other = "__other__";
-
-function OtherChoice({
-  id,
-  label,
-  value,
-  options,
-  optional,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  options: string[];
-  optional?: string;
-  onChange: (v: string) => void;
-}): JSX.Element {
-  const [typing, setTyping] = useState(false);
-  const typed = typing || (value !== "" && !options.includes(value));
-  if (options.length === 0) {
-    return <input id={id} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value.trim())} />;
-  }
-  return (
-    <>
-      <select
-        id={id}
-        value={typed ? other : value}
-        onChange={(e) => {
-          const choice = e.target.value;
-          setTyping(choice === other);
-          onChange(choice === other ? "" : choice);
-        }}
-      >
-        <option value="" disabled={optional === undefined}>
-          {optional ?? "Choose…"}
-        </option>
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-        <option value={other}>Other…</option>
-      </select>
-      {typed && (
-        <input
-          aria-label={`${label}, other`}
-          autoComplete="off"
-          value={value}
-          onChange={(e) => onChange(e.target.value.trim())}
-        />
-      )}
-    </>
-  );
-}
-
 const typedOrSole = (typed: string, offered: string[]): string => (filled(typed) ? typed : (sole(offered) ?? ""));
 
 function withChoices(
@@ -686,10 +597,14 @@ function useKubeadmVersions(kubeadm: boolean, nodeOS: string): string[] {
 
 function BuildDialog({
   nodeOSes,
+  building,
+  rebuildWaits: waits,
   onClose,
   onStarted,
 }: {
   nodeOSes: NodeOS[];
+  building: boolean;
+  rebuildWaits: boolean | undefined;
   onClose: () => void;
   onStarted: () => void;
 }): JSX.Element {
@@ -789,11 +704,11 @@ function BuildDialog({
     );
   };
 
-  const start = async (): Promise<void> => {
+  const start = async (request: () => Promise<unknown>): Promise<void> => {
     setBusy(true);
     setError(undefined);
     try {
-      await api.createTemplate(buildRequest(form));
+      await request();
       onStarted();
     } catch (err) {
       setError(errorMessage(err));
@@ -806,14 +721,25 @@ function BuildDialog({
       title="Build template"
       onClose={onClose}
       onSubmit={() => {
-        void start();
+        void start(async () => api.createTemplate(buildRequest(form)));
       }}
       actions={
         <>
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || Object.keys(problems).length > 0}>
+          {waits !== undefined && (
+            <button
+              type="button"
+              disabled={busy || waits}
+              onClick={() => {
+                void start(api.refreshTemplates);
+              }}
+            >
+              Rebuild all
+            </button>
+          )}
+          <button type="submit" className="primary" disabled={busy || building || Object.keys(problems).length > 0}>
             Build
           </button>
         </>
@@ -941,6 +867,9 @@ function BuildDialog({
           </Field>
         ))}
       </details>
+      {waits !== undefined && (
+        <p>Rebuild all builds every node OS template with updates. It occupies a Proxmox VE node.</p>
+      )}
       <ErrorBox message={error} />
     </Dialog>
   );

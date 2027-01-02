@@ -211,7 +211,7 @@ export const minMemoryMiB = 1024;
 export const memoryStepMiB = 8;
 export const maxMachine: Machine = { cores: 512, memoryMiB: 4_194_304, diskGiB: 131_072 };
 
-const mibPerGiB = 1024;
+export const mibPerGiB = 1024;
 const places = 10;
 
 const wholeGiB = (mib: number): number => Math.ceil(mib / mibPerGiB) * mibPerGiB;
@@ -1582,6 +1582,7 @@ function proxmoxRows(form: Form, defined: ReadonlySet<string>, offered: SummaryO
 const alwaysShown = new Set([
   "Node OS",
   "Load balancer",
+  "etcd snapshots",
   "Namespace",
   "Name",
   "Distribution",
@@ -2308,6 +2309,19 @@ export function addonRoomProblem(form: Form, c: ClusterClass | undefined): strin
     }
   }
   return undefined;
+}
+
+export function cniMemoryWarning(form: Form, c: ClusterClass | undefined): string | undefined {
+  const cni = quantity(classFigures(c, "kubehenge.dev/cni-memory")[form.cni]) ?? 0;
+  const { mib } = addonMemory(form, c);
+  if (cni === 0 || mib === 0 || form.workerReplicas <= 0) {
+    return undefined;
+  }
+  const own =
+    quantity(classFigures(c, "kubehenge.dev/node-memory")["worker"]) ?? plainLeast(form, c, "workerMachine").memoryMiB;
+  const room = form.workerReplicas * Math.max(form.workerMachine.memoryMiB - own, 0);
+  const short = Math.min(mib + cni - room, mib);
+  return short > 0 ? `${cniName(form.cni)}'s pods leave the add-ons ${short} MiB short on the workers` : undefined;
 }
 
 function addOnProblems(form: Form, c: ClusterClass | undefined): Problems {

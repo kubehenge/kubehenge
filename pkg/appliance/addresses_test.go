@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
@@ -24,8 +26,9 @@ func TestAddressesFailureLoggedOnceUntilItRecovers(t *testing.T) {
 	a := &Appliance{Log: slog.New(slog.NewTextHandler(&logged, nil))}
 	down := errors.New("connection refused")
 	failing := ""
+	var refused Refusal
 	for _, err := range []error{down, down, down, nil, nil, down, errors.New("forbidden"), nil} {
-		failing = a.logAddressesOutcome(failing, err)
+		failing = a.logAddressesOutcome(failing, &refused, err)
 	}
 	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
 	want := []string{"connection refused", "works again", "connection refused", "forbidden", "works again"}
@@ -35,6 +38,29 @@ func TestAddressesFailureLoggedOnceUntilItRecovers(t *testing.T) {
 	for i, w := range want {
 		if !strings.Contains(lines[i], w) {
 			t.Errorf("line %d = %q, want it to hold %q", i, lines[i], w)
+		}
+	}
+}
+
+func TestARefusalIsLoggedOnlyOnceItLasts(t *testing.T) {
+	t.Parallel()
+	forbidden := apierrors.NewForbidden(corev1.Resource("configmaps"), "a", errors.New("not ready"))
+	start := time.Now()
+	var refused Refusal
+	for i, step := range []struct {
+		err   error
+		after time.Duration
+		quiet bool
+	}{
+		{forbidden, 0, true},
+		{forbidden, refusalGrace - time.Second, true},
+		{forbidden, refusalGrace, false},
+		{nil, refusalGrace, false},
+		{forbidden, 2 * refusalGrace, true},
+		{errors.New("connection refused"), 2 * refusalGrace, false},
+	} {
+		if got := refused.Passing(step.err, start.Add(step.after)); got != step.quiet {
+			t.Errorf("step %d: quiet = %t, want %t", i, got, step.quiet)
 		}
 	}
 }

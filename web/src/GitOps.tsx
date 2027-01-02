@@ -710,7 +710,7 @@ export function GitOpsDialog({ cluster: c, onClose }: { cluster: Cluster; onClos
           <Submit
             busy={busy}
             unchanged={!changed}
-            problem={(next === undefined || firstProblem !== undefined) && (edited ? true : firstProblem)}
+            problem={firstProblem !== undefined && (edited ? true : firstProblem)}
           >
             {stageLabel}
           </Submit>

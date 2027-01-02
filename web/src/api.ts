@@ -404,7 +404,11 @@ export interface Api {
   backups: (ns: string, name: string) => Promise<ClusterBackups>;
   backUp: (ns: string, name: string) => Promise<BackupRun>;
   deleteBackup: (ns: string, name: string, typed: { backup: string; confirm: string }) => Promise<BackupRun>;
-  backupNamespaces: (ns: string, name: string, backup: string) => Promise<{ present: string[] }>;
+  backupNamespaces: (
+    ns: string,
+    name: string,
+    backup: string,
+  ) => Promise<{ present: string[]; held?: string[]; size?: number }>;
   restore: (ns: string, name: string, req: RestoreRequest) => Promise<RestoreRun>;
   restoreResults: (ns: string, name: string, restore: string) => Promise<RestoreResults>;
   backupLog: (ns: string, name: string, backup: string) => Promise<VeleroLog>;
@@ -422,6 +426,7 @@ export interface Api {
   abandonDeletion: (cluster: ClusterRef, confirm: string) => Promise<void>;
 
   setupStatus: () => Promise<SetupStatus>;
+  wholeRunLog: () => Promise<SetupStatus>;
   setup: (
     settings: ManagementSettings,
     passphrase: string,
@@ -631,6 +636,7 @@ export const api: Api = {
     act("POST", `${clusterPath(cluster.namespace, cluster.name)}/abandon-deletion`, { confirm }),
 
   setupStatus: () => request("GET", "/api/setup"),
+  wholeRunLog: () => request("GET", "/api/setup?log=all"),
   setup: async (settings, passphrase, { stamp, targetKeys } = {}) =>
     answerOf(
       await send("POST", "/api/setup", {

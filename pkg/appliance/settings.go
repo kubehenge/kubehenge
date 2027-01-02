@@ -20,39 +20,41 @@ import (
 const MinPassphrase = 16
 
 type Settings struct {
-	held                   map[string]string
-	Nodes                  []string               `json:"nodes"`
-	ImageDatastore         string                 `json:"imageDatastore"`
-	VMDatastore            string                 `json:"vmDatastore"`
-	Bridge                 string                 `json:"bridge"`
-	VLAN                   *int                   `json:"vlan,omitempty"`
-	MTU                    int                    `json:"mtu,omitempty"`
-	IPFamilies             []string               `json:"ipFamilies,omitempty"`
-	NodeAddresses          []string               `json:"nodeAddresses"`
-	NodeAddressesIPv6      []string               `json:"nodeAddressesIPv6,omitempty"`
-	APIAddress             string                 `json:"apiAddress"`
-	Gateway                string                 `json:"gateway"`
-	GatewayIPv6            string                 `json:"gatewayIPv6,omitempty"`
-	DNSServers             []string               `json:"dnsServers"`
-	SearchDomains          []string               `json:"searchDomains,omitempty"`
-	TimeServers            []string               `json:"timeServers,omitempty"`
-	WorkloadDatastores     []string               `json:"workloadDatastores"`
-	WorkloadBridges        []string               `json:"workloadBridges"`
-	BootstrapDatastore     string                 `json:"bootstrapDatastore"`
-	RegistryMirrors        map[string][]string    `json:"registryMirrors,omitempty"`
-	ChartRepositories      *ChartRepositories     `json:"chartRepositories,omitempty"`
-	ReleaseMirror          *ReleaseMirror         `json:"releaseMirror,omitempty"`
-	SiteCA                 string                 `json:"siteCA,omitempty"`
-	SiteBundle             string                 `json:"siteBundle,omitempty"`
-	TimeZone               string                 `json:"timeZone,omitempty"`
-	WorkloadVMIDRange      *provisioner.VMIDRange `json:"workloadVMIDRange,omitempty"`
-	ControllerImage        string                 `json:"controllerImage,omitempty"`
-	PodSubnets             []string               `json:"podSubnets,omitempty"`
-	ServiceSubnets         []string               `json:"serviceSubnets,omitempty"`
-	ClusterOIDC            []OIDCProvider         `json:"clusterOIDC,omitempty"`
-	BackupTargets          []BackupTarget         `json:"backupTargets,omitempty"`
-	ProxmoxHA              bool                   `json:"proxmoxHA,omitempty"`
-	EtcdRestore            *bool                  `json:"etcdRestore,omitempty"`
+	held               map[string]string
+	Nodes              []string               `json:"nodes"`
+	ImageDatastore     string                 `json:"imageDatastore"`
+	VMDatastore        string                 `json:"vmDatastore"`
+	Bridge             string                 `json:"bridge"`
+	VLAN               *int                   `json:"vlan,omitempty"`
+	MTU                int                    `json:"mtu,omitempty"`
+	IPFamilies         []string               `json:"ipFamilies,omitempty"`
+	NodeAddresses      []string               `json:"nodeAddresses"`
+	NodeAddressesIPv6  []string               `json:"nodeAddressesIPv6,omitempty"`
+	APIAddress         string                 `json:"apiAddress"`
+	Gateway            string                 `json:"gateway"`
+	GatewayIPv6        string                 `json:"gatewayIPv6,omitempty"`
+	DNSServers         []string               `json:"dnsServers"`
+	SearchDomains      []string               `json:"searchDomains,omitempty"`
+	TimeServers        []string               `json:"timeServers,omitempty"`
+	WorkloadDatastores []string               `json:"workloadDatastores"`
+	WorkloadBridges    []string               `json:"workloadBridges"`
+	BootstrapDatastore string                 `json:"bootstrapDatastore"`
+	RegistryMirrors    map[string][]string    `json:"registryMirrors,omitempty"`
+	ChartRepositories  *ChartRepositories     `json:"chartRepositories,omitempty"`
+	ReleaseMirror      *ReleaseMirror         `json:"releaseMirror,omitempty"`
+	SiteCA             string                 `json:"siteCA,omitempty"`
+	SiteBundle         string                 `json:"siteBundle,omitempty"`
+	TimeZone           string                 `json:"timeZone,omitempty"`
+	WorkloadVMIDRange  *provisioner.VMIDRange `json:"workloadVMIDRange,omitempty"`
+	ControllerImage    string                 `json:"controllerImage,omitempty"`
+	// The release ControllerImage was set under. A later release runs its own controller.
+	ControllerImageRelease string         `json:"controllerImageRelease,omitempty"`
+	PodSubnets             []string       `json:"podSubnets,omitempty"`
+	ServiceSubnets         []string       `json:"serviceSubnets,omitempty"`
+	ClusterOIDC            []OIDCProvider `json:"clusterOIDC,omitempty"`
+	BackupTargets          []BackupTarget `json:"backupTargets,omitempty"`
+	ProxmoxHA              bool           `json:"proxmoxHA,omitempty"`
+	EtcdRestore            *bool          `json:"etcdRestore,omitempty"`
 	restoreLeftOff         bool
 	HeadlampSignIn         *bool            `json:"headlampSignIn,omitempty"`
 	HeadlampActions        *bool            `json:"headlampActions,omitempty"`

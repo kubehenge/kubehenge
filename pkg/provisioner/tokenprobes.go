@@ -195,14 +195,21 @@ func (t *TokenProbes) Probes(ctx context.Context) []TokenProbe {
 		Name: "Controller", Needs: ControllerNeeds(&t.Places), Ask: AskPermissions(t.Controller),
 		Grant: func(missing []Need) string { return ControllerGrant(&t.Places, missing) },
 	}}
+	prefix, prefixed := strings.CutSuffix(t.Places.ClusterGroup, "-clusters")
+	user := func(name string) string {
+		if !prefixed {
+			return ""
+		}
+		return prefix + name + userRealm
+	}
 	if t.HA != nil {
-		probes = append(probes, TokenProbe{Name: "Proxmox VE HA", Needs: HANeeds(), Ask: AskThroughJob(t.HA)})
+		probes = append(probes, TokenProbe{Name: "Proxmox VE HA", User: user("-ha"), Needs: HANeeds(), Ask: AskThroughJob(t.HA)})
 	}
 	if t.Restore != nil {
-		probes = append(probes, TokenProbe{Name: "etcd restore", Needs: RestoreNeeds(&t.Places), Ask: AskThroughJob(t.Restore)})
+		probes = append(probes, TokenProbe{Name: "etcd restore", User: user("-etcd-restore"), Needs: RestoreNeeds(&t.Places), Ask: AskThroughJob(t.Restore)})
 	}
 	for _, s := range t.Secrets {
-		probes = append(probes, t.secretProbe(s))
+		probes = append(probes, t.secretProbe(ctx, s))
 	}
 	return append(probes, t.clusterProbes(ctx)...)
 }
@@ -223,8 +230,21 @@ func (t *TokenProbes) MarkClusters(ctx context.Context, states []TokenState) err
 	return errors.Join(errs...)
 }
 
-func (t *TokenProbes) secretProbe(s SecretProbe) TokenProbe {
-	return TokenProbe{Name: s.Name, Needs: s.Needs, Ask: func(ctx context.Context, paths []string) (Permissions, error) {
+func (t *TokenProbes) secretUser(ctx context.Context, s SecretProbe) string {
+	secret := &corev1.Secret{}
+	if err := t.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: s.From}, secret); err != nil {
+		return ""
+	}
+	token, err := SecretToken(secret)
+	if err != nil {
+		return ""
+	}
+	user, _, _ := strings.Cut(token, "!")
+	return user
+}
+
+func (t *TokenProbes) secretProbe(ctx context.Context, s SecretProbe) TokenProbe {
+	return TokenProbe{Name: s.Name, User: t.secretUser(ctx, s), Needs: s.Needs, Ask: func(ctx context.Context, paths []string) (Permissions, error) {
 		secret := &corev1.Secret{}
 		if err := t.Reader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: s.From}, secret); err != nil {
 			return nil, fmt.Errorf("reading Secret %s/%s: %w", s.Namespace, s.From, err)

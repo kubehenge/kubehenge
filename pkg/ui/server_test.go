@@ -273,7 +273,7 @@ func (f *fakeAccounts) AllPrivileges(_ context.Context, t *pve.Ticket) (map[stri
 }
 
 func (*fakeAccounts) Realms(context.Context) ([]pve.Realm, error) {
-	return []pve.Realm{{Realm: "pve", Type: "pve", Default: true}, {Realm: "sso", Type: "openid"}}, nil
+	return []pve.Realm{{Realm: "pve", Type: "pve", Default: true}, {Realm: "sso", Type: "openid"}, {Realm: "otp", Type: "pam", TFA: true}}, nil
 }
 
 func (*fakeAccounts) OpenIDAuthURL(_ context.Context, realm, redirect string) (string, error) {
@@ -502,6 +502,10 @@ func (f *fakeAccounts) RebootVM(_ context.Context, t *pve.Ticket, _ string, vmid
 	}
 	f.rebooted = append(f.rebooted, vmid)
 	return nil
+}
+
+func (*fakeAccounts) GuestNode(context.Context, *pve.Ticket, int) (string, error) {
+	return "pve2", nil
 }
 
 func (f *fakeAccounts) BackupCovers(_ context.Context, _ *pve.Ticket, vmid int) (bool, error) {
@@ -758,6 +762,17 @@ func (b *browser) do(method, path, body string) *httptest.ResponseRecorder {
 		b.csrf = view.CSRF
 	}
 	return rec
+}
+
+func TestAFailedSignInNamesTheSecondFactorOnlyWhereTheRealmHasOne(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	for username, want := range map[string]bool{"admin@pve": false, "someone@otp": true} {
+		got := h.browser().do("POST", "/api/session", fmt.Sprintf(`{"username":%q,"password":"wrong"}`, username)).Body.String()
+		if !strings.Contains(got, signInRefused) || strings.Contains(got, "second factor") != want {
+			t.Errorf("%s: %s", username, got)
+		}
+	}
 }
 
 func (b *browser) signIn(username string) {
