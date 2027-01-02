@@ -394,7 +394,8 @@ func (a *Appliance) importSpecKey(key, retiring string) error {
 }
 
 func recreateTargets(nodes int) []string {
-	return []string{"-target=" + nodeVMAddress, fmt.Sprintf("-target=%smodule.talos_node_%d", moduleAddress, max(nodes, 1)-1)}
+	// The account module too: OpenTofu refuses a targeted run that leaves a moved resource out.
+	return []string{"-target=" + moduleAddress + "module.account", "-target=" + nodeVMAddress, fmt.Sprintf("-target=%smodule.talos_node_%d", moduleAddress, max(nodes, 1)-1)}
 }
 
 type RecreateRequest struct {

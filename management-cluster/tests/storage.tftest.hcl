@@ -127,7 +127,7 @@ run "csi_plugin_is_the_workload_clusters_pinned_release" {
       ]) &&
       toset(proxmox_virtual_environment_role.management_csi.privileges) == toset(["VM.Audit", "VM.Config.Disk"]) &&
       toset(proxmox_virtual_environment_role.management_csi_protection.privileges) == toset(["VM.Config.Options"]) &&
-      !contains(proxmox_virtual_environment_role.cluster_storage.privileges, "Datastore.Allocate") &&
+      !contains(module.account.objects.role.cluster_storage.privileges, "Datastore.Allocate") &&
       !proxmox_user_token.management_csi.privileges_separation &&
       proxmox_acl.management_csi_backups.path == "/vms/${proxmox_virtual_environment_vm.backups.vm_id}" &&
       proxmox_acl.management_csi_backups.role_id == "kubehenge-management-csi"
@@ -251,8 +251,8 @@ run "backup_volume_on_local_storage_stays_on_its_node" {
     condition = (
       proxmox_acl.management_zones.path == "/pool/kubehenge-management" &&
       proxmox_acl.management_zones.propagate &&
-      toset(proxmox_virtual_environment_role.templates_audit.privileges) == toset(["VM.Audit"]) &&
-      proxmox_acl.management_zones.role_id == proxmox_virtual_environment_role.templates_audit.role_id &&
+      toset(module.account.objects.role.templates_audit.privileges) == toset(["VM.Audit"]) &&
+      proxmox_acl.management_zones.role_id == module.account.objects.role.templates_audit.role_id &&
       proxmox_acl.management_zones.user_id == "kubehenge-management-zones@pve" &&
       !proxmox_user_token.management_zones.privileges_separation &&
       one([for s in helm_release.storage.set_sensitive : base64decode(s.value) if s.name == "backupVolume.zonesToken"]) == "kubehenge-management-csi@pve!csi=00000000-0000-0000-0000-000000000000" &&

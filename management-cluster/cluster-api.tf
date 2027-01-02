@@ -2,7 +2,7 @@ locals {
   kubehenge_namespace = "kubehenge-system"
   capmox_namespace    = "proxmox-infrastructure-system"
 
-  cluster_api_token_secret = reverse(split("=", proxmox_user_token.cluster_api.value))[0]
+  cluster_api_token_secret = reverse(split("=", module.account.cluster_api_token))[0]
 
   controller_secret = { name = "kubehenge-proxmox", namespace = local.kubehenge_namespace }
   builder_secret    = { name = "kubehenge-template-builder", namespace = local.kubehenge_namespace }
@@ -44,7 +44,7 @@ locals {
       "local.fallbacks" = join(",", var.proxmox_fallback_endpoints)
       "local.ca"        = var.proxmox_ca_certificate
       "local.insecure"  = tostring(var.proxmox_insecure)
-      "local.token"     = proxmox_user_token.cluster_api.id
+      "local.token"     = module.account.cluster_api_token_id
     }
   }
 
@@ -58,7 +58,7 @@ locals {
     target = { kind = "Deployment" }
     patch  = yamlencode({ spec = { template = { metadata = { annotations = { "kubehenge.dev/config-hash" = hash } } } } })
   } }
-  controller_trust_hash = nonsensitive(sha256(jsonencode([var.proxmox_ca_certificate, proxmox_user_token.provisioner.value])))
+  controller_trust_hash = nonsensitive(sha256(jsonencode([var.proxmox_ca_certificate, module.account.provisioner_token])))
   cluster_api_config    = { name = local.cluster_api_variables.name, namespace = local.cluster_api_variables.namespace }
   capmox_config         = { name = local.capmox_variables.name, namespace = local.capmox_variables.namespace }
 
@@ -428,20 +428,20 @@ resource "helm_release" "cluster_api_providers" {
     },
     {
       name  = "secrets.${local.controller_secret.name}.data.token"
-      value = proxmox_user_token.provisioner.value
+      value = module.account.provisioner_token
       type  = "string"
     },
-    ], [for t in proxmox_user_token.ha : {
+    ], [for i in range(var.proxmox_ha ? 1 : 0) : {
       name  = "secrets.${local.ha_secret.name}.data.token"
-      value = t.value
+      value = module.account.ha_token
       type  = "string"
-      }], [for t in proxmox_user_token.template_builder : {
+      }], [for i in range(local.template_builder.enabled ? 1 : 0) : {
       name  = "secrets.${local.builder_secret.name}.data.token"
-      value = t.value
+      value = module.account.builder_token
       type  = "string"
-      }], [for t in proxmox_user_token.etcd_restore : {
+      }], [for i in range(var.etcd_restore ? 1 : 0) : {
       name  = "secrets.${local.restore_secret.name}.data.token"
-      value = t.value
+      value = module.account.restore_token
       type  = "string"
   }])
 
@@ -495,12 +495,12 @@ resource "helm_release" "kubehenge" {
   values = [yamlencode(merge(
     {
       chartDigest         = local.chart_digests.kubehenge
-      workloadPool        = proxmox_virtual_environment_pool.workload.pool_id
+      workloadPool        = module.account.workload_pool
       providerNamespaces  = local.class_provider_namespaces
       managementEndpoint  = local.api_endpoint
       managementAddresses = [for a in concat(var.node_addresses, var.node_addresses_ipv6) : split("/", a)[0]]
       managementNetwork = {
-        bridge = local.bridges[var.bridge].name
+        bridge = module.account.bridges[var.bridge].name
         vlan   = coalesce(var.vlan_id, 0)
         nodes  = merge([for n in local.nodes : { for a in compact([n.address_ipv4, n.address_ipv6]) : split("/", a)[0] => n.name }]...)
       }
@@ -515,8 +515,8 @@ resource "helm_release" "kubehenge" {
       }
       clusters = {
         storages    = var.workload_datastores
-        bridges     = [for b in var.workload_bridges : local.bridges[b].name]
-        bridgePaths = [for b in var.workload_bridges : local.bridges[b].acl]
+        bridges     = [for b in var.workload_bridges : module.account.bridges[b].name]
+        bridgePaths = [for b in var.workload_bridges : module.account.bridges[b].acl]
       }
       proxmox = {
         url              = var.proxmox_endpoint
@@ -527,12 +527,12 @@ resource "helm_release" "kubehenge" {
         capmoxNamespace  = local.capmox_namespace
         trustHash        = local.controller_trust_hash
         bootstrapStorage = var.bootstrap_datastore
-        clusterGroup     = proxmox_virtual_environment_group.clusters.group_id
-        clusterRole      = proxmox_virtual_environment_role.cluster_vms.role_id
+        clusterGroup     = module.account.clusters_group
+        clusterRole      = module.account.cluster_vms_role
         ha               = var.proxmox_ha
         etcdRestore      = var.etcd_restore
         bootLogs         = var.node_boot_logs
-        sysAuditGroup    = var.cluster_sys_audit ? proxmox_virtual_environment_group.clusters_audit[0].group_id : ""
+        sysAuditGroup    = var.cluster_sys_audit ? module.account.clusters_audit_groups[0] : ""
       }
       templateRefresh = {
         enabled        = local.template_builder.enabled
@@ -545,7 +545,7 @@ resource "helm_release" "kubehenge" {
         storage        = local.template_builder.storage
         importStorage  = local.template_builder.import
         isoStorage     = local.template_builder.iso
-        pool           = proxmox_virtual_environment_pool.templates.pool_id
+        pool           = module.account.template_pool
         creatorBuilds  = var.template_refresh.creator_builds
         kubeadmPatches = var.template_refresh.kubeadm_patches
       }
@@ -581,5 +581,5 @@ resource "helm_release" "kubehenge" {
     var.release_mirror.url != "" ? { releaseMirror = { url = var.release_mirror.url, caBundle = var.release_mirror.ca_bundle } } : {},
   ))]
 
-  depends_on = [helm_release.cluster_api_providers, proxmox_acl.provisioner, proxmox_acl.ha, proxmox_acl.template_builder, proxmox_acl.etcd_restore]
+  depends_on = [helm_release.cluster_api_providers, module.account]
 }

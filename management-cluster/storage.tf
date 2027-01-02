@@ -40,7 +40,7 @@ resource "proxmox_virtual_environment_role" "management_csi_protection" {
 resource "proxmox_virtual_environment_user" "management_csi" {
   user_id = "${var.cluster_name}-management-csi@pve"
   comment = "The CSI plugin in Kubehenge management cluster ${var.cluster_name}; signs in with its API token only"
-  groups  = [proxmox_virtual_environment_group.tokens.group_id]
+  groups  = [module.account.tokens_group]
 }
 
 resource "proxmox_user_token" "management_csi" {
@@ -52,10 +52,10 @@ resource "proxmox_user_token" "management_csi" {
 
 locals {
   management_csi_acls = [
-    { path = "/nodes", role = proxmox_virtual_environment_role.audit.role_id, propagate = true },
+    { path = "/nodes", role = module.account.audit_role, propagate = true },
     { path = "/pool/${proxmox_virtual_environment_pool.management.pool_id}", role = proxmox_virtual_environment_role.management_csi.role_id, propagate = true },
     { path = "/pool/${proxmox_virtual_environment_pool.management.pool_id}", role = proxmox_virtual_environment_role.management_csi_protection.role_id, propagate = true },
-    { path = "/storage/${var.vm_datastore}", role = proxmox_virtual_environment_role.cluster_storage.role_id, propagate = false },
+    { path = "/storage/${var.vm_datastore}", role = module.account.cluster_storage_role, propagate = false },
   ]
 }
 
@@ -78,7 +78,7 @@ resource "proxmox_acl" "management_csi_backups" {
 resource "proxmox_virtual_environment_user" "management_zones" {
   user_id = "${var.cluster_name}-management-zones@pve"
   comment = "Reads where Kubehenge management cluster ${var.cluster_name}'s VMs run; signs in with its API token only"
-  groups  = [proxmox_virtual_environment_group.tokens.group_id]
+  groups  = [module.account.tokens_group]
 }
 
 resource "proxmox_user_token" "management_zones" {
@@ -91,7 +91,7 @@ resource "proxmox_user_token" "management_zones" {
 resource "proxmox_acl" "management_zones" {
   user_id   = proxmox_virtual_environment_user.management_zones.user_id
   path      = "/pool/${proxmox_virtual_environment_pool.management.pool_id}"
-  role_id   = proxmox_virtual_environment_role.templates_audit.role_id
+  role_id   = module.account.templates_audit_role
   propagate = true
 }
 

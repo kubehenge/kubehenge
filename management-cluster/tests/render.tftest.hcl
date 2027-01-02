@@ -456,7 +456,7 @@ run "cluster_api_token_is_least_privilege" {
   command = plan
 
   assert {
-    condition = toset(keys(proxmox_acl.cluster_api)) == toset([
+    condition = toset(keys(module.account.objects.acl.cluster_api)) == toset([
       "/ kubehenge-audit",
       "/nodes kubehenge-audit",
       "/pool/kubehenge kubehenge-cluster-api-vms",
@@ -472,15 +472,15 @@ run "cluster_api_token_is_least_privilege" {
 
   assert {
     condition = (
-      alltrue([for a in proxmox_acl.cluster_api : a.user_id == "kubehenge-cluster-api@pve"]) &&
-      !proxmox_user_token.cluster_api.privileges_separation &&
-      proxmox_virtual_environment_user.cluster_api.password == null
+      alltrue([for a in module.account.objects.acl.cluster_api : a.user_id == "kubehenge-cluster-api@pve"]) &&
+      !module.account.objects.token.cluster_api.privileges_separation &&
+      module.account.objects.user.cluster_api.password == null
     )
     error_message = "the ACLs belong to a password-less user whose one token carries its privileges"
   }
 
   assert {
-    condition     = proxmox_acl.cluster_api["/pool/kubehenge kubehenge-cluster-api-vms"].propagate && !proxmox_acl.cluster_api["/pool/kubehenge-templates kubehenge-cluster-api-templates"].propagate
+    condition     = module.account.objects.acl.cluster_api["/pool/kubehenge kubehenge-cluster-api-vms"].propagate && !module.account.objects.acl.cluster_api["/pool/kubehenge-templates kubehenge-cluster-api-templates"].propagate
     error_message = "the workload pool's ACL must reach the clusters' nested pools; the template pool's has nothing below it to reach"
   }
 
@@ -497,7 +497,7 @@ run "controller_and_clusters_are_least_privilege" {
   command = plan
 
   assert {
-    condition = toset(keys(proxmox_acl.provisioner)) == toset([
+    condition = toset(keys(module.account.objects.acl.provisioner)) == toset([
       "/ kubehenge-audit",
       "/nodes kubehenge-audit",
       "/pool/kubehenge kubehenge-provisioner-pools",
@@ -509,33 +509,33 @@ run "controller_and_clusters_are_least_privilege" {
       "/storage/ceph kubehenge-cluster-storage",
       "/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network",
       "/sdn/zones/localnetwork/vmbr1 kubehenge-cluster-api-network",
-    ]) && proxmox_acl.provisioner["/pool/kubehenge kubehenge-provisioner-pools"].propagate
+    ]) && module.account.objects.acl.provisioner["/pool/kubehenge kubehenge-provisioner-pools"].propagate
     error_message = "the controller's ACLs differ from the least-privilege set"
   }
 
   assert {
-    condition     = proxmox_virtual_environment_role.templates_audit.privileges == toset(["VM.Audit"])
+    condition     = module.account.objects.role.templates_audit.privileges == toset(["VM.Audit"])
     error_message = "the controller may only see the templates"
   }
 
   assert {
     condition = (
-      alltrue([for a in proxmox_acl.provisioner : a.user_id == "kubehenge-provisioner@pve"]) &&
-      !proxmox_user_token.provisioner.privileges_separation &&
-      proxmox_virtual_environment_user.provisioner.password == null
+      alltrue([for a in module.account.objects.acl.provisioner : a.user_id == "kubehenge-provisioner@pve"]) &&
+      !module.account.objects.token.provisioner.privileges_separation &&
+      module.account.objects.user.provisioner.password == null
     )
     error_message = "the controller's ACLs belong to a password-less user whose one token carries its privileges"
   }
 
   assert {
     condition = (
-      toset(keys(proxmox_acl.clusters)) == toset([
+      toset(keys(module.account.objects.acl.clusters)) == toset([
         "/storage/local-lvm kubehenge-cluster-storage",
         "/storage/ceph kubehenge-cluster-storage",
         "/nodes kubehenge-audit",
       ]) &&
-      !contains(proxmox_virtual_environment_role.cluster_storage.privileges, "Datastore.Allocate") &&
-      toset(proxmox_virtual_environment_role.cluster_vms.privileges) == toset(["VM.Audit", "VM.Clone", "VM.Config.Disk"])
+      !contains(module.account.objects.role.cluster_storage.privileges, "Datastore.Allocate") &&
+      toset(module.account.objects.role.cluster_vms.privileges) == toset(["VM.Audit", "VM.Clone", "VM.Config.Disk"])
     )
     error_message = "clusters may use space on the workload storages and configure and copy their own VMs' disks, nothing more"
   }
@@ -622,7 +622,7 @@ run "controller_and_clusters_are_least_privilege" {
 
   assert {
     condition = (
-      toset(keys(proxmox_acl.template_builder)) == toset([
+      toset(keys(module.account.objects.acl.template_builder)) == toset([
         "/ kubehenge-audit",
         "/nodes kubehenge-audit",
         "/nodes/pve1 kubehenge-template-builder-network",
@@ -630,17 +630,17 @@ run "controller_and_clusters_are_least_privilege" {
         "/storage/local kubehenge-template-builder-files",
         "/storage/local-lvm kubehenge-cluster-storage",
       ]) &&
-      alltrue([for a in proxmox_acl.template_builder : a.user_id == "kubehenge-template-builder@pve"]) &&
-      proxmox_virtual_environment_user.template_builder[0].password == null &&
-      !proxmox_user_token.template_builder[0].privileges_separation &&
-      toset(proxmox_virtual_environment_role.template_builder_network[0].privileges) == toset(["Sys.AccessNetwork", "Sys.Audit"]) &&
-      !contains(proxmox_virtual_environment_role.template_builder_vms[0].privileges, "VM.Clone")
+      alltrue([for a in module.account.objects.acl.template_builder : a.user_id == "kubehenge-template-builder@pve"]) &&
+      module.account.objects.user.template_builder[0].password == null &&
+      !module.account.objects.token.template_builder[0].privileges_separation &&
+      toset(module.account.objects.role.template_builder_network[0].privileges) == toset(["Sys.AccessNetwork", "Sys.Audit"]) &&
+      !contains(module.account.objects.role.template_builder_vms[0].privileges, "VM.Clone")
     )
     error_message = "the template builder's ACLs differ from the least-privilege set"
   }
 
   assert {
-    condition     = contains(proxmox_virtual_environment_role.template_builder_vms[0].privileges, "Pool.Audit")
+    condition     = contains(module.account.objects.role.template_builder_vms[0].privileges, "Pool.Audit")
     error_message = "the template builder cannot see which VMs are in its pool without Pool.Audit there"
   }
 
@@ -692,7 +692,7 @@ run "controller_and_clusters_are_least_privilege" {
 
   assert {
     condition = (
-      length(proxmox_acl.ha) == 0 && length(proxmox_user_token.ha) == 0 &&
+      length(module.account.objects.acl.ha) == 0 && length(module.account.objects.token.ha) == 0 &&
       !contains([for s in helm_release.cluster_api_providers.set_sensitive : s.name], "secrets.kubehenge-proxmox-ha.data.token") &&
       !contains(keys(yamldecode(helm_release.cluster_api_providers.values[0]).secrets), "kubehenge-proxmox-ha")
     )
@@ -742,30 +742,30 @@ run "cluster_sys_audit" {
 
   assert {
     condition = (
-      proxmox_virtual_environment_group.clusters_audit[0].group_id == "kubehenge-clusters-audit" &&
-      proxmox_acl.clusters_audit[0].group_id == "kubehenge-clusters-audit" &&
-      proxmox_acl.clusters_audit[0].path == "/" && !proxmox_acl.clusters_audit[0].propagate &&
-      proxmox_acl.clusters_audit[0].role_id == "kubehenge-audit" &&
-      toset(proxmox_virtual_environment_role.audit.privileges) == toset(["Sys.Audit"])
+      module.account.objects.group.clusters_audit[0].group_id == "kubehenge-clusters-audit" &&
+      module.account.objects.acl.clusters_audit[0].group_id == "kubehenge-clusters-audit" &&
+      module.account.objects.acl.clusters_audit[0].path == "/" && !module.account.objects.acl.clusters_audit[0].propagate &&
+      module.account.objects.acl.clusters_audit[0].role_id == "kubehenge-audit" &&
+      toset(module.account.objects.role.audit.privileges) == toset(["Sys.Audit"])
     )
     error_message = "the group holds Sys.Audit on / alone, unpropagated"
   }
 
   assert {
     condition = (
-      toset([for k, a in proxmox_acl.provisioner : k if startswith(a.path, "/access/groups/")]) == toset([
+      toset([for k, a in module.account.objects.acl.provisioner : k if startswith(a.path, "/access/groups/")]) == toset([
         "/access/groups/kubehenge-clusters kubehenge-provisioner-users",
         "/access/groups/kubehenge-clusters-audit kubehenge-provisioner-users",
       ]) &&
-      !proxmox_acl.provisioner["/access/groups/kubehenge-clusters-audit kubehenge-provisioner-users"].propagate &&
-      length([for k, a in proxmox_acl.provisioner : k if a.path == "/" && a.role_id != "kubehenge-audit"]) == 0
+      !module.account.objects.acl.provisioner["/access/groups/kubehenge-clusters-audit kubehenge-provisioner-users"].propagate &&
+      length([for k, a in module.account.objects.acl.provisioner : k if a.path == "/" && a.role_id != "kubehenge-audit"]) == 0
     )
     error_message = "the controller may change the group's members, and gains nothing on / itself"
   }
 
   assert {
     condition = (
-      length([for k, a in proxmox_acl.clusters : k if a.path == "/"]) == 0 &&
+      length([for k, a in module.account.objects.acl.clusters : k if a.path == "/"]) == 0 &&
       yamldecode(helm_release.kubehenge.values[0]).proxmox.sysAuditGroup == "kubehenge-clusters-audit"
     )
     error_message = "the clusters' group gets nothing more; the controller learns the group"
@@ -786,8 +786,8 @@ run "cluster_sys_audit_off" {
 
   assert {
     condition = (
-      length(proxmox_virtual_environment_group.clusters_audit) == 0 && length(proxmox_acl.clusters_audit) == 0 &&
-      !contains(keys(proxmox_acl.provisioner), "/access/groups/kubehenge-clusters-audit kubehenge-provisioner-users") &&
+      length(module.account.objects.group.clusters_audit) == 0 && length(module.account.objects.acl.clusters_audit) == 0 &&
+      !contains(keys(module.account.objects.acl.provisioner), "/access/groups/kubehenge-clusters-audit kubehenge-provisioner-users") &&
       yamldecode(helm_release.kubehenge.values[0]).proxmox.sysAuditGroup == "" &&
       !contains(output.proxmox_objects.groups, "kubehenge-clusters-audit")
     )
@@ -800,11 +800,11 @@ run "node_boot_logs" {
 
   assert {
     condition = (
-      contains(proxmox_virtual_environment_role.provisioner_pools.privileges, "VM.Config.Network") &&
-      contains(proxmox_virtual_environment_role.provisioner_pools.privileges, "VM.GuestAgent.FileRead") &&
-      contains(proxmox_virtual_environment_role.provisioner_pools.privileges, "VM.GuestAgent.Audit") &&
-      length([for p in proxmox_virtual_environment_role.provisioner_pools.privileges : p if startswith(p, "VM.GuestAgent.") && !contains(["VM.GuestAgent.FileRead", "VM.GuestAgent.Audit"], p)]) == 0 &&
-      proxmox_acl.provisioner["/pool/${var.workload_pool} kubehenge-provisioner-pools"].propagate &&
+      contains(module.account.objects.role.provisioner_pools.privileges, "VM.Config.Network") &&
+      contains(module.account.objects.role.provisioner_pools.privileges, "VM.GuestAgent.FileRead") &&
+      contains(module.account.objects.role.provisioner_pools.privileges, "VM.GuestAgent.Audit") &&
+      length([for p in module.account.objects.role.provisioner_pools.privileges : p if startswith(p, "VM.GuestAgent.") && !contains(["VM.GuestAgent.FileRead", "VM.GuestAgent.Audit"], p)]) == 0 &&
+      module.account.objects.acl.provisioner["/pool/${var.workload_pool} kubehenge-provisioner-pools"].propagate &&
       yamldecode(helm_release.kubehenge.values[0]).proxmox.bootLogs
     )
     error_message = "by default the controller's token reads files through the guest agent in the workload pool, and nothing more of the agent's"
@@ -820,7 +820,7 @@ run "node_boot_logs_off" {
 
   assert {
     condition = (
-      length([for p in proxmox_virtual_environment_role.provisioner_pools.privileges : p if startswith(p, "VM.GuestAgent.")]) == 0 &&
+      length([for p in module.account.objects.role.provisioner_pools.privileges : p if startswith(p, "VM.GuestAgent.")]) == 0 &&
       !yamldecode(helm_release.kubehenge.values[0]).proxmox.bootLogs
     )
     error_message = "switched off, the controller's token holds no guest agent privilege and the controller reads no boot logs through it"
@@ -836,11 +836,11 @@ run "etcd_restore" {
 
   assert {
     condition = (
-      toset(proxmox_virtual_environment_role.etcd_restore[0].privileges) == toset(["VM.Audit", "VM.GuestAgent.Unrestricted"]) &&
-      proxmox_acl.etcd_restore[0].path == "/pool/${var.workload_pool}" && proxmox_acl.etcd_restore[0].propagate &&
-      proxmox_acl.etcd_restore[0].user_id == "kubehenge-etcd-restore@pve" &&
-      proxmox_virtual_environment_user.etcd_restore[0].password == null &&
-      !proxmox_user_token.etcd_restore[0].privileges_separation
+      toset(module.account.objects.role.etcd_restore[0].privileges) == toset(["VM.Audit", "VM.GuestAgent.Unrestricted"]) &&
+      module.account.objects.acl.etcd_restore[0].path == "/pool/${var.workload_pool}" && module.account.objects.acl.etcd_restore[0].propagate &&
+      module.account.objects.acl.etcd_restore[0].user_id == "kubehenge-etcd-restore@pve" &&
+      module.account.objects.user.etcd_restore[0].password == null &&
+      !module.account.objects.token.etcd_restore[0].privileges_separation
     )
     error_message = "the restore token holds VM.Audit and VM.GuestAgent.Unrestricted on the workload pool alone, for a password-less user of its own"
   }
@@ -869,7 +869,7 @@ run "etcd_restore_off" {
 
   assert {
     condition = (
-      length(proxmox_acl.etcd_restore) == 0 && length(proxmox_user_token.etcd_restore) == 0 &&
+      length(module.account.objects.acl.etcd_restore) == 0 && length(module.account.objects.token.etcd_restore) == 0 &&
       !contains([for s in helm_release.cluster_api_providers.set_sensitive : s.name], "secrets.kubehenge-proxmox-restore.data.token") &&
       !contains(keys(yamldecode(helm_release.cluster_api_providers.values[0]).secrets), "kubehenge-proxmox-restore") &&
       !yamldecode(helm_release.kubehenge.values[0]).proxmox.etcdRestore
@@ -887,11 +887,11 @@ run "proxmox_ha" {
 
   assert {
     condition = (
-      toset(proxmox_virtual_environment_role.ha[0].privileges) == toset(["Sys.Audit", "Sys.Console"]) &&
-      proxmox_acl.ha[0].path == "/" && !proxmox_acl.ha[0].propagate &&
-      proxmox_acl.ha[0].user_id == "kubehenge-ha@pve" &&
-      proxmox_virtual_environment_user.ha[0].password == null &&
-      !proxmox_user_token.ha[0].privileges_separation
+      toset(module.account.objects.role.ha[0].privileges) == toset(["Sys.Audit", "Sys.Console"]) &&
+      module.account.objects.acl.ha[0].path == "/" && !module.account.objects.acl.ha[0].propagate &&
+      module.account.objects.acl.ha[0].user_id == "kubehenge-ha@pve" &&
+      module.account.objects.user.ha[0].password == null &&
+      !module.account.objects.token.ha[0].privileges_separation
     )
     error_message = "the HA token holds Sys.Audit and Sys.Console on / alone, for a password-less user of its own"
   }
@@ -925,10 +925,10 @@ run "offer_ha_rules" {
 
   assert {
     condition = (
-      length(proxmox_acl.ha) == 0 && length(proxmox_user_token.ha) == 0 &&
-      !proxmox_acl.provisioner["/ kubehenge-audit"].propagate &&
-      proxmox_acl.provisioner["/ kubehenge-audit"].user_id == "kubehenge-provisioner@pve" &&
-      toset(proxmox_virtual_environment_role.audit.privileges) == toset(["Sys.Audit"])
+      length(module.account.objects.acl.ha) == 0 && length(module.account.objects.token.ha) == 0 &&
+      !module.account.objects.acl.provisioner["/ kubehenge-audit"].propagate &&
+      module.account.objects.acl.provisioner["/ kubehenge-audit"].user_id == "kubehenge-provisioner@pve" &&
+      toset(module.account.objects.role.audit.privileges) == toset(["Sys.Audit"])
     )
     error_message = "offering the HA rules asks for no token, and the controller's own holds Sys.Audit on / without propagation"
   }
@@ -948,7 +948,7 @@ run "template_refresh_on_dedicated_storages" {
   }
 
   assert {
-    condition = toset(keys(proxmox_acl.template_builder)) == toset([
+    condition = toset(keys(module.account.objects.acl.template_builder)) == toset([
       "/ kubehenge-audit",
       "/nodes kubehenge-audit",
       "/nodes/pve2 kubehenge-template-builder-network",
@@ -981,7 +981,7 @@ run "template_refresh_on_one_storage" {
   }
 
   assert {
-    condition = toset(keys(proxmox_acl.template_builder)) == toset([
+    condition = toset(keys(module.account.objects.acl.template_builder)) == toset([
       "/ kubehenge-audit",
       "/nodes kubehenge-audit",
       "/nodes/pve1 kubehenge-template-builder-network",
@@ -1011,7 +1011,7 @@ run "no_local_storage_leaves_nothing_naming_it" {
   assert {
     condition = alltrue([
       for acls in [
-        proxmox_acl.cluster_api, proxmox_acl.clusters, proxmox_acl.provisioner, proxmox_acl.template_builder,
+        module.account.objects.acl.cluster_api, module.account.objects.acl.clusters, module.account.objects.acl.provisioner, module.account.objects.acl.template_builder,
         proxmox_acl.management_csi, proxmox_acl.management_csi_backups,
       ] : alltrue([for k, a in acls : !can(regex("^/storage/local( |-lvm )", k))])
     ])
@@ -1041,7 +1041,7 @@ run "vnets_are_granted_in_their_zones" {
   }
 
   assert {
-    condition = toset([for k in keys(proxmox_acl.cluster_api) : k if strcontains(k, "/sdn/")]) == toset([
+    condition = toset([for k in keys(module.account.objects.acl.cluster_api) : k if strcontains(k, "/sdn/")]) == toset([
       "/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network",
       "/sdn/zones/evpn1/web kubehenge-cluster-api-network",
       "/sdn/zones/vlanz/corp kubehenge-cluster-api-network",
@@ -1050,7 +1050,7 @@ run "vnets_are_granted_in_their_zones" {
   }
 
   assert {
-    condition = toset([for k in keys(proxmox_acl.provisioner) : k if strcontains(k, "/sdn/")]) == toset([
+    condition = toset([for k in keys(module.account.objects.acl.provisioner) : k if strcontains(k, "/sdn/")]) == toset([
       "/sdn/zones/localnetwork/vmbr0 kubehenge-cluster-api-network",
       "/sdn/zones/evpn1/web kubehenge-cluster-api-network",
       "/sdn/zones/vlanz/corp kubehenge-cluster-api-network",
@@ -1058,7 +1058,7 @@ run "vnets_are_granted_in_their_zones" {
       "/sdn/zones/vlanz/corp kubehenge-provisioner-network",
       "/sdn/zones/evpn1 kubehenge-provisioner-network",
       "/sdn/zones/vlanz kubehenge-provisioner-network",
-    ]) && proxmox_virtual_environment_role.provisioner_network[0].privileges == toset(["SDN.Audit"])
+    ]) && module.account.objects.role.provisioner_network[0].privileges == toset(["SDN.Audit"])
     error_message = "the controller audits each workload VNet and its zone, and no node bridge"
   }
 
@@ -1100,7 +1100,7 @@ run "template_refresh_off" {
 
   assert {
     condition = (
-      length(proxmox_acl.template_builder) == 0 && length(proxmox_user_token.template_builder) == 0 &&
+      length(module.account.objects.acl.template_builder) == 0 && length(module.account.objects.token.template_builder) == 0 &&
       !contains([for s in helm_release.cluster_api_providers.set_sensitive : s.name], "secrets.kubehenge-template-builder.data.token") &&
       !yamldecode(helm_release.kubehenge.values[0]).templateRefresh.enabled
     )
@@ -1118,7 +1118,7 @@ run "extra_cluster_namespaces" {
   assert {
     condition = (
       yamldecode(helm_release.kubehenge.values[0]).interface == { extraNamespaces = ["team-a", "team-b"], offerHARules = false, headlampSignIn = true, headlampActions = true, apiAuditLog = false } &&
-      toset(keys(proxmox_acl.provisioner)) == toset([
+      toset(keys(module.account.objects.acl.provisioner)) == toset([
         "/ kubehenge-audit",
         "/nodes kubehenge-audit",
         "/pool/kubehenge kubehenge-provisioner-pools",
@@ -2935,7 +2935,7 @@ run "a_changed_proxmox_ca_changes_the_trust_hashes" {
 
   assert {
     condition = (
-      local.controller_trust_hash != sha256(jsonencode(["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", proxmox_user_token.provisioner.value])) &&
+      local.controller_trust_hash != sha256(jsonencode(["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", module.account.objects.token.provisioner.value])) &&
       local.csi_trust_hash != sha256(jsonencode(["-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n", proxmox_user_token.management_csi.value, var.proxmox_endpoint, var.proxmox_insecure]))
     )
     error_message = "a new CA must give both a new hash"

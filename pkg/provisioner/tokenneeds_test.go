@@ -16,7 +16,7 @@ var (
 
 func moduleRoles(t *testing.T) map[string][]string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "management-cluster", "proxmox.tf"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "management-cluster", "modules", "proxmox-account", "main.tf"))
 	if err != nil {
 		t.Fatal(err)
 	}

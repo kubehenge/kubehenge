@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -387,6 +388,24 @@ func TestNarrowUnattendedApplyStopsOnAccessChanges(t *testing.T) {
 	}
 	if got := a.UnattendedOn(); got == nil || !got.Narrow || got.Roles != UpgraderRolesDigest() {
 		t.Fatalf("after moving to the narrow roles, UnattendedOn = %+v", got)
+	}
+}
+
+func TestATargetedRunTakesTheMovedResourcesAlong(t *testing.T) {
+	t.Parallel()
+	const moved = `{"address":"module.management.module.account.proxmox_virtual_environment_pool.workload",` +
+		`"previous_address":"module.management.proxmox_virtual_environment_pool.workload","type":"proxmox_virtual_environment_pool","change":{"actions":["no-op"]}}`
+	const made = `{"address":"module.management.module.account.proxmox_acl.ha","type":"proxmox_acl","change":{"actions":["create"]}}`
+	got, err := newAccess([]byte(`{"resource_changes":[` + moved + `,` + made + `]}`))
+	want := []string{
+		"-target=module.management.module.account.proxmox_acl.ha",
+		"-target=module.management.module.account.proxmox_virtual_environment_pool.workload",
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("targets %v, %v, want %v", got, err, want)
+	}
+	if got, err := newAccess([]byte(`{"resource_changes":[` + moved + `]}`)); err != nil || len(got) != 0 {
+		t.Errorf("with nothing to make: targets %v, %v", got, err)
 	}
 }
 

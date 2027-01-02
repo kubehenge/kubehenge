@@ -470,9 +470,10 @@ var accessTypes = []string{
 }
 
 type resourceChange struct {
-	Address string         `json:"address"`
-	Type    string         `json:"type"`
-	Change  plannedActions `json:"change"`
+	Address         string         `json:"address"`
+	PreviousAddress string         `json:"previous_address"`
+	Type            string         `json:"type"`
+	Change          plannedActions `json:"change"`
 }
 
 type plannedActions struct {
@@ -486,11 +487,18 @@ func newAccess(shown []byte) ([]string, error) {
 	if err := json.Unmarshal(shown, &plan); err != nil {
 		return nil, fmt.Errorf("reading the plan: %w", err)
 	}
-	var targets []string
+	var targets, moved []string
 	for _, rc := range plan.ResourceChanges {
-		if slices.Contains(accessTypes, rc.Type) && slices.Contains(rc.Change.Actions, "create") {
+		switch {
+		case slices.Contains(accessTypes, rc.Type) && slices.Contains(rc.Change.Actions, "create"):
 			targets = append(targets, "-target="+rc.Address)
+		case rc.PreviousAddress != "":
+			moved = append(moved, "-target="+rc.Address)
 		}
+	}
+	// OpenTofu refuses a targeted run that leaves a moved resource out.
+	if len(targets) > 0 {
+		targets = append(targets, moved...)
 	}
 	return targets, nil
 }
