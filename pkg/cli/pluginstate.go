@@ -61,7 +61,7 @@ func pluginStep(p *provisioner.Plugin) string {
 		return s.Candidate + " stopped"
 	}
 	if p.Spec.Version != "" {
-		return "held at " + p.Spec.Version
+		return "staying on " + p.Spec.Version
 	}
 	if s.Available != "" {
 		return s.Available + " available"
@@ -84,9 +84,12 @@ func listPlugins(out io.Writer, plugins []*provisioner.Plugin) error {
 
 func showPlugin(out io.Writer, p *provisioner.Plugin) error {
 	s := &p.Status
-	checked := ""
+	checked, read := "", ""
 	if s.Checked != nil {
-		checked = s.Checked.UTC().Format("2006-01-02 15:04 UTC")
+		checked = s.Checked.UTC().Format(pluginTimeFormat)
+	}
+	if s.Read != nil {
+		read = s.Read.UTC().Format(pluginTimeFormat)
 	}
 	lines := make([][2]string, 0, pluginLines+len(s.Held))
 	lines = append(lines, [][2]string{
@@ -94,9 +97,10 @@ func showPlugin(out io.Writer, p *provisioner.Plugin) error {
 		{"Version", s.Version},
 		{"Previous", s.Previous},
 		{"State", pluginStep(p)},
-		{"Held at", p.Spec.Version},
+		{"Stays on", p.Spec.Version},
 		{"Waiting", s.Available},
 		{"Checked", checked},
+		{"Read", read},
 		{"Last look", s.Look},
 		{"Notes", s.Message},
 	}...)
@@ -114,7 +118,10 @@ func showPlugin(out io.Writer, p *provisioner.Plugin) error {
 	return nil
 }
 
-const pluginLines = 9
+const (
+	pluginLines      = 10
+	pluginTimeFormat = "2006-01-02 15:04 UTC"
+)
 
 func newPluginStateCommands() []*cobra.Command {
 	var namespace string

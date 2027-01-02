@@ -184,7 +184,7 @@ var reads = map[string][]view{
 		{
 			name: "plugins", path: "/api/plugins",
 			spec: "plugins[name title state version previous heldAt available rollBack clusters[cluster version] unseen " +
-				"stopped[version cluster release ~reason] ~message checked ~look actions] blocked",
+				"stopped[version cluster release ~reason] ~message on ~look actions] index{read failed ~error} blocked",
 		},
 		{name: "notifications", path: "/api/notifications", wrap: "notifications", spec: "notifications[kind at ~title ~error]"},
 		{

@@ -48,6 +48,7 @@ type PluginStatus struct {
 	Message            string       `json:"message,omitempty"`
 	Unusable           string       `json:"unusable,omitempty"`
 	Checked            *metav1.Time `json:"checked,omitempty"`
+	Read               *metav1.Time `json:"read,omitempty"`
 	Look               string       `json:"look,omitempty"`
 }
 

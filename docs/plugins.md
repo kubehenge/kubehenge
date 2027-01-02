@@ -76,7 +76,7 @@ A version that cannot be read or does not fit changes no running cluster. A clus
 
 ### In the web interface
 
-**Plugins**, under More in Administration, lists each official plugin with its state, the versions your clusters run and the last look at the index. **Update**, **Hold**, **Stop holding**, **Retry** and **Roll back** do what the commands below do. Everyone signed in sees the page at `/administration/plugins`. Changing a plugin needs the rights that set up the management cluster.
+**Plugins**, under More in Administration, lists each official plugin with its state and the versions your clusters run, and says when the index was last checked. Plugins that need you come first. **Update**, **Stay on** a version, **Take new versions**, **Retry** and **Roll back** do what the commands below do. Everyone signed in sees the page at `/administration/plugins`. Changing a plugin needs the rights that set up the management cluster.
 
 ### Commands
 

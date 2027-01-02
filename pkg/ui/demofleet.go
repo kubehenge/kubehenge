@@ -1077,7 +1077,7 @@ func demoPlugin(now time.Time) (*unstructured.Unstructured, error) {
 	checked := metav1.NewTime(now.Add(-2 * time.Hour).Truncate(time.Minute))
 	p := provisioner.Plugin{
 		Metadata: metav1.ObjectMeta{Namespace: demoClassNamespace, Name: provisioner.OfficialPlugin(demoPluginAddon)},
-		Status:   provisioner.PluginStatus{Version: demoPluginVersion, Checked: &checked},
+		Status:   provisioner.PluginStatus{Version: demoPluginVersion, Checked: &checked, Read: &checked},
 	}
 	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&p)
 	if err != nil {

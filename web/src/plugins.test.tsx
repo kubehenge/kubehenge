@@ -26,12 +26,17 @@ const reason = `install failed: ${"timed out waiting for the condition ".repeat(
 const stopped: Plugin = {
   ...headlamp,
   state: "Stopped on default/two",
+  on: "default/two",
   tone: "error",
   stopped: [{ version: "1.1.0", cluster: "default/two", release: "headlamp", reason }],
   actions: ["retry"],
 };
 
 const answer = (plugin: Plugin, blocked?: string): Route => ({ body: { plugins: [plugin], blocked } });
+
+const openDetails = async (): Promise<void> => {
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Details: Headlamp" }));
+};
 
 const show = (plugin: Plugin, blocked?: string): void => {
   fakeServer({ "GET /api/plugins": answer(plugin, blocked) });
@@ -42,27 +47,40 @@ describe("plugins", () => {
   it("shows the version of every cluster", async () => {
     show(headlamp);
     await expect(screen.findByText("1.0.0, 0.9.0")).resolves.toBeInTheDocument();
+    await openDetails();
     const table = screen.getByRole("table");
-    expect(within(table).getByRole("row", { name: /default\/two/u })).toHaveTextContent("0.9.0");
-    expect(screen.getByText("Index not checked yet")).toBeInTheDocument();
+    expect(within(table).getByRole("row", { name: /two/u })).toHaveTextContent("0.9.0");
+    expect(within(table).getByRole("link", { name: "two" })).toHaveAttribute("href", "/clusters/default/two");
+    expect(screen.getByText("Index not read yet")).toBeInTheDocument();
   });
 
   it("shows where a version stopped and the release's whole error", async () => {
     show(stopped);
-    await expect(screen.findByText("1.1.0 on default/two, release headlamp")).resolves.toBeInTheDocument();
+    await expect(screen.findByText("Stopped on two")).resolves.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "two" })).toHaveAttribute("href", "/clusters/default/two");
     expect(screen.getByText(reason.trim())).toBeInTheDocument();
   });
 
   it("says that no cluster uses a plugin", async () => {
     show({ ...headlamp, clusters: [] });
     await expect(screen.findByText("1.0.0, no cluster uses it")).resolves.toBeInTheDocument();
+    await openDetails();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("says once that the last index check failed, with the error behind details", async () => {
+    fakeServer({
+      "GET /api/plugins": { body: { plugins: [headlamp], index: { failed: true, error: "no such host" } } },
+    });
+    render(<Plugins />);
+    await expect(screen.findByText("The last index check failed. Never read so far.")).resolves.toBeInTheDocument();
+    expect(screen.getByText("no such host")).toBeInTheDocument();
   });
 
   it("shows everything to somebody without the right, with the buttons off and why", async () => {
     const calls = fakeServer({ "GET /api/plugins": answer(headlamp, "Needs Sys.Modify on /") });
     render(<Plugins />);
-    const hold = await screen.findByRole("button", { name: "Hold Headlamp" });
+    const hold = await screen.findByRole("button", { name: "Stay on 1.0.0: Headlamp" });
     expect(hold).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("Needs Sys.Modify on /")).toBeInTheDocument();
     await userEvent.setup().click(hold);
@@ -74,13 +92,13 @@ describe("plugins", () => {
     const calls = fakeServer({
       "GET /api/plugins": () => ({ body: { plugins: [plugin] } }),
       "POST /api/plugins/headlamp/hold": () => {
-        plugin = { ...headlamp, state: "Held at 1.0.0", tone: "warn", actions: ["unhold"] };
+        plugin = { ...headlamp, state: "Staying on 1.0.0", actions: ["unhold"] };
         return { body: {} };
       },
     });
     render(<Plugins />);
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Hold Headlamp" }));
-    await expect(screen.findByRole("button", { name: "Stop holding Headlamp" })).resolves.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Stay on 1.0.0: Headlamp" }));
+    await expect(screen.findByRole("button", { name: "Take new versions: Headlamp" })).resolves.toBeInTheDocument();
     expect(calls.map((c) => c.key)).toContain("POST /api/plugins/headlamp/hold");
   });
 

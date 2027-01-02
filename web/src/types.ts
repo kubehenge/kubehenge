@@ -1418,13 +1418,14 @@ export interface Plugin {
   unseen?: number;
   stopped?: { version: string; cluster: string; release: string; reason: string }[];
   message?: string;
-  checked?: string;
+  on?: string;
   look?: string;
   actions: PluginAction[];
 }
 
 export interface PluginList {
   plugins: Plugin[];
+  index?: { read?: string; failed: boolean; error?: string };
   blocked?: string;
 }
 

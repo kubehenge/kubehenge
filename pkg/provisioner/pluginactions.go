@@ -72,7 +72,7 @@ func HoldPlugin(version string) PluginEdit {
 			return "", fmt.Errorf("%s runs no version yet: name one", p.Metadata.Name)
 		}
 		p.Spec.Version = held
-		return p.Metadata.Name + " held at " + held, nil
+		return p.Metadata.Name + " stays on " + held, nil
 	}
 }
 
@@ -126,5 +126,5 @@ func RollBackPlugin(p *Plugin) (string, error) {
 		return "", fmt.Errorf("%s has no earlier version to go back to", p.Metadata.Name)
 	}
 	p.Spec.Version = version
-	return p.Metadata.Name + " rolled back and held at " + version, nil
+	return p.Metadata.Name + " rolled back, stays on " + version, nil
 }

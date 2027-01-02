@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -33,8 +34,16 @@ const (
 )
 
 type pluginsView struct {
-	Plugins []pluginView `json:"plugins"`
-	Blocked string       `json:"blocked,omitempty"`
+	Plugins []pluginView     `json:"plugins"`
+	Index   *pluginIndexView `json:"index,omitempty"`
+	Blocked string           `json:"blocked,omitempty"`
+}
+
+// pluginIndexView is nil until the index was looked for.
+type pluginIndexView struct {
+	Read   *time.Time `json:"read,omitempty"`
+	Failed bool       `json:"failed"`
+	Error  string     `json:"error,omitempty"`
 }
 
 type pluginView struct {
@@ -52,7 +61,7 @@ type pluginView struct {
 	Unseen      int                      `json:"unseen,omitempty"`
 	Stopped     []provisioner.PluginHold `json:"stopped,omitempty"`
 	Message     string                   `json:"message,omitempty"`
-	Checked     *time.Time               `json:"checked,omitempty"`
+	On          string                   `json:"on,omitempty"`
 	Look        string                   `json:"look,omitempty"`
 	Actions     []string                 `json:"actions"`
 }
@@ -98,8 +107,52 @@ func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request, u user) {
 		}
 		v.Plugins = append(v.Plugins, one)
 	}
-	slices.SortFunc(v.Plugins, func(a, b pluginView) int { return cmp.Compare(a.Title, b.Title) })
+	slices.SortFunc(v.Plugins, func(a, b pluginView) int {
+		return cmp.Or(cmp.Compare(toneRank(a.Tone), toneRank(b.Tone)), cmp.Compare(a.Title, b.Title))
+	})
+	v.Index = pluginIndex(stored)
 	writeJSON(w, http.StatusOK, v)
+}
+
+const (
+	rankError = iota
+	rankWarn
+	rankRest
+)
+
+// toneRank puts the plugins that need someone first.
+func toneRank(tone string) int {
+	switch tone {
+	case toneError:
+		return rankError
+	case toneWarn:
+		return rankWarn
+	}
+	return rankRest
+}
+
+func pluginIndex(stored []*provisioner.Plugin) *pluginIndexView {
+	var looked, read *metav1.Time
+	look := ""
+	for _, p := range stored {
+		if s := &p.Status; s.Checked != nil && (looked == nil || looked.Before(s.Checked)) {
+			looked, look = s.Checked, s.Look
+		}
+		if s := &p.Status; s.Read != nil && (read == nil || read.Before(s.Read)) {
+			read = s.Read
+		}
+	}
+	if looked == nil {
+		return nil
+	}
+	v := &pluginIndexView{}
+	if read != nil {
+		v.Read = &read.Time
+	}
+	if read == nil || read.Before(looked) {
+		v.Failed, v.Error = true, look
+	}
+	return v
 }
 
 func (s *Server) pluginView(ctx context.Context, kube client.Client, p *provisioner.Plugin, shown []*clusterv1.Cluster) (pluginView, error) {
@@ -110,8 +163,8 @@ func (s *Server) pluginView(ctx context.Context, kube client.Client, p *provisio
 		HeldAt: p.Spec.Version, Available: st.Available, Message: st.Message, Look: st.Look,
 		Clusters: []pluginClusterView{}, Actions: pluginActions(p),
 	}
-	if st.Checked != nil {
-		v.Checked = &st.Checked.Time
+	if !st.Checked.Equal(st.Read) {
+		v.Look = ""
 	}
 	if slices.Contains(v.Actions, pluginRollBack) {
 		v.RollBack = provisioner.RollBackVersion(p)
@@ -152,7 +205,7 @@ func pluginState(p *provisioner.Plugin, v *pluginView, first string) (string, st
 	case st.Step == provisioner.PluginStepHeld:
 		on := ""
 		if i := slices.IndexFunc(v.Stopped, func(h provisioner.PluginHold) bool { return h.Version == st.Candidate }); i >= 0 {
-			on = " on " + v.Stopped[i].Cluster
+			on, v.On = " on "+v.Stopped[i].Cluster, v.Stopped[i].Cluster
 		}
 		return "Stopped" + on, toneError
 	case st.Unusable != "":
@@ -160,19 +213,24 @@ func pluginState(p *provisioner.Plugin, v *pluginView, first string) (string, st
 	case st.Step == provisioner.PluginStepFirst && first == "":
 		return "Waiting for a cluster", toneRunning
 	case st.Step == provisioner.PluginStepFirst:
+		v.On = first
 		return "Trying on " + first, toneRunning
 	case st.Step == provisioner.PluginStepOthers:
 		return "Going to the others", toneRunning
 	case p.Spec.Version != "":
-		return "Held at " + p.Spec.Version, toneOK
+		return "Staying on " + p.Spec.Version, toneOK
 	case majorAbove(st.Available, st.Version):
-		return "Major version available", toneOK
+		return "Major version " + st.Available + " available", toneWarn
 	case st.Available != "":
 		return st.Available + " available", toneOK
 	case st.Version == "":
 		return "No version yet", toneRunning
+	case st.Read != nil:
+		return "Up to date", toneOK
+	case len(v.Clusters)+v.Unseen > 0:
+		return "Installed", toneOK
 	}
-	return "Up to date", toneOK
+	return "Not in use", toneOK
 }
 
 func majorAbove(available, runs string) bool {

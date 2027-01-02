@@ -3630,7 +3630,8 @@ details.detail[open] > summary::before {
 
 details.settings-fold > summary,
 details.fold > summary,
-details.values > summary {
+details.values > summary,
+details.plugin-error > summary {
   margin-inline-start: 0;
 }
 
@@ -6490,12 +6491,52 @@ fieldset.plain {
   font-size: 13px;
 }
 
-.plugin-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  align-items: baseline;
-  justify-content: space-between;
+.plugin-index {
+  margin-block: 0 8px;
+}
+
+.plugin-list {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 4fr) auto;
+  column-gap: 16px;
+
+  margin: 0;
+  padding: 0;
+
+  list-style: none;
+}
+
+.plugin-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: 6px 16px;
+  align-items: center;
+
+  padding-block: 8px;
+  border-block-start: 1px solid var(--line);
+
+  overflow-wrap: anywhere;
+}
+
+.box h3.plugin-name {
+  margin: 0;
+}
+
+.plugin-more .grid :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+
+.plugin-version {
+  font-variant-numeric: tabular-nums;
+}
+
+.plugin-more {
+  grid-column: 1 / -1;
+}
+
+.plugin-more:empty {
+  display: none;
 }
 
 .plugin-text {
@@ -6508,21 +6549,26 @@ fieldset.plain {
 }
 
 .plugin-stop {
-  margin-block-end: 10px;
+  margin-block-end: 8px;
   padding-inline-start: 10px;
   border-inline-start: 3px solid var(--error);
-  overflow-wrap: anywhere;
 }
 
 dl.plugin-summary {
-  margin-block-end: 10px;
+  margin-block: 8px 0;
 }
 
 .plugin-actions {
-  justify-content: flex-start;
-  margin-block-end: 8px;
+  justify-content: flex-end;
+  margin: 0;
 }
 
-.plugin-checked {
-  margin-block: 8px 0;
+@container grid (width < 720px) {
+  .plugin-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plugin-actions {
+    justify-content: flex-start;
+  }
 }

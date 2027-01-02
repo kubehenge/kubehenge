@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -73,7 +74,7 @@ func TestAStoppedPluginVersionSaysWhereAndWhy(t *testing.T) {
 	b.signIn("admin@pve")
 	v := shownPlugins(t, b)
 	p := v.Plugins[0]
-	if v.Blocked != "" || p.Title != "Headlamp" || p.State != "Stopped on default/two" || p.Tone != toneError || p.Checked != nil {
+	if v.Blocked != "" || p.Title != "Headlamp" || p.State != "Stopped on default/two" || p.Tone != toneError || p.On != "default/two" || v.Index != nil {
 		t.Errorf("view = %+v", v)
 	}
 	want := []pluginClusterView{{Cluster: "default/one", Version: "1.0.0"}, {Cluster: "default/two", Version: "0.9.0"}}
@@ -103,14 +104,32 @@ func TestAPersonWithoutTheRightSeesPluginsAndCannotChangeThem(t *testing.T) {
 	expect(t, b.do(http.MethodPost, "/api/plugins/headlamp/retry", ""), http.StatusForbidden)
 }
 
-func TestAPluginNoClusterUsesIsUpToDate(t *testing.T) {
+func TestAPluginClaimsToBeUpToDateOnlyAfterTheIndexWasRead(t *testing.T) {
 	t.Parallel()
-	h := newHarness(t, storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0"}))
-	b := h.browser()
-	b.signIn("admin@pve")
-	p := shownPlugins(t, b).Plugins[0]
-	if p.State != "Up to date" || len(p.Clusters) != 0 || !slices.Equal(p.Actions, []string{pluginHold}) {
-		t.Errorf("plugin = %+v", p)
+	read := metav1.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	later := metav1.Date(2026, 10, 13, 9, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		status provisioner.PluginStatus
+		state  string
+		failed bool
+		look   string
+	}{
+		"never looked": {provisioner.PluginStatus{Version: "1.0.0"}, "Not in use", false, ""},
+		"never read":   {provisioner.PluginStatus{Version: "1.0.0", Checked: &later, Look: "no such host"}, "Not in use", true, ""},
+		"read before":  {provisioner.PluginStatus{Version: "1.0.0", Checked: &later, Read: &read, Look: "no such host"}, "Up to date", true, ""},
+		"read":         {provisioner.PluginStatus{Version: "1.0.0", Checked: &read, Read: &read, Look: "Version 2 was refused."}, "Up to date", false, "Version 2 was refused."},
+	} {
+		h := newHarness(t, storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &c.status))
+		b := h.browser()
+		b.signIn("admin@pve")
+		v := shownPlugins(t, b)
+		p := v.Plugins[0]
+		if p.State != c.state || p.Look != c.look || (v.Index != nil && v.Index.Failed) != c.failed {
+			t.Errorf("%s: plugin = %+v, index = %+v", name, p, v.Index)
+		}
+		if c.failed && v.Index.Error != "no such host" {
+			t.Errorf("%s: index = %+v", name, v.Index)
+		}
 	}
 }
 

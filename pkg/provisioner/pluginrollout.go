@@ -126,6 +126,9 @@ func (p *Plugins) looked(ctx context.Context, obj *Plugin, got *fetchedIndex, fa
 		problems = append(slices.Clone(problems), p.fetchVersions(ctx, obj, got)...)
 	}
 	obj.Status.Checked = &metav1.Time{Time: p.R.now()}
+	if failed == nil {
+		obj.Status.Read = obj.Status.Checked
+	}
 	obj.Status.Look = strings.Join(problems, " ")
 }
 
