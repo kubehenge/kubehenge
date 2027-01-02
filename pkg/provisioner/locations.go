@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -144,6 +145,9 @@ func (l *Location) NotReady() string {
 	return ""
 }
 
+// SecretOfLocation names a location's Secret for one use, "" for the main one.
+func SecretOfLocation(id, use string) string { return locationSecretName(id, use) }
+
 // A dot, which a location's name cannot hold, so no location's Secret is another's.
 func locationSecretName(id, use string) string {
 	if use == "" {
@@ -185,14 +189,35 @@ func (k *LocationKeeper) Start(ctx context.Context) error {
 	})
 }
 
-func (k *LocationKeeper) RunOnce(ctx context.Context) error {
+func listLocationObjects(ctx context.Context, r client.Reader, namespace string) (*unstructured.UnstructuredList, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(locationKind.GroupVersion().WithKind(locationKind.Kind + "List"))
-	if err := k.Reader.List(ctx, list, client.InNamespace(k.Namespace)); err != nil {
-		if meta.IsNoMatchError(err) {
-			return nil
+	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil && !meta.IsNoMatchError(err) {
+		return nil, fmt.Errorf("listing the locations: %w", err)
+	}
+	return list, nil
+}
+
+func ListLocations(ctx context.Context, r client.Reader, namespace string) ([]Location, error) {
+	list, err := listLocationObjects(ctx, r, namespace)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Location, 0, len(list.Items))
+	for i := range list.Items {
+		l, err := locationFrom(&list.Items[i])
+		if err != nil {
+			return nil, err
 		}
-		return fmt.Errorf("listing the locations: %w", err)
+		out = append(out, *l)
+	}
+	return out, nil
+}
+
+func (k *LocationKeeper) RunOnce(ctx context.Context) error {
+	list, err := listLocationObjects(ctx, k.Reader, k.Namespace)
+	if err != nil {
+		return err
 	}
 	errs := make([]error, len(list.Items))
 	var wg sync.WaitGroup
@@ -238,7 +263,7 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 	if !controllerutil.ContainsFinalizer(u, locationFinalizer) {
 		return nil
 	}
-	using, err := k.clustersOn(ctx, l.ID)
+	using, err := ClustersOn(ctx, k.Reader, k.ClassNamespace, l.ID)
 	if err != nil {
 		return err
 	}
@@ -263,15 +288,16 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 	return nil
 }
 
-func (k *LocationKeeper) clustersOn(ctx context.Context, id string) ([]string, error) {
+// ClustersOn names the clusters on a location, as namespace/name.
+func ClustersOn(ctx context.Context, r client.Reader, classNamespace, id string) ([]string, error) {
 	clusters := &clusterv1.ClusterList{}
-	if err := k.Reader.List(ctx, clusters); err != nil {
+	if err := r.List(ctx, clusters); err != nil {
 		return nil, fmt.Errorf("listing the clusters: %w", err)
 	}
 	var out []string
 	for i := range clusters.Items {
 		c := &clusters.Items[i]
-		if at, err := LocationOf(c); err == nil && at == id && Owns(c, k.ClassNamespace) {
+		if at, err := LocationOf(c); err == nil && at == id && Owns(c, classNamespace) {
 			out = append(out, c.Namespace+"/"+c.Name)
 		}
 	}
@@ -329,7 +355,7 @@ type locationProbe struct {
 func (k *LocationKeeper) probe(ctx context.Context, l *Location, token string) locationProbe {
 	if token == "" {
 		missing := fmt.Errorf("the Secret %s holds no %s", locationSecretName(l.ID, ""), LocationTokenKey)
-		return locationProbe{reach: missing, token: missing, rights: missing}
+		return locationProbe{reach: answers(ctx, new(l.config(""))), token: missing, rights: missing}
 	}
 	c, err := pve.Connect(l.config(token))
 	if err != nil {
@@ -346,6 +372,24 @@ func (k *LocationKeeper) probe(ctx context.Context, l *Location, token string) l
 	}
 	needs := ControllerNeeds(&Places{WorkloadPool: l.Spec.WorkloadPool, TemplatePool: l.Spec.TemplatePool, ClusterGroup: k.ClusterGroup, Storages: l.Spec.Storages})
 	return locationProbe{version: version.Version, rights: missingRights(ctx, AskPermissions(c), needs)}
+}
+
+// answers says whether anything answers at a location's address, without signing in.
+func answers(ctx context.Context, cfg *pve.Config) error {
+	u, transport, err := cfg.Upstream()
+	if err != nil {
+		return err //nolint:wrapcheck // names the address
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String()+"/api2/json/version", http.NoBody)
+	if err != nil {
+		return fmt.Errorf("asking %s: %w", cfg.URL, err)
+	}
+	res, err := transport.RoundTrip(req)
+	if err != nil {
+		return fmt.Errorf("asking %s: %w", cfg.URL, err)
+	}
+	_ = res.Body.Close()
+	return nil
 }
 
 func missingRights(ctx context.Context, ask func(context.Context, []string) (Permissions, error), needs []Need) error {
@@ -378,7 +422,7 @@ func (k *LocationKeeper) writeStatus(ctx context.Context, u *unstructured.Unstru
 		kind, failed string
 		err          error
 	}{{LocationReachable, "Unreachable", found.reach}, {LocationTokenAccepted, "TokenRefused", found.token}, {LocationRightsComplete, "RightsMissing", found.rights}} {
-		set := metav1.Condition{Type: c.kind, Status: metav1.ConditionTrue, Reason: c.kind}
+		set := metav1.Condition{Type: c.kind, Status: metav1.ConditionTrue, Reason: c.kind, ObservedGeneration: u.GetGeneration()}
 		if c.err != nil {
 			set.Status, set.Reason, set.Message = metav1.ConditionFalse, c.failed, pve.Reason(c.err)
 			if why == "" {
@@ -387,7 +431,7 @@ func (k *LocationKeeper) writeStatus(ctx context.Context, u *unstructured.Unstru
 		}
 		meta.SetStatusCondition(&status.Conditions, set)
 	}
-	ready := metav1.Condition{Type: LocationReady, Status: metav1.ConditionTrue, Reason: LocationReady}
+	ready := metav1.Condition{Type: LocationReady, Status: metav1.ConditionTrue, Reason: LocationReady, ObservedGeneration: u.GetGeneration()}
 	if why != "" {
 		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, "NotReady", why
 	}

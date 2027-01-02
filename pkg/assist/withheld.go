@@ -31,6 +31,14 @@ var Withheld = byRoute(map[string][]string{
 		"/.well-known/",
 		"/oauth/",
 	},
+	"needs an administrator's sign-in on that Proxmox VE, which an assistant never holds": {
+		"GET /api/locations",
+		"POST /api/locations/certificate",
+		"POST /api/locations/form",
+		"POST /api/locations",
+		"PUT /api/locations/{id}",
+		"DELETE /api/locations/{id}",
+	},
 	"for the interface's pages": {
 		"GET /api/session",
 		"GET /api/upgrade",

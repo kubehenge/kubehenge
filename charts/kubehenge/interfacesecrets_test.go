@@ -11,6 +11,11 @@ import (
 
 func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool {
 	t.Helper()
+	return secretAdmittedIn(t, "default", operation, secret)
+}
+
+func secretAdmittedIn(t *testing.T, namespace, operation string, secret map[string]any) bool {
+	t.Helper()
 	var p admissionPolicy
 	for doc := range strings.SplitSeq(helmTemplate(t, "templates/interface.yaml"), "\n---") {
 		if err := yaml.Unmarshal([]byte(doc), &p); err != nil {
@@ -37,7 +42,7 @@ func secretAdmitted(t *testing.T, operation string, secret map[string]any) bool 
 		}
 		got, _, err := program.Eval(map[string]any{
 			"object": secret, "oldObject": secret, "variables": variables,
-			"request": map[string]any{"operation": operation, "namespace": "default"},
+			"request": map[string]any{"operation": operation, "namespace": namespace},
 		})
 		if err != nil {
 			t.Fatalf("%s: %v", expression, err)
@@ -87,6 +92,19 @@ func TestInterfaceCreatesButNeverChangesAClusterSpecSecret(t *testing.T) {
 	}
 	if secretAdmitted(t, "CREATE", secret("web-backup-keys", "Opaque", map[string]any{})) {
 		t.Error("the interface creates a key that is not marked as restored")
+	}
+}
+
+func TestInterfaceWritesALocationsSecretsOnlyInItsNamespace(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{"location-berlin": true, "location-berlin.ha": true, "location-berlin.other": false} {
+		secret := map[string]any{"type": "Opaque", "metadata": map[string]any{"name": name, "labels": map[string]any{}}}
+		if got := secretAdmittedIn(t, "kubehenge-system", "CREATE", secret); got != want {
+			t.Errorf("%s admitted = %v, want %v", name, got, want)
+		}
+		if secretAdmitted(t, "CREATE", secret) {
+			t.Errorf("%s admitted outside the interface's namespace", name)
+		}
 	}
 }
 

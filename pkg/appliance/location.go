@@ -235,10 +235,10 @@ func (a *Appliance) writeLocationConfig(r *LocationRecord) error {
 		return err
 	}
 	err = writeJSONFile(filepath.Join(dir, "terraform.tfvars.json"), map[string]any{"settings": map[string]any{
-		"endpoint": r.Spec.URL, "insecure": r.Spec.Insecure, "clusterName": moduleName,
+		"endpoint": r.Spec.URL, fieldInsecure: r.Spec.Insecure, "clusterName": moduleName,
 		"workloadPool": r.Spec.WorkloadPool, "templatePool": r.Spec.TemplatePool,
 		"storages": r.Spec.Storages, "bridges": r.Spec.Bridges, "bootstrapStorage": r.Spec.BootstrapStorage,
-		"ha": r.Spec.HA, "etcdRestore": r.Spec.EtcdRestore, "clusterSysAudit": r.ClusterSysAudit,
+		"ha": r.Spec.HA, fieldEtcdRestore: r.Spec.EtcdRestore, "clusterSysAudit": r.ClusterSysAudit,
 		"nodeBootLogs": r.NodeBootLogs, "templateBuilder": r.TemplateBuilder,
 	}})
 	if err != nil {

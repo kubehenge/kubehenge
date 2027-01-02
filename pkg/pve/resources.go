@@ -629,6 +629,34 @@ func (a *Accounts) AccessNames(ctx context.Context, t *Ticket) (Names, error) {
 	return names, nil
 }
 
+type ClusterStatus struct {
+	Name    string
+	Quorate bool
+}
+
+// Status names the Proxmox VE cluster, or its one node, and says whether it has quorum.
+func (a *Accounts) Status(ctx context.Context, t *Ticket) (ClusterStatus, error) {
+	var res []struct {
+		Type    string `json:"type"`
+		Name    string `json:"name"`
+		Quorate int    `json:"quorate"`
+	}
+	if err := a.get(ctx, t, "/cluster/status", &res); err != nil {
+		return ClusterStatus{}, err
+	}
+	// A node on its own has no cluster entry and so no quorum to lose.
+	out := ClusterStatus{Quorate: true}
+	for _, r := range res {
+		switch r.Type {
+		case "cluster":
+			return ClusterStatus{Name: r.Name, Quorate: r.Quorate == 1}, nil
+		case "node":
+			out.Name = r.Name
+		}
+	}
+	return out, nil
+}
+
 type clusterNode struct {
 	Type  string `json:"type"`
 	Name  string `json:"name"`

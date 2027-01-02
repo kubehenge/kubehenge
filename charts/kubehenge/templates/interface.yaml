@@ -159,6 +159,9 @@ rules:
   - apiGroups: [cluster.x-k8s.io]
     resources: [clusterclasses]
     verbs: [get, list, watch]
+  - apiGroups: [kubehenge.dev]
+    resources: [locations]
+    verbs: [get, list, create, update, delete]
   - apiGroups: [""]
     resources: [configmaps]
     resourceNames: [{{ $name }}]
@@ -466,8 +469,12 @@ spec:
           || (variables.label == variables.restoredFor && variables.secret.type != 'cluster.x-k8s.io/secret'
             && !variables.name.matches('^' + variables.label + '(-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)|[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+))$')))
         && (!has(variables.secret.metadata.finalizers) || size(variables.secret.metadata.finalizers) == 0)
+    - name: location
+      expression: >-
+        request.namespace == '{{ .Release.Namespace }}'
+        && variables.name.matches('^location-[a-z0-9-]{2,32}([.](ha|restore|builder))?$')
     - name: own
-      expression: variables.rotation || variables.removedKeys || variables.restore
+      expression: variables.rotation || variables.removedKeys || variables.restore || variables.location
   validations:
     - expression: >-
         request.operation != 'UPDATE' || !variables.key || variables.broken

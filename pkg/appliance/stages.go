@@ -2,6 +2,7 @@ package appliance
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -148,9 +149,27 @@ func markStages(stages []JobStage, reached []bool, state string) {
 	}
 }
 
+func locationStages(state string, log []string) []JobStage {
+	removing := slices.Contains(log, "Removing the accounts")
+	changing := "Make accounts"
+	if removing {
+		changing = "Remove accounts"
+	}
+	stages := []JobStage{{Name: "Prepare", State: stageWaiting}, {Name: changing, State: stageWaiting}, {Name: "Check", State: stageWaiting}}
+	reached := []bool{
+		slices.Contains(log, "Making the accounts") || removing || slices.Contains(log, locationWritingLine),
+		slices.Contains(log, locationWritingLine), state == StateSucceeded,
+	}
+	markStages(stages, reached, state)
+	return stages
+}
+
 func stagesOf(kind, state string, log []string) []JobStage {
-	if kind == "template" {
+	switch kind {
+	case "template":
 		return templateStages(state, log)
+	case "location":
+		return locationStages(state, log)
 	}
 	changing, begins := "Apply", "Applying the management cluster"
 	switch kind {

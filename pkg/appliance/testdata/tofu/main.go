@@ -163,6 +163,12 @@ func run(dir string, args []string) int {
 	case "init":
 		fmt.Println("OpenTofu has been initialised")
 	case "apply":
+		// A location's configuration, whose state a removal looks for.
+		if raw, err := os.ReadFile(filepath.Join(dir, "main.tf")); err == nil && strings.Contains(string(raw), `module "account"`) {
+			if err := os.WriteFile(filepath.Join(dir, "terraform.tfstate"), []byte("{}"), 0o600); err != nil {
+				return 3
+			}
+		}
 		// As OpenTofu, an apply writes its resources to the state as it goes, and its outputs only
 		// once it ends.
 		if err := os.WriteFile(filepath.Join(dir, "..", "state-pushed"), nil, 0o600); err != nil {
@@ -315,6 +321,9 @@ func run(dir string, args []string) int {
 			return 0
 		}
 		switch args[len(args)-1] {
+		case "-json":
+			fmt.Print(`{"cluster_api":{"value":"capmox@pve!t=c"},"provisioner":{"value":"kubehenge@pve!t=p"},"ha":{"value":""},` +
+				`"restore":{"value":""},"builder":{"value":"builder@pve!t=b"}}`)
 		case "kubeconfig":
 			// A test that serves the cluster's API leaves the kubeconfig for it in
 			// <dir>/../admin.kubeconfig.
