@@ -22,7 +22,7 @@ manifest services "${KUBEHENGE_E2E_ENDPOINT}" "${KUBEHENGE_E2E_ADDRESSES}" 3 512
 services_up
 
 step "another cluster pulls through the registry"
-manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 2 4096 '      - name: sharedServices
+manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 3 5120 '      - name: sharedServices
         value: {registry: true}' > "${work}/client.yaml"
 webhook_retried kubectl apply -f "${work}/client.yaml"
 kubectl -n "${ns}" wait --for=condition=ServicesConnected cluster/client --timeout=45m
