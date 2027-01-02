@@ -96,6 +96,7 @@ type HAReconciler struct {
 	Proxmox        *proxmox.Client
 	Nodes          Nodes
 	HA             HAWriter
+	Off            string
 	Events         events.EventRecorder
 
 	versions versionCache
@@ -271,6 +272,9 @@ func (r *HAReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Re
 	if err != nil {
 		return ctrl.Result{}, r.markRefused(ctx, cluster, err)
 	}
+	if err := r.markOff(ctx, cluster); err != nil {
+		return ctrl.Result{}, err
+	}
 	if r.HA != nil {
 		pending, err := writeHARules(ctx, r, cluster, names.Pool, s, members, allowed, takesPart)
 		if err != nil {
@@ -300,6 +304,19 @@ func (r *HAReconciler) markRefused(ctx context.Context, cluster *clusterv1.Clust
 	}
 	_, markErr := markCluster(ctx, r.Client, r.Client, client.ObjectKeyFromObject(cluster), HARulesPendingCondition, cond)
 	return errors.Join(err, client.IgnoreNotFound(markErr))
+}
+
+func (r *HAReconciler) markOff(ctx context.Context, cluster *clusterv1.Cluster) error {
+	opted, set, err := optionalVariable[bool](cluster, proxmoxHAVariable)
+	if r.Off == "" || err != nil || set && !opted || !cluster.DeletionTimestamp.IsZero() {
+		return nil //nolint:nilerr // admission judges the variable
+	}
+	cond := &metav1.Condition{Status: metav1.ConditionTrue, Reason: HAWriteRefusedReason, Message: r.Off}
+	_, err = markCluster(ctx, r.Client, r.Client, client.ObjectKeyFromObject(cluster), HARulesPendingCondition, cond)
+	if client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("saying why Proxmox VE HA is off: %w", err)
+	}
+	return nil
 }
 
 func (r *HAReconciler) releaseDeleting(ctx context.Context, machines []clusterv1.Machine, s *haState, hc haCluster) error {

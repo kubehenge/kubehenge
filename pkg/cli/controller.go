@@ -354,7 +354,23 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 	if err = o.setUpControllers(mgr, registrar, distributions, cloud); err != nil {
 		return err
 	}
-	if err = o.addReclaimer(mgr, conn, cloud, remotes); err != nil {
+	if err = o.addLoops(mgr, conn, extensions, scheme, cloud, remotes, registrar, rancherMinors); err != nil {
+		return err
+	}
+	if err = o.addProbes(mgr); err != nil {
+		return err
+	}
+	if err = mgr.Start(ctx); err != nil {
+		return fmt.Errorf("the controller manager: %w", err)
+	}
+	return nil
+}
+
+func (o *controllerOptions) addLoops(mgr manager.Manager, conn *pve.Config, extensions *server.Server, scheme *runtime.Scheme, cloud *provisioner.Proxmox,
+	remotes *provisioner.Remotes, registrar *provisioner.Registrar, rancherMinors provisioner.KubernetesMinors,
+) error {
+	err := o.addReclaimer(mgr, conn, cloud, remotes)
+	if err != nil {
 		return err
 	}
 	holds := &provisioner.AddressHolds{
@@ -373,23 +389,18 @@ func (o *controllerOptions) run(ctx context.Context, conn *pve.Config) error {
 		return err
 	}
 	pools := &provisioner.LocationPools{Proxmox: cloud, WorkloadPool: o.r.WorkloadPool}
-	if err = mgr.Add(&provisioner.LocationKeeper{
+	err = mgr.Add(&provisioner.LocationKeeper{
 		Pools:  pools,
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Namespace: o.r.ClassNamespace, ClassNamespace: o.r.ClassNamespace,
 		CapmoxNamespace: o.capmoxNamespace, ClusterGroup: o.settings.Group, Interval: locationInterval,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("the locations: %w", err)
 	}
 	builder := &locationBuilder{o: o, mgr: mgr, hooks: hooks, holds: holds, remotes: remotes, rancherMinors: rancherMinors, pools: pools}
 	o.locations.Build = builder.build
 	if err = mgr.Add(o.locations); err != nil {
 		return fmt.Errorf("the locations' loops: %w", err)
-	}
-	if err = o.addProbes(mgr); err != nil {
-		return err
-	}
-	if err = mgr.Start(ctx); err != nil {
-		return fmt.Errorf("the controller manager: %w", err)
 	}
 	return nil
 }
@@ -794,14 +805,8 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	if err = addSweeps(mgr, o.capmoxNamespace); err != nil {
 		return err
 	}
-	for _, refresh := range []*provisioner.WebhookRefresh{
-		{New: func() client.Object { return &admissionv1.ValidatingWebhookConfiguration{} }, Name: provisioner.ValidatingWebhookName},
-		{New: func() client.Object { return &admissionv1.MutatingWebhookConfiguration{} }, Name: provisioner.MutatingWebhookName},
-	} {
-		refresh.Client, refresh.Reader = mgr.GetClient(), mgr.GetAPIReader()
-		if err = refresh.SetupWithManager(mgr); err != nil {
-			return fmt.Errorf("the webhook refresh: %w", err)
-		}
+	if err = addWebhookRefreshes(mgr); err != nil {
+		return err
 	}
 	if err = o.addAutoscalers(mgr, registrar.Remotes); err != nil {
 		return err
@@ -812,6 +817,19 @@ func (o *controllerOptions) setUpControllers(mgr manager.Manager, registrar *pro
 	distributions.Client = mgr.GetClient()
 	if err = distributions.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("the distributions' providers: %w", err)
+	}
+	return nil
+}
+
+func addWebhookRefreshes(mgr manager.Manager) error {
+	for _, refresh := range []*provisioner.WebhookRefresh{
+		{New: func() client.Object { return &admissionv1.ValidatingWebhookConfiguration{} }, Name: provisioner.ValidatingWebhookName},
+		{New: func() client.Object { return &admissionv1.MutatingWebhookConfiguration{} }, Name: provisioner.MutatingWebhookName},
+	} {
+		refresh.Client, refresh.Reader = mgr.GetClient(), mgr.GetAPIReader()
+		if err := refresh.SetupWithManager(mgr); err != nil {
+			return fmt.Errorf("the webhook refresh: %w", err)
+		}
 	}
 	return nil
 }

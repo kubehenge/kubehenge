@@ -19,6 +19,16 @@ type Guests interface {
 	Running(ctx context.Context, vmid int64) (bool, error)
 }
 
+type NoGuests struct{ Why error }
+
+var _ Guests = NoGuests{}
+
+func (g NoGuests) Run(context.Context, int64, string, time.Duration) (string, error) {
+	return "", g.Why
+}
+
+func (g NoGuests) Running(context.Context, int64) (bool, error) { return false, g.Why }
+
 type ProxmoxGuests struct {
 	Client *proxmox.Client
 }

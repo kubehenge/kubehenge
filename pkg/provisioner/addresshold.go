@@ -125,11 +125,11 @@ func (h *AddressHolds) Handle(ctx context.Context, req admission.Request) admiss
 	if askCtx.Err() != nil {
 		return admission.Denied("the addresses of the VMs that no machine owns could not all be read in time. Try again shortly.")
 	}
-	for i := range answers {
-		a := &answers[i]
-		if a.err != nil && time.Duration(a.guest.Uptime)*time.Second < addressWait {
-			return admission.Denied(fmt.Sprintf("VM %d (%s), which no machine owns, is still starting and its addresses are not known yet. Try again shortly.", a.guest.VMID, a.guest.Name))
-		}
+	if i := slices.IndexFunc(answers, func(a vmAddresses) bool {
+		return a.err != nil && time.Duration(a.guest.Uptime)*time.Second < addressWait
+	}); i >= 0 {
+		starting := answers[i].guest
+		return admission.Denied(fmt.Sprintf("VM %d (%s), which no machine owns, is still starting and its addresses are not known yet. Try again shortly.", starting.VMID, starting.Name))
 	}
 	return admission.Allowed("")
 }
@@ -285,12 +285,13 @@ func (h *AddressHolds) hold(ctx context.Context, c *clusterv1.Cluster, refused *
 	}
 	ip := ipamObject("IPAddress")
 	ip.Object["spec"] = spec
+	labels := map[string]string{HeldForVMLabel: strconv.FormatInt(g.VMID, 10)}
 	if h.Location != "" {
-		ip.SetLabels(map[string]string{HeldForVMLabel: strconv.FormatInt(g.VMID, 10), LocationLabel: h.Location})
+		labels[LocationLabel] = h.Location
 	}
 	ip.SetNamespace(refused.GetNamespace())
 	ip.SetName(name)
-	ip.SetLabels(map[string]string{HeldForVMLabel: strconv.FormatInt(g.VMID, 10)})
+	ip.SetLabels(labels)
 	ip.SetAnnotations(map[string]string{HeldVMNameAnnotation: g.Name})
 	ip.SetOwnerReferences([]metav1.OwnerReference{{
 		APIVersion: clusterv1.GroupVersion.String(), Kind: clusterSpecKind, Name: c.Name, UID: c.UID,

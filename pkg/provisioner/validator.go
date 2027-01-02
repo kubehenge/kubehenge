@@ -139,22 +139,31 @@ func specWithPaused(spec *clusterv1.ClusterSpec, paused *bool) clusterv1.Cluster
 const uncheckedChange = "Proxmox VE did not answer, so this change was not fully checked against it"
 
 func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass, r Rancher) (admission.Warnings, error) {
-	if at, err := v.Hooks.at(ctx, c); err == nil {
-		v = &ClusterValidator{Hooks: at}
+	at, unreached := v.Hooks.at(ctx, c)
+	if unreached != nil {
+		at = v.Hooks.withoutProxmox()
 	}
+	v = &ClusterValidator{Hooks: at}
 	errs := validateTopology(old, c)
 	topology := field.NewPath("spec", "topology")
 	pinned := v.validatePinned(ctx, old, c)
 	pveCtx, cancel := v.Hooks.admissionContext(ctx)
 	defer cancel()
 	reads := v.Hooks.reads()
-	errs = append(errs, v.Hooks.validateLocation(ctx, old, c, class)...)
+	located := v.Hooks.validateLocation(ctx, old, c, class)
+	if unreached != nil && old == nil && len(located) == 0 {
+		located = field.ErrorList{field.Forbidden(topology.Child("variables").Key(LocationVariable), unreached.Error())}
+	}
+	errs = append(errs, located...)
 	errs = append(errs, v.validateNodeNIC(pveCtx, old, c)...)
 	firewallErrs, firewallWarnings := v.validateFirewall(pveCtx, reads, old, c)
 	errs = append(errs, firewallErrs...)
 	errs = append(errs, v.validateNodeOSTemplatesAndFits(pveCtx, reads, old, c, class)...)
 	errs = append(errs, v.validateNUMA(pveCtx, reads, old, c, class)...)
 	warnings := slices.Concat(firewallWarnings, v.Hooks.memoryShort(pveCtx, reads, old, c, class))
+	if unreached != nil && old != nil {
+		warnings = append(warnings, uncheckedChange)
+	}
 	errs = append(errs, v.validateSettings(pveCtx, reads, old, c, class)...)
 	if err := checkControlPlaneSize(old, c, class); err != nil {
 		errs = append(errs, field.Forbidden(topology, err.Error()))
@@ -168,22 +177,7 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, append(validateClusterMesh(old, c), v.validateCiliumClusterIDFree(ctx, old, c)...)...)
 	errs = append(errs, slices.Concat(validateFamilies(old, c), validateRanges(old, c, class))...)
 	errs = append(errs, v.validateVMIDRange(pveCtx, reads, old, c, class)...)
-	errs = append(errs, validateTimeServers(c)...)
-	if err := checkLogs(c); err != nil {
-		errs = append(errs, field.Forbidden(topology.Child("variables").Key(logsAddon), err.Error()))
-	}
-	if err := checkBackups(old, c, class); err != nil {
-		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
-	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
-		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
-	}
-	errs = append(errs, slices.Concat(introduced(old, c, validateCertificates), validateMonitoring(c))...)
-	errs = append(errs, slices.Concat(validateOIDC(c), introduced(old, c, validateGitOps), v.validateGitOpsRight(ctx, old, c), v.validateTargetKeyRight(ctx, old, c))...)
-	errs = append(errs, validateEgress(c)...)
-	errs = append(errs, validateNodeSite(old, c, time.Now())...)
-	errs = append(errs, validateUpgradeWindow(old, c)...)
-	errs = append(errs, validateAddonSettings(c)...)
-	errs = append(errs, v.validateNodeCustomisation(ctx, old, c)...)
+	errs = append(errs, v.validateFields(ctx, old, c, class)...)
 	errs = append(errs, validateAutoscaling(old, c, v.Hooks.ManagementAPI)...)
 	errs = append(errs, validateHostOutageGrace(c)...)
 	errs = append(errs, validateEtcd(old, c, class, v.Hooks.now())...)
@@ -203,6 +197,28 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 		warnings = append(warnings, uncheckedChange)
 	}
 	return warnings, invalid(c, errs)
+}
+
+func (v *ClusterValidator) validateFields(ctx context.Context, old, c *clusterv1.Cluster, class *clusterv1.ClusterClass) field.ErrorList {
+	var errs field.ErrorList
+	topology := field.NewPath("spec", "topology")
+	errs = append(errs, validateTimeServers(c)...)
+	if err := checkLogs(c); err != nil {
+		errs = append(errs, field.Forbidden(topology.Child("variables").Key(logsAddon), err.Error()))
+	}
+	if err := checkBackups(old, c, class); err != nil {
+		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
+	} else if err := checkBackupSources(ctx, v.Hooks.Reader, old, c); err != nil {
+		errs = append(errs, field.Invalid(topology.Child("variables").Key(backupsVariable), backupsVariable, err.Error()))
+	}
+	errs = append(errs, slices.Concat(introduced(old, c, validateCertificates), validateMonitoring(c))...)
+	errs = append(errs, slices.Concat(validateOIDC(c), introduced(old, c, validateGitOps), v.validateGitOpsRight(ctx, old, c), v.validateTargetKeyRight(ctx, old, c))...)
+	errs = append(errs, validateEgress(c)...)
+	errs = append(errs, validateNodeSite(old, c, time.Now())...)
+	errs = append(errs, validateUpgradeWindow(old, c)...)
+	errs = append(errs, validateAddonSettings(c)...)
+	errs = append(errs, v.validateNodeCustomisation(ctx, old, c)...)
+	return errs
 }
 
 func (v *ClusterValidator) validateAddressesAndTalos(ctx context.Context, old, c *clusterv1.Cluster) field.ErrorList {

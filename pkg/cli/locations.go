@@ -45,11 +45,11 @@ func (b *locationBuilder) build(a provisioner.LocationAccess) (*provisioner.Inst
 	connect := func(token string) (*proxmox.Client, error) { return pve.Connect(a.Config(token)) }
 	c, err := pve.Connect(cfg)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connecting to Proxmox VE: %w", err)
 	}
 	accounts, err := pve.NewAccounts(cfg)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connecting to Proxmox VE: %w", err)
 	}
 	at := locationClients{cloud: &provisioner.Proxmox{Client: c, Accounts: accounts, Settings: settings, ProbeTTL: nodeProbeTTL, Connect: connect}, c: c}
 	if b.o.bootLogs {
@@ -83,34 +83,37 @@ func (b *locationBuilder) build(a provisioner.LocationAccess) (*provisioner.Inst
 		Hooks: &hooks, Holds: holds,
 	}
 	ha := b.o.newHAReconciler(b.mgr, b.scoped(l.ID), at.cloud, l.Spec.WorkloadPool)
-	if l.Spec.HA {
-		token, err := connect(a.HAToken)
-		if err != nil {
-			return nil, err
-		}
-		ha.HA = &provisioner.HAJobs{Jobs: provisioner.TokenCalls{Serve: func(ctx context.Context, request []byte) (string, error) {
-			return provisioner.ServeHARequest(ctx, token, request)
-		}}}
-	}
+	setHA(ha, a, connect)
 	inst.HA = ha
-	guests, err := b.guests(a, connect, c)
-	if err != nil {
-		return nil, err
-	}
-	return inst, b.addLoops(inst, l, at, guests)
+	return inst, b.addLoops(inst, l, at, guestsOf(a, connect, c))
 }
 
-func (b *locationBuilder) guests(a provisioner.LocationAccess, connect func(string) (*proxmox.Client, error), c *proxmox.Client) (provisioner.Guests, error) {
+func setHA(r *provisioner.HAReconciler, a provisioner.LocationAccess, connect func(string) (*proxmox.Client, error)) {
+	if !a.Location.Spec.HA {
+		return
+	}
+	token, err := connect(a.HAToken)
+	if err != nil {
+		r.Off = a.Unusable(provisioner.LocationHAUse, err).Error()
+		return
+	}
+	r.HA = &provisioner.HAJobs{Jobs: provisioner.TokenCalls{Serve: func(ctx context.Context, request []byte) (string, error) {
+		return provisioner.ServeHARequest(ctx, token, request)
+	}}}
+}
+
+//nolint:ireturn // the restorer takes any Guests, NoGuests included
+func guestsOf(a provisioner.LocationAccess, connect func(string) (*proxmox.Client, error), c *proxmox.Client) provisioner.Guests {
 	if !a.Location.Spec.EtcdRestore {
-		return nil, nil
+		return nil
 	}
 	restore, err := connect(a.RestoreToken)
 	if err != nil {
-		return nil, err
+		return provisioner.NoGuests{Why: a.Unusable(provisioner.LocationRestoreUse, err)}
 	}
 	return &provisioner.JobGuests{Proxmox: c, Jobs: provisioner.TokenCalls{Serve: func(ctx context.Context, request []byte) (string, error) {
 		return provisioner.ServeGuestRequest(ctx, restore, request)
-	}}}, nil
+	}}}
 }
 
 func (b *locationBuilder) scoped(location string) client.Client {
@@ -139,7 +142,7 @@ func (b *locationBuilder) addLoops(inst *provisioner.Installation, l *provisione
 	inst.Loops = []manager.Runnable{placer, upgrader, vms, etcd, inventory, &provisioner.Reclaimer{
 		Client: scoped, ClassNamespace: b.o.r.ClassNamespace, Connect: at.cloud.Connect, Mover: at.cloud, Remotes: b.remotes, Interval: time.Minute,
 	}}
-	if guests != nil {
+	if _, off := guests.(provisioner.NoGuests); guests != nil && !off {
 		inst.Loops = append(inst.Loops, &provisioner.RKE2Units{Client: scoped, Reader: b.mgr.GetAPIReader(), ClassNamespace: b.o.r.ClassNamespace, Guests: guests})
 	}
 	return nil

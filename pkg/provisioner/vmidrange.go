@@ -123,7 +123,7 @@ func (v *ClusterValidator) checkSharedVMIDRange(ctx context.Context, reads *pveR
 	if err != nil || !set || v.Hooks.Reader == nil {
 		return nil //nolint:nilerr // checkVMIDRange has judged the variable
 	}
-	if site, parseErr := ParseVMIDRange(class.Annotations[SiteVMIDRangeAnnotation]); parseErr == nil && site != r && site.overlaps(r) {
+	if site, parseErr := ParseVMIDRange(class.Annotations[SiteVMIDRangeAnnotation]); parseErr == nil && onFirst(c) && site != r && site.overlaps(r) {
 		return fmt.Errorf("VM ID range %s overlaps the site's range %s without being the same. Use the site's range, or one that does not overlap it", r, site)
 	}
 	clusters := &clusterv1.ClusterList{}
@@ -173,7 +173,7 @@ func (v *ClusterValidator) templatesIn(ctx context.Context, reads *pveReads, r V
 }
 
 func giveSiteVMIDRange(ctx context.Context, c *clusterv1.Cluster, classOf classReader) error {
-	if _, set, _ := optionalVariable[json.RawMessage](c, VMIDRangeVariable); set {
+	if _, set, _ := optionalVariable[json.RawMessage](c, VMIDRangeVariable); set || !onFirst(c) {
 		return nil
 	}
 	class, err := classOf(ctx)

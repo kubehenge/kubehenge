@@ -84,18 +84,6 @@ type Hooks struct {
 	Locations           *Installations
 }
 
-func (h *Hooks) at(ctx context.Context, c *clusterv1.Cluster) (*Hooks, error) {
-	id, err := locationID(c)
-	if err != nil || id == FirstLocation || h.Locations == nil {
-		return h, err
-	}
-	inst, err := h.Locations.Of(ctx, id)
-	if err != nil {
-		return h, err
-	}
-	return inst.Hooks, nil
-}
-
 func (h *Hooks) BeforeClusterUpgrade(ctx context.Context, req *runtimehooksv1.BeforeClusterUpgradeRequest, resp *runtimehooksv1.BeforeClusterUpgradeResponse) {
 	resp.Status = runtimehooksv1.ResponseStatusSuccess
 	if !Owns(&req.Cluster, h.ClassNamespace) {
@@ -355,4 +343,22 @@ func (h *Hooks) markUpgradeHeld(ctx context.Context, cluster *clusterv1.Cluster,
 	if err := markUpgradeHeld(ctx, h.Client, h.Reader, cluster, cond); err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "recording the held upgrade", "cluster", client.ObjectKeyFromObject(cluster))
 	}
+}
+
+func (h *Hooks) at(ctx context.Context, c *clusterv1.Cluster) (*Hooks, error) {
+	id, err := locationID(c)
+	if err != nil || id == FirstLocation || h.Locations == nil {
+		return h, err
+	}
+	inst, err := h.Locations.Of(ctx, id)
+	if err != nil {
+		return h, err
+	}
+	return inst.Hooks, nil
+}
+
+func (h *Hooks) withoutProxmox() *Hooks {
+	without := *h
+	without.Nodes, without.Sites, without.Bridges, without.SecurityGroups, without.APIReach = nil, nil, nil, nil, nil
+	return &without
 }

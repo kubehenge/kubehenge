@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -98,12 +99,41 @@ func TestAnAddressHoldIsReleasedOnlyByItsOwnInstallation(t *testing.T) {
 	}
 }
 
+func TestAnAddressHeldForALocationStaysItsOwn(t *testing.T) {
+	t.Parallel()
+	f := addressClient(t)
+	first := &AddressHolds{Client: f, ClassNamespace: "kubehenge-system", WorkloadPool: "kubehenge"}
+	berlin := &AddressHolds{Client: f, ClassNamespace: "kubehenge-system", WorkloadPool: "kubehenge", Location: "berlin"}
+	refused := ipamObject("IPAddress")
+	refused.SetNamespace("team-a")
+	if err := berlin.hold(t.Context(), cluster(), refused, &pveGuest{VMID: 101, Name: "stray"}, netip.MustParseAddr("192.0.2.20")); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []*AddressHolds{first, berlin} {
+		want := 1
+		if h == berlin {
+			want = 0
+		}
+		if err := h.release(t.Context(), map[int64]pveGuest{999: {}}); err != nil {
+			t.Fatal(err)
+		}
+		left := ipAddressList()
+		if err := f.List(t.Context(), left); err != nil {
+			t.Fatal(err)
+		}
+		if len(left.Items) != want {
+			t.Fatalf("location %q: %d holds left, want %d", h.Location, len(left.Items), want)
+		}
+	}
+}
+
 type visits struct {
 	mu   sync.Mutex
 	seen []string
 	hang chan struct{}
 }
 
+//nolint:ireturn // Route takes any reconciler
 func (r *visits) at(where string) reconciling.Reconciler {
 	return reconciling.Func(func(ctx context.Context, req reconciling.Request) (reconciling.Result, error) {
 		if where == "berlin" && r.hang != nil {
@@ -128,16 +158,18 @@ func (r *visits) taken() []string {
 	return out
 }
 
+//nolint:ireturn // Route gives any reconciler
 func routedTo(kube client.Client, r *visits) (reconciling.Reconciler, *Installations) {
 	s := &Installations{Reader: kube, Namespace: "kubehenge-system", Build: func(a LocationAccess) (*Installation, error) {
 		return &Installation{Cluster: r.at(a.Location.ID)}, nil
 	}}
-	return s.Route(r.at(FirstLocation), ClusterKey(kube), ofCluster), s
+	route := s.Route(r.at(FirstLocation), ClusterKey(kube), ofCluster)
+	return route, s
 }
 
 func routeFixture(t *testing.T, ids ...string) client.Client {
 	t.Helper()
-	objs := []client.Object{locationObject("berlin", "https://192.0.2.9:8006", nil), locationSecret("berlin", berlinToken)}
+	objs := append(make([]client.Object, 0, 2+len(ids)), locationObject("berlin", "https://192.0.2.9:8006", nil), locationSecret("berlin", berlinToken))
 	for _, id := range ids {
 		c := onLocation(t, id, "ceph", "vmbr1")
 		c.Name = "on-" + id
@@ -147,7 +179,7 @@ func routeFixture(t *testing.T, ids ...string) client.Client {
 }
 
 func reqFor(name string) reconciling.Request {
-	return reconciling.Request{NamespacedName: client.ObjectKey{Namespace: "team-a", Name: name}}
+	return reconciling.Request{Namespace: "team-a", Name: name}
 }
 
 func TestEachClusterGoesToItsOwnInstallation(t *testing.T) {

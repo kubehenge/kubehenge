@@ -152,7 +152,7 @@ func (s *CapmoxSignIn) give(ctx context.Context, pc *unstructured.Unstructured) 
 func (s *CapmoxSignIn) signInURL(ctx context.Context, pc *unstructured.Unstructured) (string, error) {
 	cluster := &clusterv1.Cluster{}
 	key := client.ObjectKey{Namespace: pc.GetNamespace(), Name: strings.TrimSuffix(signInName(pc), capmoxSignInSuffix)}
-	if err := s.Reader.Get(ctx, key, cluster); client.IgnoreNotFound(err) != nil {
+	if err := client.IgnoreNotFound(s.Reader.Get(ctx, key, cluster)); err != nil {
 		return "", fmt.Errorf("reading cluster %s: %w", key, err)
 	}
 	id, err := LocationOf(cluster)
@@ -170,7 +170,7 @@ func (s *CapmoxSignIn) ensureSecret(ctx context.Context, key client.ObjectKey, u
 			return nil
 		}
 		existing.Data["url"] = []byte(url)
-		if err := s.Client.Update(ctx, existing); err != nil {
+		if err = s.Client.Update(ctx, existing); err != nil {
 			return fmt.Errorf("writing Secret %s: %w", key, err)
 		}
 		return nil
