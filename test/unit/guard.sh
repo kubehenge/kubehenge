@@ -233,7 +233,7 @@ holds "the peaks give the strain" "past the line of 10%" "${strained_peaks}"
 holds "and the line beside the pressure" "most memory_full pressure: 12.50% of 10 seconds at 00:00:10; the line is 10%" "${strained_peaks}"
 expect "no record strains nothing" "" strained "${root}/none.txt"
 
-starved() { sh "${guard}" starved "$1" && echo starved || echo healthy; }
+starved() { sh "${guard}" starved "$@" && echo starved || echo healthy; }
 printf '%s\n' '00:00:00 available=3000 memory_full10=1.00 swapped_in=0' \
     '00:00:30 available=2500 memory_full10=2.00 swapped_in=900' > "${root}/healthy.txt"
 expect "a healthy record is not starved" "healthy" starved "${root}/healthy.txt"
@@ -247,6 +247,16 @@ expect "so is pressure past its line" "every task waited on memory 12.50% of 10 
 starved" starved "${root}/pressed.txt"
 printf '%s\n' '00:00:00 available=3000 swapped_in=0' '00:00:30 available=3000 swapped_in=900' > "${root}/leaned.txt"
 expect "reads back from swap alone are not" "healthy" starved "${root}/leaned.txt"
+syncs() { printf 'mgmt-%s: etcd log\n  slow disk syncs (past 1 s): 36, longest %s s\n' 0 "$1" 1 "$2"; }
+syncs 8.1 0.0 > "${root}/stalled.txt"
+expect "a sync of 5 s or more is" "the disk stalled: etcd waited 8.1 s for one sync
+starved" starved "${root}/healthy.txt" "${root}/stalled.txt"
+syncs 4.9 4.9 > "${root}/slow.txt"
+expect "a shorter one is not" "healthy" starved "${root}/healthy.txt" "${root}/slow.txt"
+expect "nor is no etcd report" "healthy" starved "${root}/healthy.txt" "${root}/none.txt"
+syncs 1.2 5.0 > "${root}/second.txt"
+expect "one slow node of two is enough, beside the memory's reason" "${stretch}; the disk stalled: etcd waited 5.0 s for one sync
+starved" starved "${root}/starved.txt" "${root}/second.txt"
 
 if command -v setsid > /dev/null 2>&1; then
     rm -f "${record}"
