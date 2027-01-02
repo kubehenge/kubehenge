@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
 var switchableAddons = []string{"headlamp", "monitoring", "logs", "certificates", "istio", "clusterMesh"}
@@ -146,4 +148,60 @@ func (o *clusterOptions) switchAddon(cmd *cobra.Command, name, addon, verb strin
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", addon, done)
 	}
 	return nil
+}
+
+func (o *clusterOptions) pluginCommand() *cobra.Command {
+	var settingsFile string
+	cmd := &cobra.Command{Use: pluginWord, Short: "Switch an installed plugin's add-on on or off for a cluster"}
+	add := &cobra.Command{
+		Use:   "add CLUSTER PLUGIN",
+		Short: "Add a plugin's add-on, or change its settings",
+		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the plugin's"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			settings, err := pluginSettings(settingsFile)
+			if err != nil {
+				return err
+			}
+			return o.setPlugin(cmd, args[0], func(chosen map[string]any) {
+				entry, held := chosen[args[1]].(map[string]any)
+				if !held {
+					entry = map[string]any{}
+				}
+				if settingsFile != "" {
+					entry["settings"] = settings
+				}
+				chosen[args[1]] = entry
+			})
+		},
+	}
+	add.Flags().StringVar(&settingsFile, "settings", "", pluginSettingsUsage)
+	remove := &cobra.Command{
+		Use:   "remove CLUSTER PLUGIN",
+		Short: "Remove a plugin's add-on from a cluster",
+		Args:  argsSay(cobra.ExactArgs(2), "give the cluster's name and the plugin's"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.setPlugin(cmd, args[0], func(chosen map[string]any) { delete(chosen, args[1]) })
+		},
+	}
+	for _, sub := range []*cobra.Command{add, remove} {
+		o.namespaceFlag(sub.Flags())
+		o.changeFlags(sub.Flags())
+		cmd.AddCommand(sub)
+	}
+	return cmd
+}
+
+func (o *clusterOptions) setPlugin(cmd *cobra.Command, name string, edit func(map[string]any)) error {
+	ctx := cmd.Context()
+	path, err := o.clusterPath(ctx, name)
+	if err != nil {
+		return err
+	}
+	chosen, generation, err := o.variableOf(ctx, path, provisioner.PluginsVariable)
+	if err != nil {
+		return err
+	}
+	edit(chosen)
+	return o.change(withGeneration(ctx, generation), cmd.OutOrStdout(), name,
+		map[string]any{variablesKey: map[string]any{provisioner.PluginsVariable: chosen}})
 }

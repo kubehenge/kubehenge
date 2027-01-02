@@ -98,29 +98,48 @@ func (p *Plugins) Pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var got fetchedIndex
-	var failed error
-	look := p.due(ctx, objects)
-	if look {
-		got, failed = p.fetchIndex(ctx)
+	official := slices.DeleteFunc(slices.Clone(objects), func(o *Plugin) bool { return !officialName(o.Metadata.Name) })
+	outside := slices.DeleteFunc(slices.Clone(objects), func(o *Plugin) bool { return officialName(o.Metadata.Name) })
+	looks := map[string]pluginLook{}
+	if p.due(ctx, official) {
+		var look pluginLook
+		source := p.officialSource()
+		look.got, look.failed = p.fetchIndex(ctx, &source)
+		looks[""] = look
 	}
-	var errs []error
+	errs := []error{p.lookIndexes(ctx, outside, looks)}
 	for _, obj := range objects {
-		official := officialName(obj.Metadata.Name)
-		was := obj.Status
-		obj.Status.Held = slices.Clone(was.Held)
-		if look && official {
-			p.looked(ctx, obj, &got, failed)
-		}
-		errs = append(errs, p.step(ctx, obj, &was))
+		errs = append(errs, p.move(ctx, obj, looks))
 	}
 	return errors.Join(errs...)
+}
+
+func (p *Plugins) move(ctx context.Context, obj *Plugin, looks map[string]pluginLook) error {
+	index := ""
+	if !officialName(obj.Metadata.Name) {
+		if leaving, err := p.released(ctx, obj); leaving || err != nil {
+			return err
+		}
+		index = obj.Spec.Index
+	}
+	was := obj.Status
+	obj.Status.Held = slices.Clone(was.Held)
+	// A signed file has no index to look in.
+	if look, ok := looks[index]; ok && (index != "" || officialName(obj.Metadata.Name)) {
+		p.looked(ctx, obj, &look.got, look.failed)
+	}
+	return p.step(ctx, obj, &was)
 }
 
 // selected is the version a cluster runs of a plugin: the one on trial for the first cluster, the
 // proven one for every other, and what it already runs when that one cannot be installed.
 func (p *Plugins) selected(ctx context.Context, cluster *clusterv1.Cluster, name string) (pluginVersion, bool, error) {
 	var none pluginVersion
+	if !officialName(name) {
+		if v, tried, err := p.tried(ctx, cluster, name); tried || err != nil {
+			return v, tried, err
+		}
+	}
 	obj, err := ReadPlugin(ctx, p.R.Reader, p.R.ClassNamespace, name)
 	if apierrors.IsNotFound(err) && !officialName(name) {
 		k, unread := p.known(ctx, name)

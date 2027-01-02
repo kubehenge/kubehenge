@@ -62,33 +62,34 @@ func (p *Plugins) download(ctx context.Context, address string) ([]byte, error) 
 }
 
 type fetchedIndex struct {
+	from      plugin.Publisher
 	raw       []byte
 	signature string
 	accepted  *plugin.Index
 	warnings  []string
 }
 
-func (p *Plugins) fetchIndex(ctx context.Context) (fetchedIndex, error) {
-	var got fetchedIndex
-	raw, err := p.download(ctx, p.Source.URL)
+func (p *Plugins) fetchIndex(ctx context.Context, source *pluginSource) (fetchedIndex, error) {
+	got := fetchedIndex{from: source.origin.from}
+	raw, err := p.download(ctx, source.url)
 	if err != nil {
 		return got, err
 	}
-	signature, err := p.download(ctx, p.Source.URL+".sig")
+	signature, err := p.download(ctx, source.url+".sig")
 	if err != nil {
 		return got, err
 	}
-	next, err := plugin.ReadIndex(raw, string(signature), p.indexKeys(), plugin.Official)
+	next, err := plugin.ReadIndex(raw, string(signature), source.origin.keys, source.origin.from)
 	if err != nil {
 		return got, fmt.Errorf("the plugin index: %w", err)
 	}
-	held, err := p.acceptedIndex(ctx, "")
+	held, err := p.acceptedIndex(ctx, source.index)
 	if err != nil {
 		return got, err
 	}
 	got.raw, got.signature = raw, string(signature)
 	got.accepted, got.warnings = plugin.Accept(held, next)
-	return got, p.storeAccepted(ctx, "", got.accepted)
+	return got, p.storeAccepted(ctx, source.index, got.accepted)
 }
 
 // fetchVersions stores the newest version the index lists above what is held, as far as one fits,
@@ -181,7 +182,7 @@ func (p *Plugins) fetchVersion(ctx context.Context, name, version string, got *f
 	if digest != listed.SHA256 {
 		return false, errors.New("its bytes are not those the index names")
 	}
-	v, err := checkedVersion(name, raw, plugin.Official)
+	v, err := checkedVersion(name, raw, got.from)
 	if err != nil {
 		return false, err
 	}
@@ -205,9 +206,10 @@ func (p *Plugins) fetchVersion(ctx context.Context, name, version string, got *f
 // due says whether the index is to be read: once a day, and at once for a version named in spec that
 // is not held yet. The time of the last look is stored, so a restart neither resets nor skips it.
 func (p *Plugins) due(ctx context.Context, objects []*Plugin) bool {
-	if len(p.indexKeys()) == 0 {
-		return false
-	}
+	return len(p.indexKeys()) > 0 && p.overdue(ctx, objects)
+}
+
+func (p *Plugins) overdue(ctx context.Context, objects []*Plugin) bool {
 	for _, o := range objects {
 		if o.Status.Checked == nil {
 			return true

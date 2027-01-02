@@ -414,7 +414,7 @@ func routeCases() []routeCase {
 		}},
 		{name: "update a plugin", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()
-			h := newHarness(t, storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0", Available: "2.0.0"}))
+			h := newHarness(t, storedPlugin(t, "headlamp", &provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0", Available: "2.0.0"}))
 			return h, []routeCall{call("change_plugin", plugin(pluginUpdate, ""))}
 		}},
 		{name: "create", setup: func(t *testing.T) (*harness, []routeCall) {

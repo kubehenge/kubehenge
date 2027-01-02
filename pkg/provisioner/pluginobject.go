@@ -46,6 +46,13 @@ var PluginIndexGVK = PluginGVK.GroupVersion().WithKind("PluginIndex")
 type PluginIndex struct {
 	Metadata metav1.ObjectMeta `json:"metadata"`
 	Spec     PluginIndexSpec   `json:"spec"`
+	Status   PluginIndexStatus `json:"status"`
+}
+
+type PluginIndexStatus struct {
+	Checked *metav1.Time `json:"checked,omitempty"`
+	Read    *metav1.Time `json:"read,omitempty"`
+	Message string       `json:"message,omitempty"`
 }
 
 type PluginIndexSpec struct {

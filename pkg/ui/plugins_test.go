@@ -20,10 +20,10 @@ import (
 const longReason = "Helm upgrade failed: post-upgrade hooks failed: 1 error occurred: job headlamp-migrate failed: BackoffLimitExceeded, " +
 	"the pod was OOMKilled three times with a limit of 128Mi, see the events of namespace headlamp"
 
-func storedPlugin(t *testing.T, name string, spec provisioner.PluginSpec, status *provisioner.PluginStatus) *unstructured.Unstructured {
+func storedPlugin(t *testing.T, name string, spec *provisioner.PluginSpec, status *provisioner.PluginStatus) *unstructured.Unstructured {
 	t.Helper()
 	p := &provisioner.Plugin{
-		Metadata: metav1.ObjectMeta{Name: "kubehenge." + name, Namespace: "kubehenge-system"}, Spec: spec, Status: *status,
+		Metadata: metav1.ObjectMeta{Name: "kubehenge." + name, Namespace: "kubehenge-system"}, Spec: *spec, Status: *status,
 	}
 	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(p)
 	if err != nil {
@@ -60,7 +60,7 @@ func shownPlugins(t *testing.T, b *browser) pluginsView {
 func stoppedHeadlamp(t *testing.T) *harness {
 	t.Helper()
 	objects := append(usingHeadlamp("one", "1.0.0"), usingHeadlamp("two", "0.9.0")...)
-	objects = append(objects, storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &provisioner.PluginStatus{
+	objects = append(objects, storedPlugin(t, "headlamp", &provisioner.PluginSpec{}, &provisioner.PluginStatus{
 		Version: "1.0.0", Previous: "0.9.0", Candidate: "1.1.0", Step: provisioner.PluginStepHeld,
 		Held: []provisioner.PluginHold{{Version: "1.1.0", Cluster: "default/two", Release: "headlamp", Reason: longReason}},
 	}))
@@ -119,7 +119,7 @@ func TestAPluginClaimsToBeUpToDateOnlyAfterTheIndexWasRead(t *testing.T) {
 		"read before":  {provisioner.PluginStatus{Version: "1.0.0", Checked: &later, Read: &read, Look: "no such host"}, "Up to date", true, ""},
 		"read":         {provisioner.PluginStatus{Version: "1.0.0", Checked: &read, Read: &read, Look: "Version 2 was refused."}, "Up to date", false, "Version 2 was refused."},
 	} {
-		h := newHarness(t, storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &c.status))
+		h := newHarness(t, storedPlugin(t, "headlamp", &provisioner.PluginSpec{}, &c.status))
 		b := h.browser()
 		b.signIn("admin@pve")
 		v := shownPlugins(t, b)
@@ -170,8 +170,8 @@ func TestAPluginThatStaysOnAVersionIsNotRetried(t *testing.T) {
 func TestAPluginVersionThatIsNotThereIsRefusedAndShown(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t,
-		storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0", Previous: "0.9.0"}),
-		storedPlugin(t, "cert-manager", provisioner.PluginSpec{Version: "9.9.9"}, &provisioner.PluginStatus{Version: "1.0.0"}),
+		storedPlugin(t, "headlamp", &provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0", Previous: "0.9.0"}),
+		storedPlugin(t, "cert-manager", &provisioner.PluginSpec{Version: "9.9.9"}, &provisioner.PluginStatus{Version: "1.0.0"}),
 	)
 	b := h.browser()
 	b.signIn("admin@pve")

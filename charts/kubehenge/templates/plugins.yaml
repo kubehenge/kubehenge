@@ -94,6 +94,11 @@ spec:
     - name: v1beta1
       served: true
       storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Address, type: string, jsonPath: .spec.url}
+        - {name: Read, type: date, jsonPath: .status.read}
       schema:
         openAPIV3Schema:
           type: object
@@ -109,3 +114,9 @@ spec:
                 publicKey:
                   type: string
                   minLength: 1
+            status:
+              type: object
+              properties:
+                checked: {type: string, format: date-time}
+                read: {type: string, format: date-time}
+                message: {type: string}

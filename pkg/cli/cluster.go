@@ -131,7 +131,7 @@ warnings, and changes nothing.`,
 
 	cmd.AddCommand(slices.Concat([]*cobra.Command{
 		list, get, o.healthCommand(), kubeconfig, o.createCommand(), o.waitCommand(), o.backupCommand(), o.backupsCommand(), o.restoreCommand(), o.exportCommand(), o.restoreSecretsCommand(), scale, o.upgradeCommand(), o.acceptUpgradeCommand(), o.timeoutsCommand(), pause, resume, deleteCmd,
-		o.poolCommand(), o.updateCommand(), o.credentialCommand(), o.gitopsCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
+		o.pluginCommand(), o.poolCommand(), o.updateCommand(), o.credentialCommand(), o.gitopsCommand(), o.machineCommand(), o.etcdCommand(), o.etcdSnapshotsCommand(), o.removedEtcdSnapshotsCommand(),
 	}, o.addonCommands())...)
 	return cmd
 }

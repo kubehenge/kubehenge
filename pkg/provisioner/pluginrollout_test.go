@@ -97,8 +97,10 @@ func pluginKube(t *testing.T, objects []client.Object) client.Client {
 		gvk.Kind += "List"
 		scheme.AddKnownTypeWithName(gvk, &unstructured.UnstructuredList{})
 	}
+	index := &unstructured.Unstructured{}
+	index.SetGroupVersionKind(PluginIndexGVK)
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).
-		WithStatusSubresource(&clusterv1.Cluster{}, PluginObject()).Build()
+		WithStatusSubresource(&clusterv1.Cluster{}, PluginObject(), index).Build()
 }
 
 // newPluginWorld is a controller bundling headlamp 1.0.0, with an index of its own and these clusters.

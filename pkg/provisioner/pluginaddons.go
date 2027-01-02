@@ -351,9 +351,15 @@ func (r *Reconciler) removePlugins(ctx context.Context, cluster *clusterv1.Clust
 	if err != nil {
 		return fmt.Errorf("listing the plugin releases: %w", err)
 	}
+	store := PluginStore{Kube: r.Client, Namespace: r.ClassNamespace}
+	gone := client.ObjectKeyFromObject(cluster)
 	for i := range list.Items {
-		if _, on := chosen[list.Items[i].GetLabels()[pluginLabel]]; on {
+		name := list.Items[i].GetLabels()[pluginLabel]
+		if _, on := chosen[name]; on {
 			continue
+		}
+		if err := dropTries(ctx, r.Reader, store, gone, func(tried string) bool { return tried == name }); err != nil {
+			return err
 		}
 		if err := client.IgnoreNotFound(r.Client.Delete(ctx, &list.Items[i])); err != nil {
 			return fmt.Errorf("removing add-on %s: %w", list.Items[i].GetName(), err)

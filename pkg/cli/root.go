@@ -141,7 +141,7 @@ func groupCommands(root *cobra.Command) {
 		switch sub.Name() {
 		case "install", "login", "cluster", "silence", "unsilence":
 			sub.GroupID = startGroup
-		case "appliance", tokenCommandName, "approve", "mcp", "template", "serve", "diagnose", "logout", "etcd-snapshot", "release", "charts", "plugin":
+		case "appliance", tokenCommandName, "approve", "mcp", "template", "serve", "diagnose", "logout", "etcd-snapshot", "release", "charts", pluginWord:
 			sub.GroupID = manageGroup
 		}
 	}

@@ -21,7 +21,7 @@ func newMCPCommand() *cobra.Command {
 
 func newMCPRemoveCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "remove NAME",
+		Use:   removeNameUse,
 		Short: "Remove an assistant",
 		Long: `Remove an assistant, as Remove on the Assistants page does: it cannot connect any more. NAME is
 its name or id there. Sign in first with kubehenge login. Run on the assistant's own

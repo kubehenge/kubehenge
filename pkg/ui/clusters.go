@@ -63,7 +63,7 @@ const (
 var changeableVariables = map[string]bool{
 	"headlamp": true, "monitoring": true, "logs": true, "backups": true, "rancher": true, "podSecurity": true, "istio": true, meshVariable: true, "loadBalancer": true, "upgrades": true, oidcVariable: true, allowedNodesVariable: true, "proxmoxHA": true, provisioner.HostOutageGraceVariable: true, csiVariable: true, ccmVariable: true,
 	certificatesVariable: true, gitopsVariable: true, autoscalerVariable: true, egressVariable: true, "namespaceLabels": true,
-	etcdVariable:    true,
+	etcdVariable: true, provisioner.PluginsVariable: true,
 	"etcdSnapshots": true, "vmIDRange": true,
 	provisioner.SecurityGroupsVariable: true, provisioner.FirewallVariable: true,
 	provisioner.NodeOSVariable: true, controlPlaneMachineVariable: true, workerMachineVariable: true, workerNodesVariable: true,

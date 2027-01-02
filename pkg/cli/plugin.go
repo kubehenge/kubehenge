@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	pluginWord      = "plugin"
+	removeNameUse   = "remove NAME"
 	pluginFile      = "plugin.yaml"
 	officialUsage   = "check as one of Kubehenge's official plugins, which may use the names kubehenge. and the sections pins and provider"
 	pluginFileUsage = "give at most one plugin file, else " + pluginFile + " is read"
@@ -23,14 +25,15 @@ const (
 
 func newPluginCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "plugin",
-		Short: "Manage plugin versions, and write, check and sign plugin files",
-		Long: `See and choose the versions the official plugins run, through the management cluster's API
-(KUBECONFIG), and write, check and sign plugin files. A plugin file is one YAML file, signed with
-its publisher's key.`,
+		Use:   pluginWord,
+		Short: "Install plugins, manage their versions, and write, check and sign plugin files",
+		Long: `Install plugins from outside, see and choose the versions plugins run, through the management
+cluster's API (KUBECONFIG), and write, check and sign plugin files. A plugin file is one YAML file,
+signed with its publisher's key.`,
 	}
 	cmd.AddCommand(newPluginNewCommand(), newPluginCheckCommand(), newPluginSignCommand())
 	cmd.AddCommand(newPluginStateCommands()...)
+	cmd.AddCommand(newPluginIndexCommand(), newPluginInstallCommand(), newPluginRemoveCommand(), newPluginTryCommand())
 	return cmd
 }
 
