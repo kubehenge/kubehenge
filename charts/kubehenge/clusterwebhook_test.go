@@ -116,6 +116,8 @@ func TestClusterWebhookSkipsUpdatesItDoesNotCheck(t *testing.T) {
 		return a
 	}
 	before := webhookCluster("v1.36.5", base, nil, nil)
+	services := webhookCluster("v1.36.5", nil, nil, nil)
+	services["spec"] = map[string]any{"topology": map[string]any{"variables": []any{map[string]any{"name": "servicesHost"}}}}
 	for name, tc := range map[string]struct {
 		operation string
 		object    map[string]any
@@ -127,15 +129,16 @@ func TestClusterWebhookSkipsUpdatesItDoesNotCheck(t *testing.T) {
 		"a label and a finalizer added": {
 			"UPDATE", webhookCluster("v1.36.5", base, map[string]any{"team": "a"}, []any{"example.org/hold"}), before, false,
 		},
-		"nothing changed":           {"UPDATE", before, before, false},
-		"the spec changed":          {"UPDATE", webhookCluster("v1.37.1", base, nil, nil), before, true},
-		"the Cilium id changed":     {"UPDATE", webhookCluster("v1.36.5", map[string]string{cilium: "8"}, nil, nil), before, true},
-		"the Cilium id removed":     {"UPDATE", webhookCluster("v1.36.5", map[string]string{}, nil, nil), before, true},
-		"the Cilium id set":         {"UPDATE", before, webhookCluster("v1.36.5", nil, nil, nil), true},
-		"abandon added, even empty": {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{abandon: ""}), nil, nil), before, true},
-		"a restore asked":           {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/etcd-restore": "{}"}), nil, nil), before, true},
-		"a rollout asked":           {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/node-image-rollout": "build-1"}), nil, nil), before, true},
-		"an idle cluster deleted":   {"DELETE", nil, before, false},
+		"nothing changed":            {"UPDATE", before, before, false},
+		"the spec changed":           {"UPDATE", webhookCluster("v1.37.1", base, nil, nil), before, true},
+		"the Cilium id changed":      {"UPDATE", webhookCluster("v1.36.5", map[string]string{cilium: "8"}, nil, nil), before, true},
+		"the Cilium id removed":      {"UPDATE", webhookCluster("v1.36.5", map[string]string{}, nil, nil), before, true},
+		"the Cilium id set":          {"UPDATE", before, webhookCluster("v1.36.5", nil, nil, nil), true},
+		"abandon added, even empty":  {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{abandon: ""}), nil, nil), before, true},
+		"a restore asked":            {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/etcd-restore": "{}"}), nil, nil), before, true},
+		"a rollout asked":            {"UPDATE", webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/node-image-rollout": "build-1"}), nil, nil), before, true},
+		"an idle cluster deleted":    {"DELETE", nil, before, false},
+		"a services cluster deleted": {"DELETE", nil, services, true},
 		"a restoring cluster deleted": {
 			"DELETE", nil, webhookCluster("v1.36.5", with(map[string]string{"kubehenge.dev/etcd-restore": "{}"}), nil, nil), true,
 		},
