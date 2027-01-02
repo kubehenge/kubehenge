@@ -423,8 +423,11 @@ func (s *EtcdSnapshotter) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if !Owns(cluster, s.ClassNamespace) {
 		return ctrl.Result{}, nil
 	}
-	if !cluster.DeletionTimestamp.IsZero() {
+	switch {
+	case !cluster.DeletionTimestamp.IsZero():
 		return s.removed(ctx, cluster)
+	case !heldByClusterAPI(cluster):
+		return ctrl.Result{RequeueAfter: clusterFinalizerWait}, nil
 	}
 	if err := s.holdDeletion(ctx, cluster); err != nil {
 		return ctrl.Result{}, err

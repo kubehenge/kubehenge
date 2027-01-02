@@ -333,6 +333,9 @@ func TestIntegrationClusterLifecycle(t *testing.T) { //nolint:paralleltest // st
 	if len(cloud.removed) != 1 {
 		t.Fatalf("Proxmox VE objects removed %d times", len(cloud.removed))
 	}
+	if err := removeClusterFinalizer(ctx, c, nil, got, clusterv1.ClusterFinalizer); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Get(ctx, req.NamespacedName, &clusterv1.Cluster{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("the cluster is still there once its finalizer is gone: %v", err)
 	}
