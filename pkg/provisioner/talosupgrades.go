@@ -360,7 +360,7 @@ func (u *TalosUpgrader) machines(ctx context.Context, c *clusterv1.Cluster) ([]c
 }
 
 func (u *TalosUpgrader) follow(ctx context.Context, c *clusterv1.Cluster, machines []clusterv1.Machine, p *talosProgress) (*talosStep, error) {
-	if RestoreInProgress(c) || paused(c) {
+	if RestoreInProgress(c) || paused(c) || LocationAway(c) != "" {
 		return nil, nil //nolint:nilnil // waiting is no error
 	}
 	m := nodeMachine(machines, p.node)

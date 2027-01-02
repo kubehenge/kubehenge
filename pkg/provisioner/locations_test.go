@@ -109,7 +109,7 @@ func keeperOf(t *testing.T, objs ...client.Object) (*LocationKeeper, client.Clie
 		Namespace: "capmox-system", Name: locationsSecretName,
 		Data: map[string][]byte{"local.url": []byte("https://192.0.2.1:8006")},
 	}
-	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(append(objs, relay)...).WithStatusSubresource(NewLocationObject()).Build()
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(append(objs, relay)...).WithStatusSubresource(NewLocationObject(), &clusterv1.Cluster{}).Build()
 	return &LocationKeeper{
 		Client: c, Reader: c, Namespace: "kubehenge-system", ClassNamespace: "kubehenge-system",
 		CapmoxNamespace: "capmox-system", ClusterGroup: "clusters",

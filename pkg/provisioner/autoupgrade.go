@@ -592,6 +592,9 @@ func (u *Upgrader) RunOnce(ctx context.Context) {
 		if compare {
 			u.markSupport(ctx, c, channels)
 		}
+		if LocationAway(c) != "" {
+			continue
+		}
 		to, err := u.next(ctx, c, channels)
 		if err != nil {
 			log.Error(err, "automatic upgrade", "cluster", client.ObjectKeyFromObject(c))

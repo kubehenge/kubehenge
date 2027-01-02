@@ -26,9 +26,12 @@ type Config struct {
 	CAFile   string
 	Insecure bool
 	// CA is the PEM itself, used when CAFile is empty.
-	CA           []byte
-	ReadTimeout  time.Duration
-	WriteTimeout time.Duration
+	CA       string
+	Timeouts *Timeouts
+}
+
+type Timeouts struct {
+	Read, Write time.Duration
 }
 
 func Connect(cfg Config) (*proxmox.Client, error) {
@@ -121,6 +124,13 @@ func (s statusChecked) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, &APIError{Method: req.Method, Path: req.URL.Path, Status: resp.Status}
 }
 
+func (cfg Config) timeouts() Timeouts {
+	if cfg.Timeouts == nil {
+		return Timeouts{}
+	}
+	return *cfg.Timeouts
+}
+
 func (cfg Config) transport() (string, *http.Client, error) {
 	u, err := url.Parse(cfg.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
@@ -130,7 +140,7 @@ func (cfg Config) transport() (string, *http.Client, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: cmp.Or(cfg.WriteTimeout, requestTimeout), Transport: failover{t}}, nil
+	return strings.TrimSuffix(u.String(), "/") + "/api2/json", &http.Client{Timeout: cmp.Or(cfg.timeouts().Write, requestTimeout), Transport: failover{t}}, nil
 }
 
 func (cfg Config) apiClient() (string, *http.Client, error) {
@@ -142,12 +152,12 @@ func (cfg Config) apiClient() (string, *http.Client, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	httpClient.Transport = statusChecked{failover{readBounded{next: t, limit: cfg.ReadTimeout}}}
+	httpClient.Transport = statusChecked{failover{readBounded{next: t, limit: cfg.timeouts().Read}}}
 	return base, httpClient, nil
 }
 
 func (cfg Config) pool() (connections, error) {
-	pem := cfg.CA
+	pem := []byte(cfg.CA)
 	if cfg.CAFile != "" {
 		var err error
 		if pem, err = os.ReadFile(cfg.CAFile); err != nil {

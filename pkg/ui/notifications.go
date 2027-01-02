@@ -111,6 +111,9 @@ type notifyFound struct {
 	runs     []notify.Notice
 	read     map[string]bool
 	listed   bool
+
+	locationsRead bool
+	quiet         map[string]bool
 }
 
 type notifier struct {
@@ -171,7 +174,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	targets, looked := n.targets, n.looked
 	n.mu.Unlock()
 	kube := s.currentKube()
-	found := notifyFound{read: map[string]bool{}}
+	found := notifyFound{read: map[string]bool{}, quiet: map[string]bool{}}
 	var namespaces managedNamespaces
 	if kube != nil {
 		var err error
@@ -204,6 +207,7 @@ func (s *Server) notifyOnce(ctx context.Context) {
 	s.findUpgradeWait(&found)
 	s.findHeldRelease(ctx, &found)
 	if kube != nil && namespaces != nil {
+		s.findLocations(ctx, kube, &found)
 		s.findClusters(ctx, kube, namespaces, &found)
 	}
 	found.runs = append(found.runs, s.failedRuns(s.applianceRuns(), "")...)
@@ -268,6 +272,14 @@ func (st *notifyState) stepProblems(now time.Time, found []notify.Notice) []noti
 	return tell
 }
 
+func (f *notifyFound) unread(key string) bool {
+	if strings.HasPrefix(key, notifyLocationKey) {
+		return !f.locationsRead
+	}
+	read, own := f.read[key]
+	return own && !read
+}
+
 func (st *notifyState) stepResolved(now time.Time, found *notifyFound) []notify.Notice {
 	present := map[string]bool{}
 	for i := range found.problems {
@@ -279,11 +291,12 @@ func (st *notifyState) stepResolved(now time.Time, found *notifyFound) []notify.
 		if present[key] {
 			continue
 		}
-		read, known := found.read[p.Cluster]
-		if (known && !read) || (!known && !found.listed) {
+		if found.quiet[p.Cluster] && !p.Told {
+			delete(st.Problems, key)
 			continue
 		}
-		if read, own := found.read[key]; own && !read {
+		read, known := found.read[p.Cluster]
+		if (known && !read) || (!known && !found.listed) || found.unread(key) {
 			continue
 		}
 		delete(st.Problems, key)
@@ -605,6 +618,28 @@ func (s *Server) proxmoxProblems(ctx context.Context, kube client.Client, link s
 	return out
 }
 
+const notifyLocationKey = "location/"
+
+func (s *Server) findLocations(ctx context.Context, kube client.Client, found *notifyFound) {
+	locations, err := provisioner.Locations(ctx, kube, s.ClassNamespace)
+	if err != nil {
+		s.Log.Warn("the locations are not read", "error", err)
+		return
+	}
+	found.locationsRead = true
+	for _, l := range locations {
+		since, away := l.UnreachableSince(s.now())
+		if !away {
+			continue
+		}
+		found.problems = append(found.problems, notify.Notice{
+			Key: notifyLocationKey + l.ID, Severity: notify.Error, Title: "Location " + l.Name() + " not reachable",
+			Text: "Not reachable since " + since.UTC().Format("2006-01-02 15:04 MST") + ". Its clusters wait and nothing of them is replaced.",
+			Link: s.notifyLink(managementPage), At: since,
+		})
+	}
+}
+
 func (s *Server) findClusters(ctx context.Context, kube client.Client, namespaces managedNamespaces, found *notifyFound) {
 	var list clusterv1.ClusterList
 	if err := kube.List(ctx, &list); err != nil {
@@ -626,10 +661,16 @@ func (s *Server) findClusters(ctx context.Context, kube client.Client, namespace
 		problems []notify.Notice
 		runs     []notify.Notice
 		read     bool
+		away     bool
 	}
 	results := make([]result, len(clusters))
 	inParallel(len(clusters), func(i int) {
 		c := clusters[i]
+		// The location's own notification stands for everything its clusters would say.
+		if provisioner.LocationAway(c) != "" {
+			results[i].away = true
+			return
+		}
 		key := c.Namespace + "/" + c.Name + "/" + string(c.UID)
 		v, err := s.health.get(ctx, key, fleetHealthFresh, s.now, func(ctx context.Context) healthView {
 			return s.readHealth(ctx, kube, c, namespaces)
@@ -650,6 +691,9 @@ func (s *Server) findClusters(ctx context.Context, kube client.Client, namespace
 	})
 	for i, c := range clusters {
 		found.read[clusterKey(c.Namespace, c.Name)] = results[i].read
+		if results[i].away {
+			found.quiet[clusterKey(c.Namespace, c.Name)] = true
+		}
 		found.problems = append(found.problems, results[i].problems...)
 		found.runs = append(found.runs, results[i].runs...)
 	}

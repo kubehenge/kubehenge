@@ -161,8 +161,13 @@ type AutoscalerReconciler struct {
 
 func (a *AutoscalerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	changed := predicate.Or(predicate.GenerationChangedPredicate{}, predicate.AnnotationChangedPredicate{})
+	away := predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+		old, was := e.ObjectOld.(*clusterv1.Cluster)
+		now, is := e.ObjectNew.(*clusterv1.Cluster)
+		return was && is && (LocationAway(old) == "") != (LocationAway(now) == "")
+	}}
 	err := ctrl.NewControllerManagedBy(mgr).
-		For(&clusterv1.Cluster{}, builder.WithPredicates(changed)).
+		For(&clusterv1.Cluster{}, builder.WithPredicates(predicate.Or(changed, predicate.Predicate(away)))).
 		Watches(&clusterv1.MachineDeployment{}, handler.EnqueueRequestsFromMapFunc(clusterOfLabelled(clusterv1.ClusterNameLabel, "")), builder.WithPredicates(changed)).
 		Watches(&appsv1.Deployment{}, handler.EnqueueRequestsFromMapFunc(clusterOfLabelled(ClusterNameLabel, ClusterNamespaceLabel)),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
@@ -619,7 +624,7 @@ func (a *AutoscalerReconciler) managementAutoscaler(cluster *clusterv1.Cluster, 
 	return &appsv1.Deployment{
 		Namespace: a.Namespace, Name: name, Labels: labels,
 		Spec: appsv1.DeploymentSpec{
-			Replicas: new(int32(1)),
+			Replicas: new(autoscalerReplicas(cluster)),
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{
 				ClusterNamespaceLabel: key.Namespace, ClusterNameLabel: key.Name,
 			}},
@@ -641,13 +646,21 @@ func (a *AutoscalerReconciler) managementAutoscaler(cluster *clusterv1.Cluster, 
 	}
 }
 
+// Away from its location it would scale on what cannot be carried out there.
+func autoscalerReplicas(cluster *clusterv1.Cluster) int32 {
+	if LocationAway(cluster) != "" {
+		return 0
+	}
+	return 1
+}
+
 func workloadAutoscaler(cluster *clusterv1.Cluster, s AutoscalerSettings, image string) *appsv1.Deployment {
 	labels := map[string]string{appName: autoscalerApp, managedByLabel: "kubehenge"}
 	args := append(autoscalerArgs(cluster, s), "--cloud-config="+managementConfigDirectory+"/"+IdentityKubeconfigKey)
 	return &appsv1.Deployment{
 		Namespace: metav1.NamespaceSystem, Name: autoscalerAccount, Labels: labels,
 		Spec: appsv1.DeploymentSpec{
-			Replicas: new(int32(1)),
+			Replicas: new(autoscalerReplicas(cluster)),
 			Selector: &metav1.LabelSelector{MatchLabels: labels},
 			Strategy: appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType},
 			Template: corev1.PodTemplateSpec{

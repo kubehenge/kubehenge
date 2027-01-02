@@ -254,7 +254,11 @@ func vmStateOf(g *pveGuest) string {
 func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook) error {
 	lostErr := w.settleDeletingMachines(ctx, c, look)
 	if !c.DeletionTimestamp.IsZero() || RestoreInProgress(c) {
-		return lostErr
+		if LocationAway(c) == "" {
+			return lostErr
+		}
+		// This read came after the location's return: nothing waits for it any more.
+		return errors.Join(lostErr, w.mark(ctx, c, RemediationHeldCondition, nil, "RemediationReleased", "the location is reachable again"))
 	}
 	vms, err := w.clusterVMs(ctx, c)
 	if err != nil {
@@ -282,8 +286,9 @@ func (w *VMWatch) watch(ctx context.Context, c *clusterv1.Cluster, look *vmLook)
 
 func (w *VMWatch) watchHeld(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM, pool string, look *vmLook, ceiling time.Duration, vmsErr error) error {
 	storage, _, err := optionalVariable[string](c, "storage")
-	held, holdErr := w.holdMachines(ctx, vms, storage, pool, look, ceiling)
-	errs := errors.Join(vmsErr, err, holdErr,
+	awaiting, awaitingErr := w.heldWithoutVM(ctx, c, vms)
+	held, holdErr := w.holdMachines(ctx, slices.Concat(vms, awaiting), storage, pool, look, ceiling)
+	errs := errors.Join(vmsErr, err, awaitingErr, holdErr,
 		w.mark(ctx, c, RemediationHeldCondition, held, "RemediationReleased", "replacement of the cluster's machines is no longer held"))
 	storages, storagesErr := clusterStorages(c)
 	errs = errors.Join(errs, storagesErr)
@@ -342,6 +347,21 @@ func (w *VMWatch) clusterVMs(ctx context.Context, c *clusterv1.Cluster) ([]clust
 	}
 	slices.SortFunc(vms, func(a, b clusterVM) int { return int(a.vmid - b.vmid) })
 	return vms, nil
+}
+
+func (w *VMWatch) heldWithoutVM(ctx context.Context, c *clusterv1.Cluster, vms []clusterVM) ([]clusterVM, error) {
+	machines, err := clusterMachines(ctx, readOnly(w.Cache, w.Client), c)
+	if err != nil {
+		return nil, err
+	}
+	var out []clusterVM
+	for i := range machines {
+		m := &machines[i]
+		if _, ours := m.Annotations[HoldAnnotation]; ours && !slices.ContainsFunc(vms, func(vm clusterVM) bool { return vm.machine == m.Name }) {
+			out = append(out, clusterVM{machine: m.Name, m: m})
+		}
+	}
+	return out, nil
 }
 
 func vmsCondition(vms []clusterVM, look *vmLook, ceiling time.Duration, now time.Time) *metav1.Condition {
