@@ -218,7 +218,7 @@ The run also builds the kubeadm template of the newest patch release of each min
 
 ### The command
 
-The CronJob runs `kubehenge template refresh` with an API token of its own, made for it alone ([install-settings.md](install-settings.md#what-the-template-builds-may-do)). One run at a time holds a Lease. The schedule, Rebuild all and a cluster creator's request therefore never build at once.
+The CronJob runs `kubehenge template refresh` with an API token of its own, made for it alone ([install-settings.md](install-settings.md#what-the-template-builds-may-do)). One run at a time holds a Lease for the first Proxmox VE, and one for each location. The schedule, Rebuild all and a cluster creator's request therefore never build at once on the same one.
 
 ```sh
 kubehenge template refresh --node pve1 --storage shared-storage --import-storage local --pool kubehenge-templates --namespace kubehenge-system --class-namespace kubehenge-system
