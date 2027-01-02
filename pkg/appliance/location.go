@@ -33,6 +33,7 @@ type LocationRecord struct {
 	NodeBootLogs    bool                     `json:"nodeBootLogs"`
 	// Applied is the digest of the account module the last finished run used, empty while none has finished.
 	Applied string `json:"applied,omitempty"`
+	made    bool
 }
 
 type LocationDefaults struct {

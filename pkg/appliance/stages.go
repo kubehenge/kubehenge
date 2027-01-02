@@ -151,13 +151,17 @@ func markStages(stages []JobStage, reached []bool, state string) {
 
 func locationStages(state string, log []string) []JobStage {
 	removing := slices.Contains(log, "Removing the accounts")
+	forgetting := slices.Contains(log, locationForgettingLine)
 	changing := "Make accounts"
-	if removing {
+	switch {
+	case removing:
 		changing = "Remove accounts"
+	case forgetting:
+		changing = "Forget"
 	}
 	stages := []JobStage{{Name: "Prepare", State: stageWaiting}, {Name: changing, State: stageWaiting}, {Name: "Check", State: stageWaiting}}
 	reached := []bool{
-		slices.Contains(log, "Making the accounts") || removing || slices.Contains(log, locationWritingLine),
+		slices.Contains(log, "Making the accounts") || removing || forgetting || slices.Contains(log, locationWritingLine),
 		slices.Contains(log, locationWritingLine), state == StateSucceeded,
 	}
 	markStages(stages, reached, state)

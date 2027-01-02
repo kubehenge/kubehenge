@@ -41,6 +41,7 @@ func (a *Appliance) ApplyChange(ctx context.Context, j *Job, c *LocationChange) 
 		if tokens, err = a.ApplyLocation(ctx, j, c.Passphrase, r, c.Ticket); err != nil {
 			return err
 		}
+		r.made = true
 	}
 	j.Add(locationWritingLine)
 	if tokens != nil {

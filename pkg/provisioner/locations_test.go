@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -168,6 +169,40 @@ func TestWithNoLocationNothingIsWritten(t *testing.T) {
 	}
 	if data := relayKeys(t, c); len(data) != 1 {
 		t.Errorf("relay %q", data)
+	}
+}
+
+func TestADeletedLocationWaitsWhileItsAccountsAreKept(t *testing.T) {
+	t.Parallel()
+	srv := berlinPVE(t)
+	made := locationObject("berlin", srv.URL, nil)
+	made.SetAnnotations(map[string]string{LocationAccountsAnnotation: "made"})
+	token := locationSecret("berlin", berlinToken)
+	k, c := keeperOf(t, made, token)
+	ctx := t.Context()
+	run := func() {
+		if err := k.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	if err := c.Delete(ctx, locationObject("berlin", srv.URL, nil)); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	l, err := ReadLocation(ctx, c, "kubehenge-system", "berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cond := meta.FindStatusCondition(l.Status.Conditions, LocationReady); cond == nil || !strings.Contains(cond.Message, "kubehenge location remove berlin") {
+		t.Errorf("why it stays is not said: %+v", l.Status.Conditions)
+	}
+	if err := c.Delete(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if _, err := ReadLocation(ctx, c, "kubehenge-system", "berlin"); err == nil {
+		t.Error("the location is still there")
 	}
 }
 

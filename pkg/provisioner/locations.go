@@ -145,6 +145,9 @@ func (l *Location) NotReady() string {
 	return ""
 }
 
+// LocationAccountsAnnotation marks a Location whose accounts Kubehenge made on its Proxmox VE.
+const LocationAccountsAnnotation = "kubehenge.dev/accounts"
+
 // SecretOfLocation names a location's Secret for one use, "" for the main one.
 func SecretOfLocation(id, use string) string { return locationSecretName(id, use) }
 
@@ -247,11 +250,15 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 		return err
 	}
 	if len(using) > 0 {
-		message := "waiting for its clusters to be deleted: " + strings.Join(using, ", ")
-		status := l.Status
-		status.Conditions = slices.Clone(status.Conditions)
-		meta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: LocationReady, Status: metav1.ConditionFalse, Reason: "InUse", Message: message})
-		return k.patchStatus(ctx, u, l.ID, &status)
+		return k.holdDeletion(ctx, u, l, "InUse", "waiting for its clusters to be deleted: "+strings.Join(using, ", "))
+	}
+	kept, err := k.keepsAccounts(ctx, u, l.ID)
+	if err != nil {
+		return err
+	}
+	if kept {
+		return k.holdDeletion(ctx, u, l, "AccountsLeft", "its accounts are still on that Proxmox VE: run kubehenge location remove "+
+			l.ID+", or kubehenge location forget "+l.ID+" if it is gone")
 	}
 	if err := k.writeRelay(ctx, l.ID, nil); err != nil {
 		return err
@@ -265,6 +272,26 @@ func (k *LocationKeeper) remove(ctx context.Context, u *unstructured.Unstructure
 		return fmt.Errorf("letting location %s go: %w", l.ID, err)
 	}
 	return nil
+}
+
+func (k *LocationKeeper) holdDeletion(ctx context.Context, u *unstructured.Unstructured, l *Location, reason, message string) error {
+	status := l.Status
+	status.Conditions = slices.Clone(status.Conditions)
+	meta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: LocationReady, Status: metav1.ConditionFalse, Reason: reason, Message: message})
+	return k.patchStatus(ctx, u, l.ID, &status)
+}
+
+// keepsAccounts holds while the token of accounts that were made is still kept.
+func (k *LocationKeeper) keepsAccounts(ctx context.Context, u *unstructured.Unstructured, id string) (bool, error) {
+	if _, made := u.GetAnnotations()[LocationAccountsAnnotation]; !made {
+		return false, nil
+	}
+	secret := &corev1.Secret{}
+	err := k.Reader.Get(ctx, client.ObjectKey{Namespace: k.Namespace, Name: locationSecretName(id, "")}, secret)
+	if client.IgnoreNotFound(err) != nil {
+		return false, fmt.Errorf("reading the Secret of location %s: %w", id, err)
+	}
+	return len(secret.Data[LocationTokenKey]) > 0, nil
 }
 
 // ClustersOn names the clusters on a location, as namespace/name.

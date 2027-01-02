@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
@@ -43,6 +44,7 @@ func (s *Server) locationRoutes(mux router) {
 	mux.HandleFunc("POST /api/locations", s.signedIn(s.addLocation))
 	mux.HandleFunc("PUT /api/locations/{id}", s.signedIn(s.changeLocation))
 	mux.HandleFunc("DELETE /api/locations/{id}", s.signedIn(s.removeLocation))
+	mux.HandleFunc("POST /api/locations/{id}/forget", s.signedIn(s.forgetLocation))
 }
 
 // locations answers no where this interface cannot look after further Proxmox VEs, or the person may not.
@@ -335,6 +337,34 @@ func (s *Server) startLocation(w http.ResponseWriter, r *http.Request, u user, r
 	s.Log.WarnContext(r.Context(), "a change to a further Proxmox VE started", "user", u.ticket.Username, "location", req.ID, "method", r.Method)
 	answer["job"] = s.Appliance.LocationJob()
 	writeJSON(w, http.StatusAccepted, answer)
+}
+
+func (s *Server) forgetLocation(w http.ResponseWriter, r *http.Request, u user) {
+	store, req, ok := s.readLocationRequest(w, r, u)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	record, object, ok := s.known(w, r, store, id)
+	if !ok {
+		return
+	}
+	var address string
+	var ready bool
+	if object != nil {
+		address, ready = object.Spec.URL, meta.IsStatusConditionTrue(object.Status.Conditions, provisioner.LocationReachable)
+	}
+	if record != nil {
+		address = record.Spec.URL
+	}
+	if ready || appliance.LocationAnswers(r.Context(), address) {
+		writeError(w, http.StatusConflict, "it still answers: remove it instead")
+		return
+	}
+	req.ID = id
+	s.startLocation(w, r, u, req, map[string]any{}, func(ctx context.Context, j *appliance.Job) error {
+		return s.Appliance.AbandonLocation(ctx, j, store, id, u.ticket.Username)
+	})
 }
 
 // known reads a location's record and object. Either may be missing, not both.

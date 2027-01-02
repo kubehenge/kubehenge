@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -175,6 +176,57 @@ func (*locationHostFake) DNS(context.Context, *pve.Ticket, string) (pve.NodeDNS,
 
 func (*locationHostFake) NextID(context.Context, *pve.Ticket) (pve.NextID, error) {
 	return pve.NextID{}, nil
+}
+
+func TestForgettingALocationAbandonsItsClustersAndListsWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	a, r := locationAppliance(t)
+	ctx := t.Context()
+	store := locationStore(t, new(bool))
+	store.Poll, store.Wait = time.Millisecond, time.Minute
+	change := &LocationChange{Record: r, Store: store, Ticket: ticket(), Passphrase: passphrase}
+	if err := a.ApplyChange(ctx, &Job{}, change); err != nil {
+		t.Fatal(err)
+	}
+	cluster := &clusterv1.Cluster{Namespace: "team", Name: "web", Finalizers: []string{"test/held"}}
+	cluster.Spec.Topology.ClassRef = clusterv1.ClusterClassRef{Name: provisioner.ClassPrefix + "talos", Namespace: "kubehenge-system"}
+	cluster.Spec.Topology.Variables = []clusterv1.ClusterVariable{{Name: provisioner.LocationVariable}}
+	cluster.Spec.Topology.Variables[0].Value.Raw = []byte(`"berlin"`)
+	if err := store.Client.Create(ctx, cluster); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	j := &Job{}
+	go func() { done <- a.AbandonLocation(ctx, j, store, r.ID, "root@pam") }()
+	for {
+		got := &clusterv1.Cluster{}
+		if err := store.Client.Get(ctx, client.ObjectKeyFromObject(cluster), got); err != nil {
+			t.Fatal(err)
+		}
+		if provisioner.Abandoned(got) {
+			if got.Annotations[provisioner.AllowDeletionAnnotation] != "root@pam" {
+				t.Errorf("annotations = %v", got.Annotations)
+			}
+			got.Finalizers = nil
+			if err := store.Client.Update(ctx, got); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if l, err := store.Read(ctx, r.ID); l != nil || err != nil {
+		t.Errorf("the location is left: %+v, %v", l, err)
+	}
+	if _, err := a.Location(r.ID); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the record is left: %v", err)
+	}
+	if log := strings.Join(j.log, "\n"); !strings.Contains(log, "user ") {
+		t.Errorf("what is left is not listed: %s", log)
+	}
 }
 
 func TestTheFormOfALocationIsFilledFromIt(t *testing.T) {

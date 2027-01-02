@@ -89,6 +89,14 @@ func (s *LocationStore) Write(ctx context.Context, r *LocationRecord) error {
 		}
 	}
 	u.Object["spec"] = have
+	if r.made || r.Applied != "" {
+		notes := u.GetAnnotations()
+		if notes == nil {
+			notes = map[string]string{}
+		}
+		notes[provisioner.LocationAccountsAnnotation] = "made"
+		u.SetAnnotations(notes)
+	}
 	if u.GetResourceVersion() == "" {
 		err = s.Client.Create(ctx, u)
 	} else {

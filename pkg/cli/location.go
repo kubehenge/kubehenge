@@ -160,7 +160,8 @@ func newLocationCommand() *cobra.Command {
 Run it in the appliance, signed in with "kubehenge login". An administrator's sign-in or API token on the
 further Proxmox VE is used for one run and not kept.`,
 	}
-	cmd.AddCommand(o.addLocationCommand(), o.changeLocationCommand(), o.removeLocationCommand(), o.listLocationsCommand(), o.checkLocationCommand())
+	cmd.AddCommand(o.addLocationCommand(), o.changeLocationCommand(), o.removeLocationCommand(),
+		o.forgetLocationCommand(), o.listLocationsCommand(), o.checkLocationCommand())
 	return cmd
 }
 
@@ -263,6 +264,20 @@ func (o *applianceOptions) removeLocationCommand() *cobra.Command {
 	signIn.register(cmd)
 	cmd.Flags().BoolVar(&req.Templates, "templates", false, "delete its VM templates too")
 	return cmd
+}
+
+func (o *applianceOptions) forgetLocationCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "forget NAME",
+		Short: "Give up a Proxmox VE that is gone for good, with its clusters, and list what is left there",
+		Args:  argsSay(cobra.ExactArgs(1), "give the location's name"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return o.signedIn(cmd, func(ctx context.Context, s *applianceSession) error {
+				path := locationsPath + "/" + url.PathEscape(args[0]) + "/forget"
+				return runLocation(ctx, cmd, s, http.MethodPost, path, &locationRequest{})
+			})
+		},
+	}
 }
 
 func runLocation(ctx context.Context, cmd *cobra.Command, s *applianceSession, method, path string, req *locationRequest) error {

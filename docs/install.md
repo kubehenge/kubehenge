@@ -542,3 +542,37 @@ export KUBEHENGE_PROXMOX_CA=pve-root-ca.pem
 export KUBEHENGE_PROXMOX_TOKEN='root@pam!kubehenge=...'
 bin/kubehenge template create rke2 --node pve1 --storage shared-storage
 ```
+
+## Further Proxmox VEs
+
+One management cluster creates clusters on further Proxmox VE installations too. Each is a location, with its own accounts, pools and OpenTofu state, which the appliance's export carries.
+
+A further Proxmox VE needs:
+
+- Proxmox VE 9 or newer with quorum, and no pools of another Kubehenge.
+- A routed network without NAT. The appliance and the management cluster reach its port 8006. For Talos clusters there, ports 6443, 50000 and 2379 are reached too.
+
+Add one in the appliance, signed in with `kubehenge login`:
+
+```sh
+kubehenge location add pve2.example.org --user root@pam
+```
+
+- The password or API token is used for that run only.
+- A certificate that is not trusted shows its CA and fingerprint. Compare it on that Proxmox VE, then give `--fingerprint`.
+- What you leave out comes from that Proxmox VE. It is asked for only where there is more than one answer.
+- Running the same command again finishes a run that stopped half way.
+
+People who may create clusters on the first may create them there too. Change this on the pool `kubehenge/<name>`.
+
+| Command | What it does |
+| --- | --- |
+| `location list` | shows each one's state and clusters |
+| `location check NAME` | shows what the management cluster finds there |
+| `location change NAME` | takes a new address or certificate. With a sign-in it also updates the accounts after an upgrade |
+| `location remove NAME` | removes it and Kubehenge's users, roles and pools there, once it has no clusters |
+| `location forget NAME` | for one that is gone for good: gives up its clusters and lists what is left there |
+
+Deleting the Location object with `kubectl` waits for the same: its clusters, and the accounts that `remove` takes away.
+
+While the first Proxmox VE is down, nothing is managed anywhere. Keep the etcd backup target on another installation than the first.

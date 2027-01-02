@@ -38,6 +38,7 @@ var Withheld = byRoute(map[string][]string{
 		"POST /api/locations",
 		"PUT /api/locations/{id}",
 		"DELETE /api/locations/{id}",
+		"POST /api/locations/{id}/forget",
 	},
 	"for the interface's pages": {
 		"GET /api/session",
