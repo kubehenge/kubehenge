@@ -99,6 +99,17 @@ expect test/e2e/autoscaler.sh autoscaler yes
 expect test/e2e/autoscaler.sh k3s-addons-b yes
 expect test/e2e/autoscaler.sh k3s-addons-a no
 expect test/e2e/services.sh services yes
+expect test/e2e/services-common.sh services yes
+mkdir -p "${work}/pieces/ci"
+cp "${ci}/scope.sh" "${work}/pieces/ci/"
+touch "${work}/pieces/services-common.sh" "${work}/pieces/services-piece.sh"
+real_ci=${ci}
+ci=${work}/pieces/ci
+expect test/e2e/services-piece.sh services-piece yes
+expect test/e2e/services-piece.sh services no
+expect test/e2e/services-common.sh services-piece yes
+expect charts/kubehenge/templates/talos.yaml services-piece yes
+ci=${real_ci}
 expect charts/kubehenge/templates/talos.yaml services yes
 expect test/e2e/appliance.sh appliance yes
 expect test/e2e/appliance.sh management-cluster yes
@@ -299,7 +310,7 @@ checks=$(
       (if type == "array" then "" else "not-a-list " end),
       (if index("rancher") == null then "" else "rancher " end),
       (if index("appliance-upgrade") == null then "" else "appliance-upgrade " end),
-      (if length <= 23 then "" else "over-23 " end),
+      (if [.[] | select(startswith("services-") | not)] | length <= 23 then "" else "over-23 " end),
       (["appliance,management-cluster", "k3s-etcd,cluster-mesh", "k3s-addons-b,autoscaler", "talos-addons-b,services"][] as $p
         | if index($p) == null then "no-lane:\($p) " else "" end),
       (if [.[] | split(",")[]] | length == (unique | length) then "" else "twice " end),

@@ -19,6 +19,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 const markedHost = `{"registry":{"enabled":true,"sizeGiB":10}}`
@@ -129,6 +130,40 @@ func TestTheServicesClusterIsSetUpAndCarriesOnAfterARestart(t *testing.T) {
 	}
 	if strings.Contains(cond.Message+record.Message, password) {
 		t.Error("the status holds the push password")
+	}
+}
+
+func TestARegistryThatWasReadyStaysReadyWhileItsClusterCannotBeReached(t *testing.T) {
+	t.Parallel()
+	c := servicesCluster("services", "10.0.0.5", markedHost, 1)
+	rig := newServicesRig(t, c)
+	rig.run(t, c)
+	deployment := &appsv1.Deployment{}
+	if err := rig.workload.Get(context.Background(), client.ObjectKey{Namespace: registryNamespace, Name: registryApp}, deployment); err != nil {
+		t.Fatal(err)
+	}
+	deployment.Status.AvailableReplicas = 1
+	if err := rig.workload.Status().Update(context.Background(), deployment); err != nil {
+		t.Fatal(err)
+	}
+	rig.run(t, c)
+
+	down := interceptor.NewClient(fake.NewClientBuilder().WithScheme(remoteScheme).Build(), interceptor.Funcs{
+		Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+			return errors.New("connection refused")
+		},
+	})
+	rig.r.Remotes.byCluster[remoteKey(c)] = remote{client: down, until: time.Now().Add(time.Hour)}
+	got := &clusterv1.Cluster{}
+	if err := rig.kube.Get(context.Background(), client.ObjectKeyFromObject(c), got); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.r.reconcileServices(context.Background(), got, &Addons{}); err == nil {
+		t.Fatal("the unreachable cluster was not reported")
+	}
+	cond, record := rig.run(t, c)
+	if cond.Status != metav1.ConditionTrue || record.State != ServicesReady {
+		t.Errorf("condition %+v, record %+v", cond, record)
 	}
 }
 
@@ -246,6 +281,23 @@ func TestTheRegistryAsksAClustersMirrorBeforeTheUpstream(t *testing.T) {
 	mirror, upstream := bytes.Index(config, []byte("mirror.example.org")), bytes.Index(config, []byte("index.docker.io"))
 	if mirror < 0 || upstream < mirror || !strings.Contains(string(config), `"stripPrefix":true`) {
 		t.Errorf("config %s", config)
+	}
+}
+
+func TestTheRegistryKeepsOwnImagesAndExpiresUnpulledOnes(t *testing.T) {
+	t.Parallel()
+	config, err := registryConfig([]RegistryMirror{{Registry: "docker.io", Endpoints: []string{"http://mirror.example.org"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`{"deleteUntagged":false,"repositories":["local/**"]}`,
+		`"keepTags":[{"patterns":[".*"],"pulledWithin":"720h"}],"keepUntagged":{"pulledWithin":"720h"}`,
+		`"stream":false,"tlsVerify":false,"urls":["http://mirror.example.org"]`,
+	} {
+		if !strings.Contains(string(config), want) {
+			t.Errorf("no %s in %s", want, config)
+		}
 	}
 }
 

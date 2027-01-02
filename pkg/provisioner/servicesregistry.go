@@ -45,6 +45,9 @@ const (
 	registryStoreVolume = "store"
 	registryReadAction  = "read"
 	ghcrRegistry        = "ghcr.io"
+	registryUnpulled    = "720h"
+	repositoriesKey     = "repositories"
+	ownRepositories     = "local/**"
 
 	ServicesPushUser    = "push"
 	ServicesPasswordKey = "password"
@@ -103,15 +106,25 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	}
 	if err != nil {
 		r.Remotes.forget(cluster)
+	}
+	if (err != nil || !found) && registryChecked(cluster) {
+		return !found, err
+	}
+	if err != nil {
 		record.State, record.Message = ServicesSettingUp, err.Error()
 	}
-	if werr := r.writeServicesRecord(ctx, &record); werr != nil {
+	if werr := r.WriteServicesRecord(ctx, &record); werr != nil {
 		return false, werr
 	}
 	if merr := r.markServicesState(ctx, cluster, &record); merr != nil {
 		return false, merr
 	}
 	return record.State == ServicesSettingUp, err
+}
+
+func registryChecked(cluster *clusterv1.Cluster) bool {
+	have := meta.FindStatusCondition(cluster.Status.Conditions, ServicesCondition)
+	return have != nil && (have.Reason == "Ready" || have.Reason == "RegistryFull")
 }
 
 func (r *Reconciler) markServicesState(ctx context.Context, cluster *clusterv1.Cluster, record *ServicesRecord) error {
@@ -150,12 +163,17 @@ func (r *Reconciler) markServices(ctx context.Context, cluster *clusterv1.Cluste
 	return nil
 }
 
-func (r *Reconciler) writeServicesRecord(ctx context.Context, record *ServicesRecord) error {
-	cm := &corev1.ConfigMap{Namespace: r.ClassNamespace, Name: ServicesName}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, cm, func() error {
-		cm.Data = record.data()
-		return nil
-	})
+func (r *Reconciler) WriteServicesRecord(ctx context.Context, record *ServicesRecord) error {
+	key, data := client.ObjectKey{Namespace: r.ClassNamespace, Name: ServicesName}, record.data()
+	cm := &corev1.ConfigMap{}
+	err := liveOr(r.Reader, r.Client).Get(ctx, key, cm)
+	switch {
+	case apierrors.IsNotFound(err):
+		err = r.Client.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Data: data})
+	case err == nil && !maps.Equal(cm.Data, data):
+		cm.Data = data
+		err = r.Client.Update(ctx, cm)
+	}
 	if err != nil {
 		return fmt.Errorf("writing the services record: %w", err)
 	}
@@ -309,10 +327,24 @@ func registrySync(address, prefix, host string) map[string]any {
 	if prefix != "" {
 		content[prefixKey], content["stripPrefix"] = prefix+"/**", true
 	}
+	verified := strings.HasPrefix(address, "https:")
 	return map[string]any{
-		"urls": []string{address}, "onDemand": true, "tlsVerify": strings.HasPrefix(address, "https:"), "stream": true,
+		// zot refuses to start with a stream from an upstream it does not verify
+		"urls": []string{address}, "onDemand": true, "tlsVerify": verified, "stream": verified,
 		"manifestCheckTimeout": "10s", "content": []any{content},
 	}
+}
+
+// zot's own default deletes every untagged image an hour after it arrives, and nodes pull by digest.
+func registryRetention() map[string]any {
+	unpulled := map[string]any{"pulledWithin": registryUnpulled}
+	return map[string]any{"policies": []any{
+		map[string]any{repositoriesKey: []string{ownRepositories}, "deleteUntagged": false},
+		map[string]any{
+			repositoriesKey: []string{"**"}, "keepUntagged": unpulled,
+			"keepTags": []any{map[string]any{"patterns": []string{".*"}, "pulledWithin": registryUnpulled}},
+		},
+	}}
 }
 
 func registryConfig(mirrors []RegistryMirror) ([]byte, error) {
@@ -336,14 +368,14 @@ func registryConfig(mirrors []RegistryMirror) ([]byte, error) {
 	read, write := []string{registryReadAction}, []string{registryReadAction, "create", "update", "delete"}
 	config, err := json.Marshal(map[string]any{
 		"distSpecVersion": "1.1.1",
-		"storage":         map[string]any{"rootDirectory": registryStoreDir},
+		"storage":         map[string]any{"rootDirectory": registryStoreDir, "retention": registryRetention()},
 		schemeHTTP: map[string]any{
 			addressKey: "0.0.0.0", "port": strconv.Itoa(registryContainer), "compat": []string{"docker2s2"},
 			"tls":  map[string]any{"cert": registryConfigDir + corev1.TLSCertKey, "key": registryConfigDir + corev1.TLSPrivateKeyKey},
 			"auth": map[string]any{"htpasswd": map[string]any{"path": registryConfigDir + servicesHTPasswdKey}},
-			"accessControl": map[string]any{"repositories": map[string]any{
+			"accessControl": map[string]any{repositoriesKey: map[string]any{
 				"**": map[string]any{"anonymousPolicy": read, "defaultPolicy": read},
-				"local/**": map[string]any{
+				ownRepositories: map[string]any{
 					"anonymousPolicy": read, "defaultPolicy": read,
 					"policies": []any{map[string]any{"users": []string{ServicesPushUser}, "actions": write}},
 				},
