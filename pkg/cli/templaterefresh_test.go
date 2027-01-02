@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,7 @@ type leaseAPI struct {
 	lease          *coordinationv1.Lease
 	holders        []string
 	renewAfterRead int
+	name           string
 	read           chan struct{}
 	readOnce       sync.Once
 }
@@ -48,7 +50,7 @@ func (a *leaseAPI) serve(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	const leases = "/apis/coordination.k8s.io/v1/namespaces/" + refreshNamespace + "/leases"
-	name := provisioner.TemplateRefreshName
+	name := cmp.Or(a.name, provisioner.TemplateRefreshName)
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == leases+"/"+name:
 		if a.lease == nil {
@@ -150,7 +152,7 @@ func TestARefreshRunsHoldingTheLeaseAndReleasesIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	err := withRefreshLease(ctx, cfg, refreshNamespace, func(context.Context) error {
+	err := withRefreshLease(ctx, cfg, refreshNamespace, provisioner.TemplateRefreshName, func(context.Context) error {
 		api.mu.Lock()
 		defer api.mu.Unlock()
 		heldBy = api.holder()
@@ -166,6 +168,46 @@ func TestARefreshRunsHoldingTheLeaseAndReleasesIt(t *testing.T) {
 	}
 	if len(api.holders) == 0 || api.holder() != "" || api.lease.Spec.LeaseDurationSeconds == nil || *api.lease.Spec.LeaseDurationSeconds != 1 {
 		t.Errorf("the Lease went through holders %q and is left for %v s after the run; want it released", api.holders, api.lease.Spec.LeaseDurationSeconds)
+	}
+}
+
+func TestARefreshWaitsForItsOwnProxmoxVEOnly(t *testing.T) {
+	t.Parallel()
+	other := "kubehenge-template-refresh-29384756-abcde"
+	now := metav1.NewMicroTime(time.Now())
+	held := func(location, holder string) *leaseAPI {
+		name := refreshLeaseName(location)
+		return &leaseAPI{t: t, name: name, read: make(chan struct{}), lease: &coordinationv1.Lease{
+			Namespace: refreshNamespace, Name: name, ResourceVersion: "7",
+			Spec: coordinationv1.LeaseSpec{HolderIdentity: &holder, LeaseDurationSeconds: new(int32(60)), AcquireTime: &now, RenewTime: &now},
+		}}
+	}
+	berlin, paris := held("berlin", other), held("paris", "")
+	apis := http.NewServeMux()
+	for _, api := range []*leaseAPI{berlin, paris} {
+		apis.HandleFunc("/apis/coordination.k8s.io/v1/namespaces/"+refreshNamespace+"/leases/"+api.name, api.serve)
+	}
+	srv := httptest.NewServer(apis)
+	t.Cleanup(srv.Close)
+	cfg := &rest.Config{Host: srv.URL, ContentType: "application/json"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		result <- withRefreshLease(ctx, cfg, refreshNamespace, berlin.name, func(context.Context) error {
+			return errors.New("built beside the run under way")
+		})
+	}()
+	<-berlin.read
+
+	built := errors.New("built paris")
+	if err := withRefreshLease(ctx, cfg, refreshNamespace, paris.name, func(context.Context) error { return built }); !errors.Is(err, built) {
+		t.Errorf("paris beside berlin gave %v; want its own run", err)
+	}
+	cancel()
+	want := "another template refresh holds Lease " + refreshNamespace + "/" + berlin.name
+	if err := <-result; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("a second run of berlin gave %v; want %q", err, want)
 	}
 }
 
@@ -186,7 +228,7 @@ func TestARefreshReleasesTheLeaseAVersionLater(t *testing.T) {
 		return clients.CoordinationV1().Leases(refreshNamespace)
 	}
 	own := held((&leaseAPI{t: t}).self())
-	if err := releaseRefreshLease(t.Context(), leases(own), own.self()); err != nil {
+	if err := releaseRefreshLease(t.Context(), leases(own), provisioner.TemplateRefreshName, own.self()); err != nil {
 		t.Fatal(err)
 	}
 	own.mu.Lock()
@@ -196,7 +238,7 @@ func TestARefreshReleasesTheLeaseAVersionLater(t *testing.T) {
 	own.mu.Unlock()
 
 	other := held("kubehenge-template-refresh-29384756-abcde")
-	if err := releaseRefreshLease(t.Context(), leases(other), other.self()); err != nil {
+	if err := releaseRefreshLease(t.Context(), leases(other), provisioner.TemplateRefreshName, other.self()); err != nil {
 		t.Fatal(err)
 	}
 	other.mu.Lock()
@@ -222,7 +264,7 @@ func TestARefreshWaitsForTheOneUnderWay(t *testing.T) {
 	ran := false
 	result := make(chan error, 1)
 	go func() {
-		result <- withRefreshLease(ctx, cfg, refreshNamespace, func(context.Context) error {
+		result <- withRefreshLease(ctx, cfg, refreshNamespace, provisioner.TemplateRefreshName, func(context.Context) error {
 			ran = true
 			return nil
 		})
@@ -242,7 +284,7 @@ func TestARefreshWaitsForTheOneUnderWay(t *testing.T) {
 
 func TestWithRefreshLeaseNeedsAnAPI(t *testing.T) {
 	t.Parallel()
-	err := withRefreshLease(t.Context(), &rest.Config{Host: "https://[::1"}, refreshNamespace, func(context.Context) error { return nil })
+	err := withRefreshLease(t.Context(), &rest.Config{Host: "https://[::1"}, refreshNamespace, provisioner.TemplateRefreshName, func(context.Context) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "the management cluster's API") {
 		t.Errorf("withRefreshLease gave %v", err)
 	}

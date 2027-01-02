@@ -180,11 +180,7 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 		}
 		return nil
 	}
-	// The controller runs one Job of a location at a time, and the Job may hold the first's Lease only.
-	if o.location != "" {
-		return run(cmd.Context())
-	}
-	return withRefreshLease(cmd.Context(), cfg, o.namespace, run)
+	return withRefreshLease(cmd.Context(), cfg, o.namespace, refreshLeaseName(o.location), run)
 }
 
 // askLocations runs before the first's build, so a first Proxmox VE that does not answer holds back no location.
@@ -242,7 +238,15 @@ func (o *templateRefreshOptions) patches() func(context.Context, int) (string, b
 	}
 }
 
-func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace string, fn func(context.Context) error) error {
+// refreshLeaseName is one Lease for each Proxmox VE, so that no two of them wait for each other.
+func refreshLeaseName(location string) string {
+	if location == "" {
+		return provisioner.TemplateRefreshName
+	}
+	return provisioner.TemplateRefreshName + "-" + location
+}
+
+func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace, name string, fn func(context.Context) error) error {
 	clients, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return fmt.Errorf("the management cluster's API: %w", err)
@@ -260,7 +264,7 @@ func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace string, f
 	)
 	elector, err := leaderelection.NewLeaderElector(leaderelection.LeaderElectionConfig{
 		Lock: &resourcelock.LeaseLock{
-			LeaseMeta:  metav1.ObjectMeta{Namespace: namespace, Name: provisioner.TemplateRefreshName},
+			LeaseMeta:  metav1.ObjectMeta{Namespace: namespace, Name: name},
 			Client:     clients.CoordinationV1(),
 			LockConfig: resourcelock.ResourceLockConfig{Identity: identity},
 		},
@@ -268,7 +272,7 @@ func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace string, f
 		RenewDeadline:   renewDeadline,
 		RetryPeriod:     retryPeriod,
 		ReleaseOnCancel: false,
-		Name:            provisioner.TemplateRefreshName,
+		Name:            name,
 		Callbacks: leaderelection.LeaderCallbacks{
 			OnStartedLeading: func(leading context.Context) {
 				close(started)
@@ -294,21 +298,21 @@ func withRefreshLease(ctx context.Context, cfg *rest.Config, namespace string, f
 	select {
 	case <-started:
 	default:
-		return fmt.Errorf("another template refresh holds Lease %s/%s", namespace, provisioner.TemplateRefreshName)
+		return fmt.Errorf("another template refresh holds Lease %s/%s", namespace, name)
 	}
 	<-done
 	leases := clients.CoordinationV1().Leases(namespace)
 	releasing, stop := context.WithTimeout(context.WithoutCancel(ctx), renewDeadline)
 	defer stop()
-	if err := releaseRefreshLease(releasing, leases, identity); err != nil {
+	if err := releaseRefreshLease(releasing, leases, name, identity); err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "releasing the refresh's Lease")
 	}
 	return runErr
 }
 
-func releaseRefreshLease(ctx context.Context, leases coordinationv1client.LeaseInterface, identity string) error {
+func releaseRefreshLease(ctx context.Context, leases coordinationv1client.LeaseInterface, name, identity string) error {
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		lease, err := leases.Get(ctx, provisioner.TemplateRefreshName, metav1.GetOptions{})
+		lease, err := leases.Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
 			return err //nolint:wrapcheck // wrapped below
 		}
@@ -322,7 +326,7 @@ func releaseRefreshLease(ctx context.Context, leases coordinationv1client.LeaseI
 		return err //nolint:wrapcheck // wrapped below
 	})
 	if err != nil {
-		return fmt.Errorf("releasing Lease %s: %w", provisioner.TemplateRefreshName, err)
+		return fmt.Errorf("releasing Lease %s: %w", name, err)
 	}
 	return nil
 }
