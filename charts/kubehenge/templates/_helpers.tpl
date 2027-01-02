@@ -1009,6 +1009,33 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         enabled:
           type: boolean
           default: false
+- name: servicesHost
+  required: false
+  schema:
+    openAPIV3Schema:
+      type: object
+      description: >-
+        Makes this the services cluster, which other clusters can share. There is at most one, and
+        it is chosen when the cluster is created. Its registry keeps own images under local/ and
+        caches public ones. Anyone on the network can pull from it, and pushing needs its password.
+      required: [registry]
+      properties:
+        registry:
+          type: object
+          required: [enabled]
+          properties:
+            enabled:
+              type: boolean
+            sizeGiB:
+              type: integer
+              minimum: 5
+              maximum: 16384
+              description: The registry's volume, 50 GiB unless set. It can grow, not shrink.
+        hostname:
+          type: string
+          maxLength: 253
+          pattern: "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          description: A DNS name for the services cluster's API address. It is hard to change later.
 - name: clusterMesh
   required: false
   schema:

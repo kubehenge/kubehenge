@@ -127,6 +127,7 @@ type Charts struct {
 	MetalLB              Chart
 	KubeVip              Chart
 	KubeVipImage         Image
+	Registry             Image
 	KubeVipCloudProvider Chart
 	ArgoCD               Chart
 	FluxOperator         Chart

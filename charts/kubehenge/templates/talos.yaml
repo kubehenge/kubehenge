@@ -226,6 +226,23 @@ spec:
                   {{ printf "{{ $env := dict \"GOMEMLIMIT\" (print (div (mul .controlPlaneMachine.memoryMiB %d) 100) \"MiB\") }}" 40 }}
                   {{ `{{ if $url }}{{ $_ := set $env "HTTP_PROXY" $url }}{{ $_ := set $env "HTTPS_PROXY" $https }}{{ $_ := set $env "NO_PROXY" $noProxy }}{{ end }}` }}
                   {{ `{{ dict "apiVersion" "v1alpha1" "kind" "KubeAPIServerConfig" "env" $env | toJson | toJson }}` }}
+    # The registry's port has to answer on the API address, which nftables kube-proxy does only for
+    # the node networks it is told. Talos runs kube-proxy from a file, so extraArgs do nothing.
+    - name: talos-services-node-ports
+      enabledIf: {{ "{{ if .servicesHost }}true{{ end }}" | quote }}
+      definitions:
+        - selector:
+            apiVersion: controlplane.cluster.x-k8s.io/v1beta1
+            kind: TalosControlPlaneTemplate
+            matchResources:
+              controlPlane: true
+          jsonPatches:
+            - op: add
+              path: /spec/template/spec/controlPlaneConfig/controlplane/strategicPatches/-
+              valueFrom:
+                template: |
+                  {{- include "kubehenge.nodeNetworks" . | nindent 18 }}
+                  {{ `{{ dict "apiVersion" "v1alpha1" "kind" "KubeProxyConfig" "config" (dict "nodePortAddresses" $nodes) | toJson | toJson }}` }}
     # Talos sets no quota or compaction, so etcd runs its own 2 GiB limit.
     - name: talos-etcd
       definitions:

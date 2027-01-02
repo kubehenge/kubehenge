@@ -1123,9 +1123,13 @@ func (o *clusterOptions) available(ctx context.Context, path, action string) err
 			Blocked map[string]struct {
 				Why string `json:"why"`
 			} `json:"blocked"`
+			DeletionLoss string `json:"deletionLoss"`
 		}
 		if json.Unmarshal(body, &v) != nil {
 			continue
+		}
+		if action == "delete" && v.DeletionLoss != "" {
+			o.printWarnings([]string{v.DeletionLoss}, nil)
 		}
 		if b, blocked := v.Blocked[action]; blocked {
 			return fmt.Errorf("cannot %s now: %s", cmp.Or(actionWords[action], action), strings.ToLower(b.Why))

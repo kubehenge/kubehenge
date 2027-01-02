@@ -140,6 +140,13 @@ side's exceptions where its proxy applies and the exceptions the cluster lists.
 {{ $noProxy := concat (list "localhost" "127.0.0.1" "::1" ".svc" ".cluster.local" (dig "controlPlaneEndpoint" "" .)) $nodes $pods $services $managementNoProxy (dig "egressProxy" "noProxy" (list) .) | uniq | join "," }}` }}
 {{- end -}}
 
+{{/* The node networks, as $nodes. */}}
+{{- define "kubehenge.nodeNetworks" -}}
+{{ `{{- $nodes := list }}
+{{- with (dig "network" "gateway" "" .) }}{{ $nodes = append $nodes (printf "%s/%d" . (int (dig "network" "prefix" 24 $))) }}{{ end }}
+{{- with (dig "network" "ipv6" "gateway" "" .) }}{{ $nodes = append $nodes (printf "%s/%d" . (int (dig "network" "ipv6" "prefix" 64 $))) }}{{ end }}` }}
+{{- end -}}
+
 {{/* The boot script of a kubeadm, RKE2 or k3s node, as the file Cluster API writes (call with the distribution and its ranges). */}}
 {{- define "kubehenge.nodeSiteFile" -}}
 {{ include "kubehenge.nodeProxy" . }}

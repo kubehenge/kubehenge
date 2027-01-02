@@ -10,6 +10,10 @@ var Withheld = byRoute(map[string][]string{
 		"GET /api/openid/callback",
 		"DELETE /api/session",
 	},
+	"the shared services' push password, and removing their address and CA": {
+		"GET /api/services/push",
+		"DELETE /api/services",
+	},
 	"managing assistants": {
 		"GET /api/assistants",
 		"POST /api/assistants",

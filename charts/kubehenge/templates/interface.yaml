@@ -191,6 +191,12 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
     verbs: [get, update]
+  # The services cluster's record, which the Services page shows, and its registry's push password
+  # and CA, which an administrator reads there. Both go with "Remove all".
+  - apiGroups: [""]
+    resources: [configmaps, secrets]
+    resourceNames: [kubehenge-services]
+    verbs: [get, delete]
   # The assistants' grant counter and ban on "allowed".
   - apiGroups: [""]
     resources: [configmaps]

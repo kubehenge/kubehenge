@@ -281,6 +281,28 @@ spec:
               path: {{ $sel.args }}
               value: [proxy-mode=nftables]
         {{- end }}
+    # The registry's port has to answer on the API address, which flannel's nftables kube-proxy
+    # does only for the node networks it is told.
+    - name: k3s-services-node-ports
+      enabledIf: {{ "{{ if .servicesHost }}true{{ end }}" | quote }}
+      definitions:
+        {{- range $kind, $sel := dict "KThreesControlPlaneTemplate" (dict "selector" (dict "controlPlane" true) "api" "controlplane.cluster.x-k8s.io/v1beta2" "args" "/spec/template/spec/kthreesConfigSpec/agentConfig/kubeProxyArgs") "KThreesConfigTemplate" (dict "selector" (dict "machineDeploymentClass" (dict "names" (list "worker"))) "api" "bootstrap.cluster.x-k8s.io/v1beta2" "args" "/spec/template/spec/agentConfig/kubeProxyArgs") }}
+        - selector:
+            apiVersion: {{ $sel.api }}
+            kind: {{ $kind }}
+            matchResources:
+              {{- toYaml $sel.selector | nindent 14 }}
+          jsonPatches:
+            - op: add
+              path: {{ $sel.args }}
+              valueFrom:
+                template: |
+                  {{- include "kubehenge.nodeNetworks" . | nindent 18 }}
+                  {{ "{{ if eq .cni \"flannel\" }}" }}
+                  - proxy-mode=nftables
+                  {{ "{{ end }}" }}
+                  - {{ `"nodeport-addresses={{ join "," $nodes }}"` }}
+        {{- end }}
     # Cilium chains the portmap plugin for host ports (ciliumValues), but k3s without flannel
     # leaves containerd's plugins in /opt/cni/bin, where Cilium installs only its own; k3s carries
     # portmap among the plugins of its data directory, which it has unpacked by the time pods start.

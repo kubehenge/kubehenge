@@ -302,7 +302,8 @@ func TestChartValuesGoToTheirCharts(t *testing.T) {
 	options := func(values string) *controllerOptions {
 		o := &controllerOptions{
 			kubeRBACProxy: "ghcr.io/example/proxy:v1" + digest, kubeVipImage: "ghcr.io/example/vip:v1" + digest,
-			turtlesImage: "docker.io/example/turtles:v1" + digest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + digest,
+			registryImage: "ghcr.io/example/zot:v1" + digest,
+			turtlesImage:  "docker.io/example/turtles:v1" + digest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + digest,
 			alloyImage:  "docker.io/example/alloy:v1" + digest,
 			veleroImage: "docker.io/example/velero:v1" + digest, veleroPlugin: "docker.io/example/plugin:v1" + digest,
 			calicoImages: []string{"quay.io/calico/node:v3.33.0" + digest}, chartValues: values,

@@ -40,6 +40,9 @@ func (v *ClusterValidator) ValidateDelete(_ context.Context, c *clusterv1.Cluste
 	if why := Busy(c); why != "" {
 		return nil, apierrors.NewForbidden(clusterv1.GroupVersion.WithResource("clusters").GroupResource(), c.Name, errors.New(BusyRefusal(why))) //nolint:wrapcheck // made here, not passed on
 	}
+	if loss := ServicesDeletionLoss(c); loss != "" {
+		return admission.Warnings{loss}, nil
+	}
 	return nil, nil
 }
 
@@ -182,6 +185,13 @@ func (v *ClusterValidator) check(ctx context.Context, old, c *clusterv1.Cluster,
 	errs = append(errs, validateEtcd(old, c, class, v.Hooks.now())...)
 	errs = append(errs, v.validateAddressesAndTalos(ctx, old, c)...)
 	errs = append(errs, v.validateGrants(old, c, class)...)
+	replaced, err := v.Hooks.checkServices(ctx, old, c)
+	if err != nil {
+		errs = append(errs, field.Forbidden(field.NewPath("spec", "topology", "variables").Key(ServicesHostVariable), err.Error()))
+	}
+	if replaced != "" {
+		warnings = append(warnings, replaced)
+	}
 	if len(errs) == 0 {
 		errs = pinned()
 	}

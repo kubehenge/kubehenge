@@ -58,7 +58,7 @@ case "${test}" in
     kubeadm-addons-a | kubeadm-addons-b | kubeadm-addons-c) ;;
     rke2-addons-a | rke2-addons-b | rke2-addons-c | rke2-addons-d) ;;
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
-    rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
+    rancher | cluster-mesh | node-image-refresh | autoscaler | services) ;;
     control-plane-ha | two-nodes | change-mix) ;;
     offline-templates | templates-talos | templates-os-a | templates-os-b | host-networks) ;;
     *)
@@ -144,7 +144,7 @@ rke2_from=$(pinned rke2 "${from}")
 rke2_to=$(pinned rke2 "${to}")
 k3s_from=$(pinned k3s "${from}")
 k3s_to=$(pinned k3s "${to}")
-if [ "${test%-addons-?}" = talos ] || [ "${mix_distribution:-}" = talos ]; then
+if [ "${test%-addons-?}" = talos ] || [ "${test}" = services ] || [ "${mix_distribution:-}" = talos ]; then
     talos_to=$(sed -n 's/^\(const \)\{0,1\}[[:space:]]*DefaultTalosVersion = "\(v[^"]*\)".*/\2/p' "${repo}/pkg/templates/plan.go")
     [ -n "${talos_to}" ] || {
         echo "pkg/templates/plan.go names no DefaultTalosVersion" >&2
@@ -217,7 +217,7 @@ if [ "${test}" = node-image-refresh ]; then
     export KUBEHENGE_E2E_ROCKY_TEMPLATE="sh '${repo}/test/e2e/ci/templates.sh' made '${work}' 2 k3s --node-os rocky-10"
 fi
 case "${test}" in
-    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | control-plane-ha | two-nodes | change-mix)
+    rke2* | k3s* | kubeadm* | talos* | rancher | cluster-mesh | node-image-refresh | autoscaler | services | control-plane-ha | two-nodes | change-mix)
         [ "${built}" = true ] || make -s -C "${repo}" build
         {
             waited=0
@@ -680,6 +680,11 @@ case "${test}" in
         export KUBEHENGE_E2E_ENDPOINT=172.20.99.20 KUBEHENGE_E2E_ADDRESSES=172.20.99.21-172.20.99.24
         export KUBEHENGE_E2E_VERSION="${k3s_from}"
         e2e e2e-autoscaler
+        ;;
+    services)
+        export KUBEHENGE_E2E_ENDPOINT=172.20.99.20 KUBEHENGE_E2E_ADDRESSES=172.20.99.21-172.20.99.24
+        export KUBEHENGE_E2E_VERSION="${from}" KUBEHENGE_E2E_TALOS_VERSION="${talos_from}"
+        e2e e2e-services
         ;;
     control-plane-ha)
         export KUBEHENGE_E2E_VERSION="${from}+k3s1"

@@ -308,6 +308,9 @@ func (s *Server) previewDeleteCluster(ctx context.Context, u user, key client.Ob
 		p.lose(kindMachine, machines[i].Name)
 	}
 	s.previewVolumes(ctx, u, p, c)
+	if provisioner.ServicesDeletionLoss(c) != "" {
+		p.lose("Registry", "own images under local/")
+	}
 	s.previewClusterBackups(ctx, u, p, c)
 	settings, _ := provisioner.EtcdSnapshotsOf(c)
 	if req.DeleteEtcdSnapshots {

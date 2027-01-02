@@ -161,6 +161,7 @@ func desiredFirewall(c *clusterv1.Cluster, pc *unstructured.Unstructured, manage
 	}
 	sources = append(sources, c.Spec.ClusterNetwork.Pods.CIDRBlocks...)
 	sources = append(sources, meshSources(c, clusters, byCluster)...)
+	sources = append(sources, servicesSources(c, byCluster)...)
 	if want.Sources, err = ipSetEntries(sources); err != nil {
 		return vmFirewall{}, err
 	}

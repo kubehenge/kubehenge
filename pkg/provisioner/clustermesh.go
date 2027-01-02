@@ -10,7 +10,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -431,7 +430,7 @@ func (r *Reconciler) meshCA(ctx context.Context, namespace string) (*meshCA, err
 	if err != nil {
 		return nil, err
 	}
-	return parseMeshCA(s.Data[corev1.TLSCertKey], s.Data[corev1.TLSPrivateKeyKey])
+	return parseNamedCA("Cluster Mesh CA", s.Data[corev1.TLSCertKey], s.Data[corev1.TLSPrivateKeyKey])
 }
 
 func (r *Reconciler) storeMeshCA(ctx context.Context, namespace string) (*corev1.Secret, error) {
@@ -455,22 +454,26 @@ func (r *Reconciler) storeMeshCA(ctx context.Context, namespace string) (*corev1
 	return s, nil
 }
 
-func parseMeshCA(certPEM, keyPEM []byte) (*meshCA, error) {
+func parseNamedCA(name string, certPEM, keyPEM []byte) (*meshCA, error) {
 	pair, err := tls.X509KeyPair(certPEM, keyPEM)
 	if err != nil {
-		return nil, fmt.Errorf("reading the Cluster Mesh CA: %w", err)
+		return nil, fmt.Errorf("reading the %s: %w", name, err)
 	}
 	key, ok := pair.PrivateKey.(*ecdsa.PrivateKey)
 	if !ok {
-		return nil, errors.New("the Cluster Mesh CA's key is no ECDSA key")
+		return nil, fmt.Errorf("the %s's key is no ECDSA key", name)
 	}
 	return &meshCA{cert: pair.Leaf, key: key, certPEM: certPEM}, nil
 }
 
 func newMeshCA(namespace string, now time.Time) ([]byte, []byte, error) {
+	return newCA("Kubehenge Cluster Mesh CA, namespace "+namespace, now)
+}
+
+func newCA(commonName string, now time.Time) ([]byte, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return nil, nil, fmt.Errorf("making the Cluster Mesh CA's key: %w", err)
+		return nil, nil, fmt.Errorf("making the CA's key: %w", err)
 	}
 	serial, err := serialNumber()
 	if err != nil {
@@ -478,7 +481,7 @@ func newMeshCA(namespace string, now time.Time) ([]byte, []byte, error) {
 	}
 	template := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "Kubehenge Cluster Mesh CA, namespace " + namespace},
+		Subject:               pkix.Name{CommonName: commonName},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(meshCAValidity),
 		IsCA:                  true,
@@ -488,7 +491,7 @@ func newMeshCA(namespace string, now time.Time) ([]byte, []byte, error) {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
-		return nil, nil, fmt.Errorf("making the Cluster Mesh CA: %w", err)
+		return nil, nil, fmt.Errorf("making the CA: %w", err)
 	}
 	return encodePair(der, key)
 }

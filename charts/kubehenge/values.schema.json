@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["workloadPool", "providerNamespaces", "interface", "clusters", "clusterOIDC", "backupTargets", "podSecurityExempt", "image", "kubeVip", "talos", "etcdProxy", "proxmox", "addons", "autoscaler"],
+  "required": ["workloadPool", "providerNamespaces", "interface", "clusters", "clusterOIDC", "backupTargets", "podSecurityExempt", "image", "kubeVip", "servicesRegistry", "talos", "etcdProxy", "proxmox", "addons", "autoscaler"],
   "properties": {
     "chartDigest": {
       "description": "Digest of the chart's files, which the management cluster's module passes so that a changed chart upgrades the release whatever its version says.",
@@ -204,6 +204,10 @@
     },
     "kubeVip": {
       "description": "kube-vip's image by registry, repository, tag and digest.",
+      "$ref": "#/$defs/pinnedImage"
+    },
+    "servicesRegistry": {
+      "description": "The image of a services cluster's registry, by registry, repository, tag and digest.",
       "$ref": "#/$defs/pinnedImage"
     },
     "talos": {

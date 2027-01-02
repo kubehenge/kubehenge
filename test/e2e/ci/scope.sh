@@ -25,7 +25,7 @@ k3s='k3s-etcd k3s-machines k3s-addons-a k3s-addons-b'
 talos='talos talos-addons-a talos-addons-b talos-addons-c'
 workload="${kubeadm} ${rke2} ${k3s} ${talos}"
 templates='templates-talos templates-os-a templates-os-b'
-all="appliance management-cluster node-image-refresh k3s-etcd cluster-mesh k3s-addons-b autoscaler"
+all="appliance management-cluster node-image-refresh k3s-etcd cluster-mesh k3s-addons-b autoscaler services"
 all="${all} kubeadm-addons-a talos-addons-a rke2-machines rke2-addons-c kubeadm talos-addons-c k3s-machines"
 all="${all} rke2-etcd rke2-addons-a talos rke2-addons-d talos-addons-b kubeadm-addons-b k3s-addons-a"
 all="${all} rke2-addons-b kubeadm-addons-c ${templates}"
@@ -35,7 +35,7 @@ chart_users='management-cluster appliance'
 representative='appliance kubeadm rke2-machines k3s-machines talos'
 nightly='management-cluster-upgrade rancher control-plane-ha two-nodes appliance-upgrade management-grow tls-inspection offline-templates change-mix host-networks'
 tls_lane='appliance+tls-inspection'
-pairs='appliance,management-cluster k3s-etcd,cluster-mesh k3s-addons-b,autoscaler'
+pairs='appliance,management-cluster k3s-etcd,cluster-mesh k3s-addons-b,autoscaler talos-addons-b,services'
 lane_of() {
     lane=$1
     if [ "$1" = tls-inspection ]; then
@@ -95,7 +95,7 @@ need=
         charts/kubehenge/templates/kubeadm.yaml) need="${need} ${chart_users} ${kubeadm}" ;;
         charts/kubehenge/templates/rke2.yaml) need="${need} ${chart_users} ${rke2}" ;;
         charts/kubehenge/templates/k3s.yaml) need="${need} ${chart_users} ${k3s} ${k3s_users}" ;;
-        charts/kubehenge/templates/talos.yaml) need="${need} ${chart_users} ${talos}" ;;
+        charts/kubehenge/templates/talos.yaml) need="${need} ${chart_users} ${talos} services" ;;
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
         test/e2e/change-mix.sh | test/e2e/change-mix-allow.txt | test/e2e/ci/change-mix-draw.sh) ;;
         test/e2e/log-allow.txt) ;;
@@ -115,6 +115,7 @@ need=
         test/e2e/cluster-mesh.sh) need="${need} cluster-mesh" ;;
         test/e2e/node-image-refresh.sh) need="${need} node-image-refresh" ;;
         test/e2e/autoscaler.sh) need="${need} autoscaler" ;;
+        test/e2e/services.sh) need="${need} services" ;;
         test/e2e/management-cluster.sh | test/e2e/lib.sh) need="${need} management-cluster management-cluster-upgrade" ;;
         .github/workflows/e2e.yml | .github/workflows/e2e-lane.yml | .github/workflows/e2e-try.yml | test/e2e/ci/run.sh) need="${need} ${all}" ;;
         management-cluster/* | pkg/provisioner/operator.go | pkg/cli/wait.go | scripts/provider-image.sh | scripts/*-patches/*)
