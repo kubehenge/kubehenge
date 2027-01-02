@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -31,6 +32,17 @@ type gitOpsView struct {
 	HostKeys             []string `json:"hostKeys,omitempty"`
 	NewHostKeys          []string `json:"newHostKeys,omitempty"`
 	KeyState             string   `json:"keyState,omitempty"`
+	OwnApplications      string   `json:"ownApplications,omitempty"`
+}
+
+func noteOwnApplications(c *clusterv1.Cluster, v *clusterView) {
+	if !meta.IsStatusConditionTrue(c.Status.Conditions, provisioner.OwnApplicationsCondition) {
+		return
+	}
+	if v.GitOps == nil {
+		v.GitOps = &gitOpsView{}
+	}
+	v.GitOps.OwnApplications = provisioner.OwnApplications
 }
 
 const deployKeyUnknown = "unknown"

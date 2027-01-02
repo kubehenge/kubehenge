@@ -21,22 +21,21 @@ import (
 
 func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Cluster, addons *Addons) (bool, error) {
 	g := &addons.GitOps
-	waiting := false
-	for _, engine := range []string{argoCD, flux} {
-		if g.on(engine) {
-			continue
-		}
-		w, err := r.removeGitOps(ctx, cluster, engine)
-		if err != nil {
-			return false, err
-		}
-		waiting = waiting || w
+	if HostsServices(cluster) {
+		r.sweepShared(ctx, cluster)
+	}
+	waiting, kept, err := r.removeOtherEngines(ctx, cluster, g)
+	if err != nil || kept {
+		return false, err
 	}
 	if !g.Enabled {
 		return waiting, r.setGitOpsSync(ctx, cluster, nil)
 	}
 	if waiting {
 		return true, nil
+	}
+	if g.on(sharedEngine) {
+		return r.reconcileShared(ctx, cluster, g, &addons.gitOpsFound)
 	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
@@ -49,11 +48,56 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 	if err != nil || waiting {
 		return waiting, err
 	}
-	young, err := r.keepGitOpsSync(ctx, cluster, workload.client, g, addons.gitOpsFound.knownHosts)
+	name := bootstrapApplication
+	if g.engine() == flux {
+		name = fluxSyncName
+	}
+	young, err := r.keepGitOpsSync(ctx, cluster, workload.client, name, g, addons.gitOpsFound.knownHosts)
+	if err == nil && g.engine() == argoCD {
+		err = r.noteOwnWhenOffered(ctx, cluster, workload.client)
+	}
 	if err != nil {
 		r.Remotes.forget(cluster)
 	}
 	return young, err
+}
+
+func (r *Reconciler) removeOtherEngines(ctx context.Context, cluster *clusterv1.Cluster, g *GitOps) (bool, bool, error) {
+	waiting := false
+	for _, engine := range []string{argoCD, flux} {
+		if g.on(engine) {
+			continue
+		}
+		if g.on(sharedEngine) {
+			kept, stays, err := r.heldForShared(ctx, cluster, engine)
+			if err != nil || kept {
+				return false, kept, err
+			}
+			if stays {
+				continue
+			}
+		}
+		w, err := r.removeGitOps(ctx, cluster, engine)
+		if err != nil {
+			return false, false, err
+		}
+		waiting = waiting || w
+	}
+	if !g.on(sharedEngine) {
+		if err := r.leaveShared(ctx, cluster); err != nil {
+			return false, false, err
+		}
+	}
+	return waiting, false, nil
+}
+
+func (r *Reconciler) heldForShared(ctx context.Context, cluster *clusterv1.Cluster, engine string) (bool, bool, error) {
+	if engine == argoCD {
+		if kept, err := r.keepsOwnArgoCD(ctx, cluster); err != nil || kept {
+			return kept, true, err
+		}
+	}
+	return false, !meta.IsStatusConditionTrue(cluster.Status.Conditions, SharedArgoCDCondition), nil
 }
 
 func (r *Reconciler) removeGitOps(ctx context.Context, cluster *clusterv1.Cluster, engine string) (bool, error) {
@@ -254,7 +298,7 @@ func writeGitOpsSecrets(ctx context.Context, c client.Client, g *GitOps, keep ma
 }
 
 func trustInArgoCD(ctx context.Context, c client.Client, knownHosts string) (bool, error) {
-	const name, key = "argocd-ssh-known-hosts-cm", "ssh_known_hosts"
+	const name, key = argoCDKnownHostsName, knownHostsData
 	cm := &corev1.ConfigMap{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: argoCDNamespace, Name: name}, cm); err != nil {
 		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
@@ -275,7 +319,7 @@ func trustInArgoCD(ctx context.Context, c client.Client, knownHosts string) (boo
 		return slices.ContainsFunc(want, func(w string) bool { return host(w) == host(line) })
 	})
 	return applyInWorkload(ctx, c, &unstructured.Unstructured{Object: map[string]any{
-		apiVersionKey: "v1", "kind": "ConfigMap",
+		apiVersionKey: "v1", "kind": configMapKind,
 		"metadata": map[string]any{"name": name, "namespace": argoCDNamespace},
 		"data":     map[string]any{key: strings.Join(append(have, want...), "\n") + "\n"},
 	}})

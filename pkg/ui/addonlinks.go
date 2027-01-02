@@ -27,6 +27,6 @@ func addonLinksOf(vars map[string]json.RawMessage) []webLink {
 	add("monitoring", "Grafana", func(s settings) bool { return s.Enabled })
 	add("rancher", "Rancher", func(s settings) bool { return s.Install })
 	add(gitopsVariable, "Flux", func(s settings) bool { return s.Enabled && s.Engine == "flux" && s.UI })
-	add(gitopsVariable, "Argo CD", func(s settings) bool { return s.Enabled && s.Engine != "flux" })
+	add(gitopsVariable, "Argo CD", func(s settings) bool { return s.Enabled && (s.Engine == "" || s.Engine == "argocd") })
 	return links
 }

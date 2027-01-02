@@ -288,7 +288,7 @@ func (r *SilenceReconciler) recordSilences(ctx context.Context, c *clusterv1.Clu
 		if len(set) == 0 {
 			continue
 		}
-		raw, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": set}})
+		raw, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: set}})
 		if err != nil {
 			return fmt.Errorf("encoding the silence annotations: %w", err)
 		}

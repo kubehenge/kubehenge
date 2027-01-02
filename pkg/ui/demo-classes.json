@@ -1461,6 +1461,10 @@
             "openAPIV3Schema": {
               "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
+                "gitops": {
+                  "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
+                  "type": "boolean"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
@@ -2039,10 +2043,11 @@
                 },
                 "engine": {
                   "default": "argocd",
-                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional.",
+                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional, or shared, the services cluster's Argo CD, which deploys to this cluster and no other.",
                   "enum": [
                     "argocd",
-                    "flux"
+                    "flux",
+                    "shared"
                   ],
                   "type": "string"
                 },
@@ -4572,6 +4577,10 @@
             "openAPIV3Schema": {
               "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
+                "gitops": {
+                  "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
+                  "type": "boolean"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
@@ -5150,10 +5159,11 @@
                 },
                 "engine": {
                   "default": "argocd",
-                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional.",
+                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional, or shared, the services cluster's Argo CD, which deploys to this cluster and no other.",
                   "enum": [
                     "argocd",
-                    "flux"
+                    "flux",
+                    "shared"
                   ],
                   "type": "string"
                 },
@@ -7692,6 +7702,10 @@
             "openAPIV3Schema": {
               "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
+                "gitops": {
+                  "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
+                  "type": "boolean"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
@@ -8270,10 +8284,11 @@
                 },
                 "engine": {
                   "default": "argocd",
-                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional.",
+                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional, or shared, the services cluster's Argo CD, which deploys to this cluster and no other.",
                   "enum": [
                     "argocd",
-                    "flux"
+                    "flux",
+                    "shared"
                   ],
                   "type": "string"
                 },
@@ -10790,6 +10805,10 @@
             "openAPIV3Schema": {
               "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password. Whoever administers it can read every metric and log other clusters send it.",
               "properties": {
+                "gitops": {
+                  "description": "Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to every cluster that chooses it.",
+                  "type": "boolean"
+                },
                 "hostname": {
                   "description": "A DNS name for the services cluster's API address. It is hard to change later.",
                   "maxLength": 253,
@@ -11368,10 +11387,11 @@
                 },
                 "engine": {
                   "default": "argocd",
-                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional.",
+                  "description": "Argo CD, with a web interface that signs in through the cluster's first OIDC provider, or Flux, installed by the Flux Operator, whose web interface is optional, or shared, the services cluster's Argo CD, which deploys to this cluster and no other.",
                   "enum": [
                     "argocd",
-                    "flux"
+                    "flux",
+                    "shared"
                   ],
                   "type": "string"
                 },

@@ -258,7 +258,7 @@ func metricsManifests(distribution templates.Distribution, proxy Image, addons *
 			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: roleKind, Name: metricsIssuer},
 			Subjects: user,
 		},
-		&corev1.ServiceAccount{APIVersion: "v1", Kind: "ServiceAccount", Name: metricsProxyAccount, Namespace: metav1.NamespaceSystem},
+		&corev1.ServiceAccount{APIVersion: "v1", Kind: serviceAccountKind, Name: metricsProxyAccount, Namespace: metav1.NamespaceSystem},
 		&rbacv1.ClusterRoleBinding{
 			APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "ClusterRoleBinding", Name: metricsProxyAccount,
 			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: authDelegator},

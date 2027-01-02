@@ -514,6 +514,13 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 	}
 	addons.viaProxy = r.Egress.resolve(cluster, &addons.Egress)
 	addons.gitOpsFound.egress = addons.viaProxy
+	if addons.viaProxy.on() {
+		clients, listErr := r.sharedClients(ctx, cluster)
+		if listErr != nil {
+			return addons, "", listErr
+		}
+		addons.viaProxy.noProxy = unique(append(addons.viaProxy.noProxy, clients...))
+	}
 	if addons.monitoringFound, err = r.monitoringCredentials(ctx, cluster, &addons.Monitoring); err != nil {
 		return addons, "", err
 	}

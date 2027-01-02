@@ -29,7 +29,7 @@ var (
 	fluxKustomizationGVK = schema.GroupVersionKind{Group: "kustomize.toolkit.fluxcd.io", Version: "v1", Kind: "Kustomization"}
 )
 
-func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, g *GitOps, knownHosts string) (bool, error) {
+func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Cluster, c client.Client, name string, g *GitOps, knownHosts string) (bool, error) {
 	gvks := []schema.GroupVersionKind{applicationGVK}
 	if g.engine() == flux {
 		gvks = []schema.GroupVersionKind{fluxGitRepositoryGVK, fluxKustomizationGVK}
@@ -38,10 +38,6 @@ func (r *Reconciler) keepGitOpsSync(ctx context.Context, cluster *clusterv1.Clus
 	for _, gvk := range gvks {
 		o := &unstructured.Unstructured{}
 		o.SetGroupVersionKind(gvk)
-		name := bootstrapApplication
-		if g.engine() == flux {
-			name = fluxSyncName
-		}
 		switch err := c.Get(ctx, client.ObjectKey{Namespace: g.namespace(), Name: name}, o); {
 		case apierrors.IsNotFound(err) || meta.IsNoMatchError(err):
 		case err != nil:

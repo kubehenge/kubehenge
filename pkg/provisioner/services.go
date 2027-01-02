@@ -46,6 +46,7 @@ type ServicesHost struct {
 	Registry RegistryService `json:"registry"`
 	Metrics  bool            `json:"metrics,omitempty"`
 	Logs     bool            `json:"logs,omitempty"`
+	GitOps   bool            `json:"gitops,omitempty"`
 	Hostname string          `json:"hostname,omitempty"`
 }
 

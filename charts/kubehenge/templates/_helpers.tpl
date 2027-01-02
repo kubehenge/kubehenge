@@ -1038,6 +1038,12 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
               minimum: 5
               maximum: 16384
               description: The registry's volume, 50 GiB unless set. It can grow, not shrink.
+        gitops:
+          type: boolean
+          description: >-
+            Lets other clusters choose the GitOps engine shared, so that this cluster's Argo CD
+            deploys to them. It needs GitOps on here with Argo CD. Its administrators can deploy to
+            every cluster that chooses it.
         hostname:
           type: string
           maxLength: 253
@@ -1452,11 +1458,12 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           default: false
         engine:
           type: string
-          enum: [argocd, flux]
+          enum: [argocd, flux, shared]
           default: argocd
           description: >-
             Argo CD, with a web interface that signs in through the cluster's first OIDC provider,
-            or Flux, installed by the Flux Operator, whose web interface is optional.
+            or Flux, installed by the Flux Operator, whose web interface is optional, or shared,
+            the services cluster's Argo CD, which deploys to this cluster and no other.
         repository:
           type: object
           required: [url]

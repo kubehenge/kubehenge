@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -342,6 +344,7 @@ type gitOpsWorkload struct {
 
 	mu        sync.Mutex
 	installed bool
+	tokens    int
 	objects   map[string]*unstructured.Unstructured
 }
 
@@ -357,9 +360,26 @@ func newGitOpsWorkload(t *testing.T) *gitOpsWorkload {
 		if _, ok := obj.(*corev1.ConfigMap); ok {
 			return corev1.SchemeGroupVersion.WithKind("ConfigMap")
 		}
+		if _, ok := obj.(*corev1.ServiceAccount); ok {
+			return corev1.SchemeGroupVersion.WithKind("ServiceAccount")
+		}
+		if _, ok := obj.(*rbacv1.ClusterRoleBinding); ok {
+			return rbacv1.SchemeGroupVersion.WithKind("ClusterRoleBinding")
+		}
 		return obj.GetObjectKind().GroupVersionKind()
 	}
 	w.WithWatch = interceptor.NewClient(fake.NewClientBuilder().WithScheme(remoteScheme).Build(), interceptor.Funcs{
+		SubResourceCreate: func(_ context.Context, _ client.Client, _ string, _, sub client.Object, _ ...client.SubResourceCreateOption) error {
+			request, ok := sub.(*authenticationv1.TokenRequest)
+			if !ok {
+				return fmt.Errorf("created %T", sub)
+			}
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.tokens++
+			request.Status.Token = fmt.Sprintf("token-%d", w.tokens)
+			return nil
+		},
 		Apply: func(_ context.Context, _ client.WithWatch, obj runtime.ApplyConfiguration, _ ...client.ApplyOption) error {
 			u, ok := obj.(interface{ UnstructuredContent() map[string]any })
 			if !ok {
