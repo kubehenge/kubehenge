@@ -200,14 +200,14 @@ A node that never joins its cluster says why in its boot log ([troubleshooting.m
 
 ## kubectl changes
 
-The interface records what people do through it. A change made with kubectl or through the management cluster's API is not recorded. With the kubectl changes setting on, the management cluster's API server logs each such change, and Activity lists it with its user. The setting is on by default.
+The interface records what people do through it. A change made with kubectl or through the management cluster's API is not recorded. With the kubectl changes setting on, the management cluster's API server writes its audit log where the interface can read it, and Activity lists each such change with its user. The setting is on by default.
 
 - **What it grants:** the interface may list the pods in `kube-system` and read their logs, to read the API server's.
 - **Switching it on or off,** by the setting or `api_audit_log`, restarts the management cluster's API servers one at a time. Changes logged before stay on the Activity page.
 
 ### What the API server logs
 
-It logs the events the workload clusters' audit policy logs. They go to the API server's output instead of Talos's file on the nodes.
+It logs the events the workload clusters' audit policy logs: nearly every request, without request or response bodies. They go to the API server's output instead of Talos's file on the nodes.
 
 - `kubectl logs -n kube-system -l k8s-app=kube-apiserver` reads it.
 - The kubelet keeps the last 50 MiB of it per API server, where Talos's file keeps up to 1.1 GB for 30 days. Ship the pod logs elsewhere to keep more.
@@ -467,7 +467,7 @@ The management cluster's module, `management-cluster/`, takes these variables. T
 | `etcd_restore` | `true` | Have the controller restore clusters' etcd itself through the VMs' guest agents. It uses a token holding `VM.Audit` and `VM.GuestAgent.Unrestricted` on the workload pool that only a short-lived Job per step holds ([details](#etcd-restores)). Without it, the interface shows the steps to restore by hand. |
 | `headlamp_sign_in` | `true` | Have the appliance's shared Headlamp sign those who may download a cluster's admin kubeconfig in as cluster-admin. It does so through two ServiceAccounts the controller keeps in every cluster of the interface's namespaces ([details](#headlamp-sign-in)). Without the appliance it does nothing but keep those accounts. |
 | `headlamp_actions` | `true` | Have the appliance's shared Headlamp offer the Helm app catalogue and the Prometheus charts it ships with. They act with each user's own credentials in the cluster ([details](#headlamp-actions)). Without the appliance it does nothing. |
-| `api_audit_log` | `false` | Have the management cluster's API server log each change people make, which the interface's Activity page then lists with its user ([details](#kubectl-changes)). |
+| `api_audit_log` | `false` | Have the management cluster's API server write its audit log to its output, from which the interface's Activity page lists each change made with kubectl or the API with its user ([details](#kubectl-changes)). |
 
 ### `template_refresh` fields
 

@@ -640,7 +640,7 @@ variable "headlamp_actions" {
 }
 
 variable "api_audit_log" {
-  description = "Have the management cluster's API server log each change a person makes, such as with kubectl, so the interface's activity page shows it with its user. The API server then logs only these changes, to its own output instead of a file on the node. The interface reads them as the API server's pod log, so it may list the pods in kube-system and read their logs."
+  description = "Have the management cluster's API server write its audit log to its output instead of a file on the node, so the interface's activity page lists changes made with kubectl or the API with their user. The log holds nearly every request, without request or response bodies. The interface reads them as the API server's pod log, so it may list the pods in kube-system and read their logs."
   type        = bool
   default     = false
   nullable    = false

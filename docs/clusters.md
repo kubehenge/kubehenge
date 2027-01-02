@@ -464,9 +464,16 @@ The collector is chosen with them:
 - **OTLP over HTTP** sends to the receiver's base URL, such as `https://otlp.example.com:4318`. Alloy adds `/v1/logs`.
 - **Loki** sends to another Loki-compatible endpoint, such as Grafana Cloud. The endpoint is the whole push URL, which ends in `/loki/api/v1/push`.
 
-An output that is down for long loses lines once its queue is full. The cluster's own logs keep arriving.
+An output that is away loses nothing at first. The cluster's own Loki goes on receiving meanwhile.
 
-There is no plain `http` kind. Splunk and Elastic take OTLP, syslog or Loki-compatible input. Syslog uses an Alloy component at public-preview stability, and a Loki output an experimental queue setting. Kubehenge starts Alloy at the stability level its outputs need.
+- **Syslog** and **OTLP** outputs queue up to 128 MiB of lines on each node's disk and send until the output answers, across restarts of Alloy. A full queue drops the newest lines. The queue's file takes more disk than the lines in it: in a test, 34,000 lines of 210 bytes, 7 MB of text, made a 64 MiB file for each output.
+- **Loki** outputs keep the last hour on the node's disk. Each takes at most 500 lines a second from each collector, with bursts of 20,000, and drops the rest. The worst case on disk, an hour at that full rate with lines of 1 KB, is about 1.8 GB for each output on each node, and longer lines take more. If something else fills a node's disk, a collector with a Loki output may stop reading until there is room, and the cluster's own Loki gets nothing from it meanwhile.
+- The events collector, and the collector that reads through the Kubernetes API, keep their queues with their pod. A replaced pod starts empty.
+- A syslog receiver confirms nothing, so the last lines sent before it went away can be lost.
+- An OTLP receiver that refuses a batch, such as for wrong credentials (401) or a wrong path (404), loses it. Only 429, 502, 503, 504 and failed connections are tried again.
+- An output you remove can leave its queue file on the nodes.
+
+There is no plain `http` kind. Splunk and Elastic take OTLP, syslog or Loki-compatible input. Syslog and the disk queues use Alloy components at public-preview stability, and a Loki output's disk log an experimental one. Kubehenge starts Alloy at the stability level its outputs need.
 
 ##### Log output credentials
 

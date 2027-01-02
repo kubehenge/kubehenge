@@ -297,6 +297,59 @@ func reconcile(t *testing.T, r *Reconciler, c *clusterv1.Cluster) error {
 	return err
 }
 
+func TestNothingIsMadeBeforeClusterAPIHoldsTheCluster(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := storageCluster()
+	c.Finalizers = nil
+	cloud := &fakeCloud{}
+	r, kube := newReconciler(t, cloud, c)
+	request := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(c)}
+	result, err := r.Reconcile(ctx, request)
+	if err != nil || result.RequeueAfter != clusterFinalizerWait {
+		t.Fatalf("without Cluster API's finalizer: result %+v, error %v", result, err)
+	}
+	stored := &clusterv1.Cluster{}
+	if err = kube.Get(ctx, request.NamespacedName, stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Finalizers) != 0 || cloud.created != 0 {
+		t.Fatalf("finalizers %v, volume owners %d", stored.Finalizers, cloud.created)
+	}
+	snapshotter := &EtcdSnapshotter{Client: kube, Reader: kube, ClassNamespace: r.ClassNamespace}
+	if result, err = snapshotter.Reconcile(ctx, request); err != nil || result.RequeueAfter != clusterFinalizerWait {
+		t.Fatalf("the etcd snapshotter: result %+v, error %v", result, err)
+	}
+
+	controllerutil.AddFinalizer(stored, clusterv1.ClusterFinalizer)
+	if err = kube.Update(ctx, stored); err != nil {
+		t.Fatal(err)
+	}
+	if err = reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	if err = kube.Get(ctx, request.NamespacedName, stored); err != nil {
+		t.Fatal(err)
+	}
+	if !controllerutil.ContainsFinalizer(stored, Finalizer) || cloud.created != 1 {
+		t.Fatalf("with it: finalizers %v, volume owners %d", stored.Finalizers, cloud.created)
+	}
+
+	controllerutil.RemoveFinalizer(stored, clusterv1.ClusterFinalizer)
+	if err = kube.Update(ctx, stored); err != nil {
+		t.Fatal(err)
+	}
+	if err = kube.Delete(ctx, stored); err != nil {
+		t.Fatal(err)
+	}
+	if err = reconcile(t, r, c); err != nil {
+		t.Fatal(err)
+	}
+	if len(cloud.removed) != 1 {
+		t.Errorf("a deletion without Cluster API's finalizer removed %d times", len(cloud.removed))
+	}
+}
+
 func TestReconcileProvisionsAndMarksReadyLast(t *testing.T) {
 	t.Parallel()
 	c := storageCluster()
@@ -310,7 +363,7 @@ func TestReconcileProvisionsAndMarksReadyLast(t *testing.T) {
 	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(c), got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Finalizers) != 1 || got.Finalizers[0] != Finalizer {
+	if !slices.Equal(got.Finalizers, []string{clusterv1.ClusterFinalizer, Finalizer}) {
 		t.Errorf("finalizers %v", got.Finalizers)
 	}
 	creds := &corev1.Secret{}

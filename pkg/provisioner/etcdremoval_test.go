@@ -35,11 +35,20 @@ func deleted(t *testing.T, answer string) (*etcdFixture, *fakeVolume, *events.Fa
 			t.Fatal(err)
 		}
 	}
-	if err := f.kube.Delete(context.Background(), c); err != nil {
-		t.Fatal(err)
-	}
+	deleteOnceClusterAPILetGo(t, f.kube, c)
 	reconcileEtcd(t, s)
 	return f, vol, recorder
+}
+
+func deleteOnceClusterAPILetGo(t *testing.T, kube client.Client, c *clusterv1.Cluster) {
+	t.Helper()
+	ctx := context.Background()
+	if err := removeClusterFinalizer(ctx, kube, nil, c, clusterv1.ClusterFinalizer); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Delete(ctx, c); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func clusterGone(t *testing.T, f *etcdFixture) bool {
@@ -101,9 +110,7 @@ func TestADeletionWaitsForTheVolume(t *testing.T) {
 	if err := f.kube.Update(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.kube.Delete(context.Background(), c); err != nil {
-		t.Fatal(err)
-	}
+	deleteOnceClusterAPILetGo(t, f.kube, c)
 	vol.asleep = true
 	if res := reconcileEtcd(t, s); res.RequeueAfter != etcdSnapshotWait || clusterGone(t, f) {
 		t.Fatalf("next look in %s, gone %v", res.RequeueAfter, clusterGone(t, f))
@@ -126,9 +133,7 @@ func TestAFailedSnapshotRemovalIsRecorded(t *testing.T) {
 	if err := f.kube.Update(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.kube.Delete(context.Background(), c); err != nil {
-		t.Fatal(err)
-	}
+	deleteOnceClusterAPILetGo(t, f.kube, c)
 	f.targets.Volume = nil
 	if res := reconcileEtcd(t, s); res.RequeueAfter != etcdSnapshotRetry || clusterGone(t, f) {
 		t.Fatalf("next look in %s, gone %v", res.RequeueAfter, clusterGone(t, f))
@@ -217,9 +222,7 @@ func TestAClusterMadeAgainLosesNoSnapshots(t *testing.T) {
 	if _, err := PruneRemovedClusters(ctx, f.kube, store, etcdNow.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.kube.Delete(ctx, f.cluster()); err != nil {
-		t.Fatal(err)
-	}
+	deleteOnceClusterAPILetGo(t, f.kube, f.cluster())
 	later := etcdNow.Add(2 * removedGrace)
 	if n, err := PruneRemovedClusters(ctx, f.kube, store, later); err != nil || n != 0 {
 		t.Fatalf("pruned %d on the first sight of the second deletion: %v", n, err)
