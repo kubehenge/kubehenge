@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -28,68 +29,135 @@ const (
 	maxRepoIndex = 50 << 20
 )
 
-// Reach is what a plugin's charts put into a cluster, shown before it is installed.
+// Reach is what a plugin's charts put into a cluster, shown before it is installed. Unread are the
+// charts that could not be rendered, whose part is missing here.
 type Reach struct {
 	Namespaces []string `json:"namespaces"`
 	Roles      []string `json:"roles"`
 	Privileged []string `json:"privileged"`
 	Hosts      []string `json:"hosts"`
+	Images     []string `json:"images,omitempty"`
+	Unread     []string `json:"unread,omitempty"`
+}
+
+// Via is how a chart is reached when its own address is not: Mirror gives the repository to fetch it
+// from instead, by the same digest, and Client trusts that mirror.
+type Via struct {
+	Mirror func(repository string) string
+	Client *http.Client
 }
 
 // ReachOf fetches each chart by its digest and renders it. It takes a file that passed Check.
-func ReachOf(ctx context.Context, f *File) (Reach, error) {
+func ReachOf(ctx context.Context, f *File, via Via) Reach {
 	found := newReached()
 	if f.Addon != nil {
 		for i := range f.Addon.Charts {
-			if err := found.chart(ctx, &f.Addon.Charts[i]); err != nil {
-				return Reach{}, fmt.Errorf("the chart %s: %w", f.Addon.Charts[i].Chart, err)
+			c := &f.Addon.Charts[i]
+			found.namespaces[c.Namespace] = true
+			found.hosts[hostOf(c.Repository)] = true
+			rendered, err := via.render(ctx, c)
+			if err != nil {
+				found.unread[c.Chart] = true
+				continue
 			}
+			found.add(&rendered)
 		}
 	}
-	return found.reach(), nil
+	for _, key := range slices.Sorted(maps.Keys(f.Pins)) {
+		p := f.Pins[key]
+		found.pin(ctx, via, key, &p)
+	}
+	return found.reach()
 }
 
 type reached struct {
-	namespaces, roles, privileged, hosts map[string]bool
+	namespaces, roles, privileged, hosts, images, unread map[string]bool
+}
+
+// pin adds what an official plugin's pin downloads. Kubehenge decides where it runs and with what
+// rights.
+func (r *reached) pin(ctx context.Context, via Via, key string, p *Pin) {
+	r.hosts[hostOf(p.Repository)] = true
+	images := append([]string{p.Image, p.Plugin, p.KubeRBACProxy}, p.Images...)
+	if p.Turtles != nil {
+		images = append(images, p.Turtles.Image, p.Turtles.ClusterAPI)
+	}
+	for _, image := range images {
+		r.image(image)
+	}
+	rendered, err := via.render(ctx, &Chart{Release: key, Namespace: "default", Repository: p.Repository, Chart: p.Chart, Version: p.Version, Values: p.Values})
+	if err != nil {
+		r.unread[p.Chart] = true
+		return
+	}
+	for _, image := range rendered.Images {
+		r.image(image)
+	}
+}
+
+func (r *reached) image(image string) {
+	// A bare tag or digest of a values field is no image.
+	if !strings.Contains(image, "/") {
+		return
+	}
+	if ref, err := name.ParseReference(image); err == nil {
+		r.images[image] = true
+		r.hosts[ref.Context().RegistryStr()] = true
+	}
 }
 
 func newReached() reached {
-	return reached{namespaces: map[string]bool{}, roles: map[string]bool{}, privileged: map[string]bool{}, hosts: map[string]bool{}}
+	return reached{
+		namespaces: map[string]bool{}, roles: map[string]bool{}, privileged: map[string]bool{}, hosts: map[string]bool{},
+		images: map[string]bool{}, unread: map[string]bool{},
+	}
 }
 
 func (r *reached) reach() Reach {
 	sorted := func(set map[string]bool) []string {
 		return slices.AppendSeq([]string{}, slices.Values(slices.Sorted(maps.Keys(set))))
 	}
-	return Reach{Namespaces: sorted(r.namespaces), Roles: sorted(r.roles), Privileged: sorted(r.privileged), Hosts: sorted(r.hosts)}
+	return Reach{
+		Namespaces: sorted(r.namespaces), Roles: sorted(r.roles), Privileged: sorted(r.privileged), Hosts: sorted(r.hosts),
+		Images: slices.Sorted(maps.Keys(r.images)), Unread: slices.Sorted(maps.Keys(r.unread)),
+	}
 }
 
 func (r *reached) add(other *Reach) {
 	for _, into := range []struct {
 		set   map[string]bool
 		names []string
-	}{{r.namespaces, other.Namespaces}, {r.roles, other.Roles}, {r.privileged, other.Privileged}, {r.hosts, other.Hosts}} {
+	}{{r.namespaces, other.Namespaces}, {r.roles, other.Roles}, {r.privileged, other.Privileged}, {r.hosts, other.Hosts}, {r.images, other.Images}} {
 		for _, n := range into.names {
 			into.set[n] = true
 		}
 	}
 }
 
-func (r *reached) chart(ctx context.Context, c *Chart) error {
-	r.namespaces[c.Namespace] = true
-	r.hosts[hostOf(c.Repository)] = true
+func (v Via) render(ctx context.Context, c *Chart) (Reach, error) {
+	archive, err := v.archive(ctx, c)
+	if err != nil {
+		return Reach{}, err
+	}
+	return renderApart(ctx, &renderJob{*c, archive})
+}
+
+func (v Via) archive(ctx context.Context, c *Chart) ([]byte, error) {
+	archive, err := fetchWithin(ctx, http.DefaultClient, c)
+	if err == nil || v.Mirror == nil {
+		return archive, err
+	}
+	mirrored := *c
+	if mirrored.Repository = v.Mirror(c.Repository); mirrored.Repository == c.Repository {
+		return nil, err
+	}
+	return fetchWithin(ctx, cmp.Or(v.Client, http.DefaultClient), &mirrored)
+}
+
+func fetchWithin(ctx context.Context, from *http.Client, c *Chart) ([]byte, error) {
 	limited, cancel := context.WithTimeout(ctx, FetchTimeout)
 	defer cancel()
-	archive, err := fetchArchive(limited, c)
-	if err != nil {
-		return err
-	}
-	found, err := renderApart(ctx, &renderJob{*c, archive})
-	if err != nil {
-		return err
-	}
-	r.add(&found)
-	return nil
+	return fetchArchive(limited, from, c)
 }
 
 // sampleValues are the chart's values with the globals an install gives, for a sample cluster.
@@ -156,6 +224,7 @@ func (r *reached) object(doc map[string]any, namespace string) {
 	runningImages(doc, found)
 	for image := range found {
 		if ref, err := name.ParseReference(image); err == nil {
+			r.images[image] = true
 			r.hosts[ref.Context().RegistryStr()] = true
 		}
 	}
@@ -231,13 +300,13 @@ func hostOf(repository string) string {
 	return u.Host
 }
 
-func fetchArchive(ctx context.Context, c *Chart) ([]byte, error) {
+func fetchArchive(ctx context.Context, from *http.Client, c *Chart) ([]byte, error) {
 	version, digest, _ := strings.Cut(c.Version, "@")
 	if repository, oci := strings.CutPrefix(c.Repository, "oci://"); oci {
-		return fetchOCI(ctx, strings.TrimSuffix(repository, "/")+"/"+c.Chart+"@"+digest)
+		return fetchOCI(ctx, from, strings.TrimSuffix(repository, "/")+"/"+c.Chart+"@"+digest)
 	}
 	base := strings.TrimSuffix(c.Repository, "/") + "/"
-	raw, err := download(ctx, base+"index.yaml", maxRepoIndex)
+	raw, err := download(ctx, from, base+"index.yaml", maxRepoIndex)
 	if err != nil {
 		return nil, err
 	}
@@ -254,12 +323,12 @@ func fetchArchive(ctx context.Context, c *Chart) ([]byte, error) {
 		if e.Version != version || len(e.URLs) == 0 {
 			continue
 		}
-		return fetchListed(ctx, base, e.URLs[0], digest)
+		return fetchListed(ctx, from, base, e.URLs[0], digest)
 	}
 	return nil, fmt.Errorf("the repository has no version %s", version)
 }
 
-func fetchListed(ctx context.Context, base, address, digest string) ([]byte, error) {
+func fetchListed(ctx context.Context, with *http.Client, base, address, digest string) ([]byte, error) {
 	from, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("the repository's address: %w", err)
@@ -268,7 +337,7 @@ func fetchListed(ctx context.Context, base, address, digest string) ([]byte, err
 	if err != nil {
 		return nil, fmt.Errorf("the chart's address: %w", err)
 	}
-	archive, err := download(ctx, to.String(), maxSubchart)
+	archive, err := download(ctx, with, to.String(), maxSubchart)
 	if err != nil {
 		return nil, err
 	}
@@ -278,12 +347,12 @@ func fetchListed(ctx context.Context, base, address, digest string) ([]byte, err
 	return archive, nil
 }
 
-func download(ctx context.Context, address string, limit int) ([]byte, error) {
+func download(ctx context.Context, from *http.Client, address string, limit int) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("fetching %s: %w", address, err)
 	}
-	res, err := Bounded(http.DefaultClient).Do(req)
+	res, err := Bounded(from).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetching: %w", err)
 	}
@@ -294,12 +363,16 @@ func download(ctx context.Context, address string, limit int) ([]byte, error) {
 	return readCapped(res.Body, limit)
 }
 
-func fetchOCI(ctx context.Context, reference string) ([]byte, error) {
+func fetchOCI(ctx context.Context, from *http.Client, reference string) ([]byte, error) {
 	ref, err := name.NewDigest(reference)
 	if err != nil {
 		return nil, fmt.Errorf("its address: %w", err)
 	}
-	image, err := remote.Image(ref, remote.WithContext(ctx))
+	options := []remote.Option{remote.WithContext(ctx)}
+	if from.Transport != nil {
+		options = append(options, remote.WithTransport(from.Transport))
+	}
+	image, err := remote.Image(ref, options...)
 	if err != nil {
 		return nil, fmt.Errorf("fetching: %w", err)
 	}

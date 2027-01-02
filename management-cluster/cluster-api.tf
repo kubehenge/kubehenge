@@ -454,10 +454,15 @@ locals {
   pinned_chart_hosts = { for host in distinct([for r in local.pinned_chart_repositories : regex("^[a-z]+://([^/]+)", r)[0]]) :
     host => anytrue([for r in local.pinned_chart_repositories : startswith(r, "oci://") && regex("^[a-z]+://([^/]+)", r)[0] == host])
   }
-  chart_mirror_problems = concat(
-    [for host in sort(keys(var.chart_repositories.mirrors)) : "no chart comes from ${host}" if !contains(keys(local.pinned_chart_hosts), host)],
-    [for host, url in var.chart_repositories.mirrors : "the mirror of ${host} has to be ${local.pinned_chart_hosts[host] ? "an oci://" : "an http(s)://"} address" if contains(keys(local.pinned_chart_hosts), host) && startswith(url, "oci://") != local.pinned_chart_hosts[host]],
-  )
+  unused_chart_mirrors  = [for host in sort(keys(var.chart_repositories.mirrors)) : host if !contains(keys(local.pinned_chart_hosts), host)]
+  chart_mirror_problems = [for host, url in var.chart_repositories.mirrors : "the mirror of ${host} has to be ${local.pinned_chart_hosts[host] ? "an oci://" : "an http(s)://"} address" if contains(keys(local.pinned_chart_hosts), host) && startswith(url, "oci://") != local.pinned_chart_hosts[host]]
+}
+
+check "chart_mirrors" {
+  assert {
+    condition     = length(local.unused_chart_mirrors) == 0
+    error_message = "chart_repositories.mirrors: no pinned chart comes from ${join(", ", local.unused_chart_mirrors)}: its mirror serves plugins only."
+  }
 }
 
 resource "helm_release" "kubehenge" {

@@ -999,7 +999,7 @@ A chart mirror serves the charts of one repository host from an address you choo
 kubehenge charts charts/kubehenge/values.yaml --mirror ghcr.io=oci://registry.example.org/ghcr
 ```
 
-A mirror that no chart uses, or of another kind than its host, is refused. Charts without a mirror are fetched from their repository.
+A mirror of another kind than its host is refused. A mirror of a host that none of these charts uses serves [plugins](plugins.md#without-internet), and gets a warning. Charts without a mirror are fetched from their repository.
 
 ### Mirroring the releases
 

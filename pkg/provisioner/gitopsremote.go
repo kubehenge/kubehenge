@@ -284,7 +284,7 @@ func trustInArgoCD(ctx context.Context, c client.Client, knownHosts string) (boo
 		return slices.ContainsFunc(want, func(w string) bool { return host(w) == host(line) })
 	})
 	return applyInWorkload(ctx, c, &unstructured.Unstructured{Object: map[string]any{
-		apiVersionKey: "v1", "kind": "ConfigMap",
+		apiVersionKey: "v1", "kind": kindConfigMap,
 		"metadata": map[string]any{"name": name, "namespace": argoCDNamespace},
 		"data":     map[string]any{key: strings.Join(append(have, want...), "\n") + "\n"},
 	}})

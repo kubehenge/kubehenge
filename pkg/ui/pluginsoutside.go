@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -85,24 +86,54 @@ func (s *Server) outsidePlugins(ctx context.Context, kube client.Client, v *plug
 	return nil
 }
 
+// exportIn is the exported plugin the request's file is, if it is one of the plugin asked for.
+func exportIn(name string, from *pluginFrom) (*plugin.Export, bool, error) {
+	if from.Index != "" {
+		return nil, false, nil
+	}
+	e, ok, err := plugin.ParseExport([]byte(from.File))
+	if ok && err == nil && e.Name != name {
+		err = fmt.Errorf("the file is of %s, not %s", e.Name, name)
+	}
+	return e, ok, err
+}
+
+// chartVia reaches the charts through the mirrors the management cluster uses.
+func (s *Server) chartVia(ctx context.Context, store provisioner.PluginStore) plugin.Via {
+	authority := ""
+	if s.Appliance != nil {
+		if saved := s.Appliance.SavedSettings(); saved != nil && saved.ChartRepositories != nil {
+			authority = saved.ChartRepositories.CABundle
+		}
+	}
+	return store.ChartVia(ctx, authority)
+}
+
 // reviewed reads the file the request names and what it would put into a cluster.
 func (s *Server) reviewed(ctx context.Context, kube client.Client, name string, from *pluginFrom) (provisioner.PluginReview, error) {
+	store := s.pluginStore(kube)
+	if e, ok, err := exportIn(name, from); ok {
+		if err != nil {
+			return provisioner.PluginReview{}, err
+		}
+		return store.ReviewExport(ctx, e, s.chartVia(ctx, store)) //nolint:wrapcheck // says what failed
+	}
 	raw, source := []byte(from.File), "a signed file"
 	if from.Index != "" {
 		var err error
-		if raw, err = s.pluginStore(kube).Listed(ctx, from.Index, name); err != nil {
+		if raw, err = store.Listed(ctx, from.Index, name); err != nil {
 			return provisioner.PluginReview{}, err //nolint:wrapcheck // says what failed
 		}
 		source = "the index " + from.Index
 	}
-	found, err := provisioner.ReviewPlugin(ctx, raw, source)
+	found, err := provisioner.ReviewPlugin(ctx, raw, source, s.chartVia(ctx, store))
 	if err == nil && found.Name != name {
 		err = fmt.Errorf("the file is of %s, not %s", found.Name, name)
 	}
 	if err != nil {
 		return found, err
 	}
-	err = s.pluginStore(kube).Compare(ctx, &found, raw, from.Signature, from.spec())
+	err = store.Compare(ctx, &found, raw, from.Signature, from.spec())
 	return found, err //nolint:wrapcheck // says what failed
 }
 
@@ -110,6 +141,12 @@ func (s *Server) install(ctx context.Context, kube client.Client, name string, f
 	store := s.pluginStore(kube)
 	if from.Index != "" {
 		return store.InstallListed(ctx, from.Index, name, provisioner.Reviewed{Version: from.Version, SHA256: from.SHA256}) //nolint:wrapcheck // says what failed
+	}
+	if e, ok, err := exportIn(name, from); ok {
+		if err == nil {
+			_, err = store.InstallExport(ctx, e)
+		}
+		return err //nolint:wrapcheck // says what failed
 	}
 	if _, err := provisioner.ReviewedName([]byte(from.File), name); err != nil {
 		return err //nolint:wrapcheck // says what failed
@@ -120,7 +157,7 @@ func (s *Server) install(ctx context.Context, kube client.Client, name string, f
 
 func (s *Server) reviewPlugin(w http.ResponseWriter, r *http.Request, u user) {
 	var from pluginFrom
-	if !s.require(w, r, u, "/", setupPrivileges...) || !readJSON(w, r, &from) {
+	if !s.require(w, r, u, "/", setupPrivileges...) || !readObjectJSON(w, r, &from) {
 		return
 	}
 	found, err := s.reviewed(r.Context(), u.kube, r.PathValue("plugin"), &from)
@@ -133,7 +170,7 @@ func (s *Server) reviewPlugin(w http.ResponseWriter, r *http.Request, u user) {
 
 func (s *Server) installPlugin(w http.ResponseWriter, r *http.Request, u user) {
 	var from pluginFrom
-	if !s.require(w, r, u, "/", setupPrivileges...) || !readJSON(w, r, &from) {
+	if !s.require(w, r, u, "/", setupPrivileges...) || !readObjectJSON(w, r, &from) {
 		return
 	}
 	name := r.PathValue("plugin")

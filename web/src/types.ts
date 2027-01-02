@@ -1477,6 +1477,8 @@ export interface PluginReview {
   sha256: string;
   replaces?: string;
   keyChanged?: boolean;
+  newKey?: string;
+  unread?: string[];
 }
 
 export interface PluginList {

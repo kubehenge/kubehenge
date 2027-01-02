@@ -106,11 +106,9 @@ roleRef: {kind: ClusterRole, name: cluster-admin}
 	t.Cleanup(server.Close)
 	c := Chart{Release: "web", Namespace: "web", Repository: server.URL, Chart: "web", Version: fmt.Sprintf("1.0.0@sha256:%x", sha256.Sum256(archive.Bytes()))}
 
-	got, err := ReachOf(context.Background(), &File{Addon: &Addon{Charts: []Chart{c}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := ReachOf(context.Background(), &File{Addon: &Addon{Charts: []Chart{c}}}, Via{})
 	want := Reach{
+		Images:     []string{"ghcr.io/acme/api", "ghcr.io/acme/net", "ghcr.io/acme/web"},
 		Namespaces: []string{"kube-system", "web"},
 		Roles:      []string{"cluster-admin", "secret-reader in kube-system", "web-edit, added to edit"},
 		Privileged: []string{"DaemonSet web/web", "Deployment web/api", "Deployment web/net"},

@@ -188,7 +188,8 @@ func (origin *pluginOrigin) storedVersion(name string, cm *corev1.ConfigMap) (pl
 	if listed, ok := indexed(ix, name, v.file.Version); !ok || listed.SHA256 != digest {
 		return v, errors.New("its index does not list it")
 	}
-	v.fetched = true
+	// An outside plugin without an added index was imported, and the key is its own.
+	v.fetched, v.signed = true, origin.from == plugin.Outside && origin.index == ""
 	return v, nil
 }
 
@@ -369,13 +370,22 @@ func (p *Plugins) acceptedIndex(ctx context.Context, index string) (*plugin.Inde
 	return accepted, nil
 }
 
-func (p *Plugins) storeAccepted(ctx context.Context, index string, ix *plugin.Index) error {
+// acceptedIndexFile is the ConfigMap an accepted index is held in.
+func acceptedIndexFile(index string, ix *plugin.Index) (string, map[string]string, error) {
 	raw, err := json.Marshal(ix)
 	if err != nil {
-		return fmt.Errorf("the accepted plugin index: %w", err)
+		return "", nil, fmt.Errorf("the accepted plugin index: %w", err)
 	}
 	name := "kubehenge-plugin-index-" + sha256Of(append([]byte(index), raw...))[:digestLength]
-	if err = p.keep(ctx, name, indexLabels(index), map[string]string{acceptedIndexKey: string(raw)}); err != nil {
+	return name, map[string]string{acceptedIndexKey: string(raw)}, nil
+}
+
+func (p *Plugins) storeAccepted(ctx context.Context, index string, ix *plugin.Index) error {
+	name, data, err := acceptedIndexFile(index, ix)
+	if err != nil {
+		return err
+	}
+	if err = p.keep(ctx, name, indexLabels(index), data); err != nil {
 		return err
 	}
 	stored, err := p.indexMaps(ctx, index)

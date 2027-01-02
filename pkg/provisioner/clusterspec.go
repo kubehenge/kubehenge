@@ -454,7 +454,7 @@ func ClusterSpecObjects(ctx context.Context, kube client.Reader, c *clusterv1.Cl
 	var out []client.Object
 	for i := range configMaps.Items {
 		cm := &configMaps.Items[i]
-		cm.APIVersion, cm.Kind = "v1", "ConfigMap"
+		cm.APIVersion, cm.Kind = "v1", kindConfigMap
 		cm.Annotations = withoutKubectl(cm.Annotations)
 		out = append(out, cm)
 	}

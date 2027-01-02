@@ -311,7 +311,7 @@ func TestChartMirrorsAreHeldToTheirCharts(t *testing.T) {
 		"both kinds":            {pairs: []string{"ghcr.io=oci://r.example.org/g", "helm.cilium.io=https://c.example.org"}},
 		"a port":                {pairs: []string{"ghcr.io=oci://r.example.org:5000/g"}},
 		"no mirrors":            {},
-		"a host no chart uses":  {pairs: []string{"quay.io=oci://r.example.org/q"}, problem: "no chart comes from quay.io"},
+		"a plugin's host":       {pairs: []string{"quay.io=oci://r.example.org/q"}},
 		"an HTTP mirror of OCI": {pairs: []string{"ghcr.io=https://r.example.org/g"}, problem: "oci://"},
 		"an OCI mirror of HTTP": {pairs: []string{"helm.cilium.io=oci://r.example.org/c"}, problem: "http(s)://"},
 		"no address":            {pairs: []string{"ghcr.io"}, parse: true},
@@ -332,6 +332,9 @@ func TestChartMirrorsAreHeldToTheirCharts(t *testing.T) {
 		if tc.problem == "" && err != nil || tc.problem != "" && (err == nil || !strings.Contains(err.Error(), tc.problem)) {
 			t.Errorf("%s: checking gave %v, want %q", name, err, tc.problem)
 		}
+	}
+	if got := (ChartMirrors{"quay.io": "oci://r.example.org/q"}).Unused(charts); !strings.Contains(got, "quay.io") {
+		t.Errorf("a host no pinned chart uses warned %q", got)
 	}
 	mirrors := ChartMirrors{"charts.jetstack.io": "https://charts.example.org/jetstack"}
 	if got := mirrors.Repository("https://charts.jetstack.io"); got != "https://charts.example.org/jetstack" {

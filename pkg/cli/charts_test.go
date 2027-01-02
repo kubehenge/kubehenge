@@ -76,9 +76,9 @@ func TestChartsRefusesAMirrorOfAnotherKind(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "oci://") {
 		t.Errorf("an HTTP mirror of an OCI host gave %v", err)
 	}
-	_, err = run(t, "charts", writeValues(t), "--mirror", "unused.example.org=oci://registry.example.org/q")
-	if err == nil || !strings.Contains(err.Error(), "no chart comes from unused.example.org") {
-		t.Errorf("a mirror of a host no chart uses gave %v", err)
+	out, err := run(t, "charts", writeValues(t), "--mirror", "unused.example.org=oci://registry.example.org/q")
+	if err != nil || !strings.Contains(out, "no pinned chart comes from unused.example.org") {
+		t.Errorf("a mirror of a host no chart uses gave %v:\n%s", err, out)
 	}
 }
 
@@ -105,8 +105,8 @@ func TestControllerHoldsMirrorsToItsCharts(t *testing.T) {
 	o := &controllerOptions{chartMirrors: []string{"unused.example.org=oci://registry.example.org/q"}, egressProxy: "http://proxy.example.org:3128", egressNoProxy: "pve.example.org, .corp.example"}
 	o.r.Charts.CCM = ccm
 	o.pluginDir = "../../charts/kubehenge/plugins"
-	if err = o.parseMirrors(); err == nil || !strings.Contains(err.Error(), "--chart-mirror") {
-		t.Fatalf("a mirror of a host no chart uses gave %v", err)
+	if err = o.parseMirrors(); err != nil || !strings.Contains(o.mirrorWarning, "unused.example.org") {
+		t.Fatalf("a mirror of a plugin's host gave %v, warning %q", err, o.mirrorWarning)
 	}
 	o.chartMirrors = []string{"kubernetes-sigs.github.io=https://charts.example.org/headlamp"}
 	if err = o.parseMirrors(); err != nil {
@@ -124,8 +124,8 @@ func TestControllerHoldsMirrorsToItsCharts(t *testing.T) {
 	}
 	o.pluginDir = t.TempDir()
 	o.chartMirrors = []string{"kubernetes-sigs.github.io=https://charts.example.org/headlamp"}
-	if err = o.parseMirrors(); err != nil || o.mirrorsUnchecked == nil {
-		t.Errorf("an unreadable plugin file gave %v, unchecked %v", err, o.mirrorsUnchecked)
+	if err = o.parseMirrors(); err != nil || !strings.Contains(o.mirrorWarning, "cannot be read") {
+		t.Errorf("an unreadable plugin file gave %v, warning %q", err, o.mirrorWarning)
 	}
 	o.chartMirrors = []string{"ghcr.io=https://charts.example.org/ghcr"}
 	if err = o.parseMirrors(); err == nil {

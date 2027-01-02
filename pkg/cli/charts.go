@@ -27,7 +27,7 @@ each chart to a mirror under the same digest and gives the controller the mirror
 With --mirror, each line also shows the address the chart is then fetched from.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the values file, or - for standard input"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return listCharts(cmd.OutOrStdout(), cmd.InOrStdin(), args[0], mirrors)
+			return listCharts(cmd.OutOrStdout(), cmd.ErrOrStderr(), cmd.InOrStdin(), args[0], mirrors)
 		},
 	}
 	cmd.Flags().StringArrayVar(&mirrors, "mirror", nil, "a mirror of a chart repository, as HOST=ADDRESS, to show where each chart then comes from (repeatable)")
@@ -54,7 +54,7 @@ func addBundled(found map[string]provisioner.Chart) error {
 	return nil
 }
 
-func listCharts(out io.Writer, in io.Reader, file string, pairs []string) error {
+func listCharts(out, warnings io.Writer, in io.Reader, file string, pairs []string) error {
 	var raw []byte
 	var err error
 	if file == "-" {
@@ -77,6 +77,11 @@ func listCharts(out io.Writer, in io.Reader, file string, pairs []string) error 
 		return fmt.Errorf("--mirror: %w", err)
 	}
 	charts := slices.Collect(maps.Values(found))
+	if unused := mirrors.Unused(charts); unused != "" {
+		if _, err = fmt.Fprintln(warnings, unused); err != nil {
+			return fmt.Errorf("writing the warning: %w", err)
+		}
+	}
 	if err = mirrors.Check(charts); err != nil {
 		return fmt.Errorf("--mirror: %w", err)
 	}

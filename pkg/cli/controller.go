@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -111,7 +110,7 @@ type controllerOptions struct {
 	chartMirrors      []string
 	releaseMirror     provisioner.ReleaseMirror
 	releaseMirrorCA   string
-	mirrorsUnchecked  error
+	mirrorWarning     string
 	siteCAFile        string
 	timeZone          string
 	egressProxy       string
@@ -400,8 +399,8 @@ func (o *controllerOptions) releaseChecksums(reader client.Reader, writer client
 
 func (o *controllerOptions) startLogging(logger logr.Logger) {
 	setControllerLogger(logger)
-	if o.mirrorsUnchecked != nil {
-		ctrl.Log.Error(o.mirrorsUnchecked, "--chart-mirror")
+	if o.mirrorWarning != "" {
+		ctrl.Log.Info("--chart-mirror: " + o.mirrorWarning)
 	}
 }
 
@@ -558,33 +557,16 @@ func (o *controllerOptions) checkMirrors(mirrors provisioner.ChartMirrors) error
 		charts = slices.AppendSeq(charts, maps.Values(pins.Charts()))
 		unreadable = errors.Join(unreadable, err)
 	}
-	if unreadable != nil {
-		mirrors = o.judgeable(mirrors, charts, unreadable)
+	if unused := mirrors.Unused(charts); unused != "" {
+		o.mirrorWarning = unused
+		if unreadable != nil {
+			o.mirrorWarning += ", or from a bundled plugin file that cannot be read: " + unreadable.Error()
+		}
 	}
 	if err := mirrors.Check(charts); err != nil {
 		return fmt.Errorf("the mirrors: %w", err)
 	}
 	return nil
-}
-
-func (o *controllerOptions) judgeable(mirrors provisioner.ChartMirrors, charts []provisioner.Chart, unreadable error) provisioner.ChartMirrors {
-	hosts := map[string]bool{}
-	for i := range charts {
-		if u, err := url.Parse(charts[i].Repository); err == nil {
-			hosts[u.Host] = true
-		}
-	}
-	known, unknown := maps.Clone(mirrors), []string{}
-	for _, host := range slices.Sorted(maps.Keys(mirrors)) {
-		if !hosts[host] {
-			delete(known, host)
-			unknown = append(unknown, host)
-		}
-	}
-	if len(unknown) > 0 {
-		o.mirrorsUnchecked = fmt.Errorf("the chart mirrors of %s are not checked: %w", strings.Join(unknown, ", "), unreadable)
-	}
-	return known
 }
 
 func (o *controllerOptions) bundledPlugin(name string) (provisioner.PluginPins, error) {

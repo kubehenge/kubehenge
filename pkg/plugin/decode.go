@@ -17,6 +17,8 @@ const (
 	maxIndex = 8 << 20
 	// What aliases and nesting may make of a file, in times its size limit.
 	expansion = 4
+	// An export holds a file and an index, each in base64.
+	maxExport = 2 * (maxFile + maxIndex)
 	maxPath   = 200
 	mebiShift = 20
 )

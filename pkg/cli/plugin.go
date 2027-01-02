@@ -35,7 +35,7 @@ signed with its publisher's key.`,
 	}
 	cmd.AddCommand(newPluginNewCommand(), newPluginCheckCommand(), newPluginSignCommand())
 	cmd.AddCommand(newPluginStateCommands()...)
-	cmd.AddCommand(newPluginIndexCommand(), newPluginInstallCommand(), newPluginRemoveCommand(), newPluginTryCommand())
+	cmd.AddCommand(newPluginExportCommand(), newPluginIndexCommand(), newPluginInstallCommand(), newPluginRemoveCommand(), newPluginTryCommand())
 	return cmd
 }
 
@@ -113,10 +113,11 @@ func sayFaults(cmd *cobra.Command, name string, faults []plugin.Fault) error {
 }
 
 // sayReach prints what the page shown before an install says.
-func sayReach(cmd *cobra.Command, f *plugin.File) error {
-	found, err := plugin.ReachOf(cmd.Context(), f)
-	if err != nil {
-		return err //nolint:wrapcheck // says what failed
+func sayReach(cmd *cobra.Command, found *plugin.Reach) error {
+	if len(found.Unread) > 0 {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Warning: could not read %s. What it adds is not shown.\n", strings.Join(found.Unread, ", ")); err != nil {
+			return wrapPrint(err)
+		}
 	}
 	for _, line := range []struct {
 		label string
@@ -127,11 +128,11 @@ func sayReach(cmd *cobra.Command, f *plugin.File) error {
 		{"Privileged or host access", found.Privileged},
 		{"Downloads from", found.Hosts},
 	} {
-		if _, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", line.label, cmp.Or(strings.Join(line.names, ", "), "none")); err != nil {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", line.label, cmp.Or(strings.Join(line.names, ", "), "none")); err != nil {
 			return wrapPrint(err)
 		}
 	}
-	_, err = fmt.Fprintln(cmd.OutOrStdout(), "Settings can change what a chart asks for.")
+	_, err := fmt.Fprintln(cmd.OutOrStdout(), "Settings can change what a chart asks for.")
 	return wrapPrint(err)
 }
 
@@ -155,7 +156,8 @@ schema is checked and every image an add-on runs must carry a digest. --offline 
 				if err = sayFaults(cmd, c.name, plugin.Render(cmd.Context(), c.file)); err != nil {
 					return err
 				}
-				if err = sayReach(cmd, c.file); err != nil {
+				found := plugin.ReachOf(cmd.Context(), c.file, plugin.Via{})
+				if err = sayReach(cmd, &found); err != nil {
 					return err
 				}
 				verdict = " passes the check"

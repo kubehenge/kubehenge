@@ -42,6 +42,8 @@ func reviewedOf(p *Plugin) Reviewed {
 type PluginStore struct {
 	Kube      client.Client
 	Namespace string
+	// OfficialKey signs official plugins, plugin.OfficialIndexKey when empty.
+	OfficialKey string
 }
 
 func outsideName(name string) error {
@@ -253,6 +255,9 @@ func (s PluginStore) replaced(ctx context.Context, name string, from *PluginSpec
 		return "", false, err
 	}
 	source := "a signed file"
+	if officialName(name) {
+		source = "Kubehenge"
+	}
 	if obj.Spec.Index != "" {
 		source = "the index " + obj.Spec.Index
 	}
@@ -282,6 +287,16 @@ func (s PluginStore) signingKey(ctx context.Context, spec *PluginSpec) (string, 
 	return index.Spec.PublicKey, nil
 }
 
+// newPluginObject is the Plugin an install writes. An outside one stays while a cluster names it.
+func (s PluginStore) newPluginObject(name string, from *PluginSpec, mark string) *Plugin {
+	obj := &Plugin{Metadata: metav1.ObjectMeta{Name: name, Namespace: s.Namespace}, Spec: *from}
+	obj.Metadata.Annotations = map[string]string{pluginReviewedAnnotation: mark}
+	if !officialName(name) {
+		obj.Metadata.Finalizers = []string{pluginFinalizer}
+	}
+	return obj
+}
+
 // save installs the plugin or replaces its source. A version older than the running one is what
 // the person asked for, so the plugin is kept at it.
 func (s PluginStore) save(ctx context.Context, name string, from *PluginSpec, reviewed Reviewed) error {
@@ -289,9 +304,7 @@ func (s PluginStore) save(ctx context.Context, name string, from *PluginSpec, re
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		obj, err := ReadPlugin(ctx, s.Kube, s.Namespace, name)
 		if apierrors.IsNotFound(err) {
-			obj = &Plugin{Metadata: metav1.ObjectMeta{Name: name, Namespace: s.Namespace, Finalizers: []string{pluginFinalizer}}, Spec: *from}
-			obj.Metadata.Annotations = map[string]string{pluginReviewedAnnotation: mark}
-			u, convert := obj.unstructured()
+			u, convert := s.newPluginObject(name, from, mark).unstructured()
 			if convert != nil {
 				return convert
 			}

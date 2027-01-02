@@ -114,6 +114,7 @@ kubectl -n "${system}" create configmap e2e-plugin-ca --from-file=ca.crt="${work
 kubectl -n "${system}" patch deployment/kubehenge-controller --type=json -p "[
     {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--plugin-index=${index_url}/index.yaml\"},
     {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--plugin-index-key=${public_key}\"},
+    {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/args/-\",\"value\":\"--chart-mirror=charts.e2e.invalid=${index_url}/mirror\"},
     {\"op\":\"add\",\"path\":\"/spec/template/spec/volumes/-\",\"value\":{\"name\":\"e2e-plugin-ca\",\"configMap\":{\"name\":\"e2e-plugin-ca\"}}},
     {\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/volumeMounts/-\",\"value\":{\"name\":\"e2e-plugin-ca\",\"mountPath\":\"/etc/e2e-plugin-ca\"}}]"
 kubectl -n "${system}" set env deployment/kubehenge-controller SSL_CERT_DIR=/etc/e2e-plugin-ca
@@ -261,8 +262,28 @@ until_true 900 "east's ${outside} is Ready" release_ready east e2e-web
 kubectl -n "${ns}" get helmchartproxy/east.e2e-web -o jsonpath='{.spec.valuesTemplate}' | grep -q 'replicaCount: 2' ||
     fail "the setting did not reach the release"
 
+step "an exported plugin installs while its chart host is out of reach and a mirror stands in"
+mkdir -p "${work}/site/mirror/headlamp"
+chart=headlamp-${chart_version%@*}.tgz
+address=$(curl -sSfL https://kubernetes-sigs.github.io/headlamp/index.yaml | grep -o "https://[^ ]*/${chart}" | head -n 1)
+curl -sSfL -o "${work}/site/mirror/headlamp/${chart}" "${address}"
+printf 'entries:\n  headlamp:\n    - {version: "%s", urls: ["%s"]}\n' "${chart_version%@*}" "${chart}" > "${work}/site/mirror/headlamp/index.yaml"
+mirrored=e2e.mirrored
+sed -e "s/^name: .*/name: ${mirrored}/" -e 's/e2e-web/e2e-mirrored/' -e 's#repository: .*#repository: https://charts.e2e.invalid/headlamp#' \
+    "${work}/site/web.yaml" > "${work}/mirrored.yaml"
+{ printf 'kubehenge.dev/plugin\n' && cat "${work}/mirrored.yaml"; } > "${work}/signed"
+openssl pkeyutl -sign -rawin -inkey "${work}/index.key" -in "${work}/signed" | base64 -w0 > "${work}/mirrored.yaml.sig"
+SSL_CERT_FILE="${work}/tls.crt" "${kubehenge}" plugin install "${work}/mirrored.yaml" --key "${public_key}"
+"${kubehenge}" plugin export "${mirrored}" -f "${work}/mirrored.export.yaml"
+"${kubehenge}" plugin remove "${mirrored}"
+mirrored_gone() { ! kubectl -n "${system}" get plugins.kubehenge.dev "${mirrored}" > /dev/null 2>&1; }
+until_true 120 "${mirrored} is removed" mirrored_gone
+said=$(SSL_CERT_FILE="${work}/tls.crt" "${kubehenge}" plugin install "${work}/mirrored.export.yaml")
+case ${said} in *"could not read"*) fail "the chart did not come from the mirror" ;; *) ;; esac
+"${kubehenge}" plugin list | grep -q "^${mirrored} " || fail "the exported plugin is not installed"
+
 step "the index and the files vanish, and the releases stay"
-rm "${work}"/site/*
+rm -r "${work:?}"/site/*
 look_again
 until_true 120 "the status says why" plugin_says .status.look "could not be read"
 kubectl -n "${system}" rollout restart deployment/kubehenge-controller

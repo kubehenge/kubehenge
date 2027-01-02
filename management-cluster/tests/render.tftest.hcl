@@ -217,7 +217,7 @@ run "rejects_a_mirror_that_is_no_address" {
   expect_failures = [var.chart_repositories]
 }
 
-run "rejects_a_mirror_of_a_host_no_chart_uses" {
+run "warns_of_a_mirror_of_a_host_no_chart_uses" {
   command = plan
 
   variables {
@@ -226,7 +226,7 @@ run "rejects_a_mirror_of_a_host_no_chart_uses" {
     }
   }
 
-  expect_failures = [helm_release.kubehenge]
+  expect_failures = [check.chart_mirrors]
 }
 
 run "rejects_a_mirror_of_the_other_kind" {

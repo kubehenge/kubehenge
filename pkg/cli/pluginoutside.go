@@ -45,17 +45,24 @@ func pluginSettings(name string) (map[string]any, error) {
 type pluginInstall struct{ namespace, index, key string }
 
 func (o *pluginInstall) run(cmd *cobra.Command, args []string) error {
-	if (o.index == "") == (o.key == "") {
-		return errors.New("give --index for a plugin an index lists, or --key for a signed plugin file")
+	e, exportedFile, err := o.export(args[0])
+	if err != nil {
+		return err
+	}
+	if !exportedFile && (o.index == "") == (o.key == "") {
+		return errors.New("give --index for a plugin an index lists, --key for a signed plugin file, or an exported file")
 	}
 	s, err := outsideStore(o.namespace)
 	if err != nil {
 		return err
 	}
 	name := args[0]
-	if o.index == "" {
+	switch {
+	case exportedFile:
+		name, err = installExport(cmd, s, e)
+	case o.index == "":
 		name, err = o.installFile(cmd, s, args[0])
-	} else {
+	default:
 		err = o.installListed(cmd, s, name)
 	}
 	if err != nil {
@@ -63,6 +70,53 @@ func (o *pluginInstall) run(cmd *cobra.Command, args []string) error {
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "installed %s; \"kubehenge cluster plugin add\" switches it on for a cluster\n", name)
 	return wrapPrint(err)
+}
+
+// export is the exported plugin the argument names, if it is one.
+func (o *pluginInstall) export(file string) (*plugin.Export, bool, error) {
+	if o.index != "" {
+		return nil, false, nil
+	}
+	raw, err := os.ReadFile(file) //nolint:gosec // the file the user names
+	if err != nil {
+		return nil, false, nil //nolint:nilerr // the file path reports it
+	}
+	e, ok, err := plugin.ParseExport(raw)
+	if ok && err == nil && o.key != "" && o.key != e.PublicKey {
+		err = errors.New("the exported file carries another key than --key")
+	}
+	return e, ok, err
+}
+
+func installExport(cmd *cobra.Command, s provisioner.PluginStore, e *plugin.Export) (string, error) {
+	found, err := s.ReviewExport(cmd.Context(), e, s.ChartVia(cmd.Context(), ""))
+	if err != nil {
+		return "", err //nolint:wrapcheck // says what failed
+	}
+	if err = sayReview(cmd, &found); err != nil {
+		return "", err
+	}
+	return s.InstallExport(cmd.Context(), e) //nolint:wrapcheck // says what failed
+}
+
+// sayReview prints the page before an install.
+func sayReview(cmd *cobra.Command, found *provisioner.PluginReview) error {
+	var lines []string
+	if found.Replaces != "" {
+		lines = append(lines, "Replaces "+found.Replaces)
+	}
+	if found.KeyChanged {
+		lines = append(lines, "Warning: another key signs it than the installed one.")
+	}
+	if found.NewKey != "" {
+		lines = append(lines, "New key to trust: "+found.NewKey)
+	}
+	for _, line := range lines {
+		if _, err := fmt.Fprintln(cmd.OutOrStdout(), line); err != nil {
+			return wrapPrint(err)
+		}
+	}
+	return sayReach(cmd, &found.Reach)
 }
 
 func (o *pluginInstall) installListed(cmd *cobra.Command, s provisioner.PluginStore, name string) error {
@@ -87,17 +141,8 @@ func sayInstalled(cmd *cobra.Command, s provisioner.PluginStore, raw []byte, sig
 	if err := s.Compare(cmd.Context(), &found, raw, signature, from); err != nil {
 		return provisioner.Reviewed{}, err //nolint:wrapcheck // says what failed
 	}
-	if found.Replaces != "" {
-		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Replaces", found.Replaces); err != nil {
-			return provisioner.Reviewed{}, wrapPrint(err)
-		}
-	}
-	if found.KeyChanged {
-		if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Warning: another key signs it than the installed one."); err != nil {
-			return provisioner.Reviewed{}, wrapPrint(err)
-		}
-	}
-	return provisioner.ReviewedFile(f, raw), sayReach(cmd, f)
+	found.Reach = plugin.ReachOf(cmd.Context(), f, s.ChartVia(cmd.Context(), ""))
+	return provisioner.ReviewedFile(f, raw), sayReview(cmd, &found)
 }
 
 func (o *pluginInstall) installFile(cmd *cobra.Command, s provisioner.PluginStore, file string) (string, error) {
@@ -121,9 +166,9 @@ func newPluginInstallCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install NAME|FILE",
 		Short: "Install a plugin from outside",
-		Long: `Install a plugin an added index lists, by its name and --index, or a signed plugin file, with its
-publisher's --key and its signature beside it as <plugin.yaml>.sig. Its charts get full rights in each
-cluster it is switched on for.`,
+		Long: `Install a plugin an added index lists, by its name and --index, a file "kubehenge plugin export"
+wrote, or a signed plugin file, with its publisher's --key and its signature beside it as
+<plugin.yaml>.sig. Its charts get full rights in each cluster it is switched on for.`,
 		Args: argsSay(cobra.ExactArgs(1), "give the plugin's name or its file"),
 		RunE: o.run,
 	}

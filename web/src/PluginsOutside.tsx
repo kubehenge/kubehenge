@@ -64,8 +64,11 @@ function ReviewDialog({
       onReviewed({ review: await api.reviewPlugin(review.name, from).catch(() => review), from });
     }
   };
+  const { unread = [] } = review;
   const facts = [
     ...(filled(review.replaces) ? [["Replaces", review.replaces] as const] : []),
+    ...(filled(review.newKey) ? [["New key to trust", review.newKey] as const] : []),
+    ...(unread.length > 0 ? [["Not read", listNames(unread)] as const] : []),
     ["Publisher", review.publisher] as const,
     ["Source", review.source] as const,
     ["Namespaces", listNames(review.namespaces)] as const,
@@ -91,7 +94,12 @@ function ReviewDialog({
         </>
       }
     >
-      <p>{review.warning}</p>
+      {review.warning !== "" && <p>{review.warning}</p>}
+      {unread.length > 0 && (
+        <p className="warning" role="alert">
+          Some charts are unreachable. What they add is not shown.
+        </p>
+      )}
       <dl className="summary plugin-summary">
         {facts.map(([term, value]) => (
           <div className="plugin-fact" key={term}>
@@ -122,6 +130,7 @@ interface Reviewed {
 }
 
 const fileName = /^name:\s*["']?(?<name>[^"'\s#]+)/mu;
+const exportedFile = /^kind:\s*PluginExport\s*$/mu;
 
 function FilePicker({ label, onRead }: { label: string; onRead: (text: string) => void }): JSX.Element {
   return (
@@ -149,11 +158,12 @@ function FileDialog({ onClose, onReviewed }: { onClose: () => void; onReviewed: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const name = fileName.exec(file)?.groups?.["name"] ?? "";
+  const exported = exportedFile.test(file);
   const review = async (): Promise<void> => {
     setBusy(true);
     setProblem("");
     try {
-      const from = { file, signature, publicKey };
+      const from = exported ? { file } : { file, signature, publicKey };
       onReviewed({ review: await api.reviewPlugin(name, from), from });
     } catch (err) {
       setProblem(errorMessage(err));
@@ -172,17 +182,23 @@ function FileDialog({ onClose, onReviewed }: { onClose: () => void; onReviewed: 
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || name === "" || signature === ""}>
+          <button type="submit" className="primary" disabled={busy || name === "" || (!exported && signature === "")}>
             Review
           </button>
         </>
       }
     >
       <FilePicker label="Plugin file" onRead={setFile} />
-      <FilePicker label="Signature file" onRead={setSignature} />
-      <Field label="Publisher's key">
-        {(id) => <input id={id} value={publicKey} spellCheck={false} onChange={(e) => setPublicKey(e.target.value)} />}
-      </Field>
+      {!exported && (
+        <>
+          <FilePicker label="Signature file" onRead={setSignature} />
+          <Field label="Publisher's key">
+            {(id) => (
+              <input id={id} value={publicKey} spellCheck={false} onChange={(e) => setPublicKey(e.target.value)} />
+            )}
+          </Field>
+        </>
+      )}
       <ErrorBox message={problem} />
     </Dialog>
   );

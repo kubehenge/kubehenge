@@ -49,20 +49,35 @@ func (m ChartMirrors) Repository(repository string) string {
 	return mirror + u.Path
 }
 
-func (m ChartMirrors) Check(charts []Chart) error {
+func chartHosts(charts []Chart) map[string]bool {
 	kinds := map[string]bool{}
 	for i := range charts {
 		if u, err := url.Parse(charts[i].Repository); err == nil && u.Host != "" {
 			kinds[u.Host] = isOCI(charts[i].Repository)
 		}
 	}
+	return kinds
+}
+
+// Unused warns about mirrors of hosts no pinned chart comes from, which only a plugin can use.
+func (m ChartMirrors) Unused(charts []Chart) string {
+	kinds := chartHosts(charts)
+	unused := slices.DeleteFunc(slices.Sorted(maps.Keys(m)), func(host string) bool {
+		_, used := kinds[host]
+		return used
+	})
+	if len(unused) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("no pinned chart comes from %s: its mirror serves plugins only", strings.Join(unused, ", "))
+}
+
+func (m ChartMirrors) Check(charts []Chart) error {
+	kinds := chartHosts(charts)
 	var problems []string
 	for _, host := range slices.Sorted(maps.Keys(m)) {
 		oci, used := kinds[host]
-		switch {
-		case !used:
-			problems = append(problems, fmt.Sprintf("no chart comes from %s (the hosts are %s)", host, strings.Join(slices.Sorted(maps.Keys(kinds)), ", ")))
-		case oci != isOCI(m[host]):
+		if used && oci != isOCI(m[host]) {
 			kind := "an http(s):// address, as it serves a chart repository"
 			if oci {
 				kind = "an oci:// address, as it serves OCI charts"

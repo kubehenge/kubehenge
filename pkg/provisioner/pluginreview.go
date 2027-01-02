@@ -25,27 +25,33 @@ type PluginReview struct {
 	// Replaces is the installed plugin this one takes the place of, empty for a new one.
 	Replaces   string `json:"replaces"`
 	KeyChanged bool   `json:"keyChanged"`
+	// NewKey is the key an exported file carries, when the installed plugin does not use it yet.
+	NewKey string `json:"newKey,omitempty"`
 }
 
 // ReviewPlugin reads what a plugin file would put into a cluster. source says where it came from.
-func ReviewPlugin(ctx context.Context, raw []byte, source string) (PluginReview, error) {
+func ReviewPlugin(ctx context.Context, raw []byte, source string, via plugin.Via) (PluginReview, error) {
 	f, faults := plugin.Check(raw, plugin.Outside)
 	if len(faults) > 0 {
 		return PluginReview{}, fmt.Errorf("the plugin file: %s", faults[0].String())
 	}
-	reach, err := plugin.ReachOf(ctx, f)
-	if err != nil {
-		return PluginReview{}, err //nolint:wrapcheck // says what failed
-	}
+	return reviewOf(ctx, f, raw, source, via), nil
+}
+
+func reviewOf(ctx context.Context, f *plugin.File, raw []byte, source string, via plugin.Via) PluginReview {
+	reach := plugin.ReachOf(ctx, f, via)
 	publisher, _, _ := strings.Cut(f.Name, ".")
 	warning := "Nobody at Kubehenge has reviewed this plugin."
-	if len(reach.Roles)+len(reach.Privileged) > 0 {
+	switch {
+	case len(reach.Roles)+len(reach.Privileged) > 0:
 		warning = "It can take over any cluster you add it to."
+	case officialName(f.Name):
+		warning = ""
 	}
 	return PluginReview{
 		Name: f.Name, Title: f.Title, Version: f.Version, Publisher: publisher, Source: source, Warning: warning, Reach: reach,
 		SHA256: sha256Of(raw),
-	}, nil
+	}
 }
 
 // Compare adds to a review what only the management cluster and the signature say: what the file

@@ -241,8 +241,8 @@ func applianceChanges() map[string]change {
 			body: schema{
 				argVersion:  described(text(), "With hold: the version to keep, the one it runs when left out"),
 				"index":     described(text(), "With install: the added index that lists the plugin"),
-				"file":      described(text(), "With install instead of index: the signed plugin file's text"),
-				"signature": described(text(), "With file: the text of its .sig file"),
+				"file":      described(text(), "With install instead of index: the signed plugin file's text, or an exported plugin's"),
+				"signature": described(text(), "With file: the text of its .sig file, none for an exported plugin"),
 				"publicKey": described(text(), "With file or add_index: the Ed25519 public key in base64"),
 				"url":       described(text(), "With add_index: the index's https address. plugin is then the index's name"),
 			},
