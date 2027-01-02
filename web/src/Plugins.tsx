@@ -6,7 +6,19 @@ import { clusterPath } from "./cluster-paths";
 import { useClusterLabel } from "./fleet";
 import { Link } from "./router";
 import type { Plugin, PluginAction, PluginList } from "./types";
-import { age, ErrorBox, errorMessage, filled, pollIdle, pollRunning, ReadError, Skeleton, Status, usePoll } from "./ui";
+import {
+  age,
+  ErrorBox,
+  errorMessage,
+  filled,
+  pollIdle,
+  pollRunning,
+  ReadError,
+  sentence,
+  Skeleton,
+  Status,
+  usePoll,
+} from "./ui";
 
 const states = { ok: "ok", running: "progress", warn: "warning", error: "error" } as const;
 
@@ -106,14 +118,17 @@ function PluginRow({
   const [problem, setProblem] = useState("");
   const [open, setOpen] = useState(false);
   const label = useClusterLabel();
-  const [namespace = "", name = ""] = p.on?.split("/") ?? [];
-  const state = filled(p.on) ? p.state.replace(p.on, label({ namespace, name })) : p.state;
+  const [said, setSaid] = useState("");
+  const [namespace = "", name] = p.on?.split("/") ?? [];
+  const state = filled(p.on) && name !== undefined ? p.state.replace(p.on, label({ namespace, name })) : p.state;
 
   async function change(action: PluginAction): Promise<void> {
     setBusy(true);
     setProblem("");
+    setSaid("");
     try {
-      await api.changePlugin(p.name, action);
+      const { message = "" } = await api.changePlugin(p.name, action);
+      setSaid(sentence(message));
       await reload();
     } catch (err) {
       setProblem(errorMessage(err));
@@ -164,6 +179,7 @@ function PluginRow({
               {filled(h.reason) && <p className="plugin-text">{h.reason}</p>}
             </div>
           ))}
+        {said !== "" && <output className="muted plugin-text">{said}</output>}
         <ErrorBox message={problem} />
         {open && <PluginDetails plugin={p} />}
       </div>

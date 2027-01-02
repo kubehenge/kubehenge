@@ -170,7 +170,7 @@ func newPluginStateCommands() []*cobra.Command {
 			if len(args) > 1 {
 				version = args[1]
 			}
-			return s.change(cmd.Context(), cmd.OutOrStdout(), args[0], provisioner.HoldPlugin(version))
+			return s.change(cmd.Context(), cmd.OutOrStdout(), args[0], provisioner.HoldPlugin(cmd.Context(), s.kube, version))
 		},
 	}
 	changes := []struct {

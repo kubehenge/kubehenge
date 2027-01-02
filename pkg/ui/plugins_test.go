@@ -151,6 +151,41 @@ func TestAPluginIsHeldAndReleasedLikeTheCommandDoes(t *testing.T) {
 	}
 }
 
+func TestAPluginThatStaysOnAVersionIsNotRetried(t *testing.T) {
+	t.Parallel()
+	h := stoppedHeadlamp(t)
+	b := h.browser()
+	b.signIn("admin@pve")
+	expect(t, b.do(http.MethodPost, "/api/plugins/headlamp/hold", `{"version":"1.0.0"}`), http.StatusOK)
+	if p := shownPlugins(t, b).Plugins[0]; slices.Contains(p.Actions, pluginRetry) {
+		t.Errorf("actions = %v", p.Actions)
+	}
+	rec := b.do(http.MethodPost, "/api/plugins/headlamp/retry", "")
+	expect(t, rec, http.StatusConflict)
+	if !strings.Contains(rec.Body.String(), "take new versions first") {
+		t.Errorf("refusal = %s", rec.Body.String())
+	}
+}
+
+func TestAPluginVersionThatIsNotThereIsRefusedAndShown(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t,
+		storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0", Previous: "0.9.0"}),
+		storedPlugin(t, "cert-manager", provisioner.PluginSpec{Version: "9.9.9"}, &provisioner.PluginStatus{Version: "1.0.0"}),
+	)
+	b := h.browser()
+	b.signIn("admin@pve")
+	rec := b.do(http.MethodPost, "/api/plugins/headlamp/hold", `{"version":"9.9.9"}`)
+	expect(t, rec, http.StatusConflict)
+	if !strings.Contains(rec.Body.String(), "only 0.9.0, 1.0.0") {
+		t.Errorf("refusal = %s", rec.Body.String())
+	}
+	p := shownPlugins(t, b).Plugins[0]
+	if p.Name != "kubehenge.cert-manager" || p.State != "Version 9.9.9 is not there, 1.0.0 runs" || p.Tone != toneWarn {
+		t.Errorf("view = %+v", p)
+	}
+}
+
 func variableOf(name, raw string) clusterv1.ClusterVariable {
 	v := clusterv1.ClusterVariable{Name: name}
 	v.Value.Raw = []byte(raw)

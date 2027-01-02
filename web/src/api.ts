@@ -553,7 +553,7 @@ export interface Api {
   refreshTemplates: () => Promise<TemplateRefresh>;
   rolloutTemplate: (vmid: number) => Promise<void>;
   plugins: () => Promise<PluginList>;
-  changePlugin: (name: string, action: PluginAction) => Promise<void>;
+  changePlugin: (name: string, action: PluginAction) => Promise<{ message?: string }>;
   releasePins: () => Promise<ReleasePins>;
   checkReleasePin: (version: string) => Promise<ReleasePin>;
   addReleasePin: (pin: ReleasePin) => Promise<ReleasePin>;
@@ -808,7 +808,7 @@ export const api: Api = {
   refreshTemplates: () => request("POST", "/api/templates/refresh"),
   rolloutTemplate: (vmid) => act("POST", `/api/templates/${vmid}/rollout`),
   plugins: () => request("GET", "/api/plugins"),
-  changePlugin: (name, action) => act("POST", `/api/plugins/${encodeURIComponent(name)}/${action}`),
+  changePlugin: (name, action) => request("POST", `/api/plugins/${encodeURIComponent(name)}/${action}`),
   releasePins: () => request("GET", "/api/release-pins"),
   checkReleasePin: (version) => request("POST", "/api/release-pins/check", { version }),
   addReleasePin: (pin) =>

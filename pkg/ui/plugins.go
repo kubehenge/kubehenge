@@ -64,6 +64,7 @@ type pluginView struct {
 	On          string                   `json:"on,omitempty"`
 	Look        string                   `json:"look,omitempty"`
 	Actions     []string                 `json:"actions"`
+	missing     bool
 }
 
 type pluginClusterView struct {
@@ -194,6 +195,13 @@ func (s *Server) pluginView(ctx context.Context, kube client.Client, p *provisio
 	if first != "" && !seen[first] {
 		first = unseenCluster
 	}
+	if pin := p.Spec.Version; pin != "" && pin != st.Version {
+		known, err := provisioner.PluginVersions(ctx, kube, p)
+		if err != nil {
+			return v, err //nolint:wrapcheck // says what failed
+		}
+		v.missing = !slices.Contains(known, pin)
+	}
 	v.State, v.Tone = pluginState(p, &v, first)
 	return v, nil
 }
@@ -217,6 +225,8 @@ func pluginState(p *provisioner.Plugin, v *pluginView, first string) (string, st
 		return "Trying on " + first, toneRunning
 	case st.Step == provisioner.PluginStepOthers:
 		return "Going to the others", toneRunning
+	case v.missing:
+		return notThere(p.Spec.Version, st.Version), toneWarn
 	case p.Spec.Version != "":
 		return "Staying on " + p.Spec.Version, toneOK
 	case majorAbove(st.Available, st.Version):
@@ -233,6 +243,13 @@ func pluginState(p *provisioner.Plugin, v *pluginView, first string) (string, st
 	return "Not in use", toneOK
 }
 
+func notThere(pin, runs string) string {
+	if runs == "" {
+		return "Version " + pin + " is not there"
+	}
+	return "Version " + pin + " is not there, " + runs + " runs"
+}
+
 func majorAbove(available, runs string) bool {
 	a, aerr := release.ParseVersion(available)
 	b, berr := release.ParseVersion(runs)
@@ -246,7 +263,8 @@ func pluginActions(p *provisioner.Plugin) []string {
 	if st.Available != "" {
 		out = append(out, pluginUpdate)
 	}
-	if slices.ContainsFunc(st.Held, func(h provisioner.PluginHold) bool { return provisioner.NewerVersion(h.Version, st.Version) }) {
+	newer := func(h provisioner.PluginHold) bool { return provisioner.NewerVersion(h.Version, st.Version) }
+	if p.Spec.Version == "" && slices.ContainsFunc(st.Held, newer) {
 		out = append(out, pluginRetry)
 	}
 	if back := provisioner.RollBackVersion(p); back != "" && back != p.Spec.Version &&
@@ -283,7 +301,7 @@ func (s *Server) holdPlugin(w http.ResponseWriter, r *http.Request, u user) {
 	if r.ContentLength != 0 && !readJSON(w, r, &req) {
 		return
 	}
-	s.changePlugin(provisioner.HoldPlugin(req.Version))(w, r, u)
+	s.changePlugin(provisioner.HoldPlugin(r.Context(), u.kube, req.Version))(w, r, u)
 }
 
 func (s *Server) changePlugin(edit provisioner.PluginEdit) func(http.ResponseWriter, *http.Request, user) {

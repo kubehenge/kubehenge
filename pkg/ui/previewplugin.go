@@ -17,10 +17,6 @@ func (s *Server) previewPlugin(ctx context.Context, u user, rep *assist.Replay) 
 	if len(rep.Body) > 0 && json.Unmarshal(rep.Body, &req) != nil {
 		return nil, unprocessable("the version cannot be read")
 	}
-	edits := map[string]provisioner.PluginEdit{
-		pluginHold: provisioner.HoldPlugin(req.Version), pluginUnhold: provisioner.UnholdPlugin,
-		pluginUpdate: provisioner.UpdatePlugin, pluginRetry: provisioner.RetryPlugin, pluginRollBack: provisioner.RollBackPlugin,
-	}
 	name := provisioner.OfficialPlugin(rep.Values["plugin"])
 	p := &preview{}
 	no := ask(ctx, nil, func(w http.ResponseWriter, r *http.Request) bool {
@@ -37,6 +33,10 @@ func (s *Server) previewPlugin(ctx context.Context, u user, rep *assist.Replay) 
 			return false
 		}
 		st := &obj.Status
+		edits := map[string]provisioner.PluginEdit{
+			pluginHold: provisioner.HoldPlugin(r.Context(), kube, req.Version), pluginUnhold: provisioner.UnholdPlugin,
+			pluginUpdate: provisioner.UpdatePlugin, pluginRetry: provisioner.RetryPlugin, pluginRollBack: provisioner.RollBackPlugin,
+		}
 		p.readValue("Plugin", name, []any{obj.Spec.Version, st.Version, st.Previous, st.Candidate, st.Available, st.Held})
 		was := obj.Spec.Version
 		if _, err = edits[path.Base(rep.Route)](obj); err != nil {

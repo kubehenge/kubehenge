@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kubehenge/kubehenge/charts/kubehenge/plugins"
 	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/release"
 )
@@ -61,8 +64,36 @@ func tryVersion(p *Plugin, version string) {
 	p.Metadata.Annotations[PluginTryAnnotation] = version
 }
 
+// PluginVersions are the versions of a plugin that are bundled, stored or named by its status, lowest first.
+func PluginVersions(ctx context.Context, reader client.Reader, p *Plugin) ([]string, error) {
+	name, s := p.Metadata.Name, &p.Status
+	list := &corev1.ConfigMapList{}
+	if err := reader.List(ctx, list, client.InNamespace(p.Metadata.Namespace), client.MatchingLabels{pluginFileLabel: name}); err != nil {
+		return nil, fmt.Errorf("listing the files of the plugin %s: %w", name, err)
+	}
+	var files [][]byte
+	for i := range list.Items {
+		files = append(files, []byte(list.Items[i].Data[pluginFileKey]))
+	}
+	if raw, err := plugins.Files.ReadFile(strings.TrimPrefix(name, plugin.ReservedPrefix) + ".yaml"); err == nil {
+		files = append(files, raw)
+	}
+	found := []string{s.Version, s.Previous, s.Candidate, s.Available}
+	for _, h := range s.Held {
+		found = append(found, h.Version)
+	}
+	for _, raw := range files {
+		if v, err := checkedVersion(name, raw); err == nil {
+			found = append(found, v.file.Version)
+		}
+	}
+	found = slices.DeleteFunc(found, func(v string) bool { return v == "" })
+	slices.SortFunc(found, compareVersionNames)
+	return slices.Compact(found), nil
+}
+
 // HoldPlugin keeps a plugin at version, or at the one it runs when that is empty.
-func HoldPlugin(version string) PluginEdit {
+func HoldPlugin(ctx context.Context, reader client.Reader, version string) PluginEdit {
 	return func(p *Plugin) (string, error) {
 		held := version
 		if held == "" {
@@ -70,6 +101,15 @@ func HoldPlugin(version string) PluginEdit {
 		}
 		if held == "" {
 			return "", fmt.Errorf("%s runs no version yet: name one", p.Metadata.Name)
+		}
+		if version != "" {
+			known, err := PluginVersions(ctx, reader, p)
+			if err != nil {
+				return "", err
+			}
+			if !slices.Contains(known, version) {
+				return "", fmt.Errorf("%s %s is not a version Kubehenge knows, only %s", p.Metadata.Name, version, strings.Join(known, ", "))
+			}
 		}
 		p.Spec.Version = held
 		return p.Metadata.Name + " stays on " + held, nil
@@ -86,7 +126,10 @@ func RetryPlugin(p *Plugin) (string, error) {
 	if len(held) == 0 {
 		return "", fmt.Errorf("no version of %s is stopped", p.Metadata.Name)
 	}
-	version := held[len(held)-1].Version
+	if p.Spec.Version != "" {
+		return "", fmt.Errorf("%s stays on %s: take new versions first", p.Metadata.Name, p.Spec.Version)
+	}
+	version := slices.MaxFunc(held, func(a, b PluginHold) int { return compareVersionNames(a.Version, b.Version) }).Version
 	tryVersion(p, version)
 	for _, newer := range []string{p.Status.Candidate, p.Status.Version} {
 		if NewerVersion(newer, version) {
@@ -94,6 +137,12 @@ func RetryPlugin(p *Plugin) (string, error) {
 		}
 	}
 	return "trying " + p.Metadata.Name + " " + version + " again", nil
+}
+
+func compareVersionNames(a, b string) int {
+	av, _ := release.ParseVersion(a)
+	bv, _ := release.ParseVersion(b)
+	return compareVersions(av, bv)
 }
 
 // NewerVersion says whether a is a higher version than b.

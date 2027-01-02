@@ -92,10 +92,10 @@ kubehenge plugin show headlamp
 
 | Command | What |
 | --- | --- |
-| `kubehenge plugin hold headlamp [VERSION]` | keeps one version, the one it runs unless you name another |
+| `kubehenge plugin hold headlamp [VERSION]` | keeps one version, the one it runs unless you name another that Kubehenge knows |
 | `kubehenge plugin unhold headlamp` | takes newer versions again |
 | `kubehenge plugin rollback headlamp` | goes back to the version before and holds it |
-| `kubehenge plugin retry headlamp` | tries a stopped version again |
+| `kubehenge plugin retry headlamp` | tries the newest stopped version again, unless the plugin stays on a version |
 | `kubehenge plugin update headlamp` | takes a version that waits for you, one cluster first |
 
 ### With kubectl or GitOps

@@ -61,6 +61,21 @@ describe("plugins", () => {
     expect(screen.getByText(reason.trim())).toBeInTheDocument();
   });
 
+  it("names no cluster for a stop on one that cannot be seen", async () => {
+    show({ ...stopped, state: "Stopped on another cluster", on: "another cluster" });
+    await expect(screen.findByText("Stopped on another cluster")).resolves.toBeInTheDocument();
+  });
+
+  it("shows what the server answered to a button", async () => {
+    fakeServer({
+      "GET /api/plugins": answer(stopped),
+      "POST /api/plugins/headlamp/retry": { body: { message: "trying headlamp 1.1.0 again" } },
+    });
+    render(<Plugins />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Retry: Headlamp" }));
+    await expect(screen.findByText("Trying headlamp 1.1.0 again.")).resolves.toBeInTheDocument();
+  });
+
   it("says that no cluster uses a plugin", async () => {
     show({ ...headlamp, clusters: [] });
     await expect(screen.findByText("1.0.0, no cluster uses it")).resolves.toBeInTheDocument();
