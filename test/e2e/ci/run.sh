@@ -206,7 +206,7 @@ node_os=
 [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || node_os="--node-os ${KUBEHENGE_E2E_NODE_OS}"
 templates=
 case "${test}" in
-    talos | talos-addons-?) boot_log_builds=0 ;;
+    talos | talos-addons-? | services) boot_log_builds=0 ;;
     kubeadm) boot_log_builds=2 ;;
     change-mix)
         if [ "${mix_distribution}" = talos ]; then boot_log_builds=0; else boot_log_builds=1; fi

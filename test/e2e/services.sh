@@ -64,7 +64,7 @@ ${own_registry}
       - name: storage
         value: ${KUBEHENGE_E2E_STORAGE}
       - name: controlPlaneMachine
-        value: {cores: 2, memoryMiB: $4}
+        value: {cores: 3, memoryMiB: $4}
 EOF
 }
 services_manifest() {
@@ -73,7 +73,7 @@ services_manifest() {
     gitops true argocd
 }
 client_manifest() {
-    manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 2048
+    manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 3072
     gitops "$1" shared
 }
 
