@@ -44,7 +44,7 @@ async function saysWhere(variables: Record<string, unknown>, kubeconfig: boolean
 async function sharedOption(cluster?: Cluster): Promise<HTMLElement> {
   fakeServer({ "GET /api/services": { body: { argocd: { offered: true } } } });
   render(<GitOpsFields value={choice({})} onChange={ignore} cluster={cluster} />);
-  return screen.findByRole("option", { name: "Shared Argo CD" });
+  return screen.findByRole("option", { name: "Argo CD, shared" });
 }
 
 describe("the GitOps settings", () => {

@@ -129,7 +129,7 @@ export function gitOpsVariable(g: GitOpsChoice, held?: Record<string, unknown>):
   return v;
 }
 
-const engineNames: Record<Engine, string> = { "": "Off", argocd: "Argo CD", flux: "Flux", shared: "Shared Argo CD" };
+const engineNames: Record<Engine, string> = { "": "Off", argocd: "Argo CD", flux: "Flux", shared: "Argo CD, shared" };
 
 export function gitOpsText(g: GitOpsChoice): string {
   if (g.engine === "") {
@@ -239,7 +239,7 @@ const engineOptions: { value: Engine; label: string }[] = [
   { value: "", label: "Off" },
   { value: "argocd", label: "Argo CD (recommended)" },
   { value: "flux", label: "Flux" },
-  { value: "shared", label: "Shared Argo CD" },
+  { value: "shared", label: "Argo CD, shared" },
 ];
 
 const authOptions: { value: RepoAuth; label: string }[] = [

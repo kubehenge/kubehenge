@@ -541,7 +541,7 @@ Argo CD (recommended) or Flux keeps the cluster in step with a directory of a Gi
 
 ##### Shared Argo CD
 
-Where the [services cluster](architecture.md#shared-services) offers its Argo CD, a cluster can choose **Shared Argo CD** instead of running its own. It is deployed to from there, from its own repository, and no other cluster can be deployed to with its project. Argo CD's administrators on the services cluster can deploy to it. A repository Secret of your own stays in the cluster's `argocd` namespace. A cluster whose own Argo CD holds Applications Kubehenge did not make cannot move. Moving in or out keeps the workloads, and a cluster keeps its own engine until the shared one is connected. An app of apps cannot deploy through it: its Applications would go to the cluster, which runs no Argo CD.
+Where the [services cluster](architecture.md#shared-services) offers its Argo CD, a cluster can choose **Argo CD, shared** instead of running its own. It is deployed to from there, from its own repository, and no other cluster can be deployed to with its project. Argo CD's administrators on the services cluster can deploy to it. A repository Secret of your own stays in the cluster's `argocd` namespace. A cluster whose own Argo CD holds Applications Kubehenge did not make cannot move. Moving in or out keeps the workloads, and a cluster keeps its own engine until the shared one is connected. An app of apps cannot deploy through it: its Applications would go to the cluster, which runs no Argo CD.
 
 ##### Reading the repository
 
