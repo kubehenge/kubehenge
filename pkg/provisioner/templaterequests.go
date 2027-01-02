@@ -267,7 +267,7 @@ func requestedJob(cron *batchv1.CronJob, requests map[string]string) (*batchv1.J
 		}
 		if key == RefreshRequest {
 			full = true
-			triggers = append(triggers, "Build now by "+req.By)
+			triggers = append(triggers, "Rebuild all by "+req.By)
 			continue
 		}
 		if line, again := strings.CutPrefix(key, OlderRequestPrefix); again {

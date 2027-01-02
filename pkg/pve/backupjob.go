@@ -103,6 +103,11 @@ func (a *Accounts) guestPlace(ctx context.Context, t *Ticket, vmid int) (string,
 	return guests[i].Node, guests[i].Pool, nil
 }
 
+func (a *Accounts) GuestNode(ctx context.Context, t *Ticket, vmid int) (string, error) {
+	node, _, err := a.guestPlace(ctx, t, vmid)
+	return node, err
+}
+
 func (a *Accounts) AddApplianceBackup(ctx context.Context, t *Ticket, vmid int) (string, error) {
 	node, pool, err := a.guestPlace(ctx, t, vmid)
 	if err != nil {

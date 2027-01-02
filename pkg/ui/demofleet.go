@@ -59,6 +59,7 @@ var (
 		veleroBackups: "BackupList", veleroRestores: "RestoreList", veleroSchedule: "ScheduleList",
 		veleroLocation: "BackupStorageLocationList", veleroVolumes: "PodVolumeRestoreList",
 		veleroDeletions: "DeleteBackupRequestList", veleroDownloads: "DownloadRequestList",
+		veleroSaved: "PodVolumeBackupList",
 	}
 )
 
@@ -1559,6 +1560,8 @@ func (a *demoAccounts) VMLoad(_ context.Context, _ *pve.Ticket, _ string, vmid i
 func (a *demoAccounts) Templates(context.Context, *pve.Ticket, string) ([]pve.Member, error) {
 	return a.fleet.templates, nil
 }
+
+func (*demoAccounts) GuestNode(context.Context, *pve.Ticket, int) (string, error) { return "pve1", nil }
 
 func (*demoAccounts) BackupCovers(context.Context, *pve.Ticket, int) (bool, error) { return true, nil }
 

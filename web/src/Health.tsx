@@ -557,6 +557,7 @@ function HealthFaults({
   const places: FaultPlaces = {
     online: h.nodes.items.find((n) => n.vm?.status === "running")?.vm?.node,
     nodes: h.nodes.items,
+    applianceNode: h.applianceNode,
   };
   const problem = (a: Attention): Problem =>
     faultProblem(a, a.pod === undefined ? undefined : pods.get(podKey(a.pod)), { actions, cluster, places });

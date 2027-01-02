@@ -54,6 +54,10 @@ describe("a fault's step", () => {
     const install = "sh install.sh --upgrade --proxmox-ca /etc/pve/pve-root-ca.pem";
     expect(caFix().command).toBe([fetched, install].join("\n"));
     expect(caFix().remedy).toBe("If Proxmox VE's own CA is not trusted, run as root on the appliance's node:");
+    const untrusted = fault("Proxmox VE certificate not trusted", "cannot verify the certificate");
+    expect(faultStep({ ...c, applianceNode: "pve2" }, untrusted, undefined)?.remedy).toContain(
+      "appliance's node, pve2:",
+    );
   });
 
   it("gives nothing for a fault Kubehenge has no fix for", () => {

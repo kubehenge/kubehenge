@@ -122,6 +122,9 @@ func (a *Appliance) SavedSettings() *Settings {
 	if json.Unmarshal(raw, &s) != nil {
 		return nil
 	}
+	if s.ControllerImageRelease != a.Release {
+		s.ControllerImage, s.ControllerImageRelease = "", ""
+	}
 	return &s
 }
 
@@ -139,6 +142,34 @@ func (a *Appliance) Current() *JobView {
 	j := a.job
 	a.mu.Unlock()
 	return j.view()
+}
+
+func (a *Appliance) WholeLog() []string {
+	a.mu.Lock()
+	j := a.job
+	a.mu.Unlock()
+	if j == nil {
+		return nil
+	}
+	return j.Log()
+}
+
+func (a *Appliance) RanAt(at time.Time) bool {
+	a.mu.Lock()
+	j := a.job
+	a.mu.Unlock()
+	if j == nil {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if at.Before(j.Started.Add(-time.Minute)) {
+		return false
+	}
+	if j.Finished.IsZero() {
+		return j.State == StateRunning
+	}
+	return at.Before(j.Finished.Add(time.Minute))
 }
 
 func (a *Appliance) Apply(settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error) error {
@@ -314,7 +345,7 @@ func (a *Appliance) Remove(passphrase string, backups BackupsOnRemove, ticket *p
 			return err
 		}
 		j.Add("Destroying the management cluster")
-		if err := a.applyPlanned(ctx, j, env, ticket, "-destroy"); err != nil {
+		if err := a.applyPlanned(ctx, j, env, ticket, nil, "-destroy"); err != nil {
 			return err
 		}
 		if err := forget(); err != nil {

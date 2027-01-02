@@ -142,7 +142,7 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 		return nil, err
 	}
 	a.keepTalosconfig(ctx, j, env, passphrase)
-	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change); err != nil {
+	if err = a.applyCluster(ctx, j, env, s, ids, ticket, change, a.moveCheck(j, ticket, s, was, change)); err != nil {
 		return nil, err
 	}
 	admin, err := a.output(ctx, env, "kubeconfig")
@@ -174,9 +174,9 @@ func (a *Appliance) run(ctx context.Context, j *Job, s *Settings, passphrase str
 	return kubeconfig, nil
 }
 
-func (a *Appliance) applyWatched(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket) error {
+func (a *Appliance) applyWatched(ctx context.Context, j *Job, env []string, s *Settings, ticket *pve.Ticket, check moveCheck) error {
 	stopWatch := a.watchCertificates(ctx, j, env, s)
-	err := a.applyPlanned(ctx, j, env, ticket)
+	err := a.applyPlanned(ctx, j, env, ticket, check)
 	stopWatch()
 	if err != nil {
 		return a.explainApply(ctx, j, env, s, ticket, err)
@@ -316,6 +316,10 @@ func (a *Appliance) writeConfig(s *Settings, ids VMIDRange) error {
 	err = WriteFileAtomic(filepath.Join(dir, "terraform.tfvars.json"), raw)
 	if err != nil {
 		return err
+	}
+	s.ControllerImageRelease = ""
+	if s.ControllerImage != "" {
+		s.ControllerImageRelease = a.Release
 	}
 	settings, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -667,10 +671,19 @@ func guestAgentAuditRefused(d *tofuDiagnostic) bool {
 	return strings.Contains(text, "network interfaces from QEMU agent") && strings.Contains(text, "403")
 }
 
+// Every -target is the appliance's own, so OpenTofu's warnings about it ask nothing of the user.
+func ownTargeting(m *tofuMessage) bool {
+	s := m.Diagnostic.Summary
+	return m.Level == "warn" && (s == "Resource targeting is in effect" || s == "Applied changes may be incomplete")
+}
+
 func jsonMessage(line string) string {
 	var m tofuMessage
 	if json.Unmarshal([]byte(line), &m) != nil {
 		return strings.TrimSpace(line)
+	}
+	if m.Type == diagnosticLine && ownTargeting(&m) {
+		return ""
 	}
 	if m.Type == diagnosticLine && m.Diagnostic.Detail != "" {
 		if guestAgentAuditRefused(&m.Diagnostic) {

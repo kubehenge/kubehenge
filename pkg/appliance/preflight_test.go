@@ -480,6 +480,10 @@ func TestPreflightWarnsWhenTheAPIAddressIsOneNodes(t *testing.T) {
 		s := settings("pve1")
 		s.DNSServers = servers
 		mentions(t, s.Preflight(inv, false).Warnings, "is node pve1 alone")
+		inv.Nodes = inv.Nodes[:1]
+		if w := strings.Join(s.Preflight(inv, false).Warnings, "\n"); strings.Contains(w, "alone") {
+			t.Errorf("a Proxmox VE of one node is warned about its own address: %s", w)
+		}
 	}
 }
 
