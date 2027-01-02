@@ -165,7 +165,7 @@ func (a *Appliance) accountModuleDigest() string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-const locationConfig = `# Written by Kubehenge's appliance; changes are overwritten.
+const locationConfig = `# Written by Kubehenge's appliance. Changes are overwritten.
 terraform {
   required_providers {
     proxmox = {
