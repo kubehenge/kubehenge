@@ -4130,16 +4130,17 @@ EOF
                 kubehenge-rke2) service=rke2-server expected='done' ;;
                 *) service=k3s expected=error ;;
             esac
-            joining='' joining_address='' joining_vmid='' joining_node='' state=''
+            joining='' joining_addresses='' joining_vmid='' joining_node='' state=''
             found_joining() {
                 joining=$(kubectl -n "${ns}" get machines -l cluster.x-k8s.io/control-plane -o json |
                     jq -r --arg old " ${old_servers} " '[.items[] | .metadata.name as $n | select($old | contains(" " + $n + " ") | not)][0].spec.infrastructureRef.name // empty')
                 [ -n "${joining}" ]
             }
             found_address() {
-                joining_address=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
-                    jq -r --arg m "${joining}" '[.items[] | select(.spec.claimRef.name | startswith($m))][0].spec.address // empty')
-                [ -n "${joining_address}" ]
+                joining_addresses=$(kubectl -n "${ns}" get ipaddresses.ipam.cluster.x-k8s.io -o json |
+                    jq -r --arg m "${joining}" --arg f "${ip_families}" \
+                        '[.items[] | select(.spec.claimRef.name | startswith($m)) | .spec.address] | select(length == ([($f | split(",") | length), 1] | max)) | join(" ")')
+                [ -n "${joining_addresses}" ]
             }
             found_vm() {
                 joining_vmid=$(kubectl -n "${ns}" get proxmoxmachine "${joining}" -o jsonpath='{.spec.virtualMachineID}')
@@ -4152,9 +4153,14 @@ EOF
                 [ -n "${state}" ] && [ "${state}" != running ] && [ "${state}" != 'not started' ]
             }
             until_true 900 "a new control-plane machine" found_joining
-            until_true 900 "${joining}'s address" found_address
-            on_machines "${old_servers}" "nft add table inet e2e-join && nft add chain inet e2e-join in '{ type filter hook input priority 0; }' && nft add rule inet e2e-join in ip saddr ${joining_address} tcp dport '{ 6443, 9345 }' reject with tcp reset"
-            printf 'the old servers refuse %s (%s)\n' "${joining_address}" "${joining}"
+            until_true 900 "${joining}'s addresses" found_address
+            refused=''
+            for address in ${joining_addresses}; do
+                case ${address} in *:*) family=ip6 ;; *) family=ip ;; esac
+                refused="${refused} && nft add rule inet e2e-join in ${family} saddr ${address} tcp dport '{ 6443, 9345 }' reject with tcp reset"
+            done
+            on_machines "${old_servers}" "nft add table inet e2e-join && nft add chain inet e2e-join in '{ type filter hook input priority 0; }'${refused}"
+            printf 'the old servers refuse %s (%s)\n' "${joining_addresses}" "${joining}"
             until_true 900 "${joining}'s VM" found_vm
             until_true 1200 "cloud-init finished on ${joining}" cloud_init_ended
             [ "${state}" = "${expected}" ] || fail "cloud-init on ${joining} ended ${state}, not ${expected}, with the cluster's API refusing it"
