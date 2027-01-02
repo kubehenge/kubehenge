@@ -345,7 +345,9 @@ func runAlloy(t *testing.T, binary, localURL, centreURL string, ca []byte) {
 	}
 	var lines strings.Builder
 	for i := range centreLines {
-		lines.WriteString(centreLine + strconv.Itoa(i) + strings.Repeat("x", centreLineBytes) + "\n")
+		for _, part := range []string{centreLine, strconv.Itoa(i), strings.Repeat("x", centreLineBytes), "\n"} {
+			lines.WriteString(part)
+		}
 	}
 	sender := &sharedSender{label: "team.web", logsURL: centreURL + logsReceive}
 	config := `loki.source.file "lines" {
