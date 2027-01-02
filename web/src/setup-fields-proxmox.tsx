@@ -4,7 +4,7 @@ import type { Offered } from "./setup-draft";
 import { FieldError } from "./setup-fields-common";
 import type { SetupForm } from "./setup-form";
 import { SwitchRow } from "./SetupParts";
-import { Field, Info } from "./ui";
+import { Field, Info, Clashed } from "./ui";
 import { WizardGroup } from "./WizardGroup";
 
 export function WorkloadChoices({
@@ -41,6 +41,7 @@ export function WorkloadChoices({
             )}
           </label>
         ))}
+        <Clashed of="workloadDatastores" />
       </fieldset>
       <fieldset className="choices">
         <legend>Bridges</legend>
@@ -60,6 +61,7 @@ export function WorkloadChoices({
             )}
           </label>
         ))}
+        <Clashed of="workloadBridges" />
       </fieldset>
       <FieldError message={problem} />
     </div>
@@ -68,24 +70,30 @@ export function WorkloadChoices({
 
 export function HAChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
   return (
-    <SwitchRow
-      checked={values.proxmoxHA}
-      onChange={(on) => save("proxmoxHA", on)}
-      label="Spread control-plane VMs"
-      about="Proxmox VE HA"
-      info="Needs shared storage and Sys.Console on /. VMs restart on another node if theirs fails."
-    />
+    <>
+      <SwitchRow
+        checked={values.proxmoxHA}
+        onChange={(on) => save("proxmoxHA", on)}
+        label="Spread control-plane VMs"
+        about="Proxmox VE HA"
+        info="Needs shared storage and Sys.Console on /. VMs restart on another node if theirs fails."
+      />
+      <Clashed of="proxmoxHA" />
+    </>
   );
 }
 
 export function HARulesChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
   return (
-    <SwitchRow
-      checked={values.offerHARules}
-      onChange={(on) => save("offerHARules", on)}
-      label="Offer HA node-affinity rules"
-      hint="Cluster creators see each rule's name and nodes."
-    />
+    <>
+      <SwitchRow
+        checked={values.offerHARules}
+        onChange={(on) => save("offerHARules", on)}
+        label="Offer HA node-affinity rules"
+        hint="Cluster creators see each rule's name and nodes."
+      />
+      <Clashed of="offerHARules" />
+    </>
   );
 }
 
@@ -110,6 +118,7 @@ export function SysAuditChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
       <p className="hint" id={hint}>
         Read-only, through Sys.Audit on / for each cluster.
       </p>
+      <Clashed of="clusterSysAudit" />
     </fieldset>
   );
 }
@@ -134,6 +143,7 @@ export function BootLogsChoice({ values, save }: ProxmoxBoxProps): JSX.Element {
       <p className="hint" id={hint}>
         Through VM.GuestAgent.FileRead and VM.GuestAgent.Audit on the pool.
       </p>
+      <Clashed of="nodeBootLogs" />
     </fieldset>
   );
 }
@@ -156,14 +166,17 @@ export interface ProxmoxBoxProps {
 
 export function VMIDRangeField({ values, save, error }: ProxmoxBoxProps & { error: string | undefined }): JSX.Element {
   return (
-    <Field
-      label="VM ID range"
-      hint="Like 100000-100999"
-      info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
-      error={error}
-    >
-      {(id) => <input id={id} value={values.vmIDRange} onChange={(e) => save("vmIDRange", e.target.value)} />}
-    </Field>
+    <>
+      <Field
+        label="VM ID range"
+        hint="Like 100000-100999"
+        info="VM IDs for new clusters and VM templates. Keep the range clear of the management VMs, 10000 to 99998 by default."
+        error={error}
+      >
+        {(id) => <input id={id} value={values.vmIDRange} onChange={(e) => save("vmIDRange", e.target.value)} />}
+      </Field>
+      <Clashed of="workloadVMIDRange" />
+    </>
   );
 }
 

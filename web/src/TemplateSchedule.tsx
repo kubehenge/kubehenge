@@ -1,13 +1,11 @@
 import { useState, type JSX, type ReactNode } from "react";
 
 import { blockOf, GateButton, Reason } from "./blocked";
-import { Clashes, usePlan } from "./ManagementPlan";
+import { usePlan } from "./ManagementPlan";
 import { without } from "./plan";
 import { writePlan } from "./plan-store";
 import type { SetupStatus, TemplateRefresh } from "./types";
-import { Field, revealed, weekdayName, weekdays } from "./ui";
-
-const defaultTime = "01:00";
+import { Field, revealed, weekdayName, weekdays, Clashed } from "./ui";
 
 export function ScheduleEdit({
   status,
@@ -45,7 +43,6 @@ export function ScheduleEdit({
   const { refreshWeekday, refreshTime } = draft.effective;
   return (
     <div ref={revealed} className="inline-edit">
-      <Clashes planning={planning} keys={["templateRefresh"]} />
       <Field label="Day">
         {(id) => (
           <select id={id} value={refreshWeekday} onChange={(e) => set("refreshWeekday", e.target.value)}>
@@ -58,15 +55,9 @@ export function ScheduleEdit({
         )}
       </Field>
       <Field label="Time">
-        {(id) => (
-          <input
-            id={id}
-            type="time"
-            value={refreshTime}
-            onChange={(e) => set("refreshTime", e.target.value || defaultTime)}
-          />
-        )}
+        {(id) => <input id={id} type="time" value={refreshTime} onChange={(e) => set("refreshTime", e.target.value)} />}
       </Field>
+      <Clashed of="templateRefresh" />
       <div className="actions">
         <button
           type="button"

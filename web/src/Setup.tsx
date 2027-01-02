@@ -23,6 +23,7 @@ import {
   formatChartMirrors,
   settings,
   refreshFields,
+  refreshDefaults,
   switchedBackOn,
   formOf,
   allSetupSteps,
@@ -111,6 +112,7 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
     return <Progress job={status.job} />;
   }
   const reloaded = (): void => {
+    setEditing(false);
     void reload();
   };
   if (!editing && status.settings !== undefined && status.job?.state === "failed" && !status.job.stale) {
@@ -124,7 +126,7 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   return (
     <>
       {status.settings !== undefined && <RestoreImported status={status} />}
-      <SetupWizard status={status} onStarted={reloaded} />
+      <SetupWizard key={String(status.settings === undefined)} status={status} onStarted={reloaded} />
     </>
   );
 }
@@ -308,7 +310,7 @@ function refreshSummary(s: ManagementSettings): string {
   }
   const disks = filled(f.refreshStorage) ? f.refreshStorage : (s.workloadDatastores[0] ?? "first cluster storage");
   const parts = [
-    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${filled(f.refreshTimeZone) ? f.refreshTimeZone : (s.timeZone ?? "UTC")}`,
+    `${weekdayName(f.refreshWeekday)} ${f.refreshTime || refreshDefaults.time} ${filled(f.refreshTimeZone) ? f.refreshTimeZone : (s.timeZone ?? "UTC")}`,
     `on ${disks}`,
   ];
   if (f.creatorBuilds) {
@@ -531,25 +533,32 @@ function SkipToReview({
   );
 }
 
-function ReviewRuns({ vm, count }: { vm: SetupStatus["managementVM"]; count: number }): JSX.Element {
+function ReviewRuns({ vm, count }: { vm: SetupStatus["managementVM"]; count: number }): ReactNode {
   const { data } = usePoll(api.upgrades, pollReleases);
+  const appliance = data?.appliance === true;
+  if (vm === undefined && !appliance) {
+    return null;
+  }
   return (
-    <dl className="summary">
-      {vm !== undefined && (
-        <>
-          <dt>Management VMs</dt>
-          <dd>
-            {count} × {vmSize(vm)}
-          </dd>
-        </>
-      )}
-      {data?.appliance === true && (
-        <>
-          <dt>Automatic upgrades</dt>
-          <dd>{policyLabel(data.settings.policy, data.version)}</dd>
-        </>
-      )}
-    </dl>
+    <>
+      <h4>Management cluster</h4>
+      <dl className="summary">
+        {vm !== undefined && (
+          <>
+            <dt>Management VMs</dt>
+            <dd>
+              {count} × {vmSize(vm)}
+            </dd>
+          </>
+        )}
+        {appliance && (
+          <>
+            <dt>Automatic upgrades</dt>
+            <dd>{policyLabel(data.settings.policy, data.version)}</dd>
+          </>
+        )}
+      </dl>
+    </>
   );
 }
 
@@ -654,24 +663,25 @@ function ManagedSummary({
   return (
     <section className="panel">
       <div className="box">
+        <h3>Saved settings</h3>
         <ManagementBehind status={status} onStarted={onStarted} />
         <LastRun status={status} manage onTakenOver={onStarted} onRetry={() => setApplying(true)} />
         <div className="summary-head">
-          <dl className="summary">
-            {status.upgrade?.applied !== undefined && (
-              <>
-                <dt>Version</dt>
-                <dd>Kubehenge {status.upgrade.applied}</dd>
-              </>
-            )}
-          </dl>
+          {status.upgrade?.applied !== undefined && (
+            <dl className="summary">
+              <dt>Version</dt>
+              <dd>Kubehenge {status.upgrade.applied}</dd>
+            </dl>
+          )}
           <div className="actions">
             <GateButton type="button" reason={againWhy} onClick={() => setApplying(true)}>
               Apply again…
             </GateButton>
-            <Info about="Apply again">
-              Runs the saved settings again and brings the management cluster to this release.
-            </Info>
+            <span>
+              <Info about="Apply again">
+                Runs the saved settings again and brings the management cluster to this release.
+              </Info>
+            </span>
             <Reason block={applyBlock ?? (nodeWhy === undefined ? undefined : { why: nodeWhy })} />
           </div>
         </div>

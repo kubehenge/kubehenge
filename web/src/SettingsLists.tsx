@@ -3,13 +3,12 @@ import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { targetKeyAnchor } from "./admin-views";
 import { api } from "./api";
 import { BackupTargets, cleanTargets, targetProblems, type TargetKeys } from "./BackupTargets";
-import { Clashes, usePlan } from "./ManagementPlan";
 import { OIDCProviders, oidcProblems } from "./OIDCProviders";
 import { typedInto, type Plan } from "./plan";
 import { usePlanStore, writePlan } from "./plan-store";
 import { formOf, type SetupForm } from "./setup-form";
 import type { SetupStatus, TargetKeyChanges } from "./types";
-import { ErrorBox, errorMessage } from "./ui";
+import { ErrorBox, errorMessage, Clashed } from "./ui";
 
 async function storeKey(name: string, values: TargetKeyChanges[string]): Promise<string> {
   if (values === null) {
@@ -33,7 +32,6 @@ function ListSection({
   problem: string | undefined;
   children: ReactNode;
 }): JSX.Element {
-  const planning = usePlan();
   useEffect(() => {
     if (window.location.hash === `#${id}`) {
       document.querySelector(`#${id}`)?.scrollIntoView();
@@ -42,8 +40,8 @@ function ListSection({
   return (
     <div className="box setup-manage" id={id}>
       <h3>{title}</h3>
-      {planning !== undefined && <Clashes planning={planning} keys={[list]} />}
       {children}
+      <Clashed of={list} />
       {problem !== undefined && <p className="muted">{problem}</p>}
     </div>
   );
@@ -97,6 +95,7 @@ export function BackupTargetsSection({
   const keys: TargetKeys = {
     state: status.targetKeys ?? {},
     pending: plan.keys,
+    savesNow: unchanged,
     change: (name, values, list) => {
       const changed = { ...plan.keys, [name]: values };
       writePlan((p) => ({ ...p, keys: changed, opened: p.opened ?? saved }));

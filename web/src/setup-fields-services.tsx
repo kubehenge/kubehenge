@@ -7,28 +7,34 @@ import { OIDCProviders } from "./OIDCProviders";
 import type { SetupDraft } from "./setup-draft";
 import type { FieldsProps } from "./setup-fields-common";
 import { SetupAdvanced, SwitchRow } from "./SetupParts";
-import { Dialog, Field, minPassphrase } from "./ui";
+import { Dialog, Field, minPassphrase, Clashed } from "./ui";
 import { WizardGroup } from "./WizardGroup";
 
 export function HeadlampChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
   return (
-    <SwitchRow
-      checked={form.headlampSignIn}
-      onChange={(on) => set("headlampSignIn", on)}
-      label="Sign in as cluster-admin"
-      hint="Anyone with a kubeconfig gets full rights in Headlamp."
-    />
+    <>
+      <SwitchRow
+        checked={form.headlampSignIn}
+        onChange={(on) => set("headlampSignIn", on)}
+        label="Sign in as cluster-admin"
+        hint="Anyone with a kubeconfig gets full rights in Headlamp."
+      />
+      <Clashed of="headlampSignIn" />
+    </>
   );
 }
 
 export function HeadlampActionsChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.Element {
   return (
-    <SwitchRow
-      checked={form.headlampActions}
-      onChange={(on) => set("headlampActions", on)}
-      label="Helm and Prometheus charts"
-      hint="Users manage Helm releases with their own cluster credentials."
-    />
+    <>
+      <SwitchRow
+        checked={form.headlampActions}
+        onChange={(on) => set("headlampActions", on)}
+        label="Helm and Prometheus charts"
+        hint="Users manage Helm releases with their own cluster credentials."
+      />
+      <Clashed of="headlampActions" />
+    </>
   );
 }
 
@@ -38,19 +44,24 @@ export function EtcdRestoreChoice({
   onAsk,
 }: Omit<FieldsProps, "shown"> & { onAsk: () => void }): JSX.Element {
   return (
-    <SwitchRow
-      checked={form.etcdRestore}
-      disabled={form.restoreLeftOff}
-      onChange={(on) => {
-        if (on) {
-          onAsk();
-        } else {
-          set("etcdRestore", false);
+    <>
+      <SwitchRow
+        checked={form.etcdRestore}
+        disabled={form.restoreLeftOff}
+        onChange={(on) => {
+          if (on) {
+            onAsk();
+          } else {
+            set("etcdRestore", false);
+          }
+        }}
+        label="Restore through guest agent"
+        hint={
+          form.restoreLeftOff ? "Needs VM.GuestAgent.Unrestricted on /." : "Grants a root shell in every cluster VM."
         }
-      }}
-      label="Restore through guest agent"
-      hint={form.restoreLeftOff ? "Needs VM.GuestAgent.Unrestricted on /." : "Grants a root shell in every cluster VM."}
-    />
+      />
+      <Clashed of="etcdRestore" />
+    </>
   );
 }
 

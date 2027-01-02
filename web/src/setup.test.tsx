@@ -2912,6 +2912,65 @@ describe("setup", () => {
     expect(screen.getByText("tofu apply: timeout")).not.toBeVisible();
   });
 
+  it("shows a restored export's settings in the wizard and creates with them", async () => {
+    let restored = false;
+    const saved = { ...settings(form), nodeAddresses: ["192.0.2.99/24"] };
+    const calls = fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": () => ({
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          ...(restored ? { settings: saved, settingsStamp: "restored" } : {}),
+        },
+      }),
+      "POST /api/appliance/import": () => {
+        restored = true;
+        return { body: { targets: [], keysStored: false } };
+      },
+      "POST /api/setup": { status: 202, body: {} },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Restore export…" }));
+    await user.upload(screen.getByLabelText("File"), new File(["x"], "state.age"));
+    await user.type(screen.getByLabelText("Passphrase"), "correct horse battery staple");
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await expect(screen.findByText("192.0.2.99/24", { exact: false })).resolves.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create management cluster" }));
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /api/setup")).toBe(true));
+    const sent = calls.find((c) => c.key === "POST /api/setup");
+    expect(sent?.headers.get("X-Kubehenge-Settings")).toBe("restored");
+  });
+
+  it("offers Retry again when a run started from Edit settings fails", async () => {
+    let started = "2026-10-01T10:00:00Z";
+    fakeServer({
+      ...administrator,
+      ...oneNode,
+      "GET /api/setup": () => ({
+        body: {
+          appliance: true,
+          ready: false,
+          allowed: true,
+          settings: settings(form),
+          job: { user: "root@pam", kind: "apply", started, state: "failed", error: "timeout", log: [] },
+        },
+      }),
+      "POST /api/setup": () => {
+        started = "2026-10-01T11:00:00Z";
+        return { status: 202, body: {} };
+      },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "Edit settings" }));
+    await user.click(await screen.findByRole("button", { name: "Create management cluster" }));
+    await expect(screen.findByRole("button", { name: "Retry" })).resolves.toBeInTheDocument();
+  });
+
   it("offers the setup again once the management cluster has been removed", async () => {
     withJob({
       user: "root@pam",

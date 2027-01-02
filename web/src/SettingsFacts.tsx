@@ -1,11 +1,14 @@
 import { Fragment, useEffect, useState, type JSX, type ReactNode } from "react";
 
 import { blockOf, GateButton, Reason } from "./blocked";
-import { boxChanged, boxKeys, BoxFields, Clashes, usePlan } from "./ManagementPlan";
+import { boxChanged, boxKeys, BoxFields, usePlan } from "./ManagementPlan";
+import { settingFacts, type SettingKey } from "./plan";
 import type { SetupStatus } from "./types";
+import { Clashed } from "./ui";
 
 const unused = new Set(["None", "GitHub"]);
 
+const fieldless = new Set<SettingKey>(["controllerImage", "extraClusterNamespaces"]);
 const addable = new Set(["proxy", "mirrors"]);
 
 export function SettingsFacts({
@@ -41,7 +44,11 @@ export function SettingsFacts({
     return (
       <div className="box setup-manage" id={box}>
         <h3>{title}</h3>
-        <Clashes planning={planning} keys={boxKeys(box)} />
+        {boxKeys(box)
+          .filter((k) => fieldless.has(k))
+          .map((k) => (
+            <Clashed key={k} of={k} name={settingFacts[k].name} />
+          ))}
         <BoxFields box={box} planning={planning} />
       </div>
     );

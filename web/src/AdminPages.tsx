@@ -77,9 +77,9 @@ export function AdminPage({
           />
           <SettingsFacts status={status} title="Proxy" rows={settingRows(status, pageRows.proxy)} box="proxy" />
           <SettingsFacts status={status} title="Mirrors" rows={settingRows(status, pageRows.mirrors)} box="mirrors" />
-          <p>
+          <div className="box">
             <Link to={`${adminPath("certificates")}#site-ca`}>Site CA</Link>
-          </p>
+          </div>
         </section>
       );
     }

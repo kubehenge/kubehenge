@@ -157,9 +157,9 @@ describe("backup targets section", () => {
     await user.click(screen.getByRole("button", { name: "Edit offsite" }));
     await user.click(screen.getByRole("button", { name: "Replace" }));
     await user.type(screen.getByLabelText("Access key ID"), "id");
-    expect(screen.getByRole("button", { name: "Add to plan" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Save key" })).toHaveAttribute("aria-disabled", "true");
     await user.type(screen.getByLabelText("Secret access key"), "secret");
-    await user.click(screen.getByRole("button", { name: "Add to plan" }));
+    await user.click(screen.getByRole("button", { name: "Save key" }));
     expect(store).toHaveBeenCalledWith(
       "backup",
       { values: { accessKeyID: "id", secretAccessKey: "secret" } },
@@ -167,6 +167,21 @@ describe("backup targets section", () => {
     );
     await expect(screen.findByText("Saved. The store refused the key for offsite")).resolves.toBeVisible();
     expect(screen.queryByRole("button", { name: "Review plan" })).not.toBeInTheDocument();
+  });
+
+  it("adds a new key to the plan when the target changes with it", async () => {
+    const user = userEvent.setup({ delay: null });
+    const store = vi.spyOn(api, "storeCredential");
+    const status = statusOf({ ...minimalSettings, backupTargets: [offsite] });
+    planned(<BackupTargetsSection status={{ ...status, targetKeys: { offsite: { set: true } } }} onStarted={none} />);
+    await user.click(screen.getByRole("button", { name: "Edit offsite" }));
+    await user.click(screen.getByRole("button", { name: "Replace" }));
+    await user.type(screen.getByLabelText("Access key ID"), "id");
+    await user.type(screen.getByLabelText("Secret access key"), "secret");
+    await user.type(screen.getByLabelText("Bucket"), "-new");
+    await user.click(screen.getByRole("button", { name: "Add to plan" }));
+    expect(store).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Review plan" })).toBeEnabled();
   });
 
   it("shows why Apply is off while the management cluster cannot apply", async () => {

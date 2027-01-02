@@ -7,7 +7,7 @@ import { VMIDRangeField } from "./setup-fields-proxmox";
 import { type SetupForm, type SetupField, companyFields } from "./setup-form";
 import { SetupAdvanced } from "./SetupParts";
 import type { MissingRoot, SitePlace, SiteCARoll } from "./types";
-import { Field } from "./ui";
+import { Field, Clashed } from "./ui";
 
 export function siteCARollText(roll: SiteCARoll): string {
   const total = roll.now + roll.windows + roll.waiting;
@@ -176,13 +176,16 @@ const siteLegend = { all: "Site", site: "Time and IDs", company: "CA" } as const
 
 export function TimeZoneField({ form, set, shown }: FieldsProps): JSX.Element {
   return (
-    <Field
-      label="Time zone"
-      info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
-      error={shown("timeZone")}
-    >
-      {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
-    </Field>
+    <>
+      <Field
+        label="Time zone"
+        info="New clusters take their snapshot, backup and upgrade times in this zone. A cluster's own zone wins."
+        error={shown("timeZone")}
+      >
+        {(id) => <input id={id} value={form.timeZone} onChange={(e) => set("timeZone", e.target.value)} />}
+      </Field>
+      <Clashed of="timeZone" />
+    </>
   );
 }
 
@@ -213,6 +216,8 @@ export function SiteCAField({
       >
         {(id) => <textarea id={id} rows={3} value={form.siteCA} onChange={(e) => set("siteCA", e.target.value)} />}
       </Field>
+      <Clashed of="siteCA" />
+      <Clashed of="siteBundle" />
       {places && places.length > 0 && (
         <ul className="muted" aria-label="Site CA in force">
           {places.map((p) => (
@@ -236,6 +241,7 @@ export function MirrorFields({ form, set, shown }: FieldsProps): JSX.Element {
       >
         {(id) => <textarea id={id} rows={2} value={form.mirrors} onChange={(e) => set("mirrors", e.target.value)} />}
       </Field>
+      <Clashed of="registryMirrors" />
       <Field
         label="Chart mirrors"
         hint="One per line, like ghcr.io=oci://mirror.example/ghcr"
@@ -246,6 +252,7 @@ export function MirrorFields({ form, set, shown }: FieldsProps): JSX.Element {
           <textarea id={id} rows={2} value={form.chartMirrors} onChange={(e) => set("chartMirrors", e.target.value)} />
         )}
       </Field>
+      <Clashed of="chartRepositories" />
       <Field label="Chart mirror certificate" hint="PEM" error={shown("chartMirrorCA")}>
         {(id) => (
           <textarea
@@ -264,6 +271,7 @@ export function MirrorFields({ form, set, shown }: FieldsProps): JSX.Element {
       >
         {(id) => <input id={id} value={form.releaseMirror} onChange={(e) => set("releaseMirror", e.target.value)} />}
       </Field>
+      <Clashed of="releaseMirror" />
       <Field label="Release mirror certificate" error={shown("releaseMirrorCA")}>
         {(id) => (
           <textarea
@@ -284,6 +292,7 @@ export function ProxyFields({ form, set, shown, saved }: FieldsProps & { saved?:
       <Field label="Proxy address" hint="Like http://proxy.example:3128" error={shown("proxyURL")}>
         {(id) => <input id={id} value={form.proxyURL} onChange={(e) => set("proxyURL", e.target.value)} />}
       </Field>
+      <Clashed of="proxy" />
       <Field label="Proxy user" error={shown("proxyUser")}>
         {(id) => (
           <input id={id} autoComplete="off" value={form.proxyUser} onChange={(e) => set("proxyUser", e.target.value)} />

@@ -5,7 +5,7 @@ import { type FieldsProps, advancedProblem } from "./setup-fields-common";
 import { SiteFields } from "./setup-fields-company";
 import { SetupAdvanced } from "./SetupParts";
 import type { SetupFindings } from "./types";
-import { Field } from "./ui";
+import { Field, Clashed } from "./ui";
 import { WizardGroup } from "./WizardGroup";
 
 export function AdvancedFields({
@@ -40,6 +40,7 @@ export function AdvancedFields({
           <input id={id} readOnly={fixed} value={form.podSubnets} onChange={(e) => set("podSubnets", e.target.value)} />
         )}
       </Field>
+      <Clashed of="podSubnets" />
       {about("pod")}
       <Field label="Service ranges" hint={rangeHint} error={shown("serviceSubnets")}>
         {(id) => (
@@ -51,6 +52,7 @@ export function AdvancedFields({
           />
         )}
       </Field>
+      <Clashed of="serviceSubnets" />
       {about("service")}
     </>
   );
@@ -77,6 +79,7 @@ export function DnsFields({ draft }: { draft: SetupDraft }): JSX.Element {
       <Field label="DNS servers" error={shown("dnsServers")}>
         {(id) => <input id={id} value={effective.dnsServers} onChange={(e) => set("dnsServers", e.target.value)} />}
       </Field>
+      <Clashed of="dnsServers" />
       {draft.dnsOutside.map((w) => (
         <output key={w} className="field-warning">
           {w}
@@ -95,11 +98,13 @@ export function LinkFields({ draft }: { draft: SetupDraft }): JSX.Element {
           <input id={id} inputMode="numeric" value={form.vlan} onChange={(e) => set("vlan", e.target.value.trim())} />
         )}
       </Field>
+      <Clashed of="vlan" />
       <Field label="MTU" error={shown("mtu")}>
         {(id) => (
           <input id={id} inputMode="numeric" value={form.mtu} onChange={(e) => set("mtu", e.target.value.trim())} />
         )}
       </Field>
+      <Clashed of="mtu" />
     </>
   );
 }
@@ -113,9 +118,11 @@ export function NameFields({ draft }: { draft: SetupDraft }): JSX.Element {
           <input id={id} value={effective.searchDomains} onChange={(e) => set("searchDomains", e.target.value)} />
         )}
       </Field>
+      <Clashed of="searchDomains" />
       <Field label="Time servers" hint="Empty for Talos defaults" error={shown("timeServers")}>
         {(id) => <input id={id} value={effective.timeServers} onChange={(e) => set("timeServers", e.target.value)} />}
       </Field>
+      <Clashed of="timeServers" />
     </>
   );
 }

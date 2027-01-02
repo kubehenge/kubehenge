@@ -39,7 +39,7 @@ function AdminList({ list }: { list: ListProps }): JSX.Element {
           (c) => settingHome[c.key],
         );
   const marks: Partial<Record<AdminView, ReturnType<typeof useManagementVerdict>>> = {
-    ...Object.fromEntries(changed.map((v) => [v, { state: "warning", text: "Changed" }])),
+    ...Object.fromEntries(changed.map((v) => [v, { state: "changed", text: "Changed" }])),
     ...(running || !changed.includes("management")
       ? { management: running ? { state: "progress", text: "Applying" } : verdict }
       : {}),

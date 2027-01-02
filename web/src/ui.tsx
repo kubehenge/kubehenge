@@ -23,7 +23,7 @@ import { docsLink } from "./docs";
 import { giveFocusBack } from "./focus";
 import { keepCache, timesEmptied } from "./poll-cache";
 import { useStaging } from "./staging-context";
-import type { ActivityEntry, ChangeRequest, Cluster, ClusterClass, Silence, Usage } from "./types";
+import type { ActivityEntry, ChangeRequest, Cluster, ClusterClass, Silence, Usage, ManagementSettings } from "./types";
 import { useWriteSinceMount } from "./writes";
 
 export const minPassphrase = 16;
@@ -358,7 +358,7 @@ export function BreakableText({ text }: { text: string }): JSX.Element {
   );
 }
 
-export function Status({ state, text }: { state: Health | "idle" | "warning"; text: string }): JSX.Element {
+export function Status({ state, text }: { state: Health | "idle" | "warning" | "changed"; text: string }): JSX.Element {
   return <span className={`status status-${state}`}>{text}</span>;
 }
 
@@ -1731,6 +1731,21 @@ function Clash({ text, use, onUse }: { text: string; use: string; onUse: () => v
         {use}
       </button>
     </p>
+  );
+}
+
+export const Clashing = createContext<ReadonlyMap<keyof ManagementSettings, JSX.Element>>(new Map());
+
+export function Clashed({ of, name }: { of: keyof ManagementSettings; name?: string }): JSX.Element | null {
+  const clash = useContext(Clashing).get(of);
+  if (clash === undefined || name === undefined) {
+    return clash ?? null;
+  }
+  return (
+    <div>
+      <strong>{name}</strong>
+      {clash}
+    </div>
   );
 }
 

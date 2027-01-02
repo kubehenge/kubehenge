@@ -1,4 +1,4 @@
-import type { JSX } from "react";
+import { useContext, type JSX } from "react";
 
 import { MemberNodes } from "./MemberNodes";
 import { unreachable, unreachableProblem } from "./offline-nodes";
@@ -8,7 +8,7 @@ import { FieldError, advancedProblem } from "./setup-fields-common";
 import { unreachableNode, firstSentence } from "./setup-form";
 import { SetupAdvanced } from "./SetupParts";
 import type { SetupFindings } from "./types";
-import { Choice, Field, Said, Faults } from "./ui";
+import { Choice, Field, Said, Faults, Clashed, Clashing } from "./ui";
 
 const nodeFaultsOf = (stepped: boolean, findings: SetupFindings | undefined): Record<string, string> =>
   stepped ? {} : nodeFaultsIn(findings);
@@ -41,6 +41,7 @@ const sharedNodesOf = (findings: SetupFindings | undefined): string[] =>
 export function PlacementFields({ draft, advancedOpen }: { draft: SetupDraft; advancedOpen: boolean }): JSX.Element {
   const { form, effective, set, shown, nodes, fixed, offers, missing, findings } = draft;
   const members = draft.status.managementMembers ?? [];
+  const clashes = useContext(Clashing);
   const nodeFaults = nodeFaultsOf(!draft.manage, findings);
   const storageFaults = {
     vmDatastore: storageFaultsOf(findings, effective.vmDatastore, "images"),
@@ -90,6 +91,7 @@ export function PlacementFields({ draft, advancedOpen }: { draft: SetupDraft; ad
           <FieldError message={shown("nodes")} />
         </fieldset>
       )}
+      <Clashed of="nodes" />
       <Faults
         label="Node faults"
         problems={nodes
@@ -115,9 +117,12 @@ export function PlacementFields({ draft, advancedOpen }: { draft: SetupDraft; ad
           )
         }
       </Field>
+      <Clashed of="vmDatastore" />
       <SetupAdvanced
         open={
           advancedOpen ||
+          clashes.has("imageDatastore") ||
+          clashes.has("bootstrapDatastore") ||
           advancedProblem(shown, "Placement") ||
           missing.images !== undefined ||
           missing.isos !== undefined ||
@@ -137,6 +142,7 @@ export function PlacementFields({ draft, advancedOpen }: { draft: SetupDraft; ad
             />
           )}
         </Field>
+        <Clashed of="imageDatastore" />
         <Field
           label="Cloud-init images"
           error={missing.isos ?? shown("bootstrapDatastore") ?? storageFaults.bootstrapDatastore}
@@ -150,6 +156,7 @@ export function PlacementFields({ draft, advancedOpen }: { draft: SetupDraft; ad
             />
           )}
         </Field>
+        <Clashed of="bootstrapDatastore" />
       </SetupAdvanced>
     </>
   );
