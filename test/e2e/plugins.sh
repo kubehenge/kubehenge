@@ -22,6 +22,7 @@ port=${KUBEHENGE_E2E_INDEX_PORT:-8945}
 index_url="https://${KUBEHENGE_E2E_INDEX_ADDRESS}:${port}"
 server_pid=
 revision=
+controller_logs() { [ -n "$(kubectl -n "${system}" logs deployment/kubehenge-controller --tail=1 2> /dev/null)" ]; }
 cleanup() {
     status=$?
     [ -z "${server_pid}" ] || kill "${server_pid}" 2> /dev/null || true
@@ -32,6 +33,7 @@ cleanup() {
     elif [ -n "${revision}" ]; then
         kubectl -n "${system}" rollout undo deployment/kubehenge-controller --to-revision="${revision}" || true
         kubectl -n "${system}" rollout status deployment/kubehenge-controller --timeout=10m || true
+        until_true 120 "the controller put back writes its log" controller_logs
     fi
     rm -rf "${work}"
 }
