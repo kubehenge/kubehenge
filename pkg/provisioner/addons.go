@@ -156,6 +156,7 @@ type Addons struct {
 	VolumeSnapshots bool
 
 	proxmoxTrust string
+	publicTrust  bool
 
 	copyProxy           copyProxy
 	backupTarget        *BackupTarget
@@ -885,8 +886,11 @@ func proxmoxValues(storage string, addons *Addons) (map[string]any, map[string]a
 		csi["initContainers"] = []any{pveRelayContainer(&addons.copyProxy, csiProxyAddress)}
 	}
 	csi["existingConfigSecret"] = config
-	for k, v := range ca {
-		ccm[k], csi[k] = v, v
+	// An empty CA would replace the image's trust store with nothing.
+	if !addons.publicTrust {
+		for k, v := range ca {
+			ccm[k], csi[k] = v, v
+		}
 	}
 	return ccm, csi
 }

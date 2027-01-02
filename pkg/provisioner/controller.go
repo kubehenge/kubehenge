@@ -595,7 +595,7 @@ func (r *Reconciler) applyAddons(ctx context.Context, cluster *clusterv1.Cluster
 	if err != nil {
 		return false, err
 	}
-	addons.proxmoxTrust = proxmoxTrustOf(resources)
+	addons.proxmoxTrust, addons.publicTrust = proxmoxTrustOf(resources), r.Endpoint.CA == ""
 	cni, err := r.addonCNI(ctx, cluster)
 	if err != nil {
 		return false, err

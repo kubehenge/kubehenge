@@ -236,3 +236,39 @@ func addressClient(t *testing.T) client.Client {
 	scheme.AddKnownTypeWithName(ipamVersion.WithKind("IPAddressList"), &unstructured.UnstructuredList{})
 	return fake.NewClientBuilder().WithScheme(scheme).Build()
 }
+
+func TestAClusterOnALocationIsGivenThatLocationsProxmox(t *testing.T) {
+	t.Parallel()
+	for name, ca := range map[string]string{"its own CA": "BERLIN CA", "a public certificate": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := storageCluster()
+			first, berlin := &fakeCloud{}, &fakeCloud{}
+			r, kube := newReconciler(t, first, c)
+			at := r.AtLocation(berlin, "kubehenge", Endpoint{URL: "https://192.0.2.9:8006", CA: ca})
+			if err := reconcile(t, at, c); err != nil {
+				t.Fatal(err)
+			}
+			s := &corev1.Secret{}
+			if err := kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox"}, s); err != nil {
+				t.Fatal(err)
+			}
+			manifest := string(s.Data[workloadSecret+".yaml"])
+			if !strings.Contains(manifest, "https://192.0.2.9:8006/api2/json") || !strings.Contains(manifest, ca) {
+				t.Errorf("the cluster's Secret: %s", manifest)
+			}
+			hcp := &unstructured.Unstructured{}
+			hcp.SetGroupVersionKind(helmChartProxyGVK)
+			if err := kube.Get(t.Context(), client.ObjectKey{Namespace: "team-a", Name: "web-proxmox-ccm"}, hcp); err != nil {
+				t.Fatal(err)
+			}
+			values, _, _ := unstructured.NestedString(hcp.Object, "spec", "valuesTemplate")
+			if strings.Contains(values, "ca-certificates.crt") != (ca != "") {
+				t.Errorf("the trust store of the charts: %s", values)
+			}
+			if first.created != 0 || berlin.created == 0 {
+				t.Errorf("accounts made on the first %d, on the location %d", first.created, berlin.created)
+			}
+		})
+	}
+}
