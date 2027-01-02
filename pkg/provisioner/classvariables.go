@@ -101,7 +101,9 @@ func (h *Hooks) classOf(c *clusterv1.Cluster) classReader {
 	)
 	return func(ctx context.Context) (*clusterv1.ClusterClass, error) {
 		if !read {
-			class, err = h.readClass(ctx, c)
+			if class, err = h.readClass(ctx, c); err == nil {
+				class, err = classAt(ctx, h.Reader, class, c)
+			}
 			read = true
 		}
 		return class, err

@@ -35,7 +35,7 @@ var locationSecretUses = []string{"", "ha", "restore", "builder"}
 type LocationStore struct {
 	Client                    client.Client
 	Namespace, ClassNamespace string
-	Poll, Wait time.Duration
+	Poll, Wait                time.Duration
 }
 
 func (s *LocationStore) List(ctx context.Context) ([]*provisioner.Location, error) {
@@ -63,7 +63,7 @@ type locationObjectSpec struct {
 // The fields a run sets. What kubectl added besides them stays.
 var locationSpecFields = []string{
 	"displayName", fieldURL, "clusterURL", "caCertificate", fieldInsecure, "storages", "bootstrapStorage", "bridges",
-	"workloadPool", "templatePool", "ha", fieldEtcdRestore, "defaults",
+	"workloadPool", "templatePool", "ha", fieldEtcdRestore, "defaults", "templateBuilder",
 }
 
 // Write creates or updates the Location object of a record.
@@ -72,7 +72,11 @@ func (s *LocationStore) Write(ctx context.Context, r *LocationRecord) error {
 	if err != nil {
 		return err
 	}
-	spec, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&locationObjectSpec{r.Spec, r.Defaults})
+	written := r.Spec
+	if b := r.TemplateBuilder; b.Enabled {
+		written.TemplateBuilder = &provisioner.LocationTemplateBuilder{Node: b.Node, Storage: b.Storage, ImportStorage: b.Import, ISOStorage: b.ISO}
+	}
+	spec, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&locationObjectSpec{written, r.Defaults})
 	if err != nil {
 		return fmt.Errorf("location %s: %w", r.ID, err)
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -25,6 +26,8 @@ import (
 )
 
 const trueText, falseText = "true", "false"
+
+const proxmoxAccessEnv = "KUBEHENGE_PROXMOX_TOKEN"
 
 const (
 	TemplateRefreshName  = "kubehenge-template-refresh"
@@ -170,7 +173,35 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading the template requests: %w", err)
 	}
-	running, err := t.running(ctx)
+	log := ctrl.LoggerFrom(ctx).WithName("template-requests")
+	requests, unread := readableRequests(cm.Data)
+	for _, key := range slices.Sorted(maps.Keys(unread)) {
+		log.Info("warning: dropping a template request that does not read", "key", key, "reason", unread[key].Error())
+	}
+	if len(unread) > 0 {
+		dropped := maps.Clone(cm.Data)
+		maps.DeleteFunc(dropped, func(k, _ string) bool { return unread[k] == nil })
+		if err = t.take(ctx, dropped); err != nil {
+			return fmt.Errorf("dropping the template requests that do not read: %w", err)
+		}
+	}
+	byLocation := map[string]map[string]string{}
+	for key, value := range requests {
+		base, location := cutLocationKey(key)
+		if byLocation[location] == nil {
+			byLocation[location] = map[string]string{}
+		}
+		byLocation[location][base] = value
+	}
+	var errs []error
+	for _, location := range slices.Sorted(maps.Keys(byLocation)) {
+		errs = append(errs, t.startAt(ctx, location, byLocation[location]))
+	}
+	return errors.Join(errs...)
+}
+
+func (t *TemplateRequests) startAt(ctx context.Context, location string, requests map[string]string) error {
+	running, err := t.running(ctx, location)
 	if err != nil || running {
 		return err
 	}
@@ -179,27 +210,45 @@ func (t *TemplateRequests) runOnce(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("reading CronJob %s: %w", TemplateRefreshName, err)
 	}
-	log := ctrl.LoggerFrom(ctx).WithName("template-requests")
-	requests, unread := readableRequests(cm.Data)
-	for _, key := range slices.Sorted(maps.Keys(unread)) {
-		log.Info("warning: dropping a template request that does not read", "key", key, "reason", unread[key].Error())
+	job, err := requestedJob(cron, requests)
+	if err != nil {
+		return err
 	}
-	var job *batchv1.Job
-	if len(requests) > 0 {
-		if job, err = requestedJob(cron, requests); err != nil {
-			return err
-		}
-		if err = t.Client.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("starting Job %s: %w", job.Name, err)
-		}
+	if location != "" {
+		atLocationJob(job, location)
 	}
-	if err = t.take(ctx, cm.Data); err != nil {
+	if err = t.Client.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("starting Job %s: %w", job.Name, err)
+	}
+	taken := map[string]string{}
+	for key, value := range requests {
+		taken[LocationKey(key, location)] = value
+	}
+	if err = t.take(ctx, taken); err != nil {
 		return fmt.Errorf("taking the template requests: %w", err)
 	}
-	if job != nil {
-		log.Info("template build started", "job", job.Name, "requests", slices.Sorted(maps.Keys(requests)))
-	}
+	ctrl.LoggerFrom(ctx).WithName("template-requests").Info("template build started", "job", job.Name, "requests", slices.Sorted(maps.Keys(requests)))
 	return nil
+}
+
+// atLocationJob has the first Proxmox VE's build Job build on a location, with that location's builder token.
+func atLocationJob(job *batchv1.Job, location string) {
+	job.Name += "-" + requestsHash(map[string]string{LocationLabel: location})
+	job.Labels[LocationLabel] = location
+	secret := SecretOfLocation(location, LocationBuilderUse)
+	c := &job.Spec.Template.Spec.Containers[0]
+	c.Args = slices.DeleteFunc(c.Args, func(a string) bool {
+		flag, _, _ := strings.Cut(a, "=")
+		return slices.Contains([]string{
+			"--node", "--storage", "--import-storage", "--iso-storage", "--pool", "--vm-id-range", "--proxmox-ca", "--proxmox-insecure", "--token-secret",
+		}, flag)
+	})
+	c.Args = append(c.Args, "--location="+location, "--token-secret="+secret)
+	for i := range c.Env {
+		if ref := c.Env[i].ValueFrom; ref != nil && ref.SecretKeyRef != nil && c.Env[i].Name == proxmoxAccessEnv {
+			ref.SecretKeyRef.Name, ref.SecretKeyRef.Key = secret, LocationTokenKey
+		}
+	}
 }
 
 func (t *TemplateRequests) take(ctx context.Context, taken map[string]string) error {
@@ -221,12 +270,16 @@ func (t *TemplateRequests) take(ctx context.Context, taken map[string]string) er
 	return nil
 }
 
-func (t *TemplateRequests) running(ctx context.Context) (bool, error) {
+func (t *TemplateRequests) running(ctx context.Context, location string) (bool, error) {
 	var jobs batchv1.JobList
 	if err := t.Reader.List(ctx, &jobs, client.InNamespace(t.Namespace), client.HasLabels{TemplateRefreshLabel}); err != nil {
 		return false, fmt.Errorf("listing the template refresh's Jobs: %w", err)
 	}
-	return slices.ContainsFunc(jobs.Items, func(j batchv1.Job) bool { return !jobFinished(&j) }), nil
+	return slices.ContainsFunc(jobsOf(jobs.Items, location), func(j batchv1.Job) bool { return !jobFinished(&j) }), nil
+}
+
+func jobsOf(jobs []batchv1.Job, location string) []batchv1.Job {
+	return slices.DeleteFunc(slices.Clone(jobs), func(j batchv1.Job) bool { return j.Labels[LocationLabel] != location })
 }
 
 func jobFinished(j *batchv1.Job) bool {
@@ -240,8 +293,9 @@ func readableRequests(requests map[string]string) (map[string]string, map[string
 	for key, value := range requests {
 		var req TemplateRequest
 		err := json.Unmarshal([]byte(value), &req)
-		if err == nil && key != RefreshRequest {
-			_, err = ParseRequestLine(strings.TrimPrefix(key, OlderRequestPrefix))
+		base, _ := cutLocationKey(key)
+		if err == nil && base != RefreshRequest {
+			_, err = ParseRequestLine(strings.TrimPrefix(base, OlderRequestPrefix))
 		}
 		if err != nil {
 			unread[key] = err

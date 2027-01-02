@@ -139,7 +139,14 @@ func (b *locationBuilder) addLoops(inst *provisioner.Installation, l *provisione
 	placer.WorkloadPool = l.Spec.WorkloadPool
 	inventory := b.o.newVMInventory(b.mgr, scoped, at.c)
 	inventory.WorkloadPool, inventory.Location = l.Spec.WorkloadPool, l.ID
-	inst.Loops = []manager.Runnable{placer, upgrader, vms, etcd, inventory, &provisioner.Reclaimer{
+	versions := &provisioner.TemplateVersions{
+		Client: scoped, ClassNamespace: b.o.r.ClassNamespace, Proxmox: at.c, Interval: templateVersionsInterval,
+		Soak: b.o.nodeImageSoak, Now: time.Now, Location: l.ID,
+	}
+	if b.o.templateRefresh {
+		versions.Reader = b.mgr.GetAPIReader()
+	}
+	inst.Loops = []manager.Runnable{placer, upgrader, versions, vms, etcd, inventory, &provisioner.Reclaimer{
 		Client: scoped, ClassNamespace: b.o.r.ClassNamespace, Connect: at.cloud.Connect, Mover: at.cloud, Remotes: b.remotes, Interval: time.Minute,
 	}}
 	if _, off := guests.(provisioner.NoGuests); guests != nil && !off {

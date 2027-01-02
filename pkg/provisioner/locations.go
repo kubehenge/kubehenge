@@ -66,6 +66,15 @@ type LocationSpec struct {
 	ManagementSources []string `json:"managementSources,omitempty"`
 	HA                bool     `json:"ha,omitempty"`
 	EtcdRestore       bool     `json:"etcdRestore,omitempty"`
+
+	TemplateBuilder *LocationTemplateBuilder `json:"templateBuilder,omitempty"`
+}
+
+type LocationTemplateBuilder struct {
+	Node          string `json:"node,omitempty"`
+	Storage       string `json:"storage,omitempty"`
+	ImportStorage string `json:"importStorage,omitempty"`
+	ISOStorage    string `json:"isoStorage,omitempty"`
 }
 
 type LocationStatus struct {

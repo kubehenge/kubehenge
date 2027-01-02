@@ -575,4 +575,6 @@ People who may create clusters on the first may create them there too. Change th
 
 Deleting the Location object with `kubectl` waits for the same: its clusters, and the accounts that `remove` takes away.
 
+A location's clusters are made from templates on it, so build them there too ([templates.md](templates.md#templates-on-a-further-proxmox-ve)).
+
 While the first Proxmox VE is down, nothing is managed anywhere. Keep the etcd backup target on another installation than the first.

@@ -37,7 +37,7 @@ func (p *TemplateVersions) retryOlder(ctx context.Context, seen *poolTemplates) 
 	if err := p.Reader.List(ctx, &jobs, client.InNamespace(p.ClassNamespace), client.HasLabels{TemplateRefreshLabel}); err != nil {
 		return fmt.Errorf("listing the template refresh's Jobs: %w", err)
 	}
-	if slices.ContainsFunc(jobs.Items, func(j batchv1.Job) bool {
+	if slices.ContainsFunc(jobsOf(jobs.Items, p.Location), func(j batchv1.Job) bool {
 		return !jobFinished(&j) || now.Sub(j.CreationTimestamp.Time) < OlderRetryAfter
 	}) {
 		return nil
@@ -56,8 +56,9 @@ func (p *TemplateVersions) retryOlder(ctx context.Context, seen *poolTemplates) 
 	}
 	asked := map[string]string{}
 	for _, line := range due {
-		if _, there := cm.Data[OlderRequestPrefix+line]; !there {
-			asked[OlderRequestPrefix+line] = string(raw)
+		key := LocationKey(OlderRequestPrefix+line, p.Location)
+		if _, there := cm.Data[key]; !there {
+			asked[key] = string(raw)
 		}
 	}
 	if len(asked) == 0 {

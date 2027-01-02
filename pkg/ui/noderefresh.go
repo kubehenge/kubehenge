@@ -75,7 +75,9 @@ func (s *Server) refreshState(ctx context.Context, kube client.Client) (*refresh
 		return nil, fmt.Errorf("reading the template requests: %w", err)
 	}
 	for key := range requests.Data {
-		state.requested = append(state.requested, key)
+		if provisioner.FirstLocationRequest(key) {
+			state.requested = append(state.requested, key)
+		}
 	}
 	slices.Sort(state.requested)
 	return state, nil
@@ -333,7 +335,7 @@ func skippedBuild(ctx context.Context, kube client.Client, c *clusterv1.Cluster,
 	if !v.Refreshes {
 		return "", nil
 	}
-	older, err := provisioner.OlderBuilds(ctx, kube, cmp.Or(c.Spec.Topology.ClassRef.Namespace, c.Namespace))
+	older, err := provisioner.ClusterOlderBuilds(ctx, kube, cmp.Or(c.Spec.Topology.ClassRef.Namespace, c.Namespace), c)
 	if err != nil {
 		return "", fmt.Errorf("reading the builds with an older kernel: %w", err)
 	}

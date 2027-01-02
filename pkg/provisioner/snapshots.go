@@ -106,6 +106,10 @@ func (r *Reconciler) volumeSnapshotsOn(ctx context.Context, cluster *clusterv1.C
 	if err = r.Client.Get(ctx, client.ObjectKey{Namespace: r.ClassNamespace, Name: cluster.Spec.Topology.ClassRef.Name}, class); err != nil {
 		return false, fmt.Errorf("reading the cluster's ClusterClass: %w", err)
 	}
+	class, err = classAt(ctx, r.Client, class, cluster)
+	if err != nil {
+		return false, err
+	}
 	refused, err := r.VolumeSnapshots.Refusal(cluster, class)
 	if err != nil {
 		return false, err

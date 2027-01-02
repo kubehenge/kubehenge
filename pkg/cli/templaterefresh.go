@@ -48,6 +48,7 @@ type templateRefreshOptions struct {
 	markers        string
 	trigger        string
 	tokenSecret    string
+	location       string
 }
 
 func newTemplateRefreshCommand(conn *pve.Config) *cobra.Command {
@@ -65,7 +66,10 @@ a new template, tagged with when it was made. Clusters move to a build inside th
 windows once it is --soak old. Of each template, the --keep newest builds stay, and so does any
 older one that a cluster, or a machine being created, still clones from.
 
-One run goes at a time, held by a Lease in --namespace. How the run went is written to the
+--location refreshes a further Proxmox VE's templates, for the clusters on it. A full run that has a
+--trigger asks for one of each location.
+
+One run of the first Proxmox VE goes at a time, held by a Lease in --namespace. How the run went is written to the
 ConfigMap kubehenge-template-refresh there, which the interface shows.
 
 The API token is read from --token-file or KUBEHENGE_PROXMOX_TOKEN.
@@ -88,6 +92,7 @@ controller runs it. With a flag, or when not signed in, it runs the refresh itse
 	}
 	o.flags.add(cmd)
 	cmd.Flag("node").Annotations = nil
+	locationFlag(cmd, &o.location)
 	f := cmd.Flags()
 	f.StringVar(&o.namespace, "namespace", os.Getenv("POD_NAMESPACE"), "namespace of the refresh's Lease and status (env POD_NAMESPACE)")
 	f.StringVar(&o.classNamespace, "class-namespace", os.Getenv("POD_NAMESPACE"), "namespace of Kubehenge's ClusterClasses (env POD_NAMESPACE)")
@@ -126,11 +131,10 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 	if err != nil {
 		return err
 	}
-	status := &refreshStatus{kube: kube, namespace: o.namespace, out: cmd.ErrOrStderr()}
-	if conn.Token == "" && o.tokenSecret != "" {
-		return status.refused(cmd.Context(), o.trigger, fmt.Errorf(
-			"no API token: namespace %s has no Secret %s with the key token. The management-cluster module makes it. Otherwise make it as the install guide describes, or switch the refresh off",
-			o.namespace, o.tokenSecret))
+	status := &refreshStatus{kube: kube, namespace: o.namespace, location: o.location, out: cmd.ErrOrStderr()}
+	o.askLocations(cmd.Context(), kube, status)
+	if conn, err = o.connection(cmd, kube, conn); err != nil {
+		return status.refused(cmd.Context(), o.trigger, err)
 	}
 	builder, err := o.flags.connect(cmd, conn)
 	if err != nil {
@@ -148,6 +152,7 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 		Log:            status.logf,
 		Missing:        missing,
 		Again:          again,
+		Location:       o.location,
 		MissingOnly:    o.missingOnly,
 		Signatures:     releaseSignatures(cmd.Context()),
 		Planned: func(lines []templates.Template) {
@@ -158,7 +163,7 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 			status.set(cmd.Context(), map[string]string{provisioner.RefreshLines: strings.Join(names, ", ")})
 		},
 	}
-	return withRefreshLease(cmd.Context(), cfg, o.namespace, func(ctx context.Context) error {
+	run := func(ctx context.Context) error {
 		status.set(ctx, map[string]string{
 			provisioner.RefreshState:    "running",
 			provisioner.RefreshStarted:  time.Now().UTC().Format(time.RFC3339),
@@ -174,7 +179,43 @@ func (o *templateRefreshOptions) run(cmd *cobra.Command, conn *pve.Config) error
 			return fmt.Errorf("refreshing the templates: %w", runErr)
 		}
 		return nil
-	})
+	}
+	// The controller runs one Job of a location at a time, and the Job may hold the first's Lease only.
+	if o.location != "" {
+		return run(cmd.Context())
+	}
+	return withRefreshLease(cmd.Context(), cfg, o.namespace, run)
+}
+
+// askLocations runs before the first's build, so a first Proxmox VE that does not answer holds back no location.
+func (o *templateRefreshOptions) askLocations(ctx context.Context, kube client.Client, status *refreshStatus) {
+	if o.location != "" || o.missingOnly || o.trigger == "" {
+		return
+	}
+	if err := provisioner.AskLocationRefreshes(ctx, kube, o.classNamespace, o.trigger, time.Now()); err != nil {
+		_, _ = fmt.Fprintln(status.out, err)
+	}
+}
+
+// connection is the Proxmox VE the run builds on: the first, or the location --location names.
+func (o *templateRefreshOptions) connection(cmd *cobra.Command, kube client.Reader, first *pve.Config) (*pve.Config, error) {
+	switch {
+	case first.Token == "" && o.tokenSecret != "" && o.location != "":
+		return nil, fmt.Errorf("no API token: namespace %s has no Secret %s with the key token. Setting up location %s with the template refresh on makes it",
+			o.namespace, o.tokenSecret, o.location)
+	case first.Token == "" && o.tokenSecret != "":
+		return nil, fmt.Errorf(
+			"no API token: namespace %s has no Secret %s with the key token. The management-cluster module makes it. Otherwise make it as the install guide describes, or switch the refresh off",
+			o.namespace, o.tokenSecret)
+	case o.location == "":
+		return first, nil
+	}
+	// The Job holds the token in its environment and may not read Secrets.
+	var token string
+	if o.tokenSecret != "" || cmd.Flags().Changed("token-file") {
+		token = first.Token
+	}
+	return connectLocation(cmd, kube, o.classNamespace, o.location, token)
 }
 
 func requestLines(flag string, keys []string) ([]templates.Request, error) {
@@ -290,6 +331,7 @@ type refreshStatus struct {
 	kube      client.Client
 	namespace string
 	out       io.Writer
+	location  string
 
 	mu    sync.Mutex
 	lines []string
@@ -309,7 +351,11 @@ func (s *refreshStatus) logf(format string, args ...any) {
 }
 
 func (s *refreshStatus) set(ctx context.Context, data map[string]string) {
-	patch, err := json.Marshal(map[string]any{"data": data})
+	keyed := map[string]string{}
+	for key, value := range data {
+		keyed[provisioner.LocationKey(key, s.location)] = value
+	}
+	patch, err := json.Marshal(map[string]any{"data": keyed})
 	if err == nil {
 		cm := &corev1.ConfigMap{Namespace: s.namespace, Name: provisioner.TemplateRefreshName}
 		err = s.kube.Patch(ctx, cm, client.RawPatch(types.MergePatchType, patch))

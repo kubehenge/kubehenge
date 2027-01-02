@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -32,8 +33,10 @@ type TemplateVersions struct {
 	Soak           time.Duration
 	Reader         client.Reader
 	Now            func() time.Time
+	Location       string
 
 	loggedDown string
+	record     map[string]map[string]string
 }
 
 func (*TemplateVersions) NeedLeaderElection() bool { return true }
@@ -67,7 +70,22 @@ func (p *TemplateVersions) offer(ctx context.Context, seen *poolTemplates) error
 }
 
 func (p *TemplateVersions) publish(ctx context.Context) error {
-	return errors.Join(p.publishTemplates(ctx), p.publishSnapshotStorages(ctx))
+	if p.Location == "" {
+		return errors.Join(p.publishTemplates(ctx), p.publishSnapshotStorages(ctx))
+	}
+	record, err := templateRecord(ctx, p.Client, p.ClassNamespace, p.Location)
+	if err != nil {
+		return err
+	}
+	p.record = map[string]map[string]string{}
+	for distribution, annotations := range record {
+		p.record[distribution] = maps.Clone(annotations)
+	}
+	errs := []error{p.publishTemplates(ctx), p.publishSnapshotStorages(ctx)}
+	if !maps.EqualFunc(record, p.record, maps.Equal) {
+		errs = append(errs, writeTemplateRecord(ctx, p.Client, p.ClassNamespace, p.Location, p.record))
+	}
+	return errors.Join(errs...)
 }
 
 func (p *TemplateVersions) publishSnapshotStorages(ctx context.Context) error {
@@ -160,6 +178,13 @@ func joinNodeOSes(list []templates.NodeOS) string {
 }
 
 func (p *TemplateVersions) annotate(ctx context.Context, distribution, key, value string) error {
+	if p.Location != "" {
+		if p.record[distribution] == nil {
+			p.record[distribution] = map[string]string{}
+		}
+		p.record[distribution][key] = value
+		return nil
+	}
 	class := &clusterv1.ClusterClass{}
 	err := p.Client.Get(ctx, client.ObjectKey{Namespace: p.ClassNamespace, Name: ClassPrefix + distribution}, class)
 	if apierrors.IsNotFound(err) {

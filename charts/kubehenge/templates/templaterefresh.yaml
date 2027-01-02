@@ -53,6 +53,14 @@ rules:
     resources: [configmaps]
     resourceNames: [{{ $name }}]
     verbs: [get, patch]
+  # A full run asks for one of every further Proxmox VE, and a location's run reads its Location.
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [kubehenge-template-requests]
+    verbs: [patch]
+  - apiGroups: [kubehenge.dev]
+    resources: [locations]
+    verbs: [get, list]
   # A failed run's event, on the ConfigMap that holds its error and log, for kubectl get events.
   - apiGroups: [""]
     resources: [events]

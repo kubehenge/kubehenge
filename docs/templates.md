@@ -184,6 +184,18 @@ A control plane's etcd needs a disk that syncs its write-ahead log in under 10 m
 
 GPUs, PCI passthrough, extra disks and huge pages cannot be set. Cluster API's Proxmox VE provider has no fields for them. A VM edited by hand loses the change when its node is replaced.
 
+## Templates on a further Proxmox VE
+
+A cluster on a [location](install.md#further-proxmox-ves) uses only the templates there. `--location` builds one:
+
+```sh
+kubehenge template create rke2 --location pve2
+```
+
+The location's builder token, node, storages and template pool come from the management cluster your `KUBECONFIG` names. A flag replaces any of them, and `--token-file` takes another token.
+
+While the template refresh is on, it also builds for each location, in a Job of its own. A location that does not answer holds only its own templates and clusters.
+
 ## The weekly build
 
 While the management cluster's template refresh is on (the default), a CronJob in it builds every node OS template again each week. It runs Sunday at 01:00 UTC unless the `template_refresh` settings (`weekday`, `time`, `time_zone`) say otherwise. Each build has the updates its node OS published since. The CronJob rebuilds:

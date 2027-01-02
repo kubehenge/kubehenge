@@ -530,6 +530,8 @@ func newTemplateCreateCommand(conn *pve.Config) *cobra.Command {
 		req      templates.Request
 		flags    builderFlags
 		newBuild bool
+
+		location, classNamespace string
 	)
 	cmd := &cobra.Command{
 		Use:   "create {talos|rke2|k3s|kubeadm}",
@@ -553,8 +555,11 @@ no network device, and a Talos template's VM writes its pinned image from the sa
 
 Signed in, the interface builds it, as its Administration page does, and the command follows the
 build to its end. Ending the command leaves the build running there. --pool, --vm-id-range,
---keep-on-failure and several nodes in --node take the direct way. That reads the API token from
---token-file or KUBEHENGE_PROXMOX_TOKEN.`,
+--keep-on-failure, --location and several nodes in --node take the direct way. That reads the API
+token from --token-file or KUBEHENGE_PROXMOX_TOKEN.
+
+--location builds on a further Proxmox VE. The management cluster KUBECONFIG points at names its
+address, storages and builder, and holds its builder token. --token-file takes another token.`,
 		Args:      argsSay(cobra.ExactArgs(1), distributionArg),
 		ValidArgs: templates.DistributionNames(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -566,7 +571,7 @@ build to its end. Ending the command leaves the build running there. --pool, --v
 			if err != nil {
 				return err
 			}
-			builder, err := flags.connect(cmd, conn)
+			builder, err := flags.connectOn(cmd, conn, classNamespace, location)
 			if err != nil {
 				return err
 			}
@@ -596,7 +601,10 @@ build to its end. Ending the command leaves the build running there. --pool, --v
 	f.StringVar(&req.KubernetesVersion, "kubernetes-version", "", "Kubernetes release, such as v1.36.5 (kubeadm)")
 	f.BoolVar(&newBuild, "new-build", false, "build a node OS template again even if a build of it exists")
 	flags.add(cmd)
+	locationFlag(cmd, &location)
+	f.StringVar(&classNamespace, "class-namespace", "kubehenge-system", "namespace of Kubehenge's Location objects in the management cluster, for --location")
 	cmd.PreRunE = func(_ *cobra.Command, args []string) error {
+		nodeFromLocation(cmd, location)
 		if args[0] == string(templates.Kubeadm) && req.KubernetesVersion == "" {
 			return errors.New("kubeadm templates need --kubernetes-version")
 		}
@@ -621,7 +629,7 @@ func (b *builderFlags) createViaLogin(cmd *cobra.Command, req *templates.Request
 		}
 		return false, nil
 	}
-	c, err := viaLogin(cmd, "pool", "vm-id-range", "keep-on-failure")
+	c, err := viaLogin(cmd, "pool", "vm-id-range", "keep-on-failure", locationFlagName)
 	if c == nil || err != nil {
 		return false, err
 	}

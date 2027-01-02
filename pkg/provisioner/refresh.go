@@ -1,7 +1,9 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,7 +12,9 @@ import (
 	"time"
 
 	"github.com/luthermonson/go-proxmox"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -49,6 +53,7 @@ type TemplateRefresh struct {
 	Patches        func(ctx context.Context, minor int) (string, bool, error)
 	Again          []templates.Request
 	Signatures     *templates.ReleaseSignatures
+	Location       string
 }
 
 type madeBuild struct {
@@ -142,7 +147,7 @@ func (r *TemplateRefresh) clusters(ctx context.Context) ([]refreshedCluster, err
 	var out []refreshedCluster
 	for i := range list.Items {
 		c := &list.Items[i]
-		if !ownedAndLive(c, r.ClassNamespace) || !RefreshesNodes(c) {
+		if !r.builds(c) || !RefreshesNodes(c) {
 			continue
 		}
 		lines, err := ClusterLines(c)
@@ -158,7 +163,37 @@ func (r *TemplateRefresh) clusters(ctx context.Context) ([]refreshedCluster, err
 	return out, nil
 }
 
+func (r *TemplateRefresh) builds(c *clusterv1.Cluster) bool {
+	id, err := locationID(c)
+	return err == nil && id == cmp.Or(r.Location, FirstLocation) && ownedAndLive(c, r.ClassNamespace)
+}
+
 const MachinesBeingCreated = "machines being created"
+
+// AskLocationRefreshes has every further Proxmox VE refresh its templates too, each in a Job of its own.
+func AskLocationRefreshes(ctx context.Context, c client.Client, namespace, by string, now time.Time) error {
+	locations, err := Locations(ctx, c, namespace)
+	if err != nil || len(locations) == 0 {
+		return err
+	}
+	raw, err := json.Marshal(TemplateRequest{By: by, At: now.UTC().Truncate(time.Second)})
+	if err != nil {
+		return fmt.Errorf("writing the request: %w", err)
+	}
+	asked := map[string]string{}
+	for _, l := range locations {
+		asked[LocationKey(RefreshRequest, l.ID)] = string(raw)
+	}
+	patch, err := json.Marshal(map[string]any{"data": asked})
+	if err != nil {
+		return fmt.Errorf("writing the requests: %w", err)
+	}
+	back := &corev1.ConfigMap{Namespace: namespace, Name: TemplateRequestsName}
+	if err = c.Patch(ctx, back, client.RawPatch(types.MergePatchType, patch)); err != nil {
+		return fmt.Errorf("asking the locations for a refresh: %w", err)
+	}
+	return nil
+}
 
 func BuildUsers(ctx context.Context, kube client.Reader, classNamespace string, list []*proxmox.ClusterResource, facts map[uint64]templates.BuildFacts, soak time.Duration) (map[string][]string, error) {
 	r := &TemplateRefresh{Kube: kube, ClassNamespace: classNamespace}
@@ -225,7 +260,7 @@ func (r *TemplateRefresh) talosReleases(ctx context.Context) ([]string, error) {
 	var out []string
 	for i := range list.Items {
 		c := &list.Items[i]
-		if !ownedAndLive(c, r.ClassNamespace) || !isTalos(c) {
+		if !r.builds(c) || !isTalos(c) {
 			continue
 		}
 		for _, release := range []func(*clusterv1.Cluster) (string, error){TalosImage, TalosVersion} {
@@ -241,10 +276,18 @@ func (r *TemplateRefresh) talosReleases(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// ahead is built before a first cluster, on the first Proxmox VE only.
+func (r *TemplateRefresh) ahead() []templates.Request {
+	if r.Location != "" {
+		return nil
+	}
+	return []templates.Request{{Distribution: templates.RKE2, NodeOS: templates.DefaultNodeOS}}
+}
+
 func (r *TemplateRefresh) toBuild(clusters []refreshedCluster, talos []string, asked []templates.Request, builds map[string][]templates.Built, made map[string]bool) ([]templates.Template, error) {
 	var reqs []templates.Request
 	if !r.MissingOnly {
-		reqs = refreshedRequests(clusters, builds)
+		reqs = refreshedRequests(r.ahead(), clusters, builds)
 		for _, v := range talos {
 			reqs = append(reqs, templates.Request{Distribution: templates.Talos, TalosVersion: v})
 		}
@@ -365,8 +408,7 @@ func (m *patchMarkers) of(ctx context.Context, minor int) (string, error) {
 	return v, nil
 }
 
-func refreshedRequests(clusters []refreshedCluster, builds map[string][]templates.Built) []templates.Request {
-	reqs := []templates.Request{{Distribution: templates.RKE2, NodeOS: templates.DefaultNodeOS}}
+func refreshedRequests(reqs []templates.Request, clusters []refreshedCluster, builds map[string][]templates.Built) []templates.Request {
 	add := func(line []string, kubeadm bool) {
 		req, ok := templates.RequestOf(line)
 		if !ok || req.Distribution == templates.Kubeadm && !kubeadm {

@@ -79,12 +79,15 @@ func (p *TemplateVersions) readHealQueue(ctx context.Context) (healQueue, *corev
 	}
 	q := healQueue{asked: map[string]bool{}}
 	for key := range requests.Data {
-		q.asked[key] = true
+		if base, location := cutLocationKey(key); location == p.Location {
+			q.asked[base] = true
+		}
 	}
 	var jobs batchv1.JobList
 	if err := p.Reader.List(ctx, &jobs, client.InNamespace(p.ClassNamespace), client.HasLabels{TemplateRefreshLabel}); err != nil {
 		return q, nil, fmt.Errorf("listing the template refresh's Jobs: %w", err)
 	}
+	jobs.Items = jobsOf(jobs.Items, p.Location)
 	slices.SortFunc(jobs.Items, func(a, b batchv1.Job) int { return b.CreationTimestamp.Compare(a.CreationTimestamp.Time) })
 	failures := 0
 	var failedAt time.Time
@@ -110,8 +113,8 @@ func (p *TemplateVersions) readHealQueue(ctx context.Context) (healQueue, *corev
 		q.failure = "the build Job failed"
 		status := &corev1.ConfigMap{}
 		err := p.Reader.Get(ctx, client.ObjectKey{Namespace: p.ClassNamespace, Name: TemplateRefreshName}, status)
-		if err == nil && status.Data[RefreshState] == "failed" && status.Data[RefreshError] != "" {
-			q.failure = status.Data[RefreshError]
+		if err == nil && status.Data[LocationKey(RefreshState, p.Location)] == "failed" && status.Data[LocationKey(RefreshError, p.Location)] != "" {
+			q.failure = status.Data[LocationKey(RefreshError, p.Location)]
 		}
 	}
 	return q, requests, nil
@@ -238,7 +241,7 @@ func (p *TemplateVersions) askForLines(ctx context.Context, keys []string, now t
 	}
 	asked := map[string]string{}
 	for _, key := range keys {
-		asked[key] = string(raw)
+		asked[LocationKey(key, p.Location)] = string(raw)
 	}
 	patch, err := json.Marshal(map[string]any{"data": asked})
 	if err != nil {

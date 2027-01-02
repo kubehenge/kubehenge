@@ -907,8 +907,8 @@ func (o *controllerOptions) addPlacement(mgr manager.Manager, extensions *server
 
 func (o *controllerOptions) addUpgrader(mgr manager.Manager, c *proxmox.Client, rancherMinors provisioner.KubernetesMinors, remotes *provisioner.Remotes) error {
 	versions := &provisioner.TemplateVersions{
-		Client: mgr.GetClient(), ClassNamespace: o.r.ClassNamespace, Proxmox: c, Interval: templateVersionsInterval,
-		Soak: o.nodeImageSoak, Now: time.Now,
+		Client: provisioner.ScopedClient(mgr.GetClient(), provisioner.FirstLocation), ClassNamespace: o.r.ClassNamespace, Proxmox: c,
+		Interval: templateVersionsInterval, Soak: o.nodeImageSoak, Now: time.Now,
 	}
 	if o.templateRefresh {
 		versions.Reader = mgr.GetAPIReader()

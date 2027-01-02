@@ -64,6 +64,13 @@ spec:
                   items: {type: string, minLength: 1}
                 ha: {type: boolean}
                 etcdRestore: {type: boolean}
+                templateBuilder:
+                  type: object
+                  properties:
+                    node: {type: string}
+                    storage: {type: string}
+                    importStorage: {type: string}
+                    isoStorage: {type: string}
                 defaults:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true

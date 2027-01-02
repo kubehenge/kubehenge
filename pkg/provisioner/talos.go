@@ -139,12 +139,16 @@ func (h *Hooks) talosImageReady(ctx context.Context, c *clusterv1.Cluster, class
 		return "", 0, err
 	}
 	if _, recorded := c.Annotations[TalosImageAnnotation]; !recorded && h.Client != nil {
-		if err := h.setTalosImage(ctx, c, image); err != nil {
+		if err = h.setTalosImage(ctx, c, image); err != nil {
 			return "", 0, err
 		}
 		return "recording the Talos release the cluster's machines boot first", 1, nil
 	}
-	if !slices.Contains(ClassTalosTemplates(class), image) {
+	at, err := classAt(ctx, h.Reader, class, c)
+	if err != nil {
+		return "", 0, err
+	}
+	if !slices.Contains(ClassTalosTemplates(at), image) {
 		const templateWait = 10
 		return fmt.Sprintf("waiting for a Talos %s template in the template pool. Build it on the Administration page or with kubehenge template create talos --talos-version %s", image, image), templateWait, nil
 	}
@@ -162,8 +166,11 @@ func (h *Hooks) newestTalosImage(ctx context.Context, c *clusterv1.Cluster) (boo
 	}
 	class := &clusterv1.ClusterClass{}
 	ref := c.Spec.Topology.ClassRef
-	if err := h.Reader.Get(ctx, client.ObjectKey{Namespace: cmp.Or(ref.Namespace, c.Namespace), Name: ref.Name}, class); err != nil {
+	if err = h.Reader.Get(ctx, client.ObjectKey{Namespace: cmp.Or(ref.Namespace, c.Namespace), Name: ref.Name}, class); err != nil {
 		return false, fmt.Errorf("reading the cluster's ClusterClass: %w", err)
+	}
+	if class, err = classAt(ctx, h.Reader, class, c); err != nil {
+		return false, err
 	}
 	if !slices.Contains(ClassTalosTemplates(class), talos) {
 		return false, nil

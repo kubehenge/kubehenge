@@ -1023,6 +1023,10 @@ func classBuildsAndDown(ctx context.Context, r client.Reader, c *clusterv1.Clust
 	if err := r.Get(ctx, client.ObjectKey{Namespace: ns, Name: ref.Name}, class); err != nil {
 		return nil, nil, fmt.Errorf("reading ClusterClass %s/%s: %w", ns, ref.Name, err)
 	}
+	class, err := classAt(ctx, r, class, c)
+	if err != nil {
+		return nil, nil, err
+	}
 	builds, err := recordedBuilds(class)
 	if err != nil {
 		return nil, nil, err
@@ -1040,10 +1044,19 @@ func recordedBuilds(class *clusterv1.ClusterClass) (NodeImageBuilds, error) {
 }
 
 func OlderBuilds(ctx context.Context, r client.Reader, namespace string) (NodeImageBuilds, error) {
+	return ClusterOlderBuilds(ctx, r, namespace, &clusterv1.Cluster{})
+}
+
+// ClusterOlderBuilds reads the older builds of the cluster's own Proxmox VE.
+func ClusterOlderBuilds(ctx context.Context, r client.Reader, namespace string, c *clusterv1.Cluster) (NodeImageBuilds, error) {
 	class := &clusterv1.ClusterClass{}
 	name := ClassPrefix + string(templates.RKE2)
 	if err := client.IgnoreNotFound(r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, class)); err != nil {
 		return nil, fmt.Errorf("reading ClusterClass %s/%s: %w", namespace, name, err)
+	}
+	class, err := classAt(ctx, r, class, c)
+	if err != nil {
+		return nil, err
 	}
 	recorded, ok := class.Annotations[NodeImageOlderAnnotation]
 	if !ok {
