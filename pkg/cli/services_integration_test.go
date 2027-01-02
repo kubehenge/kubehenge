@@ -14,6 +14,7 @@ import (
 )
 
 func TestIntegrationServicesRecordIsRewrittenThroughTheControllersCache(t *testing.T) {
+	t.Parallel()
 	api := integration.Start(t, &integration.Options{Namespaces: []string{integration.ClassNamespace}})
 	o := &controllerOptions{}
 	o.r.ClassNamespace, o.autoscaler.Namespace = integration.ClassNamespace, "kubehenge-autoscaler"
@@ -31,8 +32,8 @@ func TestIntegrationServicesRecordIsRewrittenThroughTheControllersCache(t *testi
 	go func() { done <- cached.Start(ctx) }()
 	t.Cleanup(func() {
 		cancel()
-		if err := <-done; err != nil {
-			t.Error(err)
+		if stopped := <-done; stopped != nil {
+			t.Error(stopped)
 		}
 	})
 	if !cached.WaitForCacheSync(ctx) {
@@ -49,7 +50,7 @@ func TestIntegrationServicesRecordIsRewrittenThroughTheControllersCache(t *testi
 	record := &provisioner.ServicesRecord{Cluster: client.ObjectKey{Namespace: "team-a", Name: "services"}, Address: "192.0.2.10"}
 	for _, state := range []string{provisioner.ServicesSettingUp, provisioner.ServicesSettingUp, provisioner.ServicesReady} {
 		record.State = state
-		if err := r.WriteServicesRecord(ctx, record); err != nil {
+		if err = r.WriteServicesRecord(ctx, record); err != nil {
 			t.Fatalf("writing %q: %v", state, err)
 		}
 	}
