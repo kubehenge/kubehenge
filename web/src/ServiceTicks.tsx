@@ -19,7 +19,7 @@ export const tickedNames = (ticks: Ticks): string[] => order.filter((s) => ticks
 
 export function ServiceTicks({ ticks, onChange }: { ticks: Ticks; onChange: (next: Ticks) => void }): JSX.Element {
   return (
-    <fieldset className="choices">
+    <fieldset className="group">
       <legend>Services</legend>
       {order.map((service) => (
         <label key={service} className="check">

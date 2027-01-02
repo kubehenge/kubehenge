@@ -2460,6 +2460,10 @@ fieldset.group {
   min-inline-size: 0;
 }
 
+.grid.connect td .muted {
+  min-inline-size: 12ch;
+}
+
 .beside {
   display: flex;
   gap: 8px;

@@ -93,56 +93,58 @@ export function ServicesPlan(): JSX.Element {
       <ErrorBox message={error ?? plan.error} />
       {plan.data !== undefined && rows.length === 0 && <p className="muted">No other clusters</p>}
       {rows.length > 0 && (
-        <table className="grid">
-          <thead>
-            <tr>
-              <th>Cluster</th>
-              {columns.map((service) => (
-                <th key={service}>{serviceNames[service]}</th>
-              ))}
-              <th>Nodes</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={idOf(r)}>
-                <td>{idOf(r)}</td>
-                {columns.map((service) => {
-                  const tick = tickOf(r, service);
-                  return (
-                    <td key={service}>
-                      {tick !== undefined && (
-                        <TickCell
-                          row={r}
-                          tick={tick}
-                          ticked={ticked(r, tick)}
-                          busy={busy}
-                          onTick={(on) => setTicks({ ...ticks, [`${idOf(r)} ${service}`]: on })}
-                        />
-                      )}
-                    </td>
-                  );
-                })}
-                <td>{r.live ? "Kept running" : "Replaced later"}</td>
-                <td>
-                  {[stateNames[r.state ?? ""], r.message, r.own].filter(Boolean).join(". ")}
-                  {waiting.has(r.state ?? "") && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        void run([r], applyServices);
-                      }}
-                    >
-                      Apply now
-                    </button>
-                  )}
-                </td>
+        <div className="scroll">
+          <table className="grid connect">
+            <thead>
+              <tr>
+                <th>Cluster</th>
+                {columns.map((service) => (
+                  <th key={service}>{serviceNames[service]}</th>
+                ))}
+                <th>Nodes</th>
+                <th>Status</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={idOf(r)}>
+                  <td>{idOf(r)}</td>
+                  {columns.map((service) => {
+                    const tick = tickOf(r, service);
+                    return (
+                      <td key={service}>
+                        {tick !== undefined && (
+                          <TickCell
+                            row={r}
+                            tick={tick}
+                            ticked={ticked(r, tick)}
+                            busy={busy}
+                            onTick={(on) => setTicks({ ...ticks, [`${idOf(r)} ${service}`]: on })}
+                          />
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td>{r.live ? "Kept running" : "Replaced later"}</td>
+                  <td>
+                    {[stateNames[r.state ?? ""], r.message, r.own].filter(Boolean).join(". ")}
+                    {waiting.has(r.state ?? "") && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          void run([r], applyServices);
+                        }}
+                      >
+                        Apply now
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <button
         type="button"
