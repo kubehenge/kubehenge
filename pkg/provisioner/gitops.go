@@ -257,6 +257,7 @@ type gitOpsState struct {
 	keyPending      bool
 	hostKeysMissing bool
 	egress          egressEnv
+	fluxVersion     string
 }
 
 func (g *GitOps) fluxWebOn(state *gitOpsState) bool {

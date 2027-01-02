@@ -1,0 +1,58 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.kyverno
+version: 1.0.0
+requires: ">=0.9.0"
+title: Kyverno
+description: Pod security policies for one cluster.
+homepage: https://kyverno.io
+license: Apache-2.0
+pins:
+  # Kyverno and its Pod Security Standards policies, for clusters that have Kyverno enforce pod
+  # security.
+  kyverno:
+    repository: oci://ghcr.io/kyverno/charts
+    chart: kyverno
+    # renovate: datasource=docker depName=ghcr.io/kyverno/charts/kyverno
+    version: 3.10.0@sha256:290ff54d4b7d015ce2ffe5be84b60e2db5a59d8c5dcea772a8f6e32475c2eba2
+    values:
+      admissionController:
+        initContainer:
+          image:
+            # renovate: datasource=docker depName=reg.kyverno.io/kyverno/kyvernopre
+            tag: v1.20.0@sha256:339067e083430e0c97007541bef9cfdbac89bee13f7228772c77ae8aead14b8b
+        container:
+          image:
+            # renovate: datasource=docker depName=reg.kyverno.io/kyverno/kyverno
+            tag: v1.20.0@sha256:9de49c5416ea536f00a205527197ac048abdf32c5a75d633cd9afff8928f359d
+      backgroundController:
+        image:
+          # renovate: datasource=docker depName=reg.kyverno.io/kyverno/background-controller
+          tag: v1.20.0@sha256:c72df38320a48fc9de10f9d23d087a117853bb08207b7f60f6d1e8457fb3ddb7
+      cleanupController:
+        image:
+          # renovate: datasource=docker depName=reg.kyverno.io/kyverno/cleanup-controller
+          tag: v1.20.0@sha256:0f9ce0c203561c52499e871a987ff987371f57385fcafe7af1a01dfd6db1feee
+      reportsController:
+        image:
+          # renovate: datasource=docker depName=reg.kyverno.io/kyverno/reports-controller
+          tag: v1.20.0@sha256:f54e3cc106fadb1a615d0ec11c42f741f51d3580a5f70dfbe7bd7ec58864ef03
+      crds:
+        migration:
+          image:
+            # renovate: datasource=docker depName=reg.kyverno.io/kyverno/kyverno-cli
+            tag: v1.20.0@sha256:bd2b8b7c9d550ecf04e0bacaf351adce2f82ce67fd3f291075edcee7f8ab4ab4
+      webhooksCleanup:
+        image:
+          # renovate: datasource=docker depName=ghcr.io/kyverno/readiness-checker
+          tag: v1.20.0@sha256:6079a30d75fe7ba868a5a7e5dfa71ee92a3a8bae97adcea1c8cfb1009280ee6c
+      test:
+        image:
+          # renovate: datasource=docker depName=ghcr.io/kyverno/readiness-checker
+          tag: v1.20.0@sha256:6079a30d75fe7ba868a5a7e5dfa71ee92a3a8bae97adcea1c8cfb1009280ee6c
+  kyvernoPolicies:
+    repository: oci://ghcr.io/kyverno/charts
+    chart: kyverno-policies
+    # renovate: datasource=docker depName=ghcr.io/kyverno/charts/kyverno-policies
+    version: 3.10.0@sha256:ed0ffd21f9b33be50fcdc03a5574fc301edfc8c05c10e676db5323fa670df0e3

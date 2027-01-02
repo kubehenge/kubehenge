@@ -32,7 +32,7 @@ The release names and namespaces of Kubehenge's own add-ons are reserved, as are
 
 The sections `pins` and `provider` take the place of `addon` in official plugins only.
 
-Kubehenge's chart bundles the official plugin `kubehenge.headlamp`, which pins Headlamp's chart and image. While that file is missing or damaged, clusters keep Headlamp as it is, and **Add-ons wait** names the plugin.
+Kubehenge's chart bundles official plugins, which pin the charts and images of their add-ons: `kubehenge.argocd`, `kubehenge.cert-manager`, `kubehenge.flux-operator`, `kubehenge.headlamp`, `kubehenge.istio`, `kubehenge.kyverno`, `kubehenge.logs`, `kubehenge.metallb`, `kubehenge.monitoring`, `kubehenge.rancher` and `kubehenge.velero`. While one of these files is missing or damaged, clusters keep that add-on as it is, and **Add-ons wait** names the plugin.
 
 A field Kubehenge does not know is refused with its name and line. A file is at most 1 MiB.
 
@@ -72,7 +72,7 @@ Once a day the controller reads the signed index of official plugins, through yo
 
 A newer version goes to one cluster first, in its upgrade window: the one with the fewest nodes, or the first in `spec.order`. Once its release is Ready there, the others take it. On that cluster Helm waits up to 5 minutes for the pods. If it is not Ready within 15 minutes, the version stops there and the others keep theirs. A major version waits for you. A version you hold with `hold` or `spec.version` goes to every cluster at once, without a trial.
 
-A version that cannot be read or does not fit changes no running cluster. A cluster that runs a withdrawn or unfitting version keeps it, and your settings still reach it. A withdrawn version on trial leaves its first cluster for the proven one. Only switching the add-on off removes its release.
+Where the version a cluster should get cannot be read, was withdrawn or does not fit, the cluster keeps the one it runs, and your settings still reach it. A cluster on a withdrawn or unfitting version moves to a newer one once that is proven. A withdrawn version on trial leaves its first cluster for the proven one. Only switching the add-on off removes its release.
 
 ### In the web interface
 

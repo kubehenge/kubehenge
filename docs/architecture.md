@@ -499,7 +499,7 @@ Kubehenge's controller turns a cluster's add-on variables into HelmChartProxies 
 
 Every chart is pinned by its digest, which a proxy's version carries as `<version>@sha256:<digest>`. Kubehenge's build of the Add-on Provider for Helm pulls an OCI chart by its manifest digest alone. It checks that the chart is the pinned version. A publisher that moves the version's tag to a new build changes nothing for a cluster. It checks a chart from an HTTP repository against the SHA-256 of its archive that the repository's index lists.
 
-The images are pinned the same way. Each chart's entry in the controller chart's values names every image it runs by tag and digest. The controller merges those values under the ones it sets itself. An ImageSet named for its release, applied with Calico's Installation, pins the images the Tigera operator deploys Calico from.
+The images are pinned the same way. Each chart's entry, in the controller chart's values or a plugin file, names every image it runs by tag and digest. The controller merges those values under the ones it sets itself. An ImageSet named for its release, applied with Calico's Installation, pins the images the Tigera operator deploys Calico from.
 
 ### Headlamp add-on
 
@@ -776,7 +776,7 @@ Once the engine's chart is in, the controller writes the repository's credential
 
 #### Flux
 
-The Flux Operator installs Flux from the manifests inside its image, at the version the controller chart names (`addons.fluxOperator.flux`).
+The Flux Operator installs Flux from the manifests inside its image, at the version its plugin file names (`pins.fluxOperator.flux` in `kubehenge.flux-operator`).
 
 - The operator's digest pins Flux and every image it names.
 - Flux's source, kustomize, helm and notification controllers and the operator each request 10m of CPU rather than Flux's 100m. That fits them beside the other add-ons on a 2-vCPU RKE2 worker.

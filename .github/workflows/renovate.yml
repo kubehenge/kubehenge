@@ -69,7 +69,7 @@ jobs:
           else
             base=$(git merge-base origin/main HEAD)
             tests=$(git -c core.quotepath=off diff --name-only --no-renames "$base" |
-              test/e2e/ci/scope.sh --base "$base" | jq -r 'join(" ")')
+              test/e2e/ci/scope.sh | jq -r 'join(" ")')
             [ -n "$tests" ] || tests=none
           fi
           echo "tests=$tests" >> "$GITHUB_OUTPUT"

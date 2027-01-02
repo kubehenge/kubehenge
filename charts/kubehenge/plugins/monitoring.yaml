@@ -1,0 +1,107 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.monitoring
+version: 1.0.0
+requires: ">=0.9.0"
+title: Monitoring
+description: Metrics, alerts and dashboards for one cluster.
+homepage: https://prometheus.io
+license: Apache-2.0
+pins:
+  # Prometheus, Alertmanager and Grafana, for clusters that switch monitoring on.
+  monitoring:
+    repository: oci://ghcr.io/prometheus-community/charts
+    chart: kube-prometheus-stack
+    # renovate: datasource=docker depName=ghcr.io/prometheus-community/charts/kube-prometheus-stack
+    version: 96.11.0@sha256:ffcc222ba0fb7e5a634475df6b6d4636dca8a4b69b3238a355e8a0ac5dce064a
+    # In front of the metrics etcd, kube-proxy and node-exporter serve without authentication.
+    # renovate: datasource=docker depName=ghcr.io/kube-rbac-proxy/kube-rbac-proxy
+    kubeRBACProxy: ghcr.io/kube-rbac-proxy/kube-rbac-proxy:v0.23.1@sha256:f723251bdd90a806b5331b6e9f9287cc2832d3dd9f9479378cdbbddb9856724f
+    values:
+      # The job that applies the chart's CRDs on every install and upgrade. The tag carries the
+      # digest, since the chart's own digest keys are not read.
+      crds:
+        upgradeJob:
+          image:
+            busybox:
+              # renovate: datasource=docker depName=docker.io/library/busybox
+              tag: 1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+            kubectl:
+              # renovate: datasource=docker depName=registry.k8s.io/kubectl
+              tag: v1.38.0@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
+      prometheusOperator:
+        # On, the operator puts a finalizer on Prometheus and Alertmanager that only it removes,
+        # so switching monitoring off, which deletes the operator too, leaves both running.
+        featureGates:
+          StatusForConfigurationResources: false
+        image:
+          # renovate: datasource=docker depName=quay.io/prometheus-operator/prometheus-operator
+          tag: v0.96.0@sha256:a723905fc35f36f63aad2cfbf2487d284fc0f5250ab64995581798a4750aabb0
+        prometheusConfigReloader:
+          image:
+            # yamllint disable-line rule:line-length
+            # renovate: datasource=docker depName=quay.io/prometheus-operator/prometheus-config-reloader
+            tag: v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d
+        admissionWebhooks:
+          deployment:
+            image:
+              # renovate: datasource=docker depName=quay.io/prometheus-operator/admission-webhook
+              tag: v0.96.0@sha256:2527cfdb231e5f0d21206047779e0ddd57edabeec2c64c3e095cce55560eda98
+          patch:
+            image:
+              # renovate: datasource=docker depName=ghcr.io/jkroepke/kube-webhook-certgen
+              tag: 1.11.4@sha256:47ee819f8729d47e80fb1b030e1e28e751b78e77422192bbc929dc87ab01136d
+        thanosImage:
+          # renovate: datasource=docker depName=quay.io/thanos/thanos
+          tag: v0.42.5@sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7
+        # The chart's one second is less than a TLS handshake takes on a node whose CPU every
+        # add-on starting at once keeps busy, so the operator was restarted while working. On
+        # such a node its start, before it listens, took over the 30 seconds the probe gives it
+        # from the first check; the chart has no startup probe, so the first check waits instead.
+        livenessProbe:
+          timeoutSeconds: 5
+          initialDelaySeconds: 60
+      # The chart takes the version it gives the operator from the image's tag unless one is
+      # set, and the operator cannot read one with a digest in it.
+      prometheus:
+        prometheusSpec:
+          image:
+            # renovate: datasource=docker depName=quay.io/prometheus/prometheus
+            tag: v3.17.0-distroless@sha256:733d21052814f68f8d65a336342f7f6e946a9c0575cf5a61da8a5f81dec9dba7
+          # renovate: datasource=docker depName=quay.io/prometheus/prometheus depType=version
+          version: v3.17.0
+      alertmanager:
+        alertmanagerSpec:
+          image:
+            # renovate: datasource=docker depName=quay.io/prometheus/alertmanager
+            tag: v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09
+          # renovate: datasource=docker depName=quay.io/prometheus/alertmanager depType=version
+          version: v0.35.1
+      thanosRuler:
+        thanosRulerSpec:
+          image:
+            # renovate: datasource=docker depName=quay.io/thanos/thanos
+            tag: v0.42.5@sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7
+      grafana:
+        image:
+          # renovate: datasource=docker depName=docker.io/grafana/grafana
+          tag: 13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c
+        sidecar:
+          image:
+            # renovate: datasource=docker depName=quay.io/kiwigrid/k8s-sidecar
+            tag: 2.20.0@sha256:938a2115249efe1b4505444844760222303ea0965f6a640944f83612c819006a
+        testFramework:
+          image:
+            # renovate: datasource=docker depName=docker.io/bats/bats
+            tag: 1.14.0@sha256:5322b877351fda0cc435de8c6116de7d0a2ec79d7c680132a0ef329a633bc66f
+      kube-state-metrics:
+        image:
+          # yamllint disable-line rule:line-length
+          # renovate: datasource=docker depName=registry.k8s.io/kube-state-metrics/kube-state-metrics
+          tag: v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
+      prometheus-node-exporter:
+        image:
+          # The whole reference: the chart adds -distroless to a tag of its own.
+          # renovate: datasource=docker depName=quay.io/prometheus/node-exporter
+          tag: quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3

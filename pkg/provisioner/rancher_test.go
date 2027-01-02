@@ -26,6 +26,10 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+func rancherRange(lo, hi int) RancherRange {
+	return func(context.Context, *clusterv1.Cluster) KubernetesMinors { return KubernetesMinors{Min: lo, Max: hi} }
+}
+
 func TestKubernetesMinors(t *testing.T) {
 	t.Parallel()
 	m, err := ParseKubernetesMinors("34-36")
@@ -82,7 +86,7 @@ func clusterWithRancher(name string, install bool) *clusterv1.Cluster {
 func TestRancherNeedsFourVCPUsOnEveryNode(t *testing.T) {
 	t.Parallel()
 	h, _ := hooksFor(t)
-	h.RancherKubernetes = KubernetesMinors{Min: 34, Max: 37}
+	h.RancherKubernetes = rancherRange(34, 37)
 	setCores := func(c *clusterv1.Cluster, name, value string) {
 		c.Spec.Topology.Variables = slices.DeleteFunc(c.Spec.Topology.Variables, func(v clusterv1.ClusterVariable) bool { return v.Name == name })
 		if value != "" {
@@ -139,7 +143,7 @@ func TestClusterValidatorHoldsChangesToRancher(t *testing.T) {
 	ctx := context.Background()
 	other := clusterWithRancher("other", false)
 	h, _ := hooksFor(t, other)
-	h.RancherKubernetes = KubernetesMinors{Min: 34, Max: 37}
+	h.RancherKubernetes = rancherRange(34, 37)
 	v := &ClusterValidator{Hooks: h}
 	small := func(c *clusterv1.Cluster) *clusterv1.Cluster {
 		c = c.DeepCopy()
@@ -178,7 +182,7 @@ func TestClusterValidatorHoldsChangesToRancher(t *testing.T) {
 
 	first := clusterWithRancher("rancher", true)
 	h2, _ := hooksFor(t, first)
-	h2.RancherKubernetes = KubernetesMinors{Min: 34, Max: 37}
+	h2.RancherKubernetes = rancherRange(34, 37)
 	v2 := &ClusterValidator{Hooks: h2}
 	second, secondOff := clusterWithRancher("rancher-2", true), clusterWithRancher("rancher-2", false)
 	second.Spec.Topology.Version, secondOff.Spec.Topology.Version = "v1.36.5+rke2r1", "v1.36.5+rke2r1"
@@ -232,7 +236,7 @@ func TestRancherStaysWithinItsKubernetes(t *testing.T) {
 	t.Parallel()
 	r := clusterWithRancher("rancher", true)
 	h, _ := hooksFor(t, r)
-	h.RancherKubernetes = KubernetesMinors{Min: 34, Max: 36}
+	h.RancherKubernetes = rancherRange(34, 36)
 	if created := callBeforeClusterCreate(t, h, r); created.Status != runtimehooksv1.ResponseStatusFailure || !strings.Contains(created.Message, "1.34 to 1.36") {
 		t.Errorf("Rancher at v1.37: %s %q", created.Status, created.Message)
 	}
@@ -262,7 +266,7 @@ func TestOneRancherOnly(t *testing.T) {
 	second := clusterWithRancher("rancher-2", true)
 	second.Spec.Topology.Version = "v1.36.5+rke2r1"
 	h, _ := hooksFor(t, first)
-	h.RancherKubernetes = KubernetesMinors{Min: 34, Max: 36}
+	h.RancherKubernetes = rancherRange(34, 36)
 	if err := h.checkRancher(context.Background(), second, second.Spec.Topology.Version); err == nil || !strings.Contains(err.Error(), "already runs Rancher") {
 		t.Errorf("a second Rancher: %v", err)
 	}
@@ -311,7 +315,7 @@ func TestRancherOutsideItsKubernetesIsNotInstalled(t *testing.T) {
 		Raw: []byte(`{"install":true,"hostname":"rancher.example.org"}`),
 	}})
 	r, kube := newReconciler(t, &fakeCloud{}, c)
-	r.RancherKubernetes = KubernetesMinors{Min: 34, Max: 36}
+	r.RancherKubernetes = rancherRange(34, 36)
 	if err := reconcile(t, r, c); err != nil {
 		t.Fatal(err)
 	}

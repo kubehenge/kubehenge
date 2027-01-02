@@ -144,9 +144,9 @@ for c in rancher downstream; do
     unpinned=$(printf '%s\n' "${images}" | grep -v -e '@sha256:[0-9a-f]\{64\}$' -e '^$' | sort -u)
     [ -z "${unpinned}" ] || fail "images in ${c}'s cluster named without a digest (pod, image): ${unpinned}"
 done
-values="$(dirname "$0")/../../charts/kubehenge/values.yaml"
-pinned_turtles=$(sed -n 's/^ *image: docker\.io\/rancher\/turtles:\(v[^@]*\)@.*/\1/p' "${values}")
-pinned_cluster_api=$(sed -n 's/^ *clusterAPI: [^:]*:\(v[^@]*\)@.*/\1/p' "${values}")
+pins="$(dirname "$0")/../../charts/kubehenge/plugins/rancher.yaml"
+pinned_turtles=$(sed -n 's/^ *image: docker\.io\/rancher\/turtles:\(v[^@]*\)@.*/\1/p' "${pins}")
+pinned_cluster_api=$(sed -n 's/^ *clusterAPI: [^:]*:\(v[^@]*\)@.*/\1/p' "${pins}")
 turtles=$(rancher get settings.management.cattle.io rancher-turtles-version -o jsonpath='{.value}')
 [ "v${turtles#*+up}" = "${pinned_turtles}" ] || fail "Rancher installs Turtles ${turtles}, but Kubehenge pins ${pinned_turtles}"
 cluster_api=$(rancher -n cattle-capi-system get configmap -l provider.cluster.x-k8s.io/name=cluster-api,provider.cluster.x-k8s.io/type=core \

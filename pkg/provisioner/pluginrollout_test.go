@@ -189,11 +189,16 @@ func (w *pluginWorld) cluster(name string) *clusterv1.Cluster {
 
 func (w *pluginWorld) chart(name string) string {
 	w.t.Helper()
-	chart, err := w.p.Chart(context.Background(), w.cluster(name), headlampAddon)
+	return w.pins(name).Version
+}
+
+func (w *pluginWorld) pins(name string) PluginPins {
+	w.t.Helper()
+	pins, err := w.p.Pins(context.Background(), w.cluster(name), headlampAddon)
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return chart.PluginVersion
+	return pins
 }
 
 // deploy writes the cluster's release as the controller and the add-on provider would.
@@ -501,9 +506,7 @@ func TestNoPluginFaultRemovesARelease(t *testing.T) {
 			w.tomorrow()
 			w.try("web", metav1.ConditionTrue)
 			r, kube := newReconciler(t, &fakeCloud{}, w.cluster("web"))
-			r.HeadlampChart = func(ctx context.Context, c *clusterv1.Cluster) (Chart, error) {
-				return w.p.Chart(ctx, c, headlampAddon)
-			}
+			r.PluginPins = w.p.Pins
 			reconcileCluster := func() {
 				if err := reconcile(t, r, w.cluster("web")); err != nil {
 					t.Fatal(err)
@@ -576,10 +579,8 @@ func (w *pluginWorld) damageStored() {
 // proxyOptions is the Helm options the add-on reconcile writes for the cluster's Headlamp.
 func (w *pluginWorld) proxyOptions(name string) map[string]any {
 	w.t.Helper()
-	chart, err := w.p.Chart(context.Background(), w.cluster(name), headlampAddon)
-	if err != nil {
-		w.t.Fatal(err)
-	}
+	chart := w.pins(name).Charts()[headlampAddon]
+	chart.Trial = w.pins(name).Trial
 	proxies, err := chartProxyObjects(w.cluster(name), []chartProxy{{suffix: headlampAddon, chart: chart}}, ChartMirrors{})
 	if err != nil {
 		w.t.Fatal(err)
@@ -634,6 +635,81 @@ func TestAWithdrawnVersionThatRunsStays(t *testing.T) {
 	w.publish()
 	w.tomorrow()
 	w.expect(map[string]string{"web": "1.0.1"})
+}
+
+func TestTheFileOfAVersionAClusterRunsStays(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "small", "large")
+	for i, version := range []string{"1.0.1", "1.0.2", "1.0.3"} {
+		w.publish(version)
+		w.tomorrow()
+		w.try("small", metav1.ConditionTrue)
+		if i == 0 {
+			w.deploy("large", metav1.ConditionTrue)
+		}
+	}
+	pins, err := w.p.Running(context.Background(), w.cluster("large"), headlampAddon)
+	if err != nil || pins.Version != "1.0.1" || w.status().Version != "1.0.3" {
+		t.Errorf("large runs %q, proven %q: %v", pins.Version, w.status().Version, err)
+	}
+}
+
+func TestRancherHoldsUpgradesByTheVersionThatRuns(t *testing.T) {
+	t.Parallel()
+	w := newPluginWorld(t, "web")
+	ctx := context.Background()
+	raw, err := os.ReadFile(filepath.Join(bundledPlugins, "rancher.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "kubehenge.rancher"
+	running := strings.Replace(string(raw), "kubernetes: 34-36", "kubernetes: 34-35", 1)
+	next := strings.NewReplacer("\nversion: 1.0.0\n", "\nversion: 1.1.0\n", "kubernetes: 34-36", "kubernetes: 35-36").Replace(string(raw))
+	if err = os.WriteFile(filepath.Join(w.p.Dir, "rancher.yaml"), []byte(next), 0o600); err != nil { //nolint:gosec // a test's own directory
+		t.Fatal(err)
+	}
+	stored := pluginConfigMapName(name, "1.0.0", sha256Of([]byte(running)))
+	if err = w.p.keep(ctx, stored, map[string]string{pluginFileLabel: name}, map[string]string{pluginFileKey: running}); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := w.p.create(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj.Status.Version = "1.1.0"
+	u, err := obj.unstructured()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.kube.Status().Update(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	web := w.cluster("web")
+	web.Spec.Topology.Variables = append(web.Spec.Topology.Variables, variableJSON(rancherAddon, `{"install":true}`))
+	proxy := &unstructured.Unstructured{}
+	proxy.SetGroupVersionKind(helmChartProxyGVK)
+	proxy.SetName("web-rancher")
+	proxy.SetNamespace("team-a")
+	proxy.SetAnnotations(map[string]string{pluginVersionAnnotation: "1.0.0"})
+	if err = w.kube.Create(ctx, proxy); err != nil {
+		t.Fatal(err)
+	}
+	hold := RancherRange(func(ctx context.Context, c *clusterv1.Cluster) KubernetesMinors {
+		pins, failed := w.p.Running(ctx, c, rancherAddon)
+		if failed != nil {
+			t.Fatal(failed)
+		}
+		return pins.RancherKubernetes()
+	})
+	for version, want := range map[string]string{"1.0.0": UpgradeHeldRancherKubernetes, "1.1.0": ""} {
+		proxy.SetAnnotations(map[string]string{pluginVersionAnnotation: version})
+		if err = w.kube.Update(ctx, proxy); err != nil {
+			t.Fatal(err)
+		}
+		if reason, _, err := hold.hold(ctx, w.kube, w.p.R.ClassNamespace, web, "v1.36.0"); err != nil || reason != want {
+			t.Errorf("Rancher plugin %s runs: held %q, want %q, %v", version, reason, want, err)
+		}
+	}
 }
 
 func TestAStoredFileWithoutAnIndexIsNeverTakenUp(t *testing.T) {

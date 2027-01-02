@@ -1,0 +1,28 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.argocd
+version: 1.0.0
+requires: ">=0.9.0"
+title: Argo CD
+description: GitOps for one cluster.
+homepage: https://argo-cd.readthedocs.io
+license: Apache-2.0
+pins:
+  argocd:
+    repository: oci://ghcr.io/argoproj/argo-helm
+    chart: argo-cd
+    # renovate: datasource=docker depName=ghcr.io/argoproj/argo-helm/argo-cd
+    version: 10.20.14@sha256:2709b205f2cc5c2e9e013e2c7bb47b6ae295978e4a2bbcd02778862ecbdcaca3
+    values:
+      global:
+        image:
+          # renovate: datasource=docker depName=quay.io/argoproj/argocd
+          tag: v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910
+      redis:
+        image:
+          # The same image as the chart's ECR Public copy, whose anonymous data quota per address
+          # refuses pulls from busy shared egress.
+          repository: docker.io/library/redis
+          # renovate: datasource=docker depName=docker.io/library/redis
+          tag: 8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2

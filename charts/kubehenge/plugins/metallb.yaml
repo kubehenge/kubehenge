@@ -1,0 +1,33 @@
+---
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: kubehenge.metallb
+version: 1.0.0
+requires: ">=0.9.0"
+title: MetalLB
+description: Addresses for Services of type LoadBalancer.
+homepage: https://metallb.io
+license: Apache-2.0
+pins:
+  metallb:
+    repository: https://metallb.github.io/metallb
+    chart: metallb
+    version: 0.16.2@sha256:96667a810bdf9b9d1e6d320af16a4e66c63ba56301bc21005e645cd7a1c298a4
+    values:
+      controller:
+        image:
+          # renovate: datasource=docker depName=quay.io/metallb/controller
+          tag: v0.16.2@sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503
+      speaker:
+        image:
+          # renovate: datasource=docker depName=quay.io/metallb/speaker
+          tag: v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231
+      # The frr-k8s and FRR images of this MetalLB release's frr-k8s subchart, so they move with
+      # MetalLB. BGP mode runs them, layer 2 mode leaves frr-k8s off.
+      frr-k8s:
+        frrk8s:
+          image:
+            tag: v0.0.25@sha256:1cb06fb2d5538c9f9b20d3adf00da8d1e6cb0166bc15df8add0d9efe578641a4
+          frr:
+            image:
+              tag: 10.4.3@sha256:8745af1f9bbbc26ab11d99ccdf35e07aa3427a199749bef0cd6bb5132bb130df

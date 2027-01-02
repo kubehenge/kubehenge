@@ -42,6 +42,7 @@ func (r *Reconciler) reconcileGitOps(ctx context.Context, cluster *clusterv1.Clu
 	if err != nil || !found {
 		return true, err
 	}
+	addons.gitOpsFound.fluxVersion = addons.charts.FluxVersion
 	waiting, err = r.bootstrapGitOps(ctx, cluster, workload.client, g, &addons.gitOpsFound)
 	if err != nil {
 		r.Remotes.forget(cluster)
@@ -198,8 +199,16 @@ func (r *Reconciler) bootstrapGitOps(ctx context.Context, cluster *clusterv1.Clu
 			return waits, err
 		}
 	}
-	bootstrap := bootstrapObject(g, r.Charts.FluxVersion)
+	return applyBootstrap(ctx, c, g, state)
+}
+
+func applyBootstrap(ctx context.Context, c client.Client, g *GitOps, state *gitOpsState) (bool, error) {
+	bootstrap := bootstrapObject(g, state.fluxVersion)
 	if g.engine() == flux {
+		// No version means the Flux Operator's plugin cannot be read, which leaves a FluxInstance as it is.
+		if state.fluxVersion == "" {
+			return false, nil
+		}
 		if err := state.egress.patchFlux(bootstrap); err != nil {
 			return false, err
 		}

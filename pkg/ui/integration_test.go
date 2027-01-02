@@ -34,7 +34,10 @@ func startInterface(t *testing.T) (*harness, client.Client) {
 		Objects: objects, Webhooks: webhooks, ClusterAPI: true,
 		Namespaces: []string{integration.ClassNamespace, interfaceNamespace},
 		Serve: func(c client.Client) map[string]http.Handler {
-			hooks := &provisioner.Hooks{Reader: c, ClassNamespace: integration.ClassNamespace, RancherKubernetes: provisioner.KubernetesMinors{Min: 34, Max: 37}}
+			minors := func(context.Context, *clusterv1.Cluster) provisioner.KubernetesMinors {
+				return provisioner.KubernetesMinors{Min: 34, Max: 37}
+			}
+			hooks := &provisioner.Hooks{Reader: c, ClassNamespace: integration.ClassNamespace, RancherKubernetes: minors}
 			return provisioner.AdmissionWebhooks(c.Scheme(), hooks, nil)
 		},
 	})

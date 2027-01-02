@@ -31,22 +31,17 @@ const (
 
 func validControllerOptions(url, caFile string) (*controllerOptions, *pve.Config) {
 	o := &controllerOptions{
-		kubeRBACProxy: "ghcr.io/example/proxy:v1" + chartDigest, kubeVipImage: "ghcr.io/example/vip:v1" + chartDigest,
-		turtlesImage: "docker.io/example/turtles:v1" + chartDigest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + chartDigest,
-		alloyImage:  "docker.io/example/alloy:v1" + chartDigest,
-		veleroImage: "docker.io/example/velero:v1" + chartDigest, veleroPlugin: "docker.io/example/plugin:v1" + chartDigest,
+		kubeVipImage: "ghcr.io/example/vip:v1" + chartDigest,
+
 		calicoImages:      []string{"quay.io/calico/node:v3.33.0" + chartDigest},
 		autoscalerImages:  []string{"registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1" + chartDigest},
 		chartValues:       "{}",
 		podSecurityExempt: "{}",
-		rancherKubernetes: "34-37",
 		logs:              logOptions{level: "info"},
 	}
 	for _, f := range []*string{
-		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.certManagerChart, &o.rancherChart,
-		&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.kyvernoChart, &o.kyvernoPolicies, &o.istioChart,
-		&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
-		&o.argoCDChart, &o.fluxOperatorChart,
+		&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart,
+		&o.traefikChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 	} {
 		*f = "https://charts.example.test/chart:1.0.0" + chartDigest
 	}
@@ -105,12 +100,18 @@ func TestCompleteReconcilerGrantsWhatTheProxmoxSettingsDo(t *testing.T) {
 	o.settings.SysAuditGroup = "kubehenge-audit"
 	cloud := &provisioner.Proxmox{Settings: o.settings}
 	endpoint := provisioner.Endpoint{URL: "https://pve.example.test:8006", CA: "ca"}
-	minors := provisioner.KubernetesMinors{Min: 34, Max: 37}
+	if err := o.parseCharts(); err != nil {
+		t.Fatal(err)
+	}
+	rancher, err := o.bundledPlugin("rancher")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	o.completeReconciler(cloud, endpoint, minors)
+	o.completeReconciler(cloud, endpoint)
 	r := &o.r
-	if r.Cloud != cloud || !reflect.DeepEqual(r.Endpoint, endpoint) || r.RancherKubernetes != minors {
-		t.Errorf("the reconciler has cloud %p, endpoint %+v, Rancher %+v", r.Cloud, r.Endpoint, r.RancherKubernetes)
+	if r.Cloud != cloud || !reflect.DeepEqual(r.Endpoint, endpoint) || r.RancherKubernetes(t.Context(), &clusterv1.Cluster{}) != rancher.RancherKubernetes() {
+		t.Errorf("the reconciler has cloud %p, endpoint %+v, Rancher %+v", r.Cloud, r.Endpoint, r.RancherKubernetes(t.Context(), &clusterv1.Cluster{}))
 	}
 	if r.SysAuditGroup != "kubehenge-audit" {
 		t.Errorf("the reconciler grants Sys.Audit through %q", r.SysAuditGroup)
@@ -135,7 +136,6 @@ func TestControllerRefusesAFlagBeforeItStarts(t *testing.T) {
 		{"an exemption cut short", func(o *controllerOptions, _ *pve.Config) {
 			o.podSecurityExempt = `{"always":["kube-system"]},"calico":["calico-system"]}`
 		}, "--pod-security-exempt"},
-		{"Rancher's Kubernetes", func(o *controllerOptions, _ *pve.Config) { o.rancherKubernetes = "37-34" }, "--rancher-kubernetes"},
 		{"class providers", func(o *controllerOptions, _ *pve.Config) { o.classProviders = []string{"kubehenge-k3s"} }, "--class-providers"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -158,7 +158,7 @@ func TestHooksKnowThePodSecurityExemptions(t *testing.T) {
 	t.Parallel()
 	o, _ := validControllerOptions("https://pve.example.test:8006", "")
 	o.r.Charts.PodSecurityExempt = provisioner.PodSecurityExempt{Always: []string{"calico-system"}}
-	h := o.newHooks(hooksManager{}, nil, nil, provisioner.KubernetesMinors{})
+	h := o.newHooks(hooksManager{}, nil, nil)
 	if !slices.Equal(h.PodSecurityExempt.Always, []string{"calico-system"}) {
 		t.Errorf("exemptions %+v", h.PodSecurityExempt)
 	}
@@ -167,11 +167,11 @@ func TestHooksKnowThePodSecurityExemptions(t *testing.T) {
 func TestHooksKnowTheManagementClustersAddress(t *testing.T) {
 	t.Parallel()
 	o, _ := validControllerOptions("https://pve.example.test:8006", "")
-	if h := o.newHooks(hooksManager{}, nil, nil, provisioner.KubernetesMinors{}); h.ManagementAPI != "" {
+	if h := o.newHooks(hooksManager{}, nil, nil); h.ManagementAPI != "" {
 		t.Errorf("without --management-endpoint: %q", h.ManagementAPI)
 	}
 	o.autoscaler.Management.Server = "https://192.0.2.10:6443"
-	if h := o.newHooks(hooksManager{}, nil, nil, provisioner.KubernetesMinors{}); h.ManagementAPI != o.autoscaler.Management.Server {
+	if h := o.newHooks(hooksManager{}, nil, nil); h.ManagementAPI != o.autoscaler.Management.Server {
 		t.Errorf("with --management-endpoint: %q", h.ManagementAPI)
 	}
 }

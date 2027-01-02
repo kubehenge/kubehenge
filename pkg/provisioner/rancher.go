@@ -54,6 +54,15 @@ func ParseKubernetesMinors(s string) (KubernetesMinors, error) {
 	return m, nil
 }
 
+type RancherRange func(context.Context, *clusterv1.Cluster) KubernetesMinors
+
+func (f RancherRange) of(ctx context.Context, cluster *clusterv1.Cluster) KubernetesMinors {
+	if f == nil {
+		return KubernetesMinors{}
+	}
+	return f(ctx, cluster)
+}
+
 func (m KubernetesMinors) Allows(version string) bool {
 	minor, ok := kubernetesMinor(version)
 	return ok && minor >= m.Min && minor <= m.Max

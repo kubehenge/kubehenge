@@ -21,7 +21,7 @@ func version(image string) string {
 
 func TestRancherChartsMatchTheirImages(t *testing.T) {
 	t.Parallel()
-	raw, err := os.ReadFile("values.yaml")
+	raw, err := os.ReadFile("plugins/rancher.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,13 +30,13 @@ func TestRancherChartsMatchTheirImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	str := func(path ...string) string {
-		return fmt.Sprint(field(t, values, append([]string{"addons", "rancher"}, path...)...))
+		return fmt.Sprint(field(t, values, append([]string{"pins", "rancher"}, path...)...))
 	}
 	if str("values", "useBundledSystemChart") != "true" {
 		t.Error("Rancher fetches the charts it installs from Git, not from its image")
 	}
 	var extraEnv []envVar
-	if err := yaml.Unmarshal([]byte(asJSON(t, field(t, values, "addons", "rancher", "values", "extraEnv"))), &extraEnv); err != nil {
+	if err := yaml.Unmarshal([]byte(asJSON(t, field(t, values, "pins", "rancher", "values", "extraEnv"))), &extraEnv); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{}

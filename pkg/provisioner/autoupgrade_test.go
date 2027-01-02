@@ -190,7 +190,7 @@ func TestUpgrader(t *testing.T) {
 		Client:            kube,
 		ClassNamespace:    "kubehenge-system",
 		Releases:          fixedReleases{"rke2": channels(37, "v1.35.9+rke2r1", "v1.36.5+rke2r1", "v1.37.1+rke2r1")},
-		RancherKubernetes: KubernetesMinors{Min: 34, Max: 36},
+		RancherKubernetes: rancherRange(34, 36),
 		Now:               func() time.Time { return time.Date(2026, 10, 13, 3, 0, 0, 0, time.UTC) },
 	}
 	u.RunOnce(context.Background())
@@ -406,7 +406,7 @@ func TestUpgraderTakesAnyVersionWhereNoRancherRangeIsSet(t *testing.T) {
 	if err != nil || unset != (KubernetesMinors{}) {
 		t.Fatalf("0-0 parsed to %+v, %v", unset, err)
 	}
-	u := &Upgrader{Releases: fixedReleases{"rke2": channels(36, "v1.36.5+rke2r1")}, RancherKubernetes: unset}
+	u := &Upgrader{Releases: fixedReleases{"rke2": channels(36, "v1.36.5+rke2r1")}, RancherKubernetes: rancherRange(unset.Min, unset.Max)}
 	kube := upgradeRound(t, u, settledRancherCluster("v1.36.2+rke2r1", `{"mode":"patch"}`))
 	if got := clusterAfter(t, kube, "rancher").Spec.Topology.Version; got != "v1.36.5+rke2r1" {
 		t.Errorf("no Rancher range set: the cluster stays on %s, want v1.36.5+rke2r1", got)
@@ -420,7 +420,7 @@ func TestRancherHoldOnTheNextMinorStillTakesPatchReleases(t *testing.T) {
 		{"a patch release is due", "v1.36.2+rke2r1", "v1.36.5+rke2r1", ""},
 		{"the newest patch is running", "v1.36.5+rke2r1", "v1.36.5+rke2r1", UpgradeHeldRancherKubernetes},
 	} {
-		u := &Upgrader{Releases: releases, RancherKubernetes: KubernetesMinors{Min: 34, Max: 36}}
+		u := &Upgrader{Releases: releases, RancherKubernetes: rancherRange(34, 36)}
 		got := clusterAfter(t, upgradeRound(t, u, settledRancherCluster(c.from, `{"mode":"minor"}`)), "rancher")
 		if got.Spec.Topology.Version != c.want {
 			t.Errorf("%s: Rancher runs on 1.34 to 1.36 and the cluster stays on %s, want %s", c.name, got.Spec.Topology.Version, c.want)

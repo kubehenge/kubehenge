@@ -111,6 +111,7 @@ type Charts struct {
 	TurtlesClusterAPI    Image
 	Monitoring           Chart
 	KubeRBACProxy        Image
+	LogsKubeRBACProxy    Image
 	Loki                 Chart
 	Alloy                Chart
 	AlloyImage           Image
@@ -154,10 +155,10 @@ type Addons struct {
 	NamespaceLabels map[string]string
 	VolumeSnapshots bool
 
-	proxmoxTrust    string
-	headlampPin     string
-	headlampVersion string
-	pluginWaits     []addonWait
+	proxmoxTrust string
+	plugins      map[string]pluginRelease
+	pluginWaits  []addonWait
+	charts       Charts
 
 	copyProxy           copyProxy
 	backupTarget        *BackupTarget

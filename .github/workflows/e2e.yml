@@ -52,7 +52,7 @@ jobs:
                 tests='[]'
               else
                 tests=$(git -c core.quotepath=off diff --name-only --no-renames HEAD^1 HEAD |
-                  test/e2e/ci/scope.sh --base HEAD^1)
+                  test/e2e/ci/scope.sh)
               fi
               ;;
             workflow_dispatch)

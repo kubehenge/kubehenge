@@ -118,19 +118,17 @@ func stamp(parts ...string) string {
 }
 
 func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster, p *unstructured.Unstructured, addons *Addons) (bool, error) {
-	if len(addons.pluginWaits) > 0 && p.GetName() == headlampProxy(cluster) {
+	suffix := addonOf(cluster, p.GetName())
+	pinned := addons.plugins[suffix]
+	if pinned.waits {
 		return false, nil
 	}
 	g := addons.rollout
-	if p.GetName() == headlampProxy(cluster) && addons.headlampPin != "" {
-		g.release = stamp(g.release, addons.headlampPin)
+	if pinned.stamp != "" {
+		g.release = stamp(g.release, pinned.stamp)
 	}
 	desired := p.Object["spec"]
-	settings := settingsStamp(cluster, strings.TrimPrefix(p.GetName(), cluster.Name+"-"))
-	version := ""
-	if p.GetName() == headlampProxy(cluster) {
-		version = addons.headlampVersion
-	}
+	settings := settingsStamp(cluster, suffix)
 	var held *AddonChange
 	var removing bool
 	mutate := func(got *unstructured.Unstructured) {
@@ -150,8 +148,8 @@ func (r *Reconciler) applyProxy(ctx context.Context, cluster *clusterv1.Cluster,
 			annotations = map[string]string{}
 		}
 		annotations[releaseStampAnnotation], annotations[settingsStampAnnotation] = g.release, settings
-		if version != "" {
-			annotations[pluginVersionAnnotation] = version
+		if pinned.version != "" {
+			annotations[pluginVersionAnnotation] = pinned.version
 		}
 		got.SetAnnotations(annotations)
 	}

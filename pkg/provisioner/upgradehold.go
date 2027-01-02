@@ -32,7 +32,7 @@ var upgradeHoldRetry = map[string]int32{
 type upgradeHolds struct {
 	reader         client.Reader
 	classNamespace string
-	rancher        KubernetesMinors
+	rancher        RancherRange
 }
 
 func (u upgradeHolds) hold(ctx context.Context, cluster *clusterv1.Cluster, version string) (metav1.Condition, bool, error) {
@@ -49,12 +49,12 @@ func (u upgradeHolds) hold(ctx context.Context, cluster *clusterv1.Cluster, vers
 	return cond, reason != "", nil
 }
 
-func (m KubernetesMinors) hold(ctx context.Context, reader client.Reader, classNamespace string, cluster *clusterv1.Cluster, version string) (string, string, error) {
+func (f RancherRange) hold(ctx context.Context, reader client.Reader, classNamespace string, cluster *clusterv1.Cluster, version string) (string, string, error) {
 	v, err := rancherOf(cluster)
 	if err != nil || !v.Install {
 		return "", "", err
 	}
-	if m != (KubernetesMinors{}) && !m.Allows(version) {
+	if m := f.of(ctx, cluster); m != (KubernetesMinors{}) && !m.Allows(version) {
 		return UpgradeHeldRancherKubernetes, m.refusal(version), nil
 	}
 	clusters := &clusterv1.ClusterList{}

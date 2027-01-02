@@ -55,8 +55,13 @@ func TestIntegrationPluginObjectsAndFiles(t *testing.T) { //nolint:paralleltest 
 	}
 
 	files := &corev1.ConfigMapList{}
-	if err = admin.List(ctx, files, client.InNamespace(classNamespace), client.HasLabels{pluginFileLabel}); err != nil || len(files.Items) != 1 {
-		t.Fatalf("stored files: %d, %v", len(files.Items), err)
+	err = admin.List(ctx, files, client.InNamespace(classNamespace), client.HasLabels{pluginFileLabel})
+	if err != nil || len(files.Items) != len(PluginNames()) {
+		t.Fatalf("stored files: %d, want one of each plugin, %v", len(files.Items), err)
+	}
+	err = admin.List(ctx, files, client.InNamespace(classNamespace), client.MatchingLabels{pluginFileLabel: name})
+	if err != nil || len(files.Items) != 1 {
+		t.Fatalf("stored files of %s: %d, %v", name, len(files.Items), err)
 	}
 	stored := &files.Items[0]
 	changed := stored.DeepCopy()

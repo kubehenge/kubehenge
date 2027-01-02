@@ -62,7 +62,7 @@ type Hooks struct {
 	ClassNamespace      string
 	CredentialNamespace string
 	Registrar           *Registrar
-	RancherKubernetes   KubernetesMinors
+	RancherKubernetes   RancherRange
 	Nodes               Nodes
 	Sites               SiteSource
 	AdmissionBudget     time.Duration

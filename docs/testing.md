@@ -478,8 +478,8 @@ Also the [shared settings](#shared-settings).
 | `KUBEHENGE_E2E_EAST_ENDPOINT`, `KUBEHENGE_E2E_WEST_ENDPOINT` | Each cluster's virtual IP. | Required |
 | `KUBEHENGE_E2E_VERSION` | The k3s version of both clusters. | Required |
 | `KUBEHENGE_E2E_INDEX_ADDRESS` | The test machine's address as the management cluster reaches it. | Required |
-| `KUBEHENGE_E2E_INDEX_PORT` | The port the test serves the index on. | 8944 |
-| `KUBEHENGE_E2E_CLI` | The `kubehenge` command the test runs. | `bin/kubehenge` |
+| `KUBEHENGE_E2E_INDEX_PORT` | The port the test serves the index on. | 8945 |
+| `KUBEHENGE_E2E_CLI` | The `kubehenge` command the test runs. Built when it is missing. | `dist/kubehenge` |
 | `KUBEHENGE_E2E_CORES` | Cores of each node. | 3 |
 | `KUBEHENGE_E2E_MEMORY` | Memory of each node in MiB. | 5120 |
 
@@ -788,7 +788,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
 - The web interface and the appliance's commands pick the appliance test. The interface's Go code adds the k3s machines part.
 - One distribution's ClusterClass picks its own tests and those that install the chart.
 - Every test a rule names must be in the list of `nightly.sh`.
-- The nightly run's five extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to the chart's `addons.rancher` values.
+- The nightly run's five extra tests join a pull request only for their own scripts and the code only they exercise (`scope.sh` names it). Rancher's also joins for a change to Rancher's plugin file, `charts/kubehenge/plugins/rancher.yaml`.
 - The lane behind TLS inspection (`appliance+tls-inspection`) joins for the code that reads the proxy and the Site CA and for `egress.sh`, beside the lanes the path brings. It adds one lane to the run and waits for a runner. The nightly run runs `k3s-addons-a+tls-inspection` as a lane of its own, as it does `appliance+proxy`, `k3s-addons-a+proxy`, `appliance+proxy-inspecting` and `k3s-addons-a+proxy-inspecting`, so that no lane behind them outlasts the others.
 
 ### The nightly run

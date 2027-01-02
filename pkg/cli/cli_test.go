@@ -301,29 +301,24 @@ func TestChartValuesGoToTheirCharts(t *testing.T) {
 	const digest = "@sha256:0805a5273118c436c9772bb9566d87ec558d8b25cc2ce5dc32918ecdd36f2c7c"
 	options := func(values string) *controllerOptions {
 		o := &controllerOptions{
-			kubeRBACProxy: "ghcr.io/example/proxy:v1" + digest, kubeVipImage: "ghcr.io/example/vip:v1" + digest,
-			turtlesImage: "docker.io/example/turtles:v1" + digest, turtlesCAPIImage: "registry.example.test/example/capi:v1" + digest,
-			alloyImage:  "docker.io/example/alloy:v1" + digest,
-			veleroImage: "docker.io/example/velero:v1" + digest, veleroPlugin: "docker.io/example/plugin:v1" + digest,
+			kubeVipImage: "ghcr.io/example/vip:v1" + digest,
 			calicoImages: []string{"quay.io/calico/node:v3.33.0" + digest}, chartValues: values,
 			autoscalerImages: []string{"registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1" + digest},
 		}
 		for _, f := range []*string{
-			&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart, &o.certManagerChart, &o.rancherChart,
-			&o.monitoringChart, &o.lokiChart, &o.alloyChart, &o.veleroChart, &o.kyvernoChart, &o.kyvernoPolicies, &o.istioChart,
-			&o.istioBaseChart, &o.istioCNIChart, &o.istioZtunnelChart, &o.traefikChart, &o.metalLBChart, &o.kubeVipChart, &o.kubeVipCloudChart,
-			&o.argoCDChart, &o.fluxOperatorChart,
+			&o.ccmChart, &o.csiChart, &o.snapshotChart, &o.ciliumChart, &o.calicoChart,
+			&o.traefikChart, &o.kubeVipChart, &o.kubeVipCloudChart,
 		} {
 			*f = "https://charts.example.test/chart:1.0.0" + digest
 		}
 		return o
 	}
-	o := options(`{"cert-manager":{"image":{"tag":"v1.21.2` + digest + `"}},"istio-ztunnel":{"image":"ztunnel"},"snapshot-controller":{"controller":{}}}`)
+	o := options(`{"cilium":{"image":{"tag":"v1.21.2` + digest + `"}},"traefik":{"image":"traefik"},"snapshot-controller":{"controller":{}}}`)
 	if err := o.parseCharts(); err != nil {
 		t.Fatal(err)
 	}
-	if o.r.Charts.CertManager.Values["image"] == nil || o.r.Charts.IstioZtunnel.Values["image"] != "ztunnel" || o.r.Charts.CCM.Values != nil {
-		t.Errorf("cert-manager %v, ztunnel %v, the CCM %v", o.r.Charts.CertManager.Values, o.r.Charts.IstioZtunnel.Values, o.r.Charts.CCM.Values)
+	if o.r.Charts.Cilium.Values["image"] == nil || o.r.Charts.Traefik.Values["image"] != "traefik" || o.r.Charts.CCM.Values != nil {
+		t.Errorf("cilium %v, traefik %v, the CCM %v", o.r.Charts.Cilium.Values, o.r.Charts.Traefik.Values, o.r.Charts.CCM.Values)
 	}
 	if o.r.Charts.SnapshotController.Values["controller"] == nil {
 		t.Errorf("the snapshot controller's values %v", o.r.Charts.SnapshotController.Values)

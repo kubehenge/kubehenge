@@ -69,16 +69,14 @@ func TestServiceCommandsKeepTheirLogger(t *testing.T) {
 	}
 	const chart = "https://charts.example.test/chart:1.0.0" + chartDigest
 	charts := []string{
-		"ccm", "csi", "snapshot-controller", "cilium", "calico", "cert-manager", "rancher", "monitoring", "loki", "alloy", "velero",
-		"kyverno", "kyverno-policies", "istio", "istio-base", "istio-cni", "istio-ztunnel", "traefik", "metallb", "kube-vip",
-		"kube-vip-cloud-provider", "argocd", "flux-operator",
+		"ccm", "csi", "snapshot-controller", "cilium", "calico",
+		"traefik", "kube-vip",
+		"kube-vip-cloud-provider",
 	}
 	controller := append(make([]string, 0, 15+len(charts)),
-		"controller", "--proxmox-ca="+ca, "--class-namespace=kubehenge-system", "--rancher-kubernetes=34-37", "--flux-version=2.0.0",
-		"--kube-rbac-proxy-image=ghcr.io/example/proxy:v1"+chartDigest, "--kube-vip-image=ghcr.io/example/vip:v1"+chartDigest,
-		"--rancher-turtles-image=docker.io/example/turtles:v1"+chartDigest, "--rancher-cluster-api-image=registry.example.test/example/capi:v1"+chartDigest,
-		"--alloy-image=docker.io/example/alloy:v1"+chartDigest, "--velero-image=docker.io/example/velero:v1"+chartDigest,
-		"--velero-plugin-image=docker.io/example/plugin:v1"+chartDigest, "--calico-images=quay.io/calico/node:v3.33.0"+chartDigest,
+		"controller", "--proxmox-ca="+ca, "--class-namespace=kubehenge-system",
+		"--kube-vip-image=ghcr.io/example/vip:v1"+chartDigest,
+		"--calico-images=quay.io/calico/node:v3.33.0"+chartDigest,
 		"--autoscaler-images=registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1"+chartDigest,
 	)
 	for _, name := range charts {

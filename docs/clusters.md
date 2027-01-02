@@ -993,7 +993,7 @@ A chart mirror serves the charts of one repository host from an address you choo
 
 #### Listing what to copy
 
-`kubehenge charts` lists what to copy, each chart as `<repository>/<name>:<version>@sha256:<digest>`. Give it the values file of Kubehenge's chart (`charts/kubehenge/values.yaml` of the release). Headlamp's chart comes from the plugin file bundled with the command, so use the same release's `kubehenge`. Add `--mirror` to see where each chart then comes from:
+`kubehenge charts` lists what to copy, each chart as `<repository>/<name>:<version>@sha256:<digest>`. Give it the values file of Kubehenge's chart (`charts/kubehenge/values.yaml` of the release). Charts that plugin files pin come with the command, so use the same release's `kubehenge`. Add `--mirror` to see where each chart then comes from:
 
 ```sh
 kubehenge charts charts/kubehenge/values.yaml --mirror ghcr.io=oci://registry.example.org/ghcr

@@ -1,24 +1,6 @@
 #!/bin/sh
 set -eu
 
-base=
-if [ "${1:-}" = --base ]; then
-    base=${2:?usage: $0 [--base <commit>] | --all}
-    shift 2
-fi
-rancher_block() {
-    awk '{ sub(/\r$/, "") } /^addons:/ { a = 1; next } /^[^ #]/ { a = 0 } a && /^  rancher:/ { r = 1; print; next }
-        r && /^  [^ ]/ { r = 0 } r { print }'
-}
-rancher_changed() {
-    [ -n "${base}" ] || return 0
-    root=$(git rev-parse --show-toplevel)
-    before=$(git show "${base}:charts/kubehenge/values.yaml") || return 0
-    before=$(printf '%s\n' "${before}" | rancher_block)
-    after=$(rancher_block < "${root}/charts/kubehenge/values.yaml")
-    [ "${before}" != "${after}" ]
-}
-
 kubeadm='kubeadm kubeadm-addons-a kubeadm-addons-b kubeadm-addons-c'
 rke2='rke2-etcd rke2-machines rke2-addons-a rke2-addons-b rke2-addons-c rke2-addons-d'
 k3s='k3s-etcd k3s-machines k3s-addons-a k3s-addons-b'
@@ -122,11 +104,8 @@ need=
         management-cluster/* | pkg/provisioner/operator.go | pkg/cli/wait.go | scripts/provider-image.sh | scripts/*-patches/*)
             need="${need} ${all} management-cluster-upgrade"
             ;;
-        charts/kubehenge/values.yaml | charts/kubehenge/plugins/*)
-            need="${need} ${all}"
-            # shellcheck disable=SC2310 # its answer is the condition.
-            if rancher_changed; then need="${need} rancher"; fi
-            ;;
+        charts/kubehenge/plugins/rancher.yaml) need="${need} ${all} rancher" ;;
+        charts/kubehenge/values.yaml | charts/kubehenge/plugins/*) need="${need} ${all}" ;;
         pkg/provisioner/rancher*.go | pkg/provisioner/turtles*.go | pkg/provisioner/hooks.go | pkg/provisioner/upgradehold.go) need="${need} ${all} rancher" ;;
         pkg/provisioner/placement.go | pkg/provisioner/ha*.go | pkg/provisioner/addons.go | pkg/provisioner/snapshots.go) need="${need} ${all} two-nodes" ;;
         pkg/pve/failover.go | pkg/cli/pveproxy.go) need="${need} ${all} two-nodes" ;;

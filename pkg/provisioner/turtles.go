@@ -31,12 +31,12 @@ func turtlesValues(turtles, clusterAPI Image) (string, error) {
 	return string(values), nil
 }
 
-func (r *Reconciler) rancherConfigWaits(ctx context.Context, cluster *clusterv1.Cluster) (string, error) {
+func (r *Reconciler) rancherConfigWaits(ctx context.Context, cluster *clusterv1.Cluster, charts *Charts) (string, error) {
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil || !found {
 		return clusterAPIWait, err
 	}
-	values, err := turtlesValues(r.Charts.Turtles, r.Charts.TurtlesClusterAPI)
+	values, err := turtlesValues(charts.Turtles, charts.TurtlesClusterAPI)
 	if err != nil {
 		return "", err
 	}
