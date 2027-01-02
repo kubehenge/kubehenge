@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -44,9 +45,9 @@ type location struct {
 	base   http.RoundTripper
 	auth   string
 
-	mu      sync.Mutex
-	down    bool
-	expired int
+	mu       sync.Mutex
+	down     bool
+	failures int
 }
 
 func newLocationRelay(ctx context.Context, dir string, log *slog.Logger) *locationRelay {
@@ -74,13 +75,7 @@ func (l *locationRelay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse("Proxmox VE is not reachable from the relay")
 		return
 	}
-	bound := l.write
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		bound = l.read
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), bound)
-	defer cancel()
-	r = r.Clone(ctx)
+	r = r.Clone(r.Context())
 	if signed {
 		prefix := locationPrefix + id
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, prefix)
@@ -95,10 +90,15 @@ func (l *locationRelay) location(id string) (*location, error) {
 	if !locationID.MatchString(id) {
 		return nil, errors.New("not a location's name")
 	}
+	// Kubelet swaps a mounted Secret's ..data link as one, so one folder behind it holds one set.
+	dir, err := filepath.EvalSymlinks(filepath.Join(l.dir, "..data"))
+	if err != nil {
+		dir = l.dir
+	}
 	values := map[string]string{}
 	var all strings.Builder
 	for _, key := range []string{"url", "fallbacks", "ca", "insecure", "token", "secret"} {
-		raw, err := os.ReadFile(filepath.Join(l.dir, id+"."+key)) //nolint:gosec // G304: the name is checked above
+		raw, err := os.ReadFile(filepath.Join(dir, id+"."+key)) //nolint:gosec // G304: the name is checked above
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, fmt.Errorf("reading %s.%s: %w", id, key, err)
 		}
@@ -111,7 +111,7 @@ func (l *locationRelay) location(id string) (*location, error) {
 	if have := l.locations[id]; have != nil && have.digest == digest {
 		return have, nil
 	}
-	loc, err := l.open(id, values)
+	loc, err := l.open(id, dir, values)
 	if err != nil {
 		return nil, err
 	}
@@ -120,14 +120,14 @@ func (l *locationRelay) location(id string) (*location, error) {
 	return loc, nil
 }
 
-func (l *locationRelay) open(id string, values map[string]string) (*location, error) {
+func (l *locationRelay) open(id, dir string, values map[string]string) (*location, error) {
 	if values["url"] == "" || values["token"] == "" || values["secret"] == "" {
 		return nil, errors.New("no address or token")
 	}
 	insecure, _ := strconv.ParseBool(values["insecure"])
 	conn := pve.Config{URL: values["url"], Insecure: insecure}
 	if values["ca"] != "" {
-		conn.CAFile = filepath.Join(l.dir, id+".ca")
+		conn.CAFile = filepath.Join(dir, id+".ca")
 	}
 	var fallbacks []string
 	for f := range strings.SplitSeq(values["fallbacks"], ",") {
@@ -156,13 +156,23 @@ func (l *locationRelay) open(id string, values map[string]string) (*location, er
 		return answered(resp)
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		if loc.failed(r.Context().Err()) {
+		if loc.failed(r.Context().Err(), err) {
 			l.log.Warn("Proxmox VE is not reachable, refusing calls until it answers", "location", id)
 			go l.watch(id, loc)
 		}
 		failed(w, r, err)
 	}
-	loc.proxy = relayHandler(proxy, func(w http.ResponseWriter, text string, _ int) {
+	// The bound starts once the request's body is held, so a slow caller does not count against Proxmox VE.
+	bounded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bound := l.write
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			bound = l.read
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), bound)
+		defer cancel()
+		proxy.ServeHTTP(w, r.WithContext(ctx))
+	})
+	loc.proxy = relayHandler(bounded, func(w http.ResponseWriter, text string, _ int) {
 		http.Error(w, text, http.StatusInternalServerError)
 	})
 	return loc, nil
@@ -206,20 +216,22 @@ func (loc *location) isDown() bool {
 func (loc *location) answered() {
 	loc.mu.Lock()
 	defer loc.mu.Unlock()
-	loc.down, loc.expired = false, 0
+	loc.down, loc.failures = false, 0
 }
 
 // It reports whether this failure is the one that takes the location down.
-func (loc *location) failed(ended error) bool {
+func (loc *location) failed(ended, err error) bool {
+	if errors.Is(ended, context.Canceled) {
+		return false
+	}
+	// A connection that was never made counts at once. A deadline, or a kept connection that broke,
+	// as a restart of Proxmox VE's proxy does, counts twice in a row.
+	dial := (*net.OpError)(nil)
+	unmade := ended == nil && errors.As(err, &dial) && dial.Op == "dial"
 	loc.mu.Lock()
 	defer loc.mu.Unlock()
-	switch {
-	case errors.Is(ended, context.Canceled):
+	if loc.failures++; loc.failures < 2 && !unmade {
 		return false
-	case ended != nil:
-		if loc.expired++; loc.expired < 2 {
-			return false
-		}
 	}
 	was := loc.down
 	loc.down = true

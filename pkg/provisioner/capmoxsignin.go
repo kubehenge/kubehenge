@@ -200,7 +200,11 @@ func (s *CapmoxSignIn) releaseOrphans(ctx context.Context) error {
 			}
 		}
 		if secret.DeletionTimestamp.IsZero() {
-			errs = append(errs, client.IgnoreNotFound(s.Client.Delete(ctx, secret)))
+			// A Secret that changed since the list, as one capmox has just taken up, stays.
+			err := s.Client.Delete(ctx, secret, client.Preconditions{UID: &secret.UID, ResourceVersion: &secret.ResourceVersion})
+			if !apierrors.IsConflict(err) {
+				errs = append(errs, client.IgnoreNotFound(err))
+			}
 		}
 	}
 	return errors.Join(errs...)

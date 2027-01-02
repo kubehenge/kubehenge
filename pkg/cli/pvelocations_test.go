@@ -20,6 +20,7 @@ type fakeLocation struct {
 	auth      string
 	status    int
 	hang      bool
+	abort     bool
 	srv       *httptest.Server
 	dir       string
 	log       bytes.Buffer
@@ -33,8 +34,11 @@ func newFakeLocation(t *testing.T) *fakeLocation {
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.path, f.auth = r.URL.EscapedPath(), r.Header.Get("Authorization")
-		status, hang := f.status, f.hang
+		status, hang, abort := f.status, f.hang, f.abort
 		f.mu.Unlock()
+		if abort {
+			panic(http.ErrAbortHandler)
+		}
 		if hang {
 			<-r.Context().Done()
 			return
@@ -152,5 +156,46 @@ func TestPVELocationRefusesAtOnceUntilItsProbeAnswers(t *testing.T) {
 	defer f.mu.Unlock()
 	if strings.Contains(f.log.String(), "first") {
 		t.Errorf("the log holds the token: %s", f.log.String())
+	}
+}
+
+type slowBody struct {
+	wait time.Duration
+	sent bool
+}
+
+func (s *slowBody) Read(p []byte) (int, error) {
+	if s.sent {
+		return 0, io.EOF
+	}
+	time.Sleep(s.wait)
+	s.sent = true
+	return copy(p, "a=b"), nil
+}
+
+func TestPVELocationCountsNeitherASlowCallerNorOneBrokenConnection(t *testing.T) {
+	t.Parallel()
+	const path = "/location/local/api2/json/nodes"
+	f := newFakeLocation(t)
+	post := func(body io.Reader) int {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, body)
+		w := httptest.NewRecorder()
+		f.relay.ServeHTTP(w, req)
+		return w.Code
+	}
+	if got := post(&slowBody{wait: 2 * f.relay.write}); got != http.StatusOK {
+		t.Fatalf("a slow caller = %d", got)
+	}
+	f.mu.Lock()
+	f.abort = true
+	f.mu.Unlock()
+	loc, err := f.relay.location("local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, down := range []bool{false, true} {
+		if got := post(strings.NewReader("a=b")); got != http.StatusInternalServerError || loc.isDown() != down {
+			t.Fatalf("broken connection %d = %d, down %v", i+1, got, loc.isDown())
+		}
 	}
 }

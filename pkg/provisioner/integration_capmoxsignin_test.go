@@ -4,6 +4,7 @@ package provisioner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"strconv"
@@ -14,6 +15,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -245,5 +248,55 @@ func TestIntegrationCapmoxSignInRollBackAndRemoval(t *testing.T) {
 	}
 	if secretStrings(ctx, t, c, "team-a", "byhand.capmox") != nil {
 		t.Fatal("the orphaned Secret is still held")
+	}
+}
+
+// The module's apply is a Helm upgrade, which patches a Secret with the three-way strategic merge of
+// the manifests' stringData and the live object. A key the new manifest drops stays in the data.
+func TestIntegrationCapmoxSignInOutlastsTheModulesUpgrade(t *testing.T) {
+	ctx := t.Context()
+	c := startAPI(t)
+	key := client.ObjectKey{Namespace: "team-a", Name: capmoxVariables}
+	manifest := func(data map[string]string) *corev1.Secret {
+		return &corev1.Secret{
+			TypeMeta:  metav1.TypeMeta{APIVersion: "v1", Kind: "Secret"},
+			Namespace: key.Namespace, Name: key.Name, Type: corev1.SecretTypeOpaque, StringData: data,
+		}
+	}
+	was := manifest(map[string]string{"PROXMOX_URL": "u", "PROXMOX_TOKEN": "t", "PROXMOX_SECRET": "s", "ClusterTopology": "true"})
+	will := manifest(map[string]string{"ClusterTopology": "true"})
+	will.Annotations = map[string]string{relaySignInAnnotation: "relay"}
+	if err := c.Create(ctx, was.DeepCopy()); err != nil {
+		t.Fatal(err)
+	}
+	live := &corev1.Secret{}
+	if err := c.Get(ctx, key, live); err != nil {
+		t.Fatal(err)
+	}
+	live.TypeMeta = was.TypeMeta
+	var raw [3][]byte
+	for i, o := range []*corev1.Secret{was, will, live} {
+		var err error
+		if raw[i], err = json.Marshal(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta, err := strategicpatch.NewPatchMetaFromStruct(&corev1.Secret{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch, err := strategicpatch.CreateThreeWayMergePatch(raw[0], raw[1], raw[2], meta, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Patch(ctx, live, client.RawPatch(types.StrategicMergePatchType, patch)); err != nil {
+		t.Fatal(err)
+	}
+	got := secretStrings(ctx, t, c, key.Namespace, key.Name)
+	if got["PROXMOX_URL"] != "u" || got["PROXMOX_TOKEN"] != "t" || got["PROXMOX_SECRET"] != "s" {
+		t.Fatalf("the patch %s took capmox's sign-in: %v", patch, got)
+	}
+	if err := c.Get(ctx, key, live); err != nil || live.Annotations[relaySignInAnnotation] == "" {
+		t.Fatalf("no annotation after the upgrade: %v", err)
 	}
 }
