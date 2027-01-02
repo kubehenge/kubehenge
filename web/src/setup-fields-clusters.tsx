@@ -3,7 +3,7 @@ import { useId, type JSX } from "react";
 import type { SetupDraft } from "./setup-draft";
 import { type FieldsProps, advancedProblem } from "./setup-fields-common";
 import { SysAuditChoice, BootLogsChoice, WorkloadBoxes } from "./setup-fields-proxmox";
-import { unique, refreshDefaults } from "./setup-form";
+import { unique } from "./setup-form";
 import { SetupAdvanced } from "./SetupParts";
 import { Field, Info, timeZones, weekdayName, weekdays, Clashed } from "./ui";
 
@@ -39,7 +39,7 @@ export function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes
                 id={id}
                 type="time"
                 value={form.refreshTime}
-                onChange={(e) => set("refreshTime", e.target.value || refreshDefaults.time)}
+                onChange={(e) => set("refreshTime", e.target.value)}
               />
             )}
           </Field>

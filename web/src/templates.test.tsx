@@ -437,6 +437,10 @@ describe("vM templates", () => {
     expect(builds.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     await user.selectOptions(builds.getByLabelText("Day"), "Mon");
     expect(builds.getByLabelText("Day")).toHaveValue("Mon");
+    await user.clear(builds.getByLabelText("Time"));
+    expect(builds.getByLabelText("Time")).toHaveValue("");
+    await user.type(builds.getByLabelText("Time"), "03:30");
+    expect(builds.getByLabelText("Time")).toHaveValue("03:30");
     await user.click(builds.getByRole("button", { name: "Cancel" }));
     expect(builds.queryByLabelText("Day")).not.toBeInTheDocument();
     expect(builds.getByText(/^failed, /u)).toBeInTheDocument();

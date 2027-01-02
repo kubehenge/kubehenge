@@ -108,7 +108,7 @@ function refreshSettings(f: SetupForm): NonNullable<ManagementSettings["template
   const r: NonNullable<ManagementSettings["templateRefresh"]> = {
     enabled: true,
     weekday: f.refreshWeekday,
-    time: f.refreshTime,
+    time: f.refreshTime || refreshDefaults.time,
     timeZone: f.refreshTimeZone.trim() || f.timeZone.trim() || "UTC",
   };
   if (f.refreshStorage) {

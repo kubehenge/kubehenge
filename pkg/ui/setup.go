@@ -606,7 +606,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		s.proxmoxError(w, r, err)
 		return
 	}
-	err = a.ApplyFrom(r.Header.Get(settingsHeader), &req.Settings, placed, req.Passphrase, ticket, s.applied(ticket, req.Passphrase)) //nolint:contextcheck // the job outlives the request on purpose
+	applied := s.applied(ticket, req.Passphrase)
+	ended := func(ctx context.Context) { s.deleteDroppedKeys(ctx, dropped) }
+	err = a.ApplyFrom(r.Header.Get(settingsHeader), &req.Settings, placed, req.Passphrase, ticket, applied, ended) //nolint:contextcheck // the job outlives the request on purpose
 	if errors.Is(err, appliance.ErrSettingsChanged) {
 		writeError(w, http.StatusPreconditionFailed, settingsChanged)
 		return
@@ -623,7 +625,6 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request, u user) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	s.deleteDroppedKeys(r.Context(), dropped)
 	s.storeSetupKeys(r, u, req.TargetKeys)
 	s.Log.InfoContext(r.Context(), "management cluster apply started", "user", u.ticket.Username)
 	writeJSON(w, http.StatusAccepted, a.Current())

@@ -7,8 +7,6 @@ import { writePlan } from "./plan-store";
 import type { SetupStatus, TemplateRefresh } from "./types";
 import { Field, revealed, weekdayName, weekdays, Clashed } from "./ui";
 
-const defaultTime = "01:00";
-
 export function ScheduleEdit({
   status,
   refresh,
@@ -57,14 +55,7 @@ export function ScheduleEdit({
         )}
       </Field>
       <Field label="Time">
-        {(id) => (
-          <input
-            id={id}
-            type="time"
-            value={refreshTime}
-            onChange={(e) => set("refreshTime", e.target.value || defaultTime)}
-          />
-        )}
+        {(id) => <input id={id} type="time" value={refreshTime} onChange={(e) => set("refreshTime", e.target.value)} />}
       </Field>
       <Clashed of="templateRefresh" />
       <div className="actions">

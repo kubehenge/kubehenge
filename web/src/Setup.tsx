@@ -23,6 +23,7 @@ import {
   formatChartMirrors,
   settings,
   refreshFields,
+  refreshDefaults,
   switchedBackOn,
   formOf,
   allSetupSteps,
@@ -111,6 +112,7 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
     return <Progress job={status.job} />;
   }
   const reloaded = (): void => {
+    setEditing(false);
     void reload();
   };
   if (!editing && status.settings !== undefined && status.job?.state === "failed" && !status.job.stale) {
@@ -124,7 +126,7 @@ export function Setup({ onReady }: { onReady?: () => void }): JSX.Element {
   return (
     <>
       {status.settings !== undefined && <RestoreImported status={status} />}
-      <SetupWizard status={status} onStarted={reloaded} />
+      <SetupWizard key={String(status.settings === undefined)} status={status} onStarted={reloaded} />
     </>
   );
 }
@@ -308,7 +310,7 @@ function refreshSummary(s: ManagementSettings): string {
   }
   const disks = filled(f.refreshStorage) ? f.refreshStorage : (s.workloadDatastores[0] ?? "first cluster storage");
   const parts = [
-    `${weekdayName(f.refreshWeekday)} ${f.refreshTime} ${filled(f.refreshTimeZone) ? f.refreshTimeZone : (s.timeZone ?? "UTC")}`,
+    `${weekdayName(f.refreshWeekday)} ${f.refreshTime || refreshDefaults.time} ${filled(f.refreshTimeZone) ? f.refreshTimeZone : (s.timeZone ?? "UTC")}`,
     `on ${disks}`,
   ];
   if (f.creatorBuilds) {
