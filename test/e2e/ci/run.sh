@@ -339,6 +339,10 @@ case " ${balloon_tests} " in
     *" ${test} "*) export KUBEHENGE_E2E_BALLOON_FILE="${RUNNER_TEMP:-/tmp}/balloon.txt" ;;
     *) ;;
 esac
+case ",${KUBEHENGE_E2E_LANE:-${test}}," in
+    *,cluster-mesh,* | *,cluster-mesh+*) : "${KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN:=${KUBEHENGE_E2E_MANAGEMENT_MEMORY:-4096}}" ;;
+    *) ;;
+esac
 # Talos keeps its page cache, so the management node gives memory back only through its balloon.
 export TF_VAR_node_memory_min_mb="${KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN:-3584}"
 case "${test}:${KUBEHENGE_E2E_IP_FAMILIES:-}" in

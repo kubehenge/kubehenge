@@ -92,7 +92,9 @@ dual=${picked}
 cnis "${dual%-machines}"
 # shellcheck disable=SC2086 # one CNI per word
 pick $((day / 4)) ${cnis_all}
-dual=${dual}+${picked}+dual-stack
+dual=${dual}+${picked}
+pick $((day / 12)) dual-stack ipv6-first
+dual=${dual}+${picked}
 pick "${day}" management-cluster management-cluster management-cluster management-cluster+dual-stack
 management=${picked}
 variants=

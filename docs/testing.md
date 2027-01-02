@@ -794,7 +794,7 @@ CI runs the end-to-end tier with Proxmox VE in a container (`.github/workflows/e
   - `host-networks`, which installs the appliance without `--bridge`, `--vlan`, `--mtu` or `--gateway` on three layouts of the node's network, one after the other: a VLAN-aware bridge with the node's address on `vmbr1.20`, a bridge with MTU 9000 and an Open vSwitch bridge with the node's address on a tagged internal port. It checks the bridge, tag and MTU the installer chose and that the interface answers. It makes no cluster.
   - the seven lanes [behind TLS inspection and proxies](#behind-tls-inspection-and-proxies)
   - `offline-templates`, which builds every RKE2, k3s and kubeadm template on each node OS, FIPS mode included, and fails if any VM had a network device while it baked or a template lacks its line, node OS, build or hardware in the listing. Name it in a dispatch's `tests` to run it alone. The other lanes' templates, Talos's too, are built the same way (no network device).
-- It runs one workload test on IPv4 and IPv6 too (`+dual-stack`): `kubeadm`, `rke2-machines`, `k3s-machines` or `talos` in turn, on one of its CNIs. Every distribution meets every CNI of its class within 12 nights.
+- It runs one workload test on IPv4 and IPv6 too: `kubeadm`, `rke2-machines`, `k3s-machines` or `talos` in turn, on one of its CNIs. It runs twelve nights IPv4 first (`+dual-stack`), then twelve IPv6 first (`+ipv6-first`). Every distribution meets every CNI of its class both ways within 24 nights.
 - One night in four, the management cluster beside the appliance runs dual-stack (`management-cluster+dual-stack`).
 - It runs every part of each workload distribution's test once more on another CNI of its class and another node OS. The run drops CIS hardening every other night and rotates the combination.
 - In that rotation, RKE2's and k3s's nodes download their releases from GitHub (`+github-releases`). Every other lane serves them from the runner as a release mirror (`test/e2e/ci/releases.sh`).
@@ -864,8 +864,6 @@ test/e2e/ci/run.sh /tmp/e2e appliance+dead-host   # the appliance test with a se
 test/e2e/ci/run.sh /tmp/e2e k3s-addons-a+proxy   # behind TLS inspection (+tls-inspection) or a proxy (+proxy, +proxy-inspecting), needs sudo, nft and mitmdump
 ```
 
-The nightly rotation leaves both options out. `ipv6-first` runs on dispatch only.
-
 The control plane of three servers stays on k3s. Three k3s servers at the class's least of 4096 MiB fit beside a worker and the management cluster. RKE2's and kubeadm's need bigger workers too. A minor upgrade of three servers needs a fourth beside them while each is replaced, which the machine's memory does not hold.
 
 The two Proxmox VE nodes share the machine, so they test placement, clones and a node leaving, not a node's hardware failing. Proxmox VE HA restarting VMs on another node is not run. It fences a failed node through a watchdog, which a container lacks. The lane checks the HA resources and rules Kubehenge writes, with the HA manager not running.
@@ -888,7 +886,7 @@ While the machine has under 2 GiB available, the recorder asks each guest throug
 
 #### Balloon minimums
 
-The management node's balloon gives back at most 512 MiB, down to a minimum of 3584 MiB (`KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN`). Proxmox VE inflates the balloon towards it once the machine passes 80 % memory use.
+The management node's balloon gives back at most 512 MiB, down to a minimum of 3584 MiB (`KUBEHENGE_E2E_MANAGEMENT_MEMORY_MIN`). Proxmox VE inflates the balloon towards it once the machine passes 80 % memory use. A lane with `cluster-mesh` takes nothing from it, as two clusters start at once there.
 
 The nodes of `rke2-etcd`, `rke2-machines`, `appliance-upgrade` (whose cluster is `e2e-upgrade`), `kubeadm`, `talos`, `k3s-machines` and `change-mix` have balloons too. Their sizes stay as the class sizes them (4096 MiB for RKE2, the least it documents). The table is for RKE2, and the other classes' minimums follow the same rule from their own figures. Their minimums are the memory Kubehenge's figures say a node needs, plus the 192 MiB the guest's kernel keeps:
 

@@ -96,7 +96,7 @@ while [ "${night}" -lt "${nights}" ]; do
     done
     for lane in ${tests}; do
         case ${lane} in
-            *+dual-stack | appliance+recreate-* | appliance+dead-host) continue ;;
+            *+dual-stack | *+ipv6-first | appliance+recreate-* | appliance+dead-host) continue ;;
             appliance+tls-inspection* | appliance+proxy* | k3s-addons-a+tls-inspection | k3s-addons-a+proxy*) continue ;;
             *+*) ;;
             *) continue ;;
@@ -175,7 +175,7 @@ while [ "${night}" -lt "${nights}" ]; do
     duals=0
     for lane in ${tests}; do
         case ${lane} in
-            *+dual-stack) ;;
+            *+dual-stack | *+ipv6-first) ;;
             *) continue ;;
         esac
         duals=$((duals + 1))
@@ -220,12 +220,14 @@ for distribution in kubeadm rke2 k3s talos; do
     esac
     own=$(awk '/- name: cni$/ { f = 1 } f && /default:/ { print $2; exit } f && /include/ { exit }' "${chart}/templates/${distribution}.yaml")
     for cni in ${enum}; do
-        case ${seen_lines} in
-            *"
-${distribution} ${cni} IPv4,IPv6
+        for families in IPv4,IPv6 IPv6,IPv4; do
+            case ${seen_lines} in
+                *"
+${distribution} ${cni} ${families}
 "*) ok ;;
-            *) bad "in ${nights} nights no dual-stack ${distribution} on ${cni}" ;;
-        esac
+                *) bad "in ${nights} nights no ${families} ${distribution} on ${cni}" ;;
+            esac
+        done
     done
     oses=${others}
     [ "${distribution}" != talos ] || oses=-
