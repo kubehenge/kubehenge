@@ -314,6 +314,9 @@ func previews(ctx context.Context, s *Server, u user, key client.ObjectKey) []fu
 		func() (*preview, *previewRefusal) { return s.previewStopManagementBackups(ctx, u) },
 		func() (*preview, *previewRefusal) { return s.previewStopUnattended(ctx, u) },
 		func() (*preview, *previewRefusal) {
+			return s.previewPlugin(ctx, u, &assist.Replay{Route: "POST /api/plugins/{plugin}/unhold", Values: map[string]string{"plugin": "headlamp"}})
+		},
+		func() (*preview, *previewRefusal) {
 			p, _, no := s.previewCreate(ctx, u, createClusterAction, []byte(createBody))
 			return p, no
 		},

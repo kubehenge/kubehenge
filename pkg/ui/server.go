@@ -370,6 +370,7 @@ func (s *Server) applianceRoutes(mux router) {
 	mux.HandleFunc("POST /api/appliance/export", s.signedIn(s.exportManagement))
 	mux.HandleFunc("POST /api/appliance/import", s.signedIn(s.importManagement))
 	s.templateRoutes(mux)
+	s.pluginRoutes(mux)
 }
 
 func (s *Server) createRoutes(mux router) {

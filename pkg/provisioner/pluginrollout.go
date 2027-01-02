@@ -78,11 +78,11 @@ func (p *Plugins) Chart(ctx context.Context, cluster *clusterv1.Cluster, addon s
 		return Chart{}, errors.New(strings.Join(append(k.problems, "no version is chosen yet"), " "))
 	}
 	if why := p.unusable(&k, name, version); why != "" {
-		proxy, unread := p.release(ctx, cluster, addon)
+		proxy, unread := releaseProxy(ctx, p.R.Reader, cluster, addon)
 		if unread != nil {
 			return Chart{}, unread
 		}
-		runs := (&pluginUser{proxy: proxy}).runs()
+		runs := (&PluginUser{proxy: proxy}).Runs()
 		if _, stored := k.versions[runs]; !stored {
 			return Chart{}, errors.New(strings.Join(append(k.problems, why), " "))
 		}
@@ -160,14 +160,17 @@ func (p *Plugins) create(ctx context.Context, name string) (*Plugin, error) {
 	return pluginFrom(u)
 }
 
-type pluginUser struct {
+// PluginUser is a live cluster that has a plugin's add-on switched on.
+type PluginUser struct {
 	cluster *clusterv1.Cluster
 	proxy   *unstructured.Unstructured
 }
 
-func (u *pluginUser) key() string { return client.ObjectKeyFromObject(u.cluster).String() }
+// Cluster is its namespace and name.
+func (u *PluginUser) Cluster() string { return client.ObjectKeyFromObject(u.cluster).String() }
 
-func (u *pluginUser) runs() string {
+// Runs is the plugin version of its release, or nothing before there is one.
+func (u *PluginUser) Runs() string {
 	if u.proxy == nil {
 		return ""
 	}
@@ -175,10 +178,10 @@ func (u *pluginUser) runs() string {
 }
 
 // release is the cluster's HelmChartProxy of an add-on, or nil.
-func (p *Plugins) release(ctx context.Context, c *clusterv1.Cluster, addon string) (*unstructured.Unstructured, error) {
+func releaseProxy(ctx context.Context, reader client.Reader, c *clusterv1.Cluster, addon string) (*unstructured.Unstructured, error) {
 	proxy := &unstructured.Unstructured{}
 	proxy.SetGroupVersionKind(helmChartProxyGVK)
-	err := p.R.Reader.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-" + addon}, proxy)
+	err := reader.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-" + addon}, proxy)
 	if apierrors.IsNotFound(err) {
 		return nil, nil //nolint:nilnil // not installed
 	}
@@ -188,16 +191,16 @@ func (p *Plugins) release(ctx context.Context, c *clusterv1.Cluster, addon strin
 	return proxy, nil
 }
 
-// users are the live clusters that have the add-on switched on, with its release.
-func (p *Plugins) users(ctx context.Context, addon string) ([]pluginUser, error) {
+// PluginUsers are the live clusters that have the add-on switched on, with its release.
+func PluginUsers(ctx context.Context, reader client.Reader, classNamespace, addon string) ([]PluginUser, error) {
 	clusters := &clusterv1.ClusterList{}
-	if err := p.R.Reader.List(ctx, clusters); err != nil {
+	if err := reader.List(ctx, clusters); err != nil {
 		return nil, fmt.Errorf("listing clusters: %w", err)
 	}
-	var users []pluginUser
+	var users []PluginUser
 	for i := range clusters.Items {
 		c := &clusters.Items[i]
-		if !ownedAndLive(c, p.R.ClassNamespace) {
+		if !ownedAndLive(c, classNamespace) {
 			continue
 		}
 		on, _, err := optionalVariable[struct {
@@ -206,11 +209,11 @@ func (p *Plugins) users(ctx context.Context, addon string) ([]pluginUser, error)
 		if err != nil || !on.Enabled {
 			continue
 		}
-		proxy, err := p.release(ctx, c, addon)
+		proxy, err := releaseProxy(ctx, reader, c, addon)
 		if err != nil {
 			return nil, err
 		}
-		users = append(users, pluginUser{cluster: c, proxy: proxy})
+		users = append(users, PluginUser{cluster: c, proxy: proxy})
 	}
 	return users, nil
 }
@@ -218,7 +221,7 @@ func (p *Plugins) users(ctx context.Context, addon string) ([]pluginUser, error)
 type pluginTrial struct {
 	obj   *Plugin
 	known knownPlugin
-	users []pluginUser
+	users []PluginUser
 	addon string
 	notes []string
 }
@@ -230,7 +233,7 @@ func (p *Plugins) step(ctx context.Context, obj *Plugin, was *PluginStatus) erro
 		return err
 	}
 	t := &pluginTrial{obj: obj, known: k, addon: strings.TrimPrefix(name, plugin.ReservedPrefix), notes: slices.Clone(k.problems)}
-	if t.users, err = p.users(ctx, t.addon); err != nil {
+	if t.users, err = PluginUsers(ctx, p.R.Reader, p.R.ClassNamespace, t.addon); err != nil {
 		return err
 	}
 	try := obj.Metadata.Annotations[PluginTryAnnotation]
@@ -258,7 +261,7 @@ func retryHeld(s *PluginStatus, version string) {
 func (p *Plugins) proven(t *pluginTrial) string {
 	var running []release.SemVer
 	for i := range t.users {
-		v, err := release.ParseVersion(t.users[i].runs())
+		v, err := release.ParseVersion(t.users[i].Runs())
 		if err == nil && p.unusable(&t.known, t.obj.Metadata.Name, v.String()) == "" {
 			running = append(running, v)
 		}
@@ -351,7 +354,7 @@ func (p *Plugins) choose(t *pluginTrial, try string) {
 
 // able says why a cluster cannot take a version on trial, or nothing. The window counts until the
 // cluster has it.
-func (p *Plugins) able(u *pluginUser, candidate string) bool {
+func (p *Plugins) able(u *PluginUser, candidate string) bool {
 	c := u.cluster
 	if paused(c) || RestoreBlocker(c) != "" || RestoreInProgress(c) ||
 		!meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterControlPlaneAvailableCondition) ||
@@ -359,7 +362,7 @@ func (p *Plugins) able(u *pluginUser, candidate string) bool {
 		meta.IsStatusConditionTrue(c.Status.Conditions, clusterv1.ClusterRollingOutCondition) {
 		return false
 	}
-	if u.runs() == candidate {
+	if u.Runs() == candidate {
 		return true
 	}
 	gate, err := p.R.rolloutGate(c)
@@ -367,9 +370,9 @@ func (p *Plugins) able(u *pluginUser, candidate string) bool {
 }
 
 // pick is the first cluster: by spec.order, else the one with the fewest nodes.
-func (p *Plugins) pick(ctx context.Context, t *pluginTrial) (*pluginUser, error) {
+func (p *Plugins) pick(ctx context.Context, t *pluginTrial) (*PluginUser, error) {
 	type ranked struct {
-		user         *pluginUser
+		user         *PluginUser
 		order, nodes int
 	}
 	var able []ranked
@@ -384,7 +387,7 @@ func (p *Plugins) pick(ctx context.Context, t *pluginTrial) (*pluginUser, error)
 		if err != nil {
 			return nil, fmt.Errorf("listing the machines of %s: %w", u.cluster.Name, err)
 		}
-		order := slices.IndexFunc(t.obj.Spec.Order, func(n string) bool { return n == u.key() || n == u.cluster.Name })
+		order := slices.IndexFunc(t.obj.Spec.Order, func(n string) bool { return n == u.Cluster() || n == u.cluster.Name })
 		if order < 0 {
 			order = len(t.obj.Spec.Order)
 		}
@@ -394,16 +397,16 @@ func (p *Plugins) pick(ctx context.Context, t *pluginTrial) (*pluginUser, error)
 		return nil, nil //nolint:nilnil // no cluster can take it now
 	}
 	first := slices.MinFunc(able, func(a, b ranked) int {
-		return cmp.Or(cmp.Compare(a.order, b.order), cmp.Compare(a.nodes, b.nodes), cmp.Compare(a.user.key(), b.user.key()))
+		return cmp.Or(cmp.Compare(a.order, b.order), cmp.Compare(a.nodes, b.nodes), cmp.Compare(a.user.Cluster(), b.user.Cluster()))
 	})
 	return first.user, nil
 }
 
 // first is the cluster on trial. One that cannot take the version hands over to one that can.
-func (p *Plugins) first(ctx context.Context, t *pluginTrial) (*pluginUser, error) {
+func (p *Plugins) first(ctx context.Context, t *pluginTrial) (*PluginUser, error) {
 	s := &t.obj.Status
-	var first *pluginUser
-	if i := slices.IndexFunc(t.users, func(u pluginUser) bool { return u.key() == s.FirstCluster }); i >= 0 {
+	var first *PluginUser
+	if i := slices.IndexFunc(t.users, func(u PluginUser) bool { return u.Cluster() == s.FirstCluster }); i >= 0 {
 		first = &t.users[i]
 	}
 	if first != nil && p.able(first, s.Candidate) {
@@ -418,7 +421,7 @@ func (p *Plugins) first(ctx context.Context, t *pluginTrial) (*pluginUser, error
 	}
 	s.FirstCluster, s.Since = "", nil
 	if next != nil {
-		s.FirstCluster = next.key()
+		s.FirstCluster = next.Cluster()
 	}
 	return next, nil
 }
@@ -434,7 +437,7 @@ func (p *Plugins) trial(ctx context.Context, t *pluginTrial) error {
 	if err != nil || first == nil {
 		return err
 	}
-	if first.runs() != s.Candidate || !p.able(first, s.Candidate) {
+	if first.Runs() != s.Candidate || !p.able(first, s.Candidate) {
 		s.Since = nil
 		return nil
 	}
@@ -451,13 +454,13 @@ func (p *Plugins) trial(ctx context.Context, t *pluginTrial) error {
 		s.Step = PluginStepOthers
 	case p.R.now().Sub(s.Since.Time) >= pluginReadyIn:
 		s.Step = PluginStepHeld
-		s.Held = append(s.Held, PluginHold{Version: s.Candidate, Cluster: first.key(), Release: t.addon, Reason: reason})
+		s.Held = append(s.Held, PluginHold{Version: s.Candidate, Cluster: first.Cluster(), Release: t.addon, Reason: reason})
 	}
 	return nil
 }
 
 // releaseState says whether the cluster's release of the proxy's current chart is Ready.
-func (p *Plugins) releaseState(ctx context.Context, u *pluginUser) (bool, string, error) {
+func (p *Plugins) releaseState(ctx context.Context, u *PluginUser) (bool, string, error) {
 	const pending = "The release is not Ready."
 	if !observed(u.proxy) {
 		return false, pending, nil
@@ -502,11 +505,15 @@ func observed(u *unstructured.Unstructured) bool {
 
 func (p *Plugins) save(ctx context.Context, t *pluginTrial, was *PluginStatus) error {
 	s, name := &t.obj.Status, t.obj.Metadata.Name
-	if s.Step == PluginStepOthers && !slices.ContainsFunc(t.users, func(u pluginUser) bool { return u.runs() != s.Version }) {
+	if s.Step == PluginStepOthers && !slices.ContainsFunc(t.users, func(u PluginUser) bool { return u.Runs() != s.Version }) {
 		s.Step = ""
 	}
 	if ix := t.known.accepted; ix != nil && ix.Warning(p.R.now()) != "" {
 		t.notes = append(t.notes, ix.Warning(p.R.now()))
+	}
+	s.Unusable = ""
+	if s.Version != "" {
+		s.Unusable = p.unusable(&t.known, name, s.Version)
 	}
 	slices.Sort(t.notes)
 	s.Message = strings.Join(t.notes, " ")

@@ -74,7 +74,7 @@ describe("the Administration pages", () => {
       within(pick)
         .getAllByRole("group")
         .map((g) => g.getAttribute("label")),
-    ).toStrictEqual(["Platform", "People", "Operation"]);
+    ).toStrictEqual(["Platform", "People", "Operation", "More"]);
     await userEvent.setup().selectOptions(pick, "Network");
     expect(window.location.pathname).toBe("/administration/network");
   });
@@ -90,6 +90,7 @@ describe("the Administration pages", () => {
     ["oidc", "access"],
     ["sso", "access"],
     ["headlamp", "access"],
+    ["headlamp", "plugins"],
     ["namespace", "access"],
     ["site ca", "certificates"],
   ])("finds %s in the palette's words of %s", (word, page) => {

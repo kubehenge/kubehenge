@@ -62,7 +62,8 @@ One name for each thing, everywhere:
 | Proxmox VE node                    | host, server, PVE                             |
 | VM, VM template                    | virtual machine                               |
 | host name                          | hostname                                      |
-| add-on                             | addon, plugin                                 |
+| add-on, what runs in a cluster     | addon                                         |
+| plugin, what Kubehenge installs in |                                               |
 | storage                            | datastore                                     |
 | back up (verb), backup (noun)      |                                               |
 | sign in, sign out                  | log in, login, log out                        |

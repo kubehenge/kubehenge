@@ -1401,6 +1401,33 @@ export interface Templates {
   nodeOSes?: NodeOS[];
 }
 
+export type PluginAction = "update" | "retry" | "rollback" | "hold" | "unhold";
+
+export interface Plugin {
+  name: string;
+  title: string;
+  description?: string;
+  state: string;
+  tone: "ok" | "running" | "warn" | "error";
+  version?: string;
+  previous?: string;
+  heldAt?: string;
+  available?: string;
+  rollBack?: string;
+  clusters: { cluster: string; version?: string }[];
+  unseen?: number;
+  stopped?: { version: string; cluster: string; release: string; reason: string }[];
+  message?: string;
+  checked?: string;
+  look?: string;
+  actions: PluginAction[];
+}
+
+export interface PluginList {
+  plugins: Plugin[];
+  blocked?: string;
+}
+
 export interface ReleasePin {
   version: string;
   file: string;

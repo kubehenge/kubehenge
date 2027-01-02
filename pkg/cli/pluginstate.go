@@ -5,18 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"k8s.io/client-go/tools/clientcmd"
-	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrl "sigs.k8s.io/controller-runtime/pkg/client/config"
 
-	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
-	"github.com/kubehenge/kubehenge/pkg/release"
 )
 
 const pluginNameUsage = "give the plugin's name, such as headlamp"
@@ -24,13 +20,6 @@ const pluginNameUsage = "give the plugin's name, such as headlamp"
 type pluginStore struct {
 	kube      client.Client
 	namespace string
-}
-
-func officialPlugin(name string) string {
-	if strings.Contains(name, ".") {
-		return name
-	}
-	return plugin.ReservedPrefix + name
 }
 
 func pluginStoreFor(namespace string) (pluginStore, error) {
@@ -48,92 +37,14 @@ func pluginStoreFor(namespace string) (pluginStore, error) {
 	return pluginStore{kube: kube, namespace: namespace}, nil
 }
 
-// change edits a plugin, again when the controller wrote it in between, and prints what was asked.
-func (s pluginStore) change(ctx context.Context, out io.Writer, name string, edit func(*provisioner.Plugin) (string, error)) error {
-	said := ""
-	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		p, err := provisioner.ReadPlugin(ctx, s.kube, s.namespace, officialPlugin(name))
-		if err != nil {
-			return err //nolint:wrapcheck // names the plugin
-		}
-		if said, err = edit(p); err != nil {
-			return err
-		}
-		return provisioner.SavePlugin(ctx, s.kube, p)
-	})
+// change edits a plugin and prints what was asked.
+func (s pluginStore) change(ctx context.Context, out io.Writer, name string, edit provisioner.PluginEdit) error {
+	said, err := provisioner.ChangePlugin(ctx, s.kube, s.namespace, name, edit)
 	if err != nil {
-		return fmt.Errorf("changing the plugin: %w", err)
+		return err //nolint:wrapcheck // says what failed
 	}
 	_, err = fmt.Fprintln(out, said)
 	return wrapPrint(err)
-}
-
-func try(p *provisioner.Plugin, version string) {
-	if p.Metadata.Annotations == nil {
-		p.Metadata.Annotations = map[string]string{}
-	}
-	p.Metadata.Annotations[provisioner.PluginTryAnnotation] = version
-}
-
-func holdPlugin(version string) func(*provisioner.Plugin) (string, error) {
-	return func(p *provisioner.Plugin) (string, error) {
-		held := version
-		if held == "" {
-			held = p.Status.Version
-		}
-		if held == "" {
-			return "", fmt.Errorf("%s runs no version yet: name one", p.Metadata.Name)
-		}
-		p.Spec.Version = held
-		return p.Metadata.Name + " held at " + held, nil
-	}
-}
-
-func unholdPlugin(p *provisioner.Plugin) (string, error) {
-	p.Spec.Version = ""
-	return p.Metadata.Name + " takes new versions again", nil
-}
-
-func retryPlugin(p *provisioner.Plugin) (string, error) {
-	held := p.Status.Held
-	if len(held) == 0 {
-		return "", fmt.Errorf("no version of %s is stopped", p.Metadata.Name)
-	}
-	version := held[len(held)-1].Version
-	try(p, version)
-	for _, newer := range []string{p.Status.Candidate, p.Status.Version} {
-		if newerVersion(newer, version) {
-			return p.Metadata.Name + " " + version + " is no longer stopped, but " + newer + " replaced it, so it is not tried again", nil
-		}
-	}
-	return "trying " + p.Metadata.Name + " " + version + " again", nil
-}
-
-func newerVersion(a, b string) bool {
-	av, aerr := release.ParseVersion(a)
-	bv, berr := release.ParseVersion(b)
-	return aerr == nil && berr == nil && bv.Less(av)
-}
-
-func updatePlugin(p *provisioner.Plugin) (string, error) {
-	if p.Status.Available == "" {
-		return "", fmt.Errorf("no version of %s waits for you", p.Metadata.Name)
-	}
-	try(p, p.Status.Available)
-	return "updating " + p.Metadata.Name + " to " + p.Status.Available + ", one cluster first", nil
-}
-
-// rollBackPlugin pins the version before: the proven one while another is on trial or stopped.
-func rollBackPlugin(p *provisioner.Plugin) (string, error) {
-	version := p.Status.Previous
-	if p.Status.Candidate != "" {
-		version = p.Status.Version
-	}
-	if version == "" {
-		return "", fmt.Errorf("%s has no earlier version to go back to", p.Metadata.Name)
-	}
-	p.Spec.Version = version
-	return p.Metadata.Name + " rolled back and held at " + version, nil
 }
 
 func pluginStep(p *provisioner.Plugin) string {
@@ -232,7 +143,7 @@ func newPluginStateCommands() []*cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := provisioner.ReadPlugin(cmd.Context(), s.kube, s.namespace, officialPlugin(args[0]))
+			p, err := provisioner.ReadPlugin(cmd.Context(), s.kube, s.namespace, provisioner.OfficialPlugin(args[0]))
 			if err != nil {
 				return err //nolint:wrapcheck // names the plugin
 			}
@@ -252,17 +163,17 @@ func newPluginStateCommands() []*cobra.Command {
 			if len(args) > 1 {
 				version = args[1]
 			}
-			return s.change(cmd.Context(), cmd.OutOrStdout(), args[0], holdPlugin(version))
+			return s.change(cmd.Context(), cmd.OutOrStdout(), args[0], provisioner.HoldPlugin(version))
 		},
 	}
 	changes := []struct {
 		use, short string
-		edit       func(*provisioner.Plugin) (string, error)
+		edit       provisioner.PluginEdit
 	}{
-		{"unhold NAME", "Let a held plugin take new versions again", unholdPlugin},
-		{"update NAME", "Take the version that waits for you, one cluster first", updatePlugin},
-		{"retry NAME", "Try a stopped version again", retryPlugin},
-		{"rollback NAME", "Go back to the version before and hold it", rollBackPlugin},
+		{"unhold NAME", "Let a held plugin take new versions again", provisioner.UnholdPlugin},
+		{"update NAME", "Take the version that waits for you, one cluster first", provisioner.UpdatePlugin},
+		{"retry NAME", "Try a stopped version again", provisioner.RetryPlugin},
+		{"rollback NAME", "Go back to the version before and hold it", provisioner.RollBackPlugin},
 	}
 	read := []*cobra.Command{list, show, hold}
 	commands := append(make([]*cobra.Command, 0, len(read)+len(changes)), read...)

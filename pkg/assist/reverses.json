@@ -23,6 +23,7 @@
     { "change": "cordoned", "new": "false", "button": "Uncordon machine", "title": "Uncordon {Machine}" }
   ],
   "create_cluster": [],
+  "change_plugin": [],
   "defragment_etcd": [],
   "delete_backup": [],
   "delete_cluster": [],

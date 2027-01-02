@@ -179,6 +179,7 @@ func TestEveryChangeSaysWhereToLookUntilItIsFinished(t *testing.T) {
 		"restore_backup": "list_backups view backups", assist.ActionSnapshot: "list_backups view etcd",
 		assist.ActionRestoreEtcd: "list_backups view etcd", "snapshot_management_cluster": "get_appliance view backups",
 		"build_template": "get_history view runs", "upgrade_appliance": "get_appliance view upgrades",
+		"change_plugin":     "get_appliance view plugins",
 		assist.ActionCreate: "get_history view runs", assist.ActionUpgrade: "get_history view runs",
 		assist.ActionContinue: "get_history view runs", assist.ActionAdd: "get_history view runs",
 		assist.ActionRemove: "get_history view runs", "reboot_machine": "get_history view runs",

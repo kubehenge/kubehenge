@@ -25,9 +25,11 @@ function AdminList({ list }: { list: ListProps }): JSX.Element {
   const ids = useId();
   const verdict = useManagementVerdict(undefined);
   const newest = upgrades?.available.at(-1);
+  const plugins = usePoll(api.plugins, () => pollIdle).data?.plugins;
   const marks: Partial<Record<AdminView, ReturnType<typeof useManagementVerdict>>> = {
     management: running ? { state: "progress", text: "Applying" } : verdict,
     updates: newest === undefined ? undefined : { state: "warning", text: newest },
+    plugins: plugins?.some((p) => p.tone === "error") === true ? { state: "error", text: "Stopped" } : undefined,
   };
   const groups = adminGroups.map((group) => ({ group, views: adminViews.filter((v) => v.group === group) }));
   return (

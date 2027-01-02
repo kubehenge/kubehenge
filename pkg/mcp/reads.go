@@ -181,6 +181,11 @@ var reads = map[string][]view{
 			spec: "last next ~error failed taking warning exportDue exportedAt summary{where last ~error sameHost} " +
 				"specsUnstored{clusters ~reason since}",
 		},
+		{
+			name: "plugins", path: "/api/plugins",
+			spec: "plugins[name title state version previous heldAt available rollBack clusters[cluster version] unseen " +
+				"stopped[version cluster release ~reason] ~message checked ~look actions] blocked",
+		},
 		{name: "notifications", path: "/api/notifications", wrap: "notifications", spec: "notifications[kind at ~title ~error]"},
 		{
 			name: keyCertificate, path: "/api/appliance/certificate",
@@ -1349,6 +1354,8 @@ func whenDone(action string) string {
 		watch = "get_history view runs and list_templates view builds"
 	case "upgrade_appliance":
 		watch = "get_appliance view upgrades"
+	case "change_plugin":
+		watch = "get_appliance view plugins"
 	case assist.ActionCreate, assist.ActionUpgrade, assist.ActionContinue, assist.ActionAdd, assist.ActionRemove, "reboot_machine",
 		assist.ActionReplace, assist.ActionDelete, "recover_control_plane", assist.ActionSettings, assist.ActionLossy,
 		assist.ActionTrust:

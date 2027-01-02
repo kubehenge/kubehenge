@@ -191,6 +191,10 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
     verbs: [get, update]
+  # The official plugins, which administrators update, hold and roll back.
+  - apiGroups: [kubehenge.dev]
+    resources: [plugins]
+    verbs: [get, list, update]
   # The assistants' grant counter and ban on "allowed".
   - apiGroups: [""]
     resources: [configmaps]

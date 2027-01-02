@@ -23,6 +23,7 @@ type Args struct {
 	VMID      int               `json:"vmid,omitempty"`
 	Purpose   string            `json:"purpose,omitempty"`
 	Target    string            `json:"target,omitempty"`
+	Plugin    string            `json:"plugin,omitempty"`
 	Undo      bool              `json:"undo,omitempty"`
 	Step      string            `json:"step,omitempty"`
 	Body      json.RawMessage   `json:"body,omitempty"`
@@ -57,6 +58,7 @@ type replayed struct {
 const (
 	clusterPattern = "/api/clusters/{namespace}/{name}"
 	machinePattern = clusterPattern + "/machines/{machine}"
+	pluginPattern  = "/api/plugins/{plugin}"
 
 	certificatePattern = "/api/appliance/certificate"
 	snapshotPattern    = "/api/appliance/etcd-backups/snapshots/{name}"
@@ -106,6 +108,11 @@ var (
 		"rotate_deploy_key":           {method: http.MethodPost, pattern: clusterPattern + "/gitops/rotate-key"},
 		"set_release_pin":             {method: http.MethodPost, pattern: "/api/release-pins", body: true},
 		"set_release_pin/undo":        {method: http.MethodDelete, pattern: "/api/release-pins/{version}"},
+		"change_plugin/hold":          {method: http.MethodPost, pattern: pluginPattern + "/hold", body: true},
+		"change_plugin/unhold":        {method: http.MethodPost, pattern: pluginPattern + "/unhold"},
+		"change_plugin/update":        {method: http.MethodPost, pattern: pluginPattern + "/update"},
+		"change_plugin/retry":         {method: http.MethodPost, pattern: pluginPattern + "/retry"},
+		"change_plugin/rollback":      {method: http.MethodPost, pattern: pluginPattern + "/rollback"},
 		"upgrade_appliance":           {method: http.MethodPost, pattern: "/api/appliance/upgrades", fill: []string{keyVersion}},
 		ActionLossy + "/undo":         {method: http.MethodDelete, pattern: "/api/appliance/etcd-backups"},
 		"set_appliance_upgrades/undo": {method: http.MethodDelete, pattern: "/api/appliance/upgrades/management"},
@@ -239,7 +246,7 @@ func ReplayOf(action string, a *Args) (Replay, error) {
 	}
 	given := map[string]string{
 		"namespace": a.Namespace, "name": a.Cluster, keyMachine: a.Machine, "backup": a.Backup,
-		keyVersion: a.Version, "vmid": vmid, "purpose": a.Purpose, "target": a.Target,
+		keyVersion: a.Version, "vmid": vmid, "purpose": a.Purpose, "target": a.Target, "plugin": a.Plugin,
 	}
 	if r.snapshot {
 		given["name"] = a.Snapshot

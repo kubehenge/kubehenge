@@ -78,6 +78,10 @@ func (s *Server) previewOffered(ctx context.Context, u user, rep *assist.Replay)
 	case strings.Contains(rep.Route, " /api/appliance/certificate"):
 		return s.previewCertificate(ctx, u, rep)
 	}
+	if strings.HasPrefix(rep.Route, "POST /api/plugins/") {
+		p, no := s.previewPlugin(ctx, u, rep)
+		return p, nil, no
+	}
 	switch rep.Route {
 	case "POST /api/clusters/{namespace}/{name}/upgrade-checks/accept":
 		p, no := s.previewAccept(ctx, u, rep)

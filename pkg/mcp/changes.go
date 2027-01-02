@@ -235,6 +235,11 @@ func applianceChanges() map[string]change {
 			path: []string{argVersion}, optional: []string{argVersion}, inBody: []string{argVersion}, undo: "Remove the pin",
 			body: schema{argFile: described(text(), "Digest, read from the release when left out"), argScript: text()},
 		},
+		"change_plugin": {
+			path: []string{argPlugin}, optional: []string{argPlugin}, steps: []string{"hold", "unhold", "update", "retry", "rollback"}, need: []string{argStep},
+			inBody: []string{argVersion},
+			body:   schema{argVersion: described(text(), "With hold: the version to keep, the one it runs when left out")},
+		},
 		"upgrade_appliance": {path: []string{argVersion}, optional: []string{argVersion}},
 		toolManagement: {
 			body: schema{
@@ -318,6 +323,7 @@ const (
 	argDistribution  = "distribution"
 	argPurpose       = "purpose"
 	argTarget        = "target"
+	argPlugin        = "plugin"
 	argNode          = "node"
 	keyClasses       = "classes"
 	lastHour         = 23
@@ -410,7 +416,7 @@ func (c *change) call(action string, args arguments) (*assist.Args, error) {
 		Cluster: args.text(argCluster), Machine: args.text(argMachine),
 		Snapshot: args.text(argSnapshot), Version: args.text(argVersion), Step: args.text(argStep),
 		Undo: asType[bool](args[argUndo]), Purpose: args.text(argPurpose),
-		Target: args.text(argTarget),
+		Target: args.text(argTarget), Plugin: args.text(argPlugin),
 	}
 	for name, value := range asType[map[string]any](args[argAnswers]) {
 		if a.Answers == nil {

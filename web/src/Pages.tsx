@@ -18,6 +18,10 @@ const Administration = lazy(async () => {
   const m = await import("./Administration");
   return { default: m.Administration };
 });
+const Plugins = lazy(async () => {
+  const m = await import("./Plugins");
+  return { default: m.Plugins };
+});
 const Assistants = lazy(async () => {
   const m = await import("./Assistants");
   return { default: m.Assistants };
@@ -49,7 +53,7 @@ export type Route =
   | { page: "administration"; view: AdminView | ""; editing: boolean }
   | { page: "cluster"; namespace: string; name: string; view: View }
   | { page: "run"; id: string }
-  | { page: "tokens" | "assistants" | "consent" | "approvals" };
+  | { page: "plugins" | "tokens" | "assistants" | "consent" | "approvals" };
 
 export interface At {
   route: Route;
@@ -66,7 +70,8 @@ function adminAt(path: string, canManage: boolean | undefined): At | undefined {
   if (admin === undefined) {
     return undefined;
   }
-  let route: Route = canManage === true ? { page: "administration", view: admin.path, editing } : { page: "forbidden" };
+  const refused: Route = admin.path === "plugins" ? { page: "plugins" } : { page: "forbidden" };
+  let route: Route = canManage === true ? { page: "administration", view: admin.path, editing } : refused;
   if (canManage === undefined) {
     route = { page: "unread" };
   }
@@ -210,6 +215,20 @@ export function RoutePage({
     }
     case "run": {
       return <RunPage id={route.id} />;
+    }
+    case "plugins": {
+      return (
+        <section className="page">
+          <div className="page-head">
+            <div className="page-title">
+              <h2>Plugins</h2>
+            </div>
+          </div>
+          <section className="panel">
+            <Plugins />
+          </section>
+        </section>
+      );
     }
     case "tokens": {
       return <ApiTokens />;

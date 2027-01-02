@@ -1,4 +1,4 @@
-export const adminGroups = ["Platform", "People", "Operation"] as const;
+export const adminGroups = ["Platform", "People", "Operation", "More"] as const;
 
 export const adminViews = [
   {
@@ -52,6 +52,12 @@ export const adminViews = [
     group: "Operation",
     label: "Notifications",
     words: "notifications monitoring alerts webhook ntfy email smtp",
+  },
+  {
+    path: "plugins",
+    group: "More",
+    label: "Plugins",
+    words: "plugins headlamp update version hold roll back retry",
   },
 ] as const;
 

@@ -399,7 +399,24 @@ func routeCases() []routeCase {
 	undoWorker := onOne(&assist.Args{Machine: "one-w-1", Undo: true})
 	node := onOne(&assist.Args{Machine: "one-md-0-a"})
 	undoNode := onOne(&assist.Args{Machine: "one-md-0-a", Undo: true})
+	plugin := func(step, body string) *assist.Args {
+		return &assist.Args{Plugin: "headlamp", Step: step, Body: []byte(body)}
+	}
 	return []routeCase{
+		{name: "plugins", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			return stoppedHeadlamp(t), []routeCall{
+				call("change_plugin", plugin(pluginHold, `{"version":"1.0.0"}`)),
+				call("change_plugin", plugin(pluginUnhold, "")),
+				call("change_plugin", plugin(pluginRetry, "")),
+				call("change_plugin", plugin(pluginRollBack, "")),
+			}
+		}},
+		{name: "update a plugin", setup: func(t *testing.T) (*harness, []routeCall) {
+			t.Helper()
+			h := newHarness(t, storedPlugin(t, "headlamp", provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0", Available: "2.0.0"}))
+			return h, []routeCall{call("change_plugin", plugin(pluginUpdate, ""))}
+		}},
 		{name: "create", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()
 			return newHarness(t), []routeCall{call("create_cluster", bodied(createBody))}

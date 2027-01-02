@@ -346,7 +346,14 @@ func (s *Server) readHealth(ctx context.Context, kube client.Client, c *clusterv
 	var wg sync.WaitGroup
 	wg.Go(func() { m = readManagement(ctx, kube, c) })
 	wg.Go(func() { wl = s.readWorkload(ctx, kube, c, managed) })
+	var plugins []*provisioner.Plugin
+	var pluginsErr error
+	wg.Go(func() { plugins, pluginsErr = provisioner.ListPlugins(ctx, kube, s.ClassNamespace) })
 	wg.Wait()
+	m.plugins = plugins
+	if pluginsErr != nil {
+		s.Log.ErrorContext(ctx, "reading a cluster's health", "cluster", c.Namespace+"/"+c.Name, "what", "plugins", "error", pluginsErr)
+	}
 	if m.deploymentsErr == nil && m.hasAutoscaledPool() {
 		m.autoscalerDown = autoscalerDown(ctx, kube, c, &wl, s.now())
 	}
@@ -381,6 +388,7 @@ func assemble(c *clusterv1.Cluster, m *managementRead, wl *workloadRead, now tim
 		v.backups = &fleetBackups{Last: timeAt(wl.veleroSchedule, "status", "lastBackup")}
 	}
 	watchAttention(c, &a)
+	pluginAttention(c, m.plugins, &a)
 	etcdAttention(c, &a)
 	etcdSnapshotAttention(c, now, &a)
 	pausedAttention(c, now, &a)

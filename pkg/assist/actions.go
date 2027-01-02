@@ -120,8 +120,8 @@ var Actions = []Action{
 	{
 		Name: "get_appliance", Category: Read, Switch: true, Effect: Reads,
 		Title:       "Read the appliance",
-		Description: "Gives the appliance's state, version, upgrades and notification targets.",
-		Routes:      []string{"GET /api/setup", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications", "GET /api/appliance/certificate", "GET /api/appliance/certificate/acme/providers", "GET /api/tokens"},
+		Description: "Gives the appliance's state, version, upgrades, notification targets and plugins.",
+		Routes:      []string{"GET /api/setup", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications", "GET /api/plugins", "GET /api/appliance/certificate", "GET /api/appliance/certificate/acme/providers", "GET /api/tokens"},
 	},
 	{
 		Name: "get_capacity", Category: Read, Switch: true, Effect: Reads,
@@ -353,6 +353,12 @@ var Actions = []Action{
 		Title:       "Pin a release",
 		Description: "Adds, checks or removes a pinned RKE2 or k3s release.",
 		Routes:      []string{"POST /api/release-pins/check", "POST /api/release-pins", "DELETE /api/release-pins/{version}"},
+	},
+	{
+		Name: "change_plugin", Category: Platform, Switch: true, Effect: Changes,
+		Title:       "Change a plugin",
+		Description: "Updates, holds, retries or rolls back a plugin's version.",
+		Routes:      []string{"POST /api/plugins/{plugin}/hold", "POST /api/plugins/{plugin}/unhold", "POST /api/plugins/{plugin}/update", "POST /api/plugins/{plugin}/retry", "POST /api/plugins/{plugin}/rollback"},
 	},
 	{
 		Name: "upgrade_appliance", Category: Platform, Switch: true, Effect: Changes,

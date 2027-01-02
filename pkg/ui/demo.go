@@ -205,7 +205,7 @@ func demoScheme() (*runtime.Scheme, *meta.DefaultRESTMapper, error) {
 			return nil, nil, fmt.Errorf("the demo's scheme: %w", err)
 		}
 	}
-	kinds := []schema.GroupVersionKind{demoHelmReleaseProxy}
+	kinds := []schema.GroupVersionKind{demoHelmReleaseProxy, demoHelmChartProxy, provisioner.PluginGVK}
 	for _, cp := range demoControlPlanes {
 		kinds = append(kinds, cp)
 	}

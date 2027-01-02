@@ -48,7 +48,8 @@ const (
 )
 
 var (
-	demoHelmReleaseProxy = schema.GroupVersionKind{Group: "addons.cluster.x-k8s.io", Version: "v1alpha1", Kind: "HelmReleaseProxy"}
+	demoHelmReleaseProxy = schema.GroupVersionKind{Group: addonsGroup, Version: addonsVersion, Kind: "HelmReleaseProxy"}
+	demoHelmChartProxy   = schema.GroupVersionKind{Group: addonsGroup, Version: addonsVersion, Kind: chartProxyKind}
 	demoControlPlanes    = map[templates.Distribution]schema.GroupVersionKind{
 		templates.Kubeadm: {Group: demoControlPlane, Version: clusterv1.GroupVersion.Version, Kind: "KubeadmControlPlane"},
 		templates.RKE2:    {Group: demoControlPlane, Version: clusterv1.GroupVersion.Version, Kind: "RKE2ControlPlane"},
@@ -197,7 +198,11 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 	}
 	f.objects = append(f.objects, classes...)
 	f.objects = append(f.objects, f.settingsObjects()...)
-	f.objects = append(f.objects, &corev1.Secret{
+	headlamp, err := demoPlugin(now)
+	if err != nil {
+		return nil, err
+	}
+	f.objects = append(f.objects, headlamp, &corev1.Secret{
 		Namespace: demoNamespace, Name: provisioner.TargetKeySecretName("offsite"), Type: provisioner.CredentialType,
 		Labels: map[string]string{provisioner.CredentialLabel: backupPurpose, provisioner.BackupTargetLabel: "offsite"},
 		Data:   map[string][]byte{"accessKeyID": []byte("demo"), "secretAccessKey": []byte("demo")},
@@ -550,6 +555,15 @@ func (f *demoFleet) markLast(d *demoCluster, m *clusterv1.Machine, node string) 
 	}
 }
 
+func (f *demoFleet) addOns(d *demoCluster, created time.Time) {
+	for _, a := range d.AddOns {
+		f.objects = append(f.objects, demoAddOn(d, a, f.data.AddOns[a], created))
+		if a == demoPluginAddon {
+			f.objects = append(f.objects, demoPluginRelease(d, a))
+		}
+	}
+}
+
 func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 	created := f.now.AddDate(0, 0, -d.AgeDays)
 	c := f.cluster(d, created)
@@ -580,9 +594,7 @@ func (f *demoFleet) add(d *demoCluster, vmid *int) error {
 		Namespace: demoNamespace, Name: d.Name + "-kubeconfig",
 		Data: map[string][]byte{"value": fmt.Appendf(nil, "apiVersion: v1\nkind: Config\nclusters:\n- name: %[1]s\n  cluster:\n    server: https://192.0.2.%[2]d:6443\ncontexts:\n- name: %[1]s\n  context:\n    cluster: %[1]s\n    user: admin\ncurrent-context: %[1]s\nusers:\n- name: admin\n  user:\n    token: demo\n", d.Name, d.Subnet)},
 	})
-	for _, a := range d.AddOns {
-		f.objects = append(f.objects, demoAddOn(d, a, f.data.AddOns[a], created))
-	}
+	f.addOns(d, created)
 	if slices.Contains(d.AddOns, "backups") {
 		f.objects = append(f.objects, &corev1.Secret{
 			Namespace: demoNamespace, Name: provisioner.CredentialName(d.Name, backupPurpose), Type: provisioner.CredentialType,
@@ -1059,13 +1071,39 @@ func demoReferences(n *provisioner.NodeCustomisation) []client.Object {
 	return out
 }
 
+const demoPluginAddon, demoPluginVersion = "headlamp", "1.0.0"
+
+func demoPlugin(now time.Time) (*unstructured.Unstructured, error) {
+	checked := metav1.NewTime(now.Add(-2 * time.Hour).Truncate(time.Minute))
+	p := provisioner.Plugin{
+		Metadata: metav1.ObjectMeta{Namespace: demoClassNamespace, Name: provisioner.OfficialPlugin(demoPluginAddon)},
+		Status:   provisioner.PluginStatus{Version: demoPluginVersion, Checked: &checked},
+	}
+	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&p)
+	if err != nil {
+		return nil, fmt.Errorf("the demo's plugin: %w", err)
+	}
+	u := &unstructured.Unstructured{Object: object}
+	u.SetGroupVersionKind(provisioner.PluginGVK)
+	return u, nil
+}
+
+func demoPluginRelease(d *demoCluster, addon string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(demoHelmChartProxy)
+	u.SetNamespace(demoNamespace)
+	u.SetName(d.Name + "-" + addon)
+	u.SetAnnotations(map[string]string{"kubehenge.dev/plugin-version": demoPluginVersion})
+	return u
+}
+
 func demoAddOn(d *demoCluster, name string, a demoAddOnData, created time.Time) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(demoHelmReleaseProxy)
 	u.SetNamespace(demoNamespace)
 	u.SetName(fmt.Sprintf("%s-%s-%s", d.Name, name, demoSuffix(d.Name, name)))
 	u.SetLabels(map[string]string{clusterv1.ClusterNameLabel: d.Name})
-	u.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "addons.cluster.x-k8s.io/v1alpha1", Kind: "HelmChartProxy", Name: d.Name + "-" + name, UID: types.UID("demo")}})
+	u.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: demoHelmChartProxy.GroupVersion().String(), Kind: chartProxyKind, Name: d.Name + "-" + name, UID: types.UID("demo")}})
 	u.Object["spec"] = map[string]any{"releaseName": name, "releaseNamespace": a.Namespace, "chartName": a.Chart, "version": a.Version}
 	u.Object[statusKey] = map[string]any{
 		statusKey: "deployed", "revision": int64(3),

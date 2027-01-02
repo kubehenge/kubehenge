@@ -19,6 +19,7 @@ const actions: Record<string, [string, string?]> = {
   change_credential: ["Change credential"],
   change_lossy_settings: ["Change settings", "Change settings of {cluster}"],
   change_management_cluster: ["Apply change", "Change the management cluster"],
+  change_plugin: ["Change plugin", "Change plugin {Plugin}"],
   change_settings: ["Change settings", "Change settings of {cluster}"],
   change_trusted_settings: ["Change settings", "Change trusted settings of {cluster}"],
   continue_upgrade: ["Continue upgrade", "Continue the upgrade of {cluster}"],

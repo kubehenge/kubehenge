@@ -46,6 +46,7 @@ type PluginStatus struct {
 	Held               []PluginHold `json:"held,omitempty"`
 	Available          string       `json:"available,omitempty"`
 	Message            string       `json:"message,omitempty"`
+	Unusable           string       `json:"unusable,omitempty"`
 	Checked            *metav1.Time `json:"checked,omitempty"`
 	Look               string       `json:"look,omitempty"`
 }

@@ -65,6 +65,21 @@ func watchAttention(c *clusterv1.Cluster, a *attention) {
 	}
 }
 
+// pluginAttention is a plugin version that stopped on this cluster.
+func pluginAttention(c *clusterv1.Cluster, plugins []*provisioner.Plugin, a *attention) {
+	for _, p := range plugins {
+		if p.Status.Step != provisioner.PluginStepHeld {
+			continue
+		}
+		for _, h := range p.Status.Held {
+			if h.Version == p.Status.Candidate && h.Cluster == c.Namespace+"/"+c.Name {
+				title, _ := pluginAbout(p.Metadata.Name)
+				a.add(severityWarning, sectionAddons, title+" "+h.Version+" stopped", h.Reason, ptr.Deref(p.Status.Since, metav1.Time{}).Time)
+			}
+		}
+	}
+}
+
 const ingressCertificateDocs = "https://kubehenge.dev/troubleshooting#the-default-certificate-is-not-issued"
 
 const gitOpsDocs = "https://kubehenge.dev/troubleshooting#gitops"

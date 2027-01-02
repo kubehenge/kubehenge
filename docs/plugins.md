@@ -74,6 +74,10 @@ A newer version goes to one cluster first, in its upgrade window: the one with t
 
 A version that cannot be read or does not fit changes no running cluster. A cluster that runs a withdrawn or unfitting version keeps it, and your settings still reach it. A withdrawn version on trial leaves its first cluster for the proven one. Only switching the add-on off removes its release.
 
+### In the web interface
+
+**Plugins**, under More in Administration, lists each official plugin with its state, the versions your clusters run and the last look at the index. **Update**, **Hold**, **Stop holding**, **Retry** and **Roll back** do what the commands below do. Everyone signed in sees the page at `/administration/plugins`. Changing a plugin needs the rights that set up the management cluster.
+
 ### Commands
 
 The commands use the management cluster's kubeconfig in `KUBECONFIG`.

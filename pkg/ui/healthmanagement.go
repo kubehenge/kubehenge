@@ -20,9 +20,13 @@ import (
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
-const addonsGroup = "addons.cluster.x-k8s.io"
+const (
+	addonsGroup    = "addons.cluster.x-k8s.io"
+	addonsVersion  = "v1alpha1"
+	chartProxyKind = "HelmChartProxy"
+)
 
-var helmReleaseProxyList = schema.GroupVersionKind{Group: addonsGroup, Version: "v1alpha1", Kind: "HelmReleaseProxyList"}
+var helmReleaseProxyList = schema.GroupVersionKind{Group: addonsGroup, Version: addonsVersion, Kind: "HelmReleaseProxyList"}
 
 var clusterResourceSetKind = schema.GroupVersionKind{Group: addonsGroup, Version: "v1beta2", Kind: "ClusterResourceSet"}
 
@@ -47,6 +51,7 @@ type managementRead struct {
 	events          []corev1.Event
 	eventsErr       error
 	autoscalerDown  string
+	plugins         []*provisioner.Plugin
 }
 
 func (m *managementRead) failures() map[string]error {
@@ -508,7 +513,7 @@ func withCertManagerCause(message string) string {
 
 func addonName(c *clusterv1.Cluster, u *unstructured.Unstructured) string {
 	for _, o := range u.GetOwnerReferences() {
-		if o.Kind == "HelmChartProxy" {
+		if o.Kind == chartProxyKind {
 			return strings.TrimPrefix(o.Name, c.Name+"-")
 		}
 	}

@@ -16,15 +16,15 @@ func TestPluginHoldRollBackAndRetry(t *testing.T) {
 		Held: []provisioner.PluginHold{{Version: "1.0.2", Cluster: "default/a", Release: "headlamp", Reason: "x"}},
 	}
 	for _, c := range []struct {
-		edit func(*provisioner.Plugin) (string, error)
+		edit provisioner.PluginEdit
 		held string
 		try  string
 	}{
-		{rollBackPlugin, "1.0.1", ""},
-		{unholdPlugin, "", ""},
-		{holdPlugin(""), "1.0.1", ""},
-		{holdPlugin("1.0.0"), "1.0.0", ""},
-		{retryPlugin, "1.0.0", "1.0.2"},
+		{provisioner.RollBackPlugin, "1.0.1", ""},
+		{provisioner.UnholdPlugin, "", ""},
+		{provisioner.HoldPlugin(""), "1.0.1", ""},
+		{provisioner.HoldPlugin("1.0.0"), "1.0.0", ""},
+		{provisioner.RetryPlugin, "1.0.0", "1.0.2"},
 	} {
 		said, err := c.edit(p)
 		if err != nil || said == "" || p.Spec.Version != c.held || p.Metadata.Annotations[provisioner.PluginTryAnnotation] != c.try {
@@ -32,11 +32,11 @@ func TestPluginHoldRollBackAndRetry(t *testing.T) {
 		}
 	}
 	p.Status = provisioner.PluginStatus{Version: "1.0.1", Previous: "1.0.0"}
-	if _, err := rollBackPlugin(p); err != nil || p.Spec.Version != "1.0.0" {
+	if _, err := provisioner.RollBackPlugin(p); err != nil || p.Spec.Version != "1.0.0" {
 		t.Errorf("rolling back a finished rollout: %q, %v", p.Spec.Version, err)
 	}
 	p.Status = provisioner.PluginStatus{}
-	for _, edit := range []func(*provisioner.Plugin) (string, error){rollBackPlugin, retryPlugin, updatePlugin, holdPlugin("")} {
+	for _, edit := range []provisioner.PluginEdit{provisioner.RollBackPlugin, provisioner.RetryPlugin, provisioner.UpdatePlugin, provisioner.HoldPlugin("")} {
 		if said, err := edit(p); err == nil {
 			t.Errorf("a plugin with nothing to act on: %s", said)
 		}
@@ -51,7 +51,7 @@ func TestPluginRetryOfAReplacedVersionSaysSo(t *testing.T) {
 		Version: "1.0.0", Candidate: "1.0.2", Step: provisioner.PluginStepFirst,
 		Held: []provisioner.PluginHold{{Version: "1.0.1", Cluster: "default/a", Release: "headlamp", Reason: "x"}},
 	}
-	said, err := retryPlugin(p)
+	said, err := provisioner.RetryPlugin(p)
 	if err != nil || !strings.Contains(said, "1.0.2 replaced it") {
 		t.Errorf("said %q, %v", said, err)
 	}

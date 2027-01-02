@@ -23,7 +23,7 @@ func TestTheTableNamesEveryToolOnce(t *testing.T) {
 		Destroy: "delete_cluster delete_backup restore_backup restore_etcd recover_control_plane forget_machine " +
 			"abandon_deletion change_lossy_settings recover_management_cluster remove_management_cluster",
 		Trust: "change_trusted_settings rotate_deploy_key set_release_pin change_credential",
-		Platform: "upgrade_appliance set_appliance_upgrades change_management_cluster build_template roll_out_template " +
+		Platform: "change_plugin upgrade_appliance set_appliance_upgrades change_management_cluster build_template roll_out_template " +
 			"delete_template add_appliance_backup change_certificate",
 	}
 	got := make(map[Category][]string)

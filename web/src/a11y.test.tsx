@@ -244,6 +244,7 @@ const managementSettings = {
 };
 
 const admin: Record<string, Route> = {
+  "GET /api/plugins": { body: { plugins: [] } },
   "GET /api/setup": {
     body: {
       appliance: true,
@@ -791,6 +792,24 @@ const richAdmin: Record<string, Route> = {
     body: { purpose: "notify-webhook", set: true, setBy: "root@pam", setAt: when, canChange: true },
   },
   "GET /api/activity?days=7": { body: richActivity },
+  "GET /api/plugins": {
+    body: {
+      plugins: [
+        {
+          name: "headlamp",
+          title: "Headlamp",
+          description: "Web dashboard for each cluster",
+          state: "Stopped on default/web",
+          tone: "error",
+          version: "1.0.0",
+          clusters: [{ cluster: "default/web", version: "1.0.0" }],
+          stopped: [{ version: "1.1.0", cluster: "default/web", release: "headlamp", reason: "install failed" }],
+          checked: when,
+          actions: ["retry", "rollback"],
+        },
+      ],
+    },
+  },
 };
 
 const tal = cluster("tal", {
@@ -1289,6 +1308,7 @@ const cases: Case[] = [
   },
   { name: "notifications, sent", path: "/administration/notifications", routes: richAdmin, ready: loaded },
   { name: "activity, entries", path: "/administration/activity", routes: richAdmin, ready: loaded },
+  { name: "plugins, stopped", path: "/administration/plugins", routes: richAdmin, ready: loaded },
   {
     name: "interface certificate, uploaded",
     path: certificatePath,

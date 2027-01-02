@@ -12,6 +12,7 @@ import { InterfaceCertificate } from "./InterfaceCertificate";
 import { ManagementBackups } from "./ManagementBackups";
 import { ManagementHealthCard } from "./ManagementHealth";
 import { Notifications } from "./Notifications";
+import { Plugins } from "./Plugins";
 import { DangerZone } from "./RemoveManagement";
 import { navigate } from "./router";
 import { RunsProgress } from "./RunPage";
@@ -42,6 +43,13 @@ export function AdminPage({
       return (
         <section className="panel appliance-grid">
           <ApplianceUpgrades />
+        </section>
+      );
+    }
+    case "plugins": {
+      return (
+        <section className="panel">
+          <Plugins />
         </section>
       );
     }

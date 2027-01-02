@@ -65,6 +65,7 @@ spec:
                       reason: {type: string}
                 available: {type: string}
                 message: {type: string}
+                unusable: {type: string}
                 checked: {type: string, format: date-time}
                 look: {type: string}
 ---
