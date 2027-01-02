@@ -15,6 +15,7 @@ import { Notifications } from "./Notifications";
 import { DangerZone } from "./RemoveManagement";
 import { Link, navigate } from "./router";
 import { RunsProgress } from "./RunPage";
+import { Services } from "./Services";
 import { CertificateCheck, SettingsFacts } from "./SettingsFacts";
 import { BackupTargetsSection, IdentityProvidersSection } from "./SettingsLists";
 import { ManagementCluster, extraNamespaceRows, managementRows, pageRows, settingRows } from "./Setup";
@@ -81,6 +82,9 @@ export function AdminPage({
           </p>
         </section>
       );
+    }
+    case "services": {
+      return <Services />;
     }
     case "access": {
       return (

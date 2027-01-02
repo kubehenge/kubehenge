@@ -169,6 +169,7 @@ import type {
   CreateRequest,
   FreeAddresses,
   NodeOSChoice,
+  SharedServices,
   OIDCProvider,
   PveNode,
   Schema,
@@ -328,6 +329,10 @@ export interface Form {
   backupKey: Record<string, string>;
   etcdSnapshots: boolean;
   etcdFields: EtcdSnapshotFields;
+  servicesHost: boolean;
+  registry: boolean;
+  registryGiB: number;
+  servicesHostname: string;
 }
 
 export const newUpgrades = ({
@@ -1029,7 +1034,68 @@ export const newForm = (): Form => ({
   backupKey: {},
   etcdSnapshots: true,
   etcdFields: etcdFieldsOf({ enabled: false }),
+  servicesHost: false,
+  registry: true,
+  registryGiB: 50,
+  servicesHostname: "",
 });
+
+export const servicesKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
+  "controlPlaneReplicas",
+  "workerReplicas",
+  "controlPlaneMachine",
+]);
+
+export function withServices(f: Form, s: SharedServices, again: boolean): Form {
+  const d = s.defaults;
+  const stored = again ? s.cluster : undefined;
+  return {
+    ...f,
+    servicesHost: true,
+    name: stored?.name ?? d.name,
+    namespace: stored?.namespace ?? f.namespace,
+    registryGiB: d.registryGiB,
+    servicesHostname: again ? (s.hostname ?? "") : "",
+    endpoint: again ? (s.address ?? "") : f.endpoint,
+    controlPlaneReplicas: d.nodes,
+    workerReplicas: 0,
+    controlPlaneMachine: { ...f.controlPlaneMachine, cores: d.cores, memoryMiB: d.memoryMiB },
+  };
+}
+
+function servicesVariable(form: Form): Record<string, unknown> {
+  if (!form.servicesHost) {
+    return {};
+  }
+  return {
+    servicesHost: {
+      registry: form.registry ? { enabled: true, sizeGiB: form.registryGiB } : { enabled: false },
+      ...(form.servicesHostname === "" ? {} : { hostname: form.servicesHostname }),
+    },
+  };
+}
+
+const dnsName = /^(?:[a-z0-9](?:[-a-z0-9]*[a-z0-9])?\.)*[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/u;
+
+const dnsNameLimit = 253;
+
+function servicesProblems(form: Form): Problems {
+  const p: Problems = {};
+  if (!form.servicesHost) {
+    return p;
+  }
+  // oxlint-disable-next-line eslint/no-magic-numbers -- the limits of the registry's volume, from the chart
+  if (form.registry && !whole(form.registryGiB, 5, 16_384)) {
+    p.registryGiB = "A whole number from 5 to 16384";
+  }
+  if (
+    form.servicesHostname !== "" &&
+    (form.servicesHostname.length > dnsNameLimit || !dnsName.test(form.servicesHostname))
+  ) {
+    p.servicesHostname = "Enter a lowercase DNS name";
+  }
+  return p;
+}
 
 export const namespaceOf = (f: Form, namespaces: string[]): string => f.namespace || (namespaces[0] ?? "");
 
@@ -1417,6 +1483,7 @@ export function request(form: Form, c: ClusterClass): CreateRequest {
     ...proxmoxVariables(form, defined),
     ...distributionVariables(form),
     ...workerNodesVariable(form, defined),
+    ...servicesVariable(form),
   };
   const customised = nodeCustomisationVariable(form.nodeCustomisation, c.distribution === "talos");
   if (Object.keys(customised).length > 0) {
@@ -1640,6 +1707,16 @@ export function rowsByStep(rows: [string, string][]): { step: Step; rows: [strin
   });
 }
 
+function servicesRows(form: Form): [string, string][] {
+  if (!form.servicesHost) {
+    return [];
+  }
+  return [
+    ["Registry", form.registry ? `${form.registryGiB} GiB` : "Off"],
+    ["DNS name", form.servicesHostname || "None"],
+  ];
+}
+
 export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {}): [string, string][] {
   const defined = new Set(c.variables.map((v) => v.name));
   const shownFamilies = familiesOf(form.families).length;
@@ -1648,6 +1725,7 @@ export function summary(form: Form, c: ClusterClass, offered: SummaryOffered = {
       ? [["Namespace", form.newNamespace ? `${form.namespace} (new)` : form.namespace] as [string, string]]
       : []),
     ["Name", form.name],
+    ...servicesRows(form),
     ...releaseRows(form, c, defined),
     ["Control-plane nodes", String(form.controlPlaneReplicas)],
     [
@@ -1823,6 +1901,8 @@ export const rancherMinimumCores = 4;
 
 export type FieldKey =
   | "name"
+  | "registryGiB"
+  | "servicesHostname"
   | "namespace"
   | "class"
   | "nodeOS"
@@ -1922,7 +2002,7 @@ function newNamespaceProblems(form: Form): Problems {
 }
 
 function generalProblems(form: Form, c: ClusterClass | undefined): Problems {
-  const p: Problems = newNamespaceProblems(form);
+  const p: Problems = { ...newNamespaceProblems(form), ...servicesProblems(form) };
   const name = nameProblem(form.name) ?? nameTaken(form);
   if (name !== undefined) {
     p.name = name;

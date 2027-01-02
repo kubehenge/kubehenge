@@ -133,6 +133,7 @@ type demoCluster struct {
 	TalosHold              *demoTalosHold            `json:"talosHold"`
 	QuorumLost             bool                      `json:"quorumLost"`
 	VMsMissing             bool                      `json:"vmsMissing"`
+	ServicesGiB            int                       `json:"servicesGiB"`
 }
 
 type demoTalosHold struct {
@@ -208,6 +209,7 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 			return nil, err
 		}
 	}
+	f.objects = append(f.objects, f.services()...)
 	reach, reachErr := f.proxmoxReach()
 	if reachErr != nil {
 		return nil, reachErr
@@ -227,6 +229,24 @@ func newDemoFleet(now time.Time, raw []byte) (*demoFleet, error) {
 	}
 	return f, nil
 }
+
+func (f *demoFleet) services() []client.Object {
+	i := slices.IndexFunc(f.data.Clusters, func(d demoCluster) bool { return d.ServicesGiB > 0 })
+	if i < 0 {
+		return nil
+	}
+	d := f.data.Clusters[i]
+	record := &corev1.ConfigMap{Data: map[string]string{
+		"cluster": demoNamespace + "/" + d.Name, "addresses": fmt.Sprintf("10.20.%d.10", d.Subnet),
+		"ca.crt": demoServicesCA, "state": provisioner.ServicesReady,
+	}}
+	record.Namespace, record.Name = demoClassNamespace, provisioner.ServicesName
+	secret := &corev1.Secret{Data: map[string][]byte{provisioner.ServicesPasswordKey: []byte("demo")}}
+	secret.Namespace, secret.Name = demoClassNamespace, provisioner.ServicesName
+	return []client.Object{record, secret}
+}
+
+const demoServicesCA = "-----BEGIN CERTIFICATE-----\ndemo\n-----END CERTIFICATE-----\n"
 
 const demoQuorumLostVMs = 2
 
@@ -685,6 +705,9 @@ func (f *demoFleet) clusterVariables(d *demoCluster) []clusterv1.ClusterVariable
 	}
 	if d.NodeCustomisation != nil {
 		vars[provisioner.NodeCustomisationVariable] = d.NodeCustomisation
+	}
+	if d.ServicesGiB > 0 {
+		vars[provisioner.ServicesHostVariable] = json.RawMessage(fmt.Sprintf(`{"registry":{"enabled":true,"sizeGiB":%d}}`, d.ServicesGiB))
 	}
 	out := make([]clusterv1.ClusterVariable, 0, len(vars))
 	for _, name := range slices.Sorted(maps.Keys(vars)) {

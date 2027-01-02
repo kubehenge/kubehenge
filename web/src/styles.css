@@ -1573,7 +1573,8 @@ button.go {
   }
 }
 
-.right + .right {
+.right + .right,
+.right + .summary {
   margin-block-start: 16px;
 }
 

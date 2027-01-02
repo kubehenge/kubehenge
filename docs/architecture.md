@@ -931,7 +931,7 @@ The controller keeps the address and the CA in the ConfigMap and Secret `kubehen
 
 | Request | Who | Answer |
 | --- | --- | --- |
-| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `registry` (`enabled`, `sizeGiB`, `address`) and the creation `defaults` |
+| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `ca`, `registry` (`enabled`, `sizeGiB`, `address`) and the creation `defaults` |
 | `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
 | `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
 

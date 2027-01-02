@@ -18,6 +18,7 @@ type servicesView struct {
 	Message  string           `json:"message,omitempty"`
 	Address  string           `json:"address,omitempty"`
 	Hostname string           `json:"hostname,omitempty"`
+	CA       string           `json:"ca,omitempty"`
 	Registry *registryView    `json:"registry,omitempty"`
 	Defaults servicesDefaults `json:"defaults"`
 }
@@ -89,7 +90,7 @@ func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) s
 	if record != nil {
 		view.Cluster = &servicesCluster{Namespace: record.Cluster.Namespace, Name: record.Cluster.Name}
 		view.State, view.Message = record.State, record.Message
-		view.Address, view.Hostname = record.Address, record.Hostname
+		view.Address, view.Hostname, view.CA = record.Address, record.Hostname, record.CA
 		view.Registry = &registryView{Enabled: record.State != provisioner.ServicesOff, Address: record.Registry()}
 	}
 	if holder == nil {

@@ -535,7 +535,26 @@ export interface Usage {
   disk: number;
 }
 
+export type ServicesState = "settingUp" | "ready" | "full" | "off" | "lost";
+
+export interface SharedServices {
+  exists: boolean;
+  cluster?: { namespace: string; name: string };
+  state?: ServicesState;
+  message?: string;
+  address?: string;
+  hostname?: string;
+  ca?: string;
+  registry?: { enabled: boolean; sizeGiB?: number; address?: string };
+  defaults: { name: string; nodes: number; memoryMiB: number; cores: number; registryGiB: number };
+}
+
+export interface RegistryPush {
+  password: string;
+}
+
 export interface Cluster {
+  deletionLoss?: string;
   namespace: string;
   name: string;
   class: string;

@@ -547,6 +547,39 @@ function StartFromField({
 const distributionInfo =
   "kubeadm is upstream Kubernetes. RKE2 suits compliance, k3s is light, Talos is immutable with no shell.";
 
+function ServicesFields({ form, set, shown }: StepProps): JSX.Element {
+  return (
+    <>
+      <p className="warning">Name and address are hard to change.</p>
+      <label className="check">
+        <input type="checkbox" checked={form.registry} onChange={(e) => set("registry", e.target.checked)} /> Registry
+      </label>
+      {form.registry && (
+        <Field label="Registry size, GiB" error={shown("registryGiB")}>
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={5}
+              value={shownNumber(form.registryGiB)}
+              onChange={(e) => set("registryGiB", typedNumber(e.target.value))}
+            />
+          )}
+        </Field>
+      )}
+      <Field label="DNS name, optional" error={shown("servicesHostname")}>
+        {(id) => (
+          <input
+            id={id}
+            value={form.servicesHostname}
+            onChange={(e) => set("servicesHostname", e.target.value.trim())}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
 export function GeneralStep({
   form,
   set,
@@ -582,7 +615,12 @@ export function GeneralStep({
   const versionHint = typed ? `Like ${versionExamples[cls?.distribution ?? ""] ?? "v1.36.5"}` : note;
   return (
     <>
-      <StartFromField from={form.from} starts={starts} onChoose={onChooseFrom} namespaced={namespaces.length > 1} />
+      <StartFromField
+        from={form.from}
+        starts={form.servicesHost ? [] : starts}
+        onChoose={onChooseFrom}
+        namespaced={namespaces.length > 1}
+      />
       {namespaces.length > 0 && (
         <Field label="Namespace">
           {(id) => (
@@ -624,6 +662,7 @@ export function GeneralStep({
           />
         )}
       </Field>
+      {form.servicesHost && <ServicesFields form={form} set={set} shown={shown} />}
       <Field label="Distribution" error={shown("class")} info={distributionInfo}>
         {(id) => (
           <select id={id} value={form.className} onChange={(e) => onChooseClass(e.target.value)}>

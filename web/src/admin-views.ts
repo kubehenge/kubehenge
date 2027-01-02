@@ -33,6 +33,12 @@ export const adminViews = [
     words: "certificates interface address tls ca site ca renew rotate cluster dns-01 acme token shared credential",
   },
   {
+    path: "services",
+    group: "Platform",
+    label: "Services",
+    words: "services shared cluster registry images push pull zot ca certificate",
+  },
+  {
     path: "access",
     group: "People",
     label: "Access",

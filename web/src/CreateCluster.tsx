@@ -48,6 +48,8 @@ import {
   withNewNamespace,
   withRoom,
   withTalosRelease,
+  withServices,
+  servicesKeys,
   withSiteZone,
   templateMissing,
   type FieldKey,
@@ -481,7 +483,8 @@ export function CreateCluster({
   const discard = useDiscardPrompt(touched.size > 0 && created === undefined);
   const cls = classes.find((c) => c.name === entered.className);
   const createBlock = createBlockOf(cls, classes);
-  const kept = (k: keyof Form): boolean => touched.has(k) || (filled(entered.from) && startKeys.has(k));
+  const kept = (k: keyof Form): boolean =>
+    touched.has(k) || (filled(entered.from) && startKeys.has(k)) || (entered.servicesHost && servicesKeys.has(k));
   const [gatewayBase, setGatewayBase] = useState<string>();
   const set = <K extends keyof Form>(k: K, v: Form[K]): void => {
     if (k === "gateway") {
@@ -681,6 +684,23 @@ export function CreateCluster({
       startFrom(asked ?? "");
     }
   }, [asked, classes, clusters]);
+  const servicesMode = useQuery("services");
+  const servicesAsked = useRef(false);
+  const startServices = useEffectEvent(async function readServices(): Promise<void> {
+    try {
+      const view = await api.services();
+      setEntered((f) => withServices(f, view, servicesMode === "again"));
+    } catch (err) {
+      failedReads.current.push(readServices);
+      setReadError(errorMessage(err));
+    }
+  });
+  useEffect(() => {
+    if (!servicesAsked.current && servicesMode !== null && classes.length > 0) {
+      servicesAsked.current = true;
+      void startServices();
+    }
+  }, [servicesMode, classes]);
   const chooseNamespace = (namespace: string): void => {
     setEntered((f) =>
       namespace === newNamespaceChoice ? withNewNamespace(f) : withNamespace(f, namespace, namespaceOf(f, namespaces)),

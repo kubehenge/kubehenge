@@ -39,7 +39,7 @@ func TestTheSharedServicesAreShownAndForgottenOnceTheirClusterIsGone(t *testing.
 	rec := a.do("GET", "/api/services", "")
 	expect(t, rec, http.StatusOK)
 	view := decodeInto[servicesView](t, rec)
-	if view.Exists || view.State != provisioner.ServicesLost || view.Registry.Address != "10.0.0.5:32380" || view.Defaults.Name != "services" {
+	if view.Exists || view.State != provisioner.ServicesLost || view.Registry.Address != "10.0.0.5:32380" || view.CA != "CA" || view.Defaults.Name != "services" {
 		t.Errorf("shown: %s", rec.Body)
 	}
 	if strings.Contains(rec.Body.String(), pushed) {

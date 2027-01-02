@@ -62,6 +62,7 @@ import {
   Status,
   Field,
   distributionName,
+  sentence,
   shortVersion,
   errorMessage,
   filled,
@@ -85,6 +86,7 @@ import {
 } from "./ui";
 import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 import { noUpgrade, templatesPath, upgradeTargets, versionKey, versionsAsked } from "./upgrade-offer";
+import { record } from "./values";
 
 type Action =
   | "scale"
@@ -376,7 +378,10 @@ function Marks({ cluster }: { cluster: MarkedCluster }): JSX.Element {
   return (
     <>
       {cluster.paused === true && <Status state="warning" text="Paused" />}{" "}
-      {cluster.assistantsReadOnly === true && <Status state="idle" text="Read only for assistants" />}
+      {cluster.assistantsReadOnly === true && <Status state="idle" text="Read only for assistants" />}{" "}
+      {record(cluster.variables?.["servicesHost"])["registry"] !== undefined && (
+        <Status state="idle" text="Services cluster" />
+      )}
     </>
   );
 }
@@ -1297,6 +1302,7 @@ function DeleteDialog({ cluster: c, onClose }: { cluster: Cluster; onClose: () =
       }
     >
       <p>{clusterDeleted(c)}</p>
+      {c.deletionLoss !== undefined && <p>{sentence(c.deletionLoss)}</p>}
       {kept.length > 0 && <p>{`${kept.join(" and ")} stay in the target.`}</p>}
       {onVolume && (
         <label className="check">

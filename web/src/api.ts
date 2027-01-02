@@ -50,8 +50,10 @@ import type {
   VeleroLog,
   RestoreRun,
   RunInfo,
+  RegistryPush,
   Session,
   SetupFindings,
+  SharedServices,
   SetupStatus,
   SiteCARoll,
   Storage,
@@ -400,6 +402,9 @@ export interface Api {
   secondFactor: (kind: string, code: string) => Promise<Session>;
   signOut: () => Promise<void>;
 
+  services: () => Promise<SharedServices>;
+  servicesPush: () => Promise<RegistryPush>;
+  forgetServices: () => Promise<void>;
   classes: () => Promise<ClusterClass[]>;
   clusters: () => Promise<Cluster[]>;
   cluster: (ns: string, name: string, cancel?: AbortSignal) => Promise<Cluster>;
@@ -604,6 +609,10 @@ export const api: Api = {
     csrf = "";
     sessionUser = "";
   },
+
+  services: () => request("GET", "/api/services"),
+  servicesPush: () => request("GET", "/api/services/push"),
+  forgetServices: () => act("DELETE", "/api/services"),
 
   classes: () => request("GET", "/api/classes"),
   clusters: () => request("GET", "/api/clusters"),

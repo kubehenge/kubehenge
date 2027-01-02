@@ -120,6 +120,7 @@
       "subnet": 40,
       "ageDays": 120,
       "addOns": ["headlamp", "monitoring"],
+      "servicesGiB": 50,
       "etcdSnapshotAgoMinutes": 40
     },
     {
