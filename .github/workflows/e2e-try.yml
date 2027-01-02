@@ -633,7 +633,8 @@ jobs:
           FAILED: ${{ steps.failed.outputs.test }}
         run: |
           if [ "$LAST" != true ] && [ -n "$FAILED" ] &&
-            why=$(test/e2e/ci/guard.sh starved "$RUNNER_TEMP/guard.txt" "$RUNNER_TEMP/etcd.txt"); then
+            why=$(test/e2e/ci/guard.sh starved \
+              "$RUNNER_TEMP/guard.txt" "$RUNNER_TEMP/etcd.txt"); then
             echo "::warning title=The runner starved::the try hands the lane on, starved: $why"
             echo starved=true >> "$GITHUB_OUTPUT"
             exit 0
