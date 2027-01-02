@@ -332,7 +332,7 @@ func argoCDValues(certs *Certificates, g *GitOps, state *gitOpsState) (map[strin
 	}
 	if g.Hostname != "" {
 		tls, annotations := addonIngress(certs, argoCD, g.Hostname, g.TLSSecret)
-		ingress := map[string]any{"enabled": true, "hostname": g.Hostname, "extraTls": []any{tls}}
+		ingress := map[string]any{"enabled": true, hostnameKey: g.Hostname, "extraTls": []any{tls}}
 		if annotations != nil {
 			ingress["annotations"] = annotations
 		}

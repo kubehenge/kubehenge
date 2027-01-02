@@ -49,6 +49,7 @@ const (
 	cpuKey            = "cpu"
 	controllerKey     = "controller"
 	annotationsKey    = "annotations"
+	hostnameKey       = "hostname"
 	securityKey       = "securityContext"
 	podSecurityKey    = "podSecurityContext"
 	extraArgsKey      = "extraArgs"
@@ -256,7 +257,7 @@ func rancherValues(r Rancher, base map[string]any) map[string]any {
 		env = slices.Clone(e)
 	}
 	return map[string]any{
-		"hostname":     r.Hostname,
+		hostnameKey:    r.Hostname,
 		"replicas":     replicas,
 		"agentTLSMode": "strict",
 		// Rancher's chart labels its Issuer only with its own labels, so the mark goes on the Ingress

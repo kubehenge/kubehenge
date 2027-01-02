@@ -349,12 +349,12 @@ func validateCertificates(cluster *clusterv1.Cluster) field.ErrorList {
 		{monitoringAddon, addons.Monitoring.Hostname, addons.Monitoring.TLSSecret},
 		{gitopsVariable, addons.GitOps.Hostname, addons.GitOps.TLSSecret},
 	} {
-		if bad := asciiName(variables.Key(h.variable).Child("hostname"), h.hostname); len(bad) > 0 {
+		if bad := asciiName(variables.Key(h.variable).Child(hostnameKey), h.hostname); len(bad) > 0 {
 			errs = append(errs, bad...)
 			continue
 		}
 		if c.issuer() == IssuerCA && h.hostname != "" && h.secret == "" && !inDomain(h.hostname, c.Domain) {
-			errs = append(errs, field.Invalid(variables.Key(h.variable).Child("hostname"), h.hostname,
+			errs = append(errs, field.Invalid(variables.Key(h.variable).Child(hostnameKey), h.hostname,
 				"the cluster's CA signs only names in "+c.Domain+". Choose one there or set tlsSecret"))
 		}
 	}

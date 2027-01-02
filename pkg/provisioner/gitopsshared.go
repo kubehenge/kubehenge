@@ -416,7 +416,7 @@ func keepTrusted(ctx context.Context, c client.Client, name string, want map[str
 	}
 	_, err = applyInWorkload(ctx, c, &unstructured.Unstructured{Object: map[string]any{
 		apiVersionKey: "v1", "kind": configMapKind,
-		"metadata": map[string]any{"name": name, "namespace": argoCDNamespace, "annotations": map[string]any{sharedTrustAnnotation: string(record)}},
+		"metadata": map[string]any{"name": name, "namespace": argoCDNamespace, annotationsKey: map[string]any{sharedTrustAnnotation: string(record)}},
 		"data":     data,
 	}})
 	return err
@@ -510,15 +510,9 @@ func (r *Reconciler) removeFromShared(ctx context.Context, holder *clusterv1.Clu
 
 // Applications go first and without a finalizer, so that what they deployed stays.
 func removeSharedEntries(ctx context.Context, services client.Client, gone func(string) bool) error {
-	projects, err := argoCDObjects(ctx, services, appProjectGVK)
+	leaving, err := leavingProjects(ctx, services, gone)
 	if err != nil {
 		return err
-	}
-	leaving := map[string]bool{}
-	for i := range projects {
-		if id := projects[i].GetLabels()[sharedLabel]; id != "" && gone(id) {
-			leaving[projects[i].GetName()] = true
-		}
 	}
 	for _, gvk := range []schema.GroupVersionKind{applicationGVK, appProjectGVK, corev1.SchemeGroupVersion.WithKind(secretKind)} {
 		items, err := argoCDObjects(ctx, services, gvk)
@@ -533,17 +527,38 @@ func removeSharedEntries(ctx context.Context, services client.Client, gone func(
 			if !inLeaving && (id == "" || !gone(id)) {
 				continue
 			}
-			if len(o.GetFinalizers()) > 0 {
-				patch := client.MergeFrom(o.DeepCopy())
-				o.SetFinalizers(nil)
-				if err := client.IgnoreNotFound(services.Patch(ctx, o, patch)); err != nil {
-					return fmt.Errorf("lifting the finalizers of %s %s: %w", gvk.Kind, o.GetName(), err)
-				}
-			}
-			if err := client.IgnoreNotFound(services.Delete(ctx, o)); err != nil {
-				return fmt.Errorf("deleting %s %s: %w", gvk.Kind, o.GetName(), err)
+			if err := deleteWithoutCascade(ctx, services, o); err != nil {
+				return err
 			}
 		}
+	}
+	return nil
+}
+
+func leavingProjects(ctx context.Context, services client.Client, gone func(string) bool) (map[string]bool, error) {
+	projects, err := argoCDObjects(ctx, services, appProjectGVK)
+	if err != nil {
+		return nil, err
+	}
+	leaving := map[string]bool{}
+	for i := range projects {
+		if id := projects[i].GetLabels()[sharedLabel]; id != "" && gone(id) {
+			leaving[projects[i].GetName()] = true
+		}
+	}
+	return leaving, nil
+}
+
+func deleteWithoutCascade(ctx context.Context, c client.Client, o *unstructured.Unstructured) error {
+	if len(o.GetFinalizers()) > 0 {
+		patch := client.MergeFrom(o.DeepCopy())
+		o.SetFinalizers(nil)
+		if err := client.IgnoreNotFound(c.Patch(ctx, o, patch)); err != nil {
+			return fmt.Errorf("lifting the finalizers of %s %s: %w", o.GetKind(), o.GetName(), err)
+		}
+	}
+	if err := client.IgnoreNotFound(c.Delete(ctx, o)); err != nil {
+		return fmt.Errorf("deleting %s %s: %w", o.GetKind(), o.GetName(), err)
 	}
 	return nil
 }

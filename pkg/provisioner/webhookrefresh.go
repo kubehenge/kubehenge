@@ -83,7 +83,7 @@ func (r *WebhookRefresh) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		r.seen = nil
 		return ctrl.Result{}, nil
 	}
-	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{CABundleSeenAnnotation: hash}}})
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{annotationsKey: map[string]string{CABundleSeenAnnotation: hash}}})
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("encoding the patch of %s: %w", r.Name, err)
 	}

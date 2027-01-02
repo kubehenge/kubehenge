@@ -69,12 +69,11 @@ func (r *Reconciler) removeOtherEngines(ctx context.Context, cluster *clusterv1.
 			continue
 		}
 		if g.on(sharedEngine) {
-			if engine == argoCD {
-				if kept, err := r.keepsOwnArgoCD(ctx, cluster); err != nil || kept {
-					return false, kept, err
-				}
+			kept, stays, err := r.heldForShared(ctx, cluster, engine)
+			if err != nil || kept {
+				return false, kept, err
 			}
-			if !meta.IsStatusConditionTrue(cluster.Status.Conditions, SharedArgoCDCondition) {
+			if stays {
 				continue
 			}
 		}
@@ -90,6 +89,15 @@ func (r *Reconciler) removeOtherEngines(ctx context.Context, cluster *clusterv1.
 		}
 	}
 	return waiting, false, nil
+}
+
+func (r *Reconciler) heldForShared(ctx context.Context, cluster *clusterv1.Cluster, engine string) (bool, bool, error) {
+	if engine == argoCD {
+		if kept, err := r.keepsOwnArgoCD(ctx, cluster); err != nil || kept {
+			return kept, true, err
+		}
+	}
+	return false, !meta.IsStatusConditionTrue(cluster.Status.Conditions, SharedArgoCDCondition), nil
 }
 
 func (r *Reconciler) removeGitOps(ctx context.Context, cluster *clusterv1.Cluster, engine string) (bool, error) {

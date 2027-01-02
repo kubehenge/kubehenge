@@ -451,7 +451,7 @@ func (h *Hooks) sharedArgoCDWarnings(ctx context.Context, c *clusterv1.Cluster) 
 		name string
 		set  bool
 	}{
-		{"hostname", g.Hostname != ""},
+		{hostnameKey, g.Hostname != ""},
 		{"tlsSecret", g.TLSSecret != ""},
 		{"ui", g.UI},
 		{"admins", len(g.Admins) > 0},
