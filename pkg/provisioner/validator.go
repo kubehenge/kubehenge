@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -105,6 +106,7 @@ func (v *ClusterValidator) validateOf(ctx context.Context, old, c *clusterv1.Clu
 	warnings = append(warnings, upgradeWarnings(old, c)...)
 	warnings = append(warnings, v.Hooks.mirrorProxyWarnings(old, c)...)
 	warnings = append(warnings, v.Hooks.sshSkipsProxy(c)...)
+	warnings = append(warnings, v.Hooks.sharedArgoCDWarnings(ctx, c)...)
 	more, err := v.check(ctx, old, c, class, r)
 	if err == nil {
 		more = append(more, v.Hooks.tighteningWarnings(ctx, old, c)...)
@@ -434,6 +436,39 @@ func (h *Hooks) sshSkipsProxy(c *clusterv1.Cluster) admission.Warnings {
 		return nil
 	}
 	return admission.Warnings{SSHSkipsProxy}
+}
+
+const SharedArgoCDNotOffered = "The shared Argo CD waits for a services cluster that offers it. Until then an engine the cluster already runs stays."
+
+func (h *Hooks) sharedArgoCDWarnings(ctx context.Context, c *clusterv1.Cluster) admission.Warnings {
+	g, _, err := optionalVariable[GitOps](c, gitopsVariable)
+	if err != nil || !g.on(sharedEngine) {
+		return nil
+	}
+	var warnings admission.Warnings
+	var ignored []string
+	for _, setting := range []struct {
+		name string
+		set  bool
+	}{
+		{"hostname", g.Hostname != ""},
+		{"tlsSecret", g.TLSSecret != ""},
+		{"ui", g.UI},
+		{"admins", len(g.Admins) > 0},
+		{"signIn", g.SignIn.ClientID != "" || g.SignIn.ExistingSecret != "" || g.clientSecret() != gitAuthNone},
+	} {
+		if setting.set {
+			ignored = append(ignored, "gitops."+setting.name)
+		}
+	}
+	if len(ignored) > 0 {
+		warnings = append(warnings, "The shared Argo CD ignores "+strings.Join(ignored, ", ")+": they set up an engine of the cluster's own.")
+	}
+	clusters := &clusterv1.ClusterList{}
+	if err := h.Reader.List(ctx, clusters); err == nil && !OffersSharedArgoCD(ServicesHolder(clusters.Items, h.ClassNamespace)) {
+		warnings = append(warnings, SharedArgoCDNotOffered)
+	}
+	return warnings
 }
 
 func validateSharedArgoCD(c *clusterv1.Cluster) field.ErrorList {

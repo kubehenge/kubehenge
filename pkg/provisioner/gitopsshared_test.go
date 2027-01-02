@@ -9,6 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -216,6 +217,147 @@ func TestWhatTheSharedArgoCDRefuses(t *testing.T) {
 	}
 	if len(validateLeavingOwnArgoCD(nil, moved)) != 0 {
 		t.Error("a new cluster is refused")
+	}
+}
+
+func (s *sharedRig) ownArgoCD() {
+	s.t.Helper()
+	proxy := &unstructured.Unstructured{}
+	proxy.SetGroupVersionKind(helmChartProxyGVK)
+	proxy.SetNamespace(s.web.Namespace)
+	proxy.SetName(gitOpsProxy(s.web, argoCD))
+	if err := s.kube.Create(s.t.Context(), proxy); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *sharedRig) runsOwnArgoCD() bool {
+	s.t.Helper()
+	there, err := s.r.anyProxy(s.t.Context(), s.web, gitOpsProxy(s.web, argoCD))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return there
+}
+
+func TestTheOwnArgoCDRunsUntilTheSharedOneIsConnected(t *testing.T) {
+	t.Parallel()
+	s := newSharedRig(t)
+	s.ownArgoCD()
+	services := s.r.Remotes.byCluster[remoteKey(s.holder)]
+	delete(s.r.Remotes.byCluster, remoteKey(s.holder))
+	s.run()
+	if !s.runsOwnArgoCD() {
+		t.Fatal("removed before the shared one is connected")
+	}
+	s.r.Remotes.byCluster[remoteKey(s.holder)] = services
+	s.run()
+	s.run()
+	if s.runsOwnArgoCD() {
+		t.Error("not handed over")
+	}
+}
+
+const sharedAuthority = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+
+func (s *sharedRig) join(name string, g *GitOps) *clusterv1.Cluster {
+	s.t.Helper()
+	c := withAddons(storageCluster(), map[string]string{gitopsVariable: toJSON(s.t, g)})
+	c.Name, c.UID, c.ResourceVersion = name, types.UID(name), ""
+	if err := s.kube.Create(s.t.Context(), c); err != nil {
+		s.t.Fatal(err)
+	}
+	return c
+}
+
+func (s *sharedRig) trusted(name, key string) string {
+	s.t.Helper()
+	value, _, err := unstructured.NestedString(s.services.object(configMapKind, argoCDNamespace, name).Object, "data", key)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return value
+}
+
+func TestSharedTrustIsWhatEveryClusterOnItWants(t *testing.T) {
+	t.Parallel()
+	s := newSharedRig(t)
+	for name, data := range map[string]map[string]any{
+		argoCDKnownHostsName:    {knownHostsData: "git.example.org ssh-ed25519 mine\n"},
+		argoCDCertificatesNames: {},
+	} {
+		o := &unstructured.Unstructured{Object: map[string]any{apiVersionKey: "v1", "kind": configMapKind, "data": data}}
+		o.SetNamespace(argoCDNamespace)
+		o.SetName(name)
+		s.services.put(o)
+	}
+	ssh := func(line string) *GitOps {
+		return &GitOps{Enabled: true, Engine: sharedEngine, KnownHosts: line, Repository: GitRepository{URL: "ssh://git@git.example.org/a/b.git"}}
+	}
+	first := s.join("first", ssh("git.example.org ssh-ed25519 one"))
+	s.join("second", ssh("git.example.org ssh-ed25519 two"))
+	s.join("third", &GitOps{Enabled: true, Engine: sharedEngine, Repository: GitRepository{URL: "https://git.example.org/a/b.git", CABundle: sharedAuthority + sharedAuthority}})
+	keep := func() {
+		if err := s.r.keepSharedTrust(t.Context(), s.services); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep()
+	keep()
+	want := "git.example.org ssh-ed25519 mine\ngit.example.org ssh-ed25519 one\ngit.example.org ssh-ed25519 two\n"
+	if got := s.trusted(argoCDKnownHostsName, knownHostsData); got != want {
+		t.Errorf("known hosts %q", got)
+	}
+	if got := s.trusted(argoCDCertificatesNames, "git.example.org"); got != sharedAuthority {
+		t.Errorf("authorities %q", got)
+	}
+	if err := s.kube.Delete(t.Context(), first); err != nil {
+		t.Fatal(err)
+	}
+	keep()
+	want = "git.example.org ssh-ed25519 mine\ngit.example.org ssh-ed25519 two\n"
+	if got := s.trusted(argoCDKnownHostsName, knownHostsData); got != want {
+		t.Errorf("after one left: %q", got)
+	}
+}
+
+func TestSharedSettingsThatApplyToNothingAreWarnedAbout(t *testing.T) {
+	t.Parallel()
+	c := withAddons(storageCluster(), map[string]string{gitopsVariable: `{"enabled":true,"engine":"shared","hostname":"cd.example.org","admins":["ops"]}`})
+	r, kube := newReconciler(t, &fakeCloud{})
+	got := (&Hooks{Reader: kube, ClassNamespace: r.ClassNamespace}).sharedArgoCDWarnings(t.Context(), c)
+	if len(got) != 2 || !strings.Contains(got[0], "gitops.hostname, gitops.admins") || got[1] != SharedArgoCDNotOffered {
+		t.Errorf("warnings %v", got)
+	}
+}
+
+func TestApplicationsInALeavingProjectGoWithoutCascade(t *testing.T) {
+	t.Parallel()
+	s := newSharedRig(t)
+	s.run()
+	child := s.entry(applicationGVK.Kind, sharedEntry)
+	child.SetName("child")
+	child.SetLabels(nil)
+	child.SetFinalizers([]string{"resources-finalizer.argocd.argoproj.io"})
+	s.services.put(child)
+	unrelated := child.DeepCopy()
+	unrelated.SetName("unrelated")
+	unstructured.RemoveNestedField(unrelated.Object, "spec", projectKey)
+	s.services.put(unrelated)
+	if err := removeSharedEntries(t.Context(), s.services, func(string) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if s.entry(applicationGVK.Kind, "child") != nil || s.entry(applicationGVK.Kind, "unrelated") == nil {
+		t.Error("removed the wrong Applications")
+	}
+}
+
+func TestAnAbandonedClusterLosesTheSharedAccount(t *testing.T) {
+	t.Parallel()
+	s := newSharedRig(t)
+	s.r.dropSharedAccount(t.Context(), s.run())
+	if s.client.object("ServiceAccount", sharedAccountNamespace, sharedAccount) != nil {
+		t.Error("the account is still there")
 	}
 }
 

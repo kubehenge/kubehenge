@@ -364,6 +364,7 @@ func (r *Reconciler) abandon(ctx context.Context, cluster *clusterv1.Cluster, ob
 	if st.Abandoned == nil {
 		st.Abandoned = &metav1.Time{Time: now}
 		ctrl.LoggerFrom(ctx).Info("abandoning the deletion", "grace", AbandonGrace)
+		r.dropSharedAccount(ctx, cluster)
 		r.event(cluster, "AbandoningDeletion",
 			"abandoning the deletion: what has not finished deleting by %s is left behind", now.Add(AbandonGrace).UTC().Format(time.TimeOnly+" MST"))
 	}

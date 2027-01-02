@@ -1,11 +1,13 @@
 package provisioner
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"maps"
@@ -47,6 +49,9 @@ const (
 	defaultAPIServerPort    = 6443
 	argoCDSecretTypeLabel   = "argocd.argoproj.io/secret-type" //nolint:gosec // a label key, no credential
 	argoCDCertificatesNames = "argocd-tls-certs-cm"
+	argoCDKnownHostsName    = "argocd-ssh-known-hosts-cm"
+	knownHostsData          = "ssh_known_hosts"
+	sharedTrustAnnotation   = "kubehenge.dev/shared-trust"
 	configMapKind           = "ConfigMap"
 	serviceAccountKind      = "ServiceAccount"
 	projectKey              = "project"
@@ -164,7 +169,7 @@ func (r *Reconciler) connectShared(ctx context.Context, cluster, holder *cluster
 	if err = r.keepSharedToken(ctx, id, server, workload, services.client); err != nil {
 		return false, "", err
 	}
-	if err = trustForShared(ctx, services.client, g, state.knownHosts); err != nil {
+	if err = r.keepSharedTrust(ctx, services.client); err != nil {
 		return false, "", err
 	}
 	if waits, applyErr := applyInWorkload(ctx, services.client, sharedApplication(id, server, g)); applyErr != nil || waits {
@@ -317,37 +322,140 @@ func (r *Reconciler) keepSharedToken(ctx context.Context, id, server string, wor
 	return err
 }
 
-func trustForShared(ctx context.Context, services client.Client, g *GitOps, knownHosts string) error {
-	if g.sshURL() && knownHosts != "" {
-		_, err := trustInArgoCD(ctx, services, knownHosts)
+func (r *Reconciler) keepSharedTrust(ctx context.Context, services client.Client) error {
+	holder, clusters, err := r.servicesHolder(ctx)
+	if err != nil {
 		return err
 	}
-	host, ca := g.Repository.host(), g.Repository.CABundle
-	if g.sshURL() || ca == "" {
-		return nil
+	hosts, authorities := map[string][]string{}, map[string][]string{}
+	for i := range clusters {
+		c := &clusters[i]
+		if !OffersSharedArgoCD(holder) || !ownedAndLive(c, r.ClassNamespace) || !ChoosesShared(c) {
+			continue
+		}
+		g, _, err := optionalVariable[GitOps](c, gitopsVariable)
+		if err != nil {
+			return err
+		}
+		if !g.sshURL() {
+			if host := g.Repository.host(); g.Repository.CABundle != "" {
+				authorities[host] = unique(append(authorities[host], pemEntries(g.Repository.CABundle)...))
+			}
+			continue
+		}
+		keys := &corev1.Secret{}
+		err = r.Client.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: GitOpsSecretName(c.Name)}, keys)
+		if client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("reading the cluster's GitOps keys: %w", err)
+		}
+		lines := lineEntries(cmp.Or(g.KnownHosts, string(keys.Data[knownHostsKey])))
+		hosts[knownHostsData] = unique(append(hosts[knownHostsData], lines...))
 	}
+	if err := keepTrusted(ctx, services, argoCDKnownHostsName, hosts, lineEntries); err != nil {
+		return err
+	}
+	return keepTrusted(ctx, services, argoCDCertificatesNames, authorities, pemEntries)
+}
+
+func lineEntries(text string) []string {
+	var entries []string
+	for line := range strings.Lines(text) {
+		if line = strings.TrimSpace(line); line != "" {
+			entries = append(entries, line+"\n")
+		}
+	}
+	return entries
+}
+
+func pemEntries(text string) []string {
+	var entries []string
+	for block, rest := pem.Decode([]byte(text)); block != nil; block, rest = pem.Decode(rest) {
+		entries = append(entries, string(pem.EncodeToMemory(block)))
+	}
+	return entries
+}
+
+func entryID(entry string) string {
+	sum := sha256.Sum256([]byte(entry))
+	return hex.EncodeToString(sum[:])
+}
+
+func keepTrusted(ctx context.Context, c client.Client, name string, want map[string][]string, split func(string) []string) error {
 	cm := &corev1.ConfigMap{}
-	err := services.Get(ctx, client.ObjectKey{Namespace: argoCDNamespace, Name: argoCDCertificatesNames}, cm)
+	err := c.Get(ctx, client.ObjectKey{Namespace: argoCDNamespace, Name: name}, cm)
 	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("reading Argo CD's certificates: %w", err)
+		return fmt.Errorf("reading Argo CD's %s: %w", name, err)
 	}
-	if strings.Contains(cm.Data[host], strings.TrimSpace(ca)) {
-		return nil
+	added := map[string][]string{}
+	if raw := cm.Annotations[sharedTrustAnnotation]; raw != "" {
+		if err = json.Unmarshal([]byte(raw), &added); err != nil {
+			return fmt.Errorf("reading what Kubehenge added to Argo CD's %s: %w", name, err)
+		}
 	}
-	data := map[string]any{}
+	data, changed := map[string]any{}, false
 	for key, value := range cm.Data {
 		data[key] = value
 	}
-	data[host] = cm.Data[host] + ca
-	_, err = applyInWorkload(ctx, services, &unstructured.Unstructured{Object: map[string]any{
+	for _, key := range unique(slices.Concat(slices.Collect(maps.Keys(want)), slices.Collect(maps.Keys(added)))) {
+		entries, ours := mergeTrusted(split(cm.Data[key]), want[key], added[key])
+		changed = changed || !slices.Equal(entries, split(cm.Data[key]))
+		data[key], added[key] = strings.Join(entries, ""), ours
+		if len(ours) == 0 {
+			delete(added, key)
+		}
+	}
+	if !changed {
+		return nil
+	}
+	record, err := json.Marshal(added)
+	if err != nil {
+		return fmt.Errorf("recording what Kubehenge added to Argo CD's %s: %w", name, err)
+	}
+	_, err = applyInWorkload(ctx, c, &unstructured.Unstructured{Object: map[string]any{
 		apiVersionKey: "v1", "kind": configMapKind,
-		"metadata": map[string]any{"name": argoCDCertificatesNames, "namespace": argoCDNamespace},
+		"metadata": map[string]any{"name": name, "namespace": argoCDNamespace, "annotations": map[string]any{sharedTrustAnnotation: string(record)}},
 		"data":     data,
 	}})
 	return err
+}
+
+func mergeTrusted(have, want, added []string) ([]string, []string) {
+	var entries, ours []string
+	for _, entry := range have {
+		id := entryID(entry)
+		mine := slices.Contains(added, id)
+		if mine && !slices.Contains(want, entry) {
+			continue
+		}
+		entries = append(entries, entry)
+		if mine {
+			ours = append(ours, id)
+		}
+	}
+	for _, entry := range slices.Sorted(slices.Values(want)) {
+		if !slices.Contains(entries, entry) {
+			entries, ours = append(entries, entry), append(ours, entryID(entry))
+		}
+	}
+	return entries, ours
+}
+
+func (r *Reconciler) dropSharedAccount(ctx context.Context, cluster *clusterv1.Cluster) {
+	if meta.FindStatusCondition(cluster.Status.Conditions, SharedArgoCDCondition) == nil {
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, abandonRemoveTimeout)
+	defer cancel()
+	workload, found, err := r.Remotes.get(rctx, cluster)
+	if err == nil && found {
+		err = removeSharedAccount(rctx, workload.client)
+	}
+	if err != nil {
+		ctrl.LoggerFrom(ctx).Info("removing the shared Argo CD's account from the abandoned cluster", "error", err.Error())
+	}
 }
 
 func (r *Reconciler) leaveShared(ctx context.Context, cluster *clusterv1.Cluster) error {
@@ -392,7 +500,7 @@ func (r *Reconciler) sweepShared(ctx context.Context, cluster *clusterv1.Cluster
 func (r *Reconciler) removeFromShared(ctx context.Context, holder *clusterv1.Cluster, gone func(string) bool) {
 	services, found, err := r.Remotes.get(ctx, holder)
 	if err == nil && found {
-		err = removeSharedEntries(ctx, services.client, gone)
+		err = errors.Join(removeSharedEntries(ctx, services.client, gone), r.keepSharedTrust(ctx, services.client))
 	}
 	if err != nil {
 		r.Remotes.forget(holder)
@@ -402,6 +510,16 @@ func (r *Reconciler) removeFromShared(ctx context.Context, holder *clusterv1.Clu
 
 // Applications go first and without a finalizer, so that what they deployed stays.
 func removeSharedEntries(ctx context.Context, services client.Client, gone func(string) bool) error {
+	projects, err := argoCDObjects(ctx, services, appProjectGVK)
+	if err != nil {
+		return err
+	}
+	leaving := map[string]bool{}
+	for i := range projects {
+		if id := projects[i].GetLabels()[sharedLabel]; id != "" && gone(id) {
+			leaving[projects[i].GetName()] = true
+		}
+	}
 	for _, gvk := range []schema.GroupVersionKind{applicationGVK, appProjectGVK, corev1.SchemeGroupVersion.WithKind(secretKind)} {
 		items, err := argoCDObjects(ctx, services, gvk)
 		if err != nil {
@@ -410,7 +528,9 @@ func removeSharedEntries(ctx context.Context, services client.Client, gone func(
 		for i := range items {
 			o := &items[i]
 			id := o.GetLabels()[sharedLabel]
-			if id == "" || !gone(id) {
+			project, _, err := unstructured.NestedString(o.Object, "spec", projectKey)
+			inLeaving := err == nil && gvk == applicationGVK && leaving[project]
+			if !inLeaving && (id == "" || !gone(id)) {
 				continue
 			}
 			if len(o.GetFinalizers()) > 0 {

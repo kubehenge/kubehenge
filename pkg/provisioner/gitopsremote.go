@@ -68,9 +68,14 @@ func (r *Reconciler) removeOtherEngines(ctx context.Context, cluster *clusterv1.
 		if g.on(engine) {
 			continue
 		}
-		if engine == argoCD && g.on(sharedEngine) {
-			if kept, err := r.keepsOwnArgoCD(ctx, cluster); err != nil || kept {
-				return false, kept, err
+		if g.on(sharedEngine) {
+			if engine == argoCD {
+				if kept, err := r.keepsOwnArgoCD(ctx, cluster); err != nil || kept {
+					return false, kept, err
+				}
+			}
+			if !meta.IsStatusConditionTrue(cluster.Status.Conditions, SharedArgoCDCondition) {
+				continue
 			}
 		}
 		w, err := r.removeGitOps(ctx, cluster, engine)
@@ -285,7 +290,7 @@ func writeGitOpsSecrets(ctx context.Context, c client.Client, g *GitOps, keep ma
 }
 
 func trustInArgoCD(ctx context.Context, c client.Client, knownHosts string) (bool, error) {
-	const name, key = "argocd-ssh-known-hosts-cm", "ssh_known_hosts"
+	const name, key = argoCDKnownHostsName, knownHostsData
 	cm := &corev1.ConfigMap{}
 	if err := c.Get(ctx, client.ObjectKey{Namespace: argoCDNamespace, Name: name}, cm); err != nil {
 		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
