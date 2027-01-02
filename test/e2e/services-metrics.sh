@@ -7,8 +7,11 @@ set -eu
 . "$(dirname "$0")/services-common.sh"
 : "${KUBEHENGE_E2E_CLIENT_ADDRESSES:?}" "${KUBEHENGE_E2E_CLIENT_ENDPOINT:?}"
 
-# 5112 MiB is the least a control plane without workers is accepted with for monitoring and logs.
-addons='      - name: monitoring
+# 3 vCPUs and 5352 MiB are the least a Talos control plane without workers is accepted with for monitoring, logs and
+# the cert-manager they bring. Rancher's agent, which the proof does not need, would ask for 512 MiB more.
+addons='      - name: rancher
+        value: {register: false}
+      - name: monitoring
         value: {enabled: true}
       - name: logs
         value: {enabled: true, sizeGiB: 5}'
@@ -18,7 +21,7 @@ ${addons}"
 
 step "a one-node services cluster that takes metrics and logs"
 kubectl create namespace "${ns}"
-manifest services "${KUBEHENGE_E2E_ENDPOINT}" "${KUBEHENGE_E2E_ADDRESSES}" 2 5112 "${host_variables}" > "${work}/services.yaml"
+manifest services "${KUBEHENGE_E2E_ENDPOINT}" "${KUBEHENGE_E2E_ADDRESSES}" 3 5352 "${host_variables}" > "${work}/services.yaml"
 services_up
 both_offered() { [ "$(record metricsState)/$(record logsState)" = ready/ready ]; }
 until_true 900 "the services cluster to take metrics and logs" both_offered
@@ -32,7 +35,7 @@ central_memory() {
 }
 kubeconfig_of services
 before=$(central_memory)
-manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 2 5112 "${addons}" > "${work}/client.yaml"
+manifest client "${KUBEHENGE_E2E_CLIENT_ENDPOINT}" "${KUBEHENGE_E2E_CLIENT_ADDRESSES}" 3 5352 "${addons}" > "${work}/client.yaml"
 webhook_retried kubectl apply -f "${work}/client.yaml"
 kubectl -n "${ns}" wait --for=condition=ServicesConnected cluster/client --timeout=45m
 kubectl -n "${ns}" wait --for=condition=Available cluster/client --timeout=45m
