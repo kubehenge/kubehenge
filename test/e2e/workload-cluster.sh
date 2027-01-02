@@ -2665,6 +2665,146 @@ EOF
         esac
         measured "" control_plane_use "${work}/workload" logs
 
+        step "log outputs keep their lines while the receiver is away, across a restart of Alloy"
+        new_namespace wl e2e-sink
+        alloy_image=$(wl -n logging-node get daemonset/alloy-node -o jsonpath='{.spec.template.spec.containers[?(@.name=="alloy")].image}')
+        wl -n e2e-sink apply -f - << EOF
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sink
+data:
+  config.alloy: |
+    otelcol.receiver.otlp "otlp" {
+      http {
+        endpoint = "0.0.0.0:4318"
+      }
+      output {
+        logs = [otelcol.exporter.loki.otlp.input]
+      }
+    }
+    otelcol.exporter.loki "otlp" {
+      forward_to = [loki.process.otlp.receiver]
+    }
+    loki.process "otlp" {
+      stage.static_labels {
+        values = {sink = "otlp"}
+      }
+      forward_to = [loki.process.marked.receiver]
+    }
+    loki.source.syslog "syslog" {
+      listener {
+        address = "0.0.0.0:5514"
+        labels  = {sink = "syslog"}
+      }
+      forward_to = [loki.process.marked.receiver]
+    }
+    loki.source.api "loki" {
+      http {
+        listen_address = "0.0.0.0"
+        listen_port    = 3100
+      }
+      labels     = {sink = "loki"}
+      forward_to = [loki.process.marked.receiver]
+    }
+    loki.process "marked" {
+      stage.match {
+        selector = "{sink=~\".+\"} !~ \"e2e-mark-\""
+        action   = "drop"
+      }
+      forward_to = [loki.echo.marked.receiver]
+    }
+    loki.echo "marked" {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sink
+spec:
+  selector:
+    matchLabels: {app: sink}
+  template:
+    metadata:
+      labels: {app: sink}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: alloy
+          image: ${alloy_image}
+          args: [run, --stability.level=experimental, --storage.path=/tmp/alloy, /etc/sink/config.alloy]
+          ports:
+            - containerPort: 4318
+            - containerPort: 5514
+            - containerPort: 3100
+          readinessProbe:
+            tcpSocket: {port: 3100}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: config, mountPath: /etc/sink}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: sink}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sink
+spec:
+  selector: {app: sink}
+  ports:
+    - {name: otlp, port: 4318}
+    - {name: syslog, port: 5514}
+    - {name: loki, port: 3100}
+EOF
+        wl -n e2e-sink rollout status deployment/sink --timeout=5m
+        sink=sink.e2e-sink.svc
+        outputs=$(jq -cn --arg h "${sink}" '[
+            {name: "sink-otlp", kind: "otlp", endpoint: "http://\($h):4318", streams: ["audit"]},
+            {name: "sink-syslog", kind: "syslog", endpoint: "tcp://\($h):5514", streams: ["audit"]},
+            {name: "sink-loki", kind: "loki", endpoint: "http://\($h):3100/loki/api/v1/push", streams: ["audit"]}]')
+        set_variable logs "{\"enabled\":true,\"collector\":\"node\",\"retentionDays\":7,\"sizeGiB\":10,\"outputs\":${outputs}}"
+        sink_configured() { wl -n logging-node get configmap alloy-node -o yaml | grep -q out_sink_loki; }
+        until_true 600 "Alloy given the outputs" sink_configured
+        wl -n logging-node rollout status daemonset/alloy-node --timeout=10m
+        mark() { wl -n e2e-sink create configmap "e2e-mark-$1"; }
+        arrived() {
+            received=$(wl -n e2e-sink logs deployment/sink) || return 1
+            for kind in otlp syslog loki; do
+                for marker in "$@"; do
+                    printf '%s\n' "${received}" | grep -F "e2e-mark-${marker}" | grep -qF "sink=\\\"${kind}\\\"" || return 1
+                done
+            done
+        }
+        mark before
+        until_true 300 "every output's receiver has a line" arrived before
+        wl -n e2e-sink scale deployment/sink --replicas=0
+        wl -n e2e-sink wait --for=delete pod -l app=sink --timeout=2m
+        mark away
+        until_true 120 "the cluster's Loki goes on while the outputs are away" logged '{job="audit"}' e2e-mark-away
+        sleep 300
+        wl -n logging-node rollout restart daemonset/alloy-node
+        wl -n logging-node rollout status daemonset/alloy-node --timeout=10m
+        mark restarted
+        until_true 120 "the cluster's Loki goes on after the restart" logged '{job="audit"}' e2e-mark-restarted
+        sleep 300
+        wl -n e2e-sink scale deployment/sink --replicas=1
+        wl -n e2e-sink rollout status deployment/sink --timeout=5m
+        until_true 600 "the lines written while the receiver was away arrive at every output" arrived away restarted
+        wl delete namespace e2e-sink --wait=false
+
         step "logs collected through the Kubernetes API instead"
         set_variable logs '{"enabled":true,"collector":"api","retentionDays":7,"sizeGiB":10}'
         until_true 600 "Alloy removed from the nodes" absent wl -n logging-node get daemonset/alloy-node

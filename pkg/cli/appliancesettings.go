@@ -292,7 +292,7 @@ var onOffFlags = []struct {
 	{"offer-ha-rules", "offer Proxmox VE's HA rules to those without Sys.Audit", func(s *appliance.Settings) any { return &s.OfferHARules }},
 	{"cluster-sys-audit", "give clusters the HA group labels (on unless set)", func(s *appliance.Settings) any { return &s.ClusterSysAudit }},
 	{"node-boot-logs", "read nodes' boot logs through their guest agents (on unless set)", func(s *appliance.Settings) any { return &s.NodeBootLogs }},
-	{"api-audit-log", "log people's changes in the API server for the activity page (on unless set)", func(s *appliance.Settings) any { return &s.APIAuditLog }},
+	{"api-audit-log", "list kubectl and API changes on the activity page from the API server's audit log (on unless set)", func(s *appliance.Settings) any { return &s.APIAuditLog }},
 }
 
 type settingsFlags struct {
