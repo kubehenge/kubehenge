@@ -357,7 +357,12 @@ function Review({
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <Submit busy={busy} problem={problem} unchanged={changes.length === 0}>
+          <Submit
+            busy={busy}
+            problem={problem}
+            unchanged={changes.length === 0}
+            told={draft.findings?.errors.some((e) => firstSentence(e) === problem) === true}
+          >
             Apply
           </Submit>
         </>

@@ -3531,7 +3531,7 @@ fieldset.group {
 
 .hint > .info-text {
   flex-basis: 100%;
-  max-inline-size: none;
+  max-inline-size: calc(100vi - 32px);
 }
 
 .step-detail > .info-text:not([hidden]) {
@@ -4454,6 +4454,16 @@ details.advanced > summary {
 .dialog-actions > .action-reason {
   order: -1;
   margin-inline-end: auto;
+}
+
+@media (width < 600px) {
+  .dialog-actions {
+    flex-wrap: wrap;
+  }
+
+  .dialog-actions > .action-reason {
+    flex: 0 0 100%;
+  }
 }
 
 .palette {

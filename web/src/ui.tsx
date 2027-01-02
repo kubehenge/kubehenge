@@ -1189,12 +1189,16 @@ function InfoToggle({
       return noCleanup;
     }
     tip.style.marginBlockStart = "";
+    tip.style.translate = "";
     const under = tip.getBoundingClientRect();
     const actions = tip.closest(".wizard, dialog")?.querySelector(".actions, .dialog-actions");
     const limit = actions?.getBoundingClientRect().top ?? window.innerHeight;
     const above = toggle.current?.getBoundingClientRect().top ?? 0;
     const lifted = under.bottom > limit && above - tipGap >= under.height;
     tip.style.marginBlockStart = lifted ? `${above - tipGap - under.bottom}px` : "";
+    const beyond = Math.min(0, document.documentElement.clientWidth - tipMargin - under.right);
+    const shift = Math.max(tipMargin - under.left, beyond);
+    tip.style.translate = shift === 0 ? "" : `${shift}px`;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -1243,6 +1247,7 @@ export function Detail({ children }: { children: ReactNode }): JSX.Element {
 }
 
 const tipGap = 4;
+const tipMargin = 8;
 const rowMenuGap = 4;
 const rowMenuEdge = 16;
 

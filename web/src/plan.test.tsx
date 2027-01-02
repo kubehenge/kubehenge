@@ -22,12 +22,12 @@ const ready = (over: Partial<SetupStatus> = {}): SetupStatus => ({
 
 const accepted: Route = { status: 202, body: {} };
 
-const serve = (status: () => SetupStatus, post: Route = accepted) =>
+const serve = (status: () => SetupStatus, post: Route = accepted, errors: string[] = []) =>
   fakeServer({
     ...offered,
     "GET /api/session": { body: { user: "root@pam", csrf: "c1" } },
     "GET /api/setup": (): Answer => ({ body: status() }),
-    "POST /api/setup/check": { body: { errors: [], warnings: [] } },
+    "POST /api/setup/check": { body: { errors, warnings: [] } },
     "POST /api/setup": post,
     "GET /api/templates": { body: { templates: [] } },
     "GET /api/runs": { body: [] },
@@ -83,6 +83,17 @@ describe("one management draft", () => {
     expect(posts(calls)[0]?.body).toMatchObject({
       settings: { searchDomains: ["corp.example"], nodeBootLogs: false, apiAuditLog: false },
     });
+  });
+
+  it("shows the stop of a check once, and the Apply button still says it", async () => {
+    serve(() => ready(), accepted, ["That search domain is not one."]);
+    const user = open("network");
+    await changeSearch(user, "corp.example");
+    await user.click(screen.getByRole("button", { name: "Review plan" }));
+    const review = within(screen.getByRole("dialog", { name: "Review plan" }));
+    await expect(review.findByText("That search domain is not one.")).resolves.toBeVisible();
+    expect(review.getAllByText("That search domain is not one.")).toHaveLength(1);
+    expect(review.getByRole("button", { name: "Apply" })).toHaveAccessibleDescription("That search domain is not one.");
   });
 
   it("keeps the draft over a reload and never stores the proxy password", async () => {
