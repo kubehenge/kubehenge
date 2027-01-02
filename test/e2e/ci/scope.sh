@@ -98,7 +98,7 @@ need=
         charts/kubehenge/templates/talos.yaml) need="${need} ${chart_users} ${talos}" ;;
         test/e2e/ci/nightly.sh | test/e2e/ci/scope.sh | test/unit/*) ;;
         test/e2e/change-mix.sh | test/e2e/change-mix-allow.txt | test/e2e/ci/change-mix-draw.sh) ;;
-        test/e2e/log-allow.txt) ;;
+        test/e2e/log-allow.txt | test/e2e/compliance-proof.sh) ;;
         test/e2e/ci/offline.sh) need="${need} offline-templates" ;;
         test/e2e/host-networks.sh) need="${need} host-networks" ;;
         test/e2e/management-cluster-upgrade.sh) need="${need} management-cluster-upgrade" ;;

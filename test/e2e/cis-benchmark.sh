@@ -117,20 +117,22 @@ cis_job_done() {
     return 1
 }
 
+cis_config_maps() {
+    raw=https://raw.githubusercontent.com/aquasecurity/kube-bench/${kube_bench_commit}/cfg
+    mkdir -p "${work}/kube-bench/cis-2.0"
+    curl -sSfL --retry 8 --retry-all-errors -o "${work}/kube-bench/config.yaml" "${raw}/config.yaml"
+    for f in config master node controlplane etcd policies; do
+        curl -sSfL --retry 8 --retry-all-errors -o "${work}/kube-bench/cis-2.0/${f}.yaml" "${raw}/cis-2.0/${f}.yaml"
+    done
+    (cd "${work}/kube-bench" && echo "${kube_bench_sums}" | sha256sum --check --strict --quiet -)
+    wl -n "$1" create configmap kube-bench-config --from-file="${work}/kube-bench/config.yaml"
+    wl -n "$1" create configmap kube-bench-cis-2.0 --from-file="${work}/kube-bench/cis-2.0"
+}
+
 cis_benchmark() {
     new_namespace wl e2e-cis
     wl label namespace e2e-cis pod-security.kubernetes.io/enforce=privileged
-    if [ "${distribution}" = kubeadm ]; then
-        raw=https://raw.githubusercontent.com/aquasecurity/kube-bench/${kube_bench_commit}/cfg
-        mkdir -p "${work}/kube-bench/cis-2.0"
-        curl -sSfL --retry 8 --retry-all-errors -o "${work}/kube-bench/config.yaml" "${raw}/config.yaml"
-        for f in config master node controlplane etcd policies; do
-            curl -sSfL --retry 8 --retry-all-errors -o "${work}/kube-bench/cis-2.0/${f}.yaml" "${raw}/cis-2.0/${f}.yaml"
-        done
-        (cd "${work}/kube-bench" && echo "${kube_bench_sums}" | sha256sum --check --strict --quiet -)
-        wl -n e2e-cis create configmap kube-bench-config --from-file="${work}/kube-bench/config.yaml"
-        wl -n e2e-cis create configmap kube-bench-cis-2.0 --from-file="${work}/kube-bench/cis-2.0"
-    fi
+    [ "${distribution}" != kubeadm ] || cis_config_maps e2e-cis
     cis_job cis-control-plane true master,controlplane,etcd,node > "${work}/cis-control-plane.yaml"
     cis_job cis-worker false node > "${work}/cis-worker.yaml"
     wl apply -f "${work}/cis-control-plane.yaml" -f "${work}/cis-worker.yaml"

@@ -59,6 +59,7 @@ case "${test}" in
     rke2-addons-a | rke2-addons-b | rke2-addons-c | rke2-addons-d) ;;
     k3s-addons-a | k3s-addons-b | talos-addons-a | talos-addons-b | talos-addons-c) ;;
     rancher | cluster-mesh | node-image-refresh | autoscaler) ;;
+    kubeadm-compliance | rke2-compliance | k3s-compliance | talos-compliance) ;;
     control-plane-ha | two-nodes | change-mix) ;;
     offline-templates | templates-talos | templates-os-a | templates-os-b | host-networks) ;;
     *)
@@ -144,7 +145,7 @@ rke2_from=$(pinned rke2 "${from}")
 rke2_to=$(pinned rke2 "${to}")
 k3s_from=$(pinned k3s "${from}")
 k3s_to=$(pinned k3s "${to}")
-if [ "${test%-addons-?}" = talos ] || [ "${mix_distribution:-}" = talos ]; then
+if [ "${test%-addons-?}" = talos ] || [ "${test}" = talos-compliance ] || [ "${mix_distribution:-}" = talos ]; then
     talos_to=$(sed -n 's/^\(const \)\{0,1\}[[:space:]]*DefaultTalosVersion = "\(v[^"]*\)".*/\2/p' "${repo}/pkg/templates/plan.go")
     [ -n "${talos_to}" ] || {
         echo "pkg/templates/plan.go names no DefaultTalosVersion" >&2
@@ -206,7 +207,7 @@ node_os=
 [ -z "${KUBEHENGE_E2E_NODE_OS:-}" ] || node_os="--node-os ${KUBEHENGE_E2E_NODE_OS}"
 templates=
 case "${test}" in
-    talos | talos-addons-?) boot_log_builds=0 ;;
+    talos | talos-addons-? | talos-compliance) boot_log_builds=0 ;;
     kubeadm) boot_log_builds=2 ;;
     change-mix)
         if [ "${mix_distribution}" = talos ]; then boot_log_builds=0; else boot_log_builds=1; fi
@@ -602,6 +603,9 @@ kubectl wait --for=condition=Discovered extensionconfig/kubehenge --timeout=5m
 export KUBEHENGE_E2E_CONTROL_PLANE_CORES=4
 case "${test}" in
     *-addons-?) export KUBEHENGE_E2E_PART="addons-${test##*-}" ;;
+    *-compliance)
+        export KUBEHENGE_E2E_PART=compliance KUBEHENGE_E2E_PROOF_DIR="${work}/compliance"
+        ;;
     *-etcd | *-machines) export KUBEHENGE_E2E_PART="${test#*-}" ;;
     rke2 | k3s | kubeadm | talos) export KUBEHENGE_E2E_PART=lifecycle ;;
     *) ;;
@@ -645,7 +649,7 @@ case "${test}" in
             *) ;;
         esac
         ;;
-    kubeadm | kubeadm-addons-?)
+    kubeadm | kubeadm-addons-? | kubeadm-compliance)
         export KUBEHENGE_E2E_CNI="${KUBEHENGE_E2E_CNI:-cilium}"
         if [ "${test}" = kubeadm ]; then
             export KUBEHENGE_E2E_UNSEEN_BRIDGE=vmbr99
@@ -655,7 +659,7 @@ case "${test}" in
         fi
         e2e e2e-workload-cluster CLASS=kubehenge-kubeadm VERSION="${from}" UPGRADE="${to}"
         ;;
-    talos | talos-addons-?)
+    talos | talos-addons-? | talos-compliance)
         export KUBEHENGE_E2E_TALOS_VERSION="${talos_from}" KUBEHENGE_E2E_TALOS_UPGRADE="${talos_to}"
         e2e e2e-workload-cluster CLASS=kubehenge-talos VERSION="${from}" UPGRADE="${to}"
         ;;

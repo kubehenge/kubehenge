@@ -63,6 +63,10 @@ The lanes of each distribution's lifecycle test (`rke2-machines`, `k3s-machines`
 - The ProxmoxCluster is deleted before the Cluster, as a namespace delete can do it.
 - Nothing is left, the group included.
 
+### The compliance report proof
+
+The tests `kubeadm-compliance`, `rke2-compliance`, `k3s-compliance` and `talos-compliance`, each also with `+cis-off`, check on a real cluster what compliance reports rest on. They run only when named. Each claim is printed as `PROOF <number> <claim>: holds` or `fails`, with its evidence. The test fails only if a proof could not run. The raw kube-bench reports are kept as the artifact `e2e-compliance-<test>`.
+
 ### The change-mix test
 
 `make e2e-change-mix` runs only in the nightly run, on a dispatch that names it, or by hand. `test/e2e/ci/change-mix-draw.sh` holds the catalogue of changes and the draw. The catalogue is CIS hardening on, the Headlamp add-on and the Monitoring add-on on, the firewall off, a worker pool scaled up and a second worker pool added, each on every distribution. RKE2 leaves two out, since the runner holds four machines of its least size and not five: CIS hardening, which replaces the control plane and the worker at once, and the pool scaled up, which `rke2-machines` tests. Each but CIS hardening has its reverse, which the test runs after the three, last first. A node image refresh has a test of its own, and no Kubernetes patch upgrade is drawn, as the releases the tests pin hold no newer patch of the cluster's minor.

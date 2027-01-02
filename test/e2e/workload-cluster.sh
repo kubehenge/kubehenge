@@ -25,6 +25,8 @@ ETCD_SHA256=c94423a71b2fd7ce4f291968ae7d7bc76194ee16b99d2d8a83001f25f64712b4
 . "$(dirname "$0")/ci/room.sh"
 # shellcheck source=cis-benchmark.sh
 . "$(dirname "$0")/cis-benchmark.sh"
+# shellcheck source=compliance-proof.sh
+. "$(dirname "$0")/compliance-proof.sh"
 # shellcheck source=backups.sh
 . "$(dirname "$0")/backups.sh"
 # shellcheck source=interface-checks.sh
@@ -54,8 +56,10 @@ case ${part}-${distribution} in
     addons-c-rke2) addons='istio backups' ;;
     addons-c-kubeadm | addons-c-talos) addons='istio argocd' ;;
     addons-d-rke2) addons='argocd' ;;
+    # Switched on by the proof itself. Named here so the workers are sized for it.
+    compliance-*) addons='kyverno' ;;
     *)
-        echo "KUBEHENGE_E2E_PART is lifecycle, addons-a or addons-b, addons-c but on k3s, addons-d on RKE2, or etcd or machines on RKE2 and k3s, not ${part}" >&2
+        echo "KUBEHENGE_E2E_PART is lifecycle, addons-a or addons-b, addons-c but on k3s, addons-d on RKE2, compliance, or etcd or machines on RKE2 and k3s, not ${part}" >&2
         exit 2
         ;;
 esac
@@ -1057,6 +1061,10 @@ kubectl -n kubehenge-system delete serviceaccount "${reader}" > /dev/null
 
 cni=$(kubectl -n "${ns}" get "cluster/${name}" -o json | jq -r '.spec.topology.variables[] | select(.name == "cni") | .value')
 
+if [ "${part}" = compliance ]; then
+    compliance_proof
+    exit 0
+fi
 if [ "${distribution}" != talos ] && [ "${cis}" = true ]; then
     step "the nodes pass the CIS Kubernetes Benchmark"
     cis_benchmark

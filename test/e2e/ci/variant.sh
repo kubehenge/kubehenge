@@ -3,6 +3,7 @@ variant() {
     variant_test=${1%%+*}
     [ "$1" != "${variant_test}" ] || return 0
     variant_distribution=${variant_test%-addons-?}
+    variant_distribution=${variant_distribution%-compliance}
     case ${variant_distribution} in
         kubeadm | rke2 | k3s | talos) variant_workload=true ;;
         rke2-etcd | rke2-machines | k3s-etcd | k3s-machines)
