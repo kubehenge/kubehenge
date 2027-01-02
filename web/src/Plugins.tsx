@@ -103,6 +103,7 @@ function PluginRows({ list, reload }: { list: PluginList; reload: () => Promise<
           </details>
         )}
       </p>
+      <p className="muted plugin-text">Versions update here. Fixes to Kubehenge's own part come with Kubehenge</p>
       {filled(blocked) && <p className="action-reason">{blocked}</p>}
       <ul className="plugin-list">
         {list.plugins.map((p) => (
