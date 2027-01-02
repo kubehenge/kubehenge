@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
@@ -86,4 +87,27 @@ func TestTheSharedServicesOfALivingClusterAreKept(t *testing.T) {
 		t.Errorf("shown: %s", rec.Body)
 	}
 	expect(t, a.do("DELETE", "/api/services", ""), http.StatusConflict)
+}
+
+func TestAServicesClusterBeingDeletedIsNotForgotten(t *testing.T) {
+	t.Parallel()
+	c := &clusterv1.Cluster{
+		Name: "services", Namespace: "default", Finalizers: []string{clusterv1.ClusterFinalizer}, DeletionTimestamp: new(metav1.Now()),
+		Spec: clusterv1.ClusterSpec{Topology: clusterv1.Topology{
+			ClassRef:  clusterv1.ClusterClassRef{Name: "kubehenge-talos", Namespace: "kubehenge-system"},
+			Variables: []clusterv1.ClusterVariable{{Name: provisioner.ServicesHostVariable}},
+		}},
+	}
+	c.Spec.Topology.Variables[0].Value.Raw = []byte(`{"registry":{"enabled":true}}`)
+	record, secret := servicesObjects()
+	h := newHarness(t, record, secret, c)
+	a := h.browser()
+	a.signIn("admin@pve")
+	rec := a.do("GET", "/api/services", "")
+	expect(t, rec, http.StatusOK)
+	if view := decodeInto[servicesView](t, rec); view.State != provisioner.ServicesDeleting {
+		t.Errorf("shown: %s", rec.Body)
+	}
+	expect(t, a.do("DELETE", "/api/services", ""), http.StatusConflict)
+	expect(t, a.do("GET", "/api/services/push", ""), http.StatusOK)
 }

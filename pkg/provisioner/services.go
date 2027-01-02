@@ -27,6 +27,7 @@ const (
 	ServicesFull      = "full"
 	ServicesOff       = "off"
 	ServicesLost      = "lost"
+	ServicesDeleting  = "deleting"
 
 	servicesClusterKey   = "cluster"
 	servicesAddressesKey = "addresses"
@@ -74,6 +75,16 @@ func ServicesHolder(clusters []clusterv1.Cluster, classNamespace string) *cluste
 		}
 	}
 	return holder
+}
+
+func ServicesGoing(clusters []clusterv1.Cluster, classNamespace string) *clusterv1.Cluster {
+	for i := range clusters {
+		c := &clusters[i]
+		if Owns(c, classNamespace) && !c.DeletionTimestamp.IsZero() && HostsServices(c) {
+			return c
+		}
+	}
+	return nil
 }
 
 func olderCluster(a, b *clusterv1.Cluster) bool {
@@ -138,6 +149,9 @@ func ForgetServices(ctx context.Context, c client.Client, reader client.Reader, 
 	if holder := ServicesHolder(clusters.Items, classNamespace); holder != nil {
 		return ServicesInUseError{Cluster: client.ObjectKeyFromObject(holder)}
 	}
+	if going := ServicesGoing(clusters.Items, classNamespace); going != nil {
+		return ServicesInUseError{Cluster: client.ObjectKeyFromObject(going), Deleting: true}
+	}
 	secret := &corev1.Secret{Namespace: namespace, Name: ServicesName}
 	if err := c.Delete(ctx, secret); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("removing the services CA: %w", err)
@@ -153,9 +167,15 @@ func ForgetServices(ctx context.Context, c client.Client, reader client.Reader, 
 	return nil
 }
 
-type ServicesInUseError struct{ Cluster client.ObjectKey }
+type ServicesInUseError struct {
+	Cluster  client.ObjectKey
+	Deleting bool
+}
 
 func (e ServicesInUseError) Error() string {
+	if e.Deleting {
+		return "the services cluster " + e.Cluster.String() + " is still being deleted"
+	}
 	return "delete the services cluster " + e.Cluster.String() + " first"
 }
 

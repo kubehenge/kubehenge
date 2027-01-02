@@ -82,7 +82,13 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 	if found {
 		kept = &record
 	}
-	writeJSON(w, http.StatusOK, servicesOf(provisioner.ServicesHolder(clusters.Items, s.ClassNamespace), kept))
+	holder := provisioner.ServicesHolder(clusters.Items, s.ClassNamespace)
+	view := servicesOf(holder, kept)
+	if going := provisioner.ServicesGoing(clusters.Items, s.ClassNamespace); holder == nil && kept != nil && going != nil {
+		view.State = provisioner.ServicesDeleting
+		view.Cluster = &servicesCluster{Namespace: going.Namespace, Name: going.Name}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) servicesView {

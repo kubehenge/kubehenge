@@ -130,6 +130,13 @@ describe("the Services page", () => {
     );
   });
 
+  it("offers neither Create again nor Forget while the cluster is being deleted", async () => {
+    open({ "GET /api/services": { body: { ...lost, state: "deleting" } } });
+    await expect(screen.findByText("Deleting")).resolves.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Forget" })).not.toBeInTheDocument();
+  });
+
   it("offers Retry when the read fails", async () => {
     open({ "GET /api/services": { status: 500, body: { error: "no answer" } } });
     await expect(screen.findByRole("button", { name: "Try now" })).resolves.toBeInTheDocument();

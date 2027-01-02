@@ -535,7 +535,7 @@ export interface Usage {
   disk: number;
 }
 
-export type ServicesState = "settingUp" | "ready" | "full" | "off" | "lost";
+export type ServicesState = "settingUp" | "ready" | "full" | "off" | "lost" | "deleting";
 
 export interface SharedServices {
   exists: boolean;

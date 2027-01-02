@@ -30,6 +30,7 @@ const states: Record<ServicesState, { state: Health | "idle"; text: string }> = 
   full: { state: "error", text: "Full" },
   off: { state: "idle", text: "Off" },
   lost: { state: "error", text: "Cluster deleted" },
+  deleting: { state: "progress", text: "Deleting" },
 };
 
 const pushNeeds = "Needs the setup rights on /.";
@@ -40,7 +41,7 @@ export function Services(): JSX.Element {
       const [services, session] = await Promise.all([api.services(), api.session()]);
       return { services, session };
     },
-    (d) => (d?.services.state === "settingUp" ? pollRunning : pollIdle),
+    (d) => (d?.services.state === "settingUp" || d?.services.state === "deleting" ? pollRunning : pollIdle),
   );
   const { data } = read;
   return (
@@ -148,20 +149,18 @@ function Resize({
   sizeGiB: number;
   full: boolean;
   reload: () => Promise<void>;
-}): JSX.Element | null {
+}): JSX.Element {
   const cluster = useFleet()?.clusters?.find((c) => c.namespace === named.namespace && c.name === named.name);
   const [asking, setAsking] = useState(false);
-  if (cluster === undefined) {
-    return null;
-  }
-  const why = changeRefusal(cluster) ?? cluster.blocked?.["options"]?.why;
+  const why =
+    cluster === undefined ? "Cluster not read" : (changeRefusal(cluster) ?? cluster.blocked?.["options"]?.why);
   return (
     <>
       <GateButton className={full ? "primary" : ""} reason={why} onClick={() => setAsking(true)}>
         Change
       </GateButton>
       {why !== undefined && <span className="action-reason">{why}</span>}
-      {asking && (
+      {asking && cluster !== undefined && (
         <ResizeDialog
           cluster={cluster}
           sizeGiB={sizeGiB}

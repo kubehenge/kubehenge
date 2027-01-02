@@ -486,7 +486,7 @@ export function Copy({
       <button
         type="button"
         className={className}
-        aria-label={ariaLabel}
+        aria-label={copied ? undefined : ariaLabel}
         onClick={() => {
           void copy(text, onCopied);
         }}
