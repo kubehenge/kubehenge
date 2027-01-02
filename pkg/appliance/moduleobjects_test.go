@@ -3,6 +3,7 @@ package appliance
 import (
 	"io/fs"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -16,6 +17,11 @@ func TestModuleObjectsAreListed(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no module files: %v", err)
 	}
+	accounts, err := fs.Glob(module, "modules/*/*.tf")
+	if err != nil || len(accounts) == 0 {
+		t.Fatalf("no files of the modules within: %v", err)
+	}
+	files = append(files, accounts...)
 	declared := regexp.MustCompile(`(?m)^resource "proxmox_virtual_environment_(user|group|role)" "(\w+)"`)
 	var outputs strings.Builder
 	resources := make([][]string, 0, 64)
@@ -24,12 +30,12 @@ func TestModuleObjectsAreListed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if f == "outputs.tf" {
+		if path.Base(f) == "outputs.tf" {
 			outputs.Write(src)
 		}
 		resources = append(resources, declared.FindAllStringSubmatch(string(src), -1)...)
 	}
-	if len(resources) == 0 {
+	if len(slices.Concat(resources...)) == 0 {
 		t.Fatal("no user, group or role found in the module")
 	}
 	assertOnlyListed(t, module, files)

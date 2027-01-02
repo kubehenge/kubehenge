@@ -136,16 +136,18 @@ func (p *runProgress) notePlan(line string) {
 }
 
 func markStages(stages []JobStage, reached []bool, state string) {
+	next := true
 	for i := range stages {
 		switch {
 		case reached[i] || state == StateSucceeded:
 			stages[i].State = stageDone
-		case i == 0 || stages[i-1].State == stageDone:
+		case next:
 			stages[i].State = stageRunning
 			if state == StateFailed {
 				stages[i].State = stageFailed
 			}
 		}
+		next = stages[i].State == stageDone
 	}
 }
 

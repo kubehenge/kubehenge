@@ -41,14 +41,11 @@ metadata:
   name: {{ $name }}
   namespace: {{ $.Release.Namespace }}
 rules:
-  # One run at a time; a create cannot be held to a name.
+  # One run at a time for each Proxmox VE. A location's Lease carries its id, which a Role cannot
+  # name, so the admission policy below holds the writes to the refresh's own Leases.
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
-    verbs: [create]
-  - apiGroups: [coordination.k8s.io]
-    resources: [leases]
-    resourceNames: [{{ $name }}]
-    verbs: [get, update]
+    verbs: [create, get, update]
   - apiGroups: [""]
     resources: [configmaps]
     resourceNames: [{{ $name }}]
@@ -79,6 +76,33 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ $.Release.Namespace }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-leases
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [coordination.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [leases]
+  matchConditions:
+    - name: by-the-refresh
+      expression: request.userInfo.username == 'system:serviceaccount:{{ $.Release.Namespace }}:{{ $name }}'
+  validations:
+    - expression: object.metadata.name == '{{ $name }}' || object.metadata.name.startsWith('{{ $name }}-')
+      message: The template refresh writes its own Leases only.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-leases
+spec:
+  policyName: {{ $name }}-leases
+  validationActions: [Deny]
 ---
 # The schedule, for the interface to show, and how the last run went, which the run writes.
 apiVersion: v1
