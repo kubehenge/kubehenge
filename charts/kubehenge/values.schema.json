@@ -110,7 +110,7 @@
       "description": "Namespaces that Pod Security Admission and Kyverno do not hold to a cluster's pod security level, grouped by what needs them. A cluster exempts the always group and the groups of what it runs.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["always", "calico", "monitoring", "logs", "backups", "istio", "metallb", "rancher", "rancherAgent"],
+      "required": ["always", "calico", "monitoring", "logs", "backups", "istio", "metallb", "rancher", "rancherAgent", "scanning"],
       "properties": {
         "always": { "$ref": "#/$defs/namespaces" },
         "calico": { "$ref": "#/$defs/namespaces" },
@@ -120,7 +120,8 @@
         "istio": { "$ref": "#/$defs/namespaces" },
         "metallb": { "$ref": "#/$defs/namespaces" },
         "rancher": { "$ref": "#/$defs/namespaces" },
-        "rancherAgent": { "$ref": "#/$defs/namespaces" }
+        "rancherAgent": { "$ref": "#/$defs/namespaces" },
+        "scanning": { "$ref": "#/$defs/namespaces" }
       }
     },
     "image": {
@@ -371,7 +372,7 @@
     "addons": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["headlamp", "rancher", "monitoring", "loki", "alloy", "velero", "kyverno", "kyvernoPolicies", "istio", "istioBase", "istioCNI", "istioZtunnel", "certManager", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator"],
+      "required": ["headlamp", "rancher", "monitoring", "loki", "alloy", "velero", "kyverno", "kyvernoPolicies", "istio", "istioBase", "istioCNI", "istioZtunnel", "certManager", "cloudControllerManager", "csiPlugin", "snapshotController", "cilium", "calico", "traefik", "metallb", "kubeVip", "kubeVipCloudProvider", "argocd", "fluxOperator", "trivyOperator"],
       "properties": {
         "headlamp": { "$ref": "#/$defs/chartOnly" },
         "rancher": {
@@ -464,6 +465,21 @@
         "kubeVip": { "$ref": "#/$defs/chartOnly" },
         "kubeVipCloudProvider": { "$ref": "#/$defs/chartOnly" },
         "argocd": { "$ref": "#/$defs/chartOnly" },
+        "trivyOperator": {
+          "allOf": [{ "$ref": "#/$defs/chart" }],
+          "required": ["image", "scanner"],
+          "properties": {
+            "image": {
+              "description": "The Trivy operator's image by registry, repository, tag and digest.",
+              "$ref": "#/$defs/pinnedImage"
+            },
+            "scanner": {
+              "description": "Trivy's image by registry, repository, tag and digest, for scan jobs and scanners.",
+              "$ref": "#/$defs/pinnedImage"
+            }
+          },
+          "unevaluatedProperties": false
+        },
         "fluxOperator": {
           "allOf": [{ "$ref": "#/$defs/chart" }],
           "required": ["flux"],

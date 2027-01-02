@@ -564,6 +564,7 @@ export interface SharedServices {
   metrics?: SharedService;
   logs?: SharedService;
   argocd?: { offered: boolean; clients?: ServiceUser[] };
+  scanning?: ServicesState;
   backups?: {
     enabled: boolean;
     sizeGiB?: number;

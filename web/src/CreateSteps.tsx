@@ -556,6 +556,7 @@ const tickedKeys = [
   "servicesMetrics",
   "servicesLogs",
   "servicesArgocd",
+  "servicesScanning",
   "beforeTicks",
   "monitoring",
   "logs",

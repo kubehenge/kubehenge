@@ -88,6 +88,9 @@ export function headlampText(enabled: boolean, hostname: string | undefined, vie
   return `On${filled(hostname) ? `, at ${hostname}` : ""}${view ? ", read-only for everyone" : ""}`;
 }
 
+export const scanningHint = "Lists critical and high vulnerabilities that have a fix";
+export const scanningText = (on: boolean): string => (on ? "On" : "Off");
+
 export const istioHint = "Sidecar-free mesh, joined by labelling a namespace istio.io/dataplane-mode=ambient";
 export const istioText = (on: boolean): string => (on ? "On, ambient mode" : "Off");
 

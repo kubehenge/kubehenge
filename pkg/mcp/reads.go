@@ -50,7 +50,7 @@ const (
 		"monitoring{enabled hostname tlsSecret alertReceivers[type smarthost from to username requireTLS channel] " +
 		"remoteWrite{url auth username} externalAlertmanagers{urls auth username}} " +
 		"logs{enabled collector retentionDays sizeGiB outputs[name kind endpoint caBundle streams auth*]} " +
-		"backups* etcdSnapshots* podSecurity* namespaceLabels* istio* clusterMesh* loadBalancer* rancher* certificates* " +
+		"backups* etcdSnapshots* podSecurity* namespaceLabels* istio* scanning* clusterMesh* loadBalancer* rancher* certificates* " +
 		"gitops{enabled engine repository* auth existingSecret knownHosts hostname tlsSecret admins signIn* ui*} " +
 		"securityGroups* firewall* egressProxy* registryMirrors* trustedCAs* siteCAs* releaseMirror* oidc* cis* etcd* workerNodes* " +
 		"nodeCustomisation* nodeCustomisationRevision* nodeOS upgrades* autoscaler* cni talosVersion servicesHost* sharedServices* serviceMirrors*}"

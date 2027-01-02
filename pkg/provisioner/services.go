@@ -40,10 +40,12 @@ const (
 	servicesRegistryKey  = "registryState"
 	servicesMessageKey   = "message"
 
-	servicesMetricsKey     = "metricsState"
-	servicesMetricsPortKey = "metricsPort"
-	servicesLogsKey        = "logsState"
-	servicesLogsPortKey    = "logsPort"
+	servicesMetricsKey      = "metricsState"
+	servicesMetricsPortKey  = "metricsPort"
+	servicesLogsKey         = "logsState"
+	servicesLogsPortKey     = "logsPort"
+	servicesScanningKey     = "scanningState"
+	servicesScanningPortKey = "scanningPort"
 )
 
 type ServicesHost struct {
@@ -52,6 +54,7 @@ type ServicesHost struct {
 	Logs     bool            `json:"logs,omitempty"`
 	GitOps   bool            `json:"gitops,omitempty"`
 	Backups  StoreService    `json:"backups"`
+	Scanning bool            `json:"scanning,omitempty"`
 	Hostname string          `json:"hostname,omitempty"`
 }
 
@@ -120,8 +123,9 @@ type ServicesRecord struct {
 	// RegistryState is empty in a record written before it was kept.
 	RegistryState string
 	// Metrics and Logs hold the state of a service the cluster offers, and are empty for one it does not.
-	Metrics string
-	Logs    string
+	Metrics  string
+	Logs     string
+	Scanning string
 }
 
 func (s *ServicesRecord) RegistryOff() bool {
@@ -174,6 +178,9 @@ func (s *ServicesRecord) data() map[string]string {
 	if s.Logs != "" {
 		data[servicesLogsPortKey], data[servicesLogsKey] = strconv.Itoa(LogsPort), s.Logs
 	}
+	if s.Scanning != "" {
+		data[servicesScanningPortKey], data[servicesScanningKey] = strconv.Itoa(ScanningPort), s.Scanning
+	}
 	return data
 }
 
@@ -193,6 +200,7 @@ func ReadServices(ctx context.Context, reader client.Reader, namespace string) (
 	record.State, record.Message = cm.Data[servicesStateKey], cm.Data[servicesMessageKey]
 	record.RegistryState = cm.Data[servicesRegistryKey]
 	record.Metrics, record.Logs = cm.Data[servicesMetricsKey], cm.Data[servicesLogsKey]
+	record.Scanning = cm.Data[servicesScanningKey]
 	record.StoreState, record.StoreMessage = cm.Data[servicesStoreKey], cm.Data[servicesStoreSaidKey]
 	return record, true, nil
 }

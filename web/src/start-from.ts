@@ -101,6 +101,7 @@ export const startKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
   "cis",
   "etcdQuotaGiB",
   "istio",
+  "scanning",
   "sharedServices",
   "rancherRegister",
   "oidc",

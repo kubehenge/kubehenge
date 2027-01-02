@@ -83,6 +83,8 @@ import {
   headlampViewLabel,
   istioHint,
   istioText,
+  scanningHint,
+  scanningText,
   registeredWithRancher,
   haGroupsText,
   snapshotsText,
@@ -292,6 +294,13 @@ export function useOffered(c: Cluster): Offered {
 }
 
 const istioOn = (c: Cluster): boolean => flag(record(c.variables["istio"])["enabled"]) === true;
+const scanningOn = (c: Cluster): boolean => flag(record(c.variables["scanning"])["enabled"]) === true;
+
+const scanningToggle: Toggle = {
+  on: scanningOn,
+  request: (_, on) => ({ variables: { scanning: { enabled: on } } }),
+  consequence: scanningHint,
+};
 
 const haToggle: Toggle = {
   on: haOn,
@@ -528,6 +537,13 @@ export function optionRows<A extends string = never>(
       value: istioText(istioOn(c)),
       group: "Add-ons",
       toggle: istioToggle,
+    },
+    {
+      label: "Scanning",
+      help: "Finds known vulnerabilities in running images",
+      value: scanningText(scanningOn(c)),
+      group: "Add-ons",
+      toggle: scanningToggle,
     },
   ];
   if (runsCilium(c)) {

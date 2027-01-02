@@ -12,7 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var switchableAddons = []string{"headlamp", "monitoring", "logs", "certificates", "istio", "clusterMesh"}
+var switchableAddons = []string{"headlamp", "monitoring", "logs", "certificates", "istio", "clusterMesh", "scanning"}
 
 func (o *clusterOptions) variableOf(ctx context.Context, path, name string) (map[string]any, int64, error) {
 	body, err := o.call(ctx, http.MethodGet, path, nil)

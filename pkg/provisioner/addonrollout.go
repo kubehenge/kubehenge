@@ -86,13 +86,14 @@ func (r *Reconciler) releaseStamp() string {
 	return stamp(parts...)
 }
 
-var ownVariables = []string{headlampAddon, monitoringAddon, logsAddon, backupsVariable, istioAddon, gitopsVariable, rancherAddon}
+var ownVariables = []string{headlampAddon, monitoringAddon, logsAddon, backupsVariable, istioAddon, gitopsVariable, rancherAddon, scanningAddon}
 
 var proxyReads = map[string][]string{
 	headlampAddon:   {headlampAddon},
 	monitoringAddon: {monitoringAddon, logsAddon},
 	veleroRelease:   {backupsVariable},
 	kyvernoAddon:    nil,
+	scanningAddon:   {scanningAddon, monitoringAddon},
 }
 
 func settingsStamp(cluster *clusterv1.Cluster, suffix string) string {

@@ -41,6 +41,7 @@ type PodSecurityExempt struct {
 	MetalLB      []string `json:"metallb"`
 	Rancher      []string `json:"rancher"`
 	RancherAgent []string `json:"rancherAgent"`
+	Scanning     []string `json:"scanning"`
 }
 
 func (e *PodSecurityExempt) For(cni string, addons *Addons) []string {
@@ -54,6 +55,7 @@ func (e *PodSecurityExempt) For(cni string, addons *Addons) []string {
 		{addons.logsOn(), e.Logs},
 		{addons.Backups.Enabled, e.Backups},
 		{addons.Istio.Enabled, e.Istio},
+		{addons.Scanning.Enabled, e.Scanning},
 		{addons.LoadBalancer.Enabled && addons.LoadBalancer.implementation() == metalLB, e.MetalLB},
 		{addons.Rancher.Install, e.Rancher},
 		{!addons.Rancher.Install && addons.Rancher.registers(), e.RancherAgent},
@@ -72,7 +74,7 @@ func (e *PodSecurityExempt) For(cni string, addons *Addons) []string {
 
 func (e *PodSecurityExempt) all() []string {
 	var out []string
-	for _, namespaces := range [][]string{e.Always, e.Calico, e.Monitoring, e.Logs, e.Backups, e.Istio, e.MetalLB, e.Rancher, e.RancherAgent} {
+	for _, namespaces := range [][]string{e.Always, e.Calico, e.Monitoring, e.Logs, e.Backups, e.Istio, e.MetalLB, e.Rancher, e.RancherAgent, e.Scanning} {
 		for _, ns := range namespaces {
 			if !slices.Contains(out, ns) {
 				out = append(out, ns)

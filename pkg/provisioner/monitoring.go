@@ -96,6 +96,9 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 	if m.receives {
 		manifests = append(manifests, metricsReceiver(spec, proxy)...)
 	}
+	if addons.scanner.dashboard {
+		manifests = append(manifests, vulnerabilityDashboard())
+	}
 	values := map[string]any{
 		"kubelet":               map[string]any{"serviceMonitor": map[string]any{"tlsConfig": map[string]any{"insecureSkipVerify": false}}},
 		"kubeControllerManager": proxied(controllerMetrics, controllerMetricsPort, "https", true),

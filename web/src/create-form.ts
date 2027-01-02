@@ -192,6 +192,7 @@ import {
   filled,
   headlampText,
   istioText,
+  scanningText,
   maxWorkers,
   registeredWithRancher,
   sentence,
@@ -308,6 +309,7 @@ export interface Form {
   cis: boolean;
   etcdQuotaGiB: number;
   istio: boolean;
+  scanning: boolean;
   sharedServices: boolean;
   clusterMesh: boolean;
   meshPeers: string[];
@@ -344,6 +346,7 @@ export interface Form {
   servicesMetrics: boolean;
   servicesLogs: boolean;
   servicesArgocd: boolean;
+  servicesScanning: boolean;
   beforeTicks?: { monitoring: boolean; logs: Form["logs"]; engine: Form["gitops"]["engine"] };
 }
 
@@ -436,6 +439,7 @@ const addonNames = [
   ["logs", "logs"],
   ["kyverno", "Kyverno"],
   ["istio", "Istio"],
+  ["scanning", "scanning"],
   ["clusterMesh", "Cluster Mesh"],
   ["loadBalancer", "the load balancer"],
   ["certManager", "cert-manager"],
@@ -579,6 +583,7 @@ function addonTotal(
     logs: logsChosen(form),
     kyverno: form.podSecurity.kyverno !== "off",
     istio: form.istio,
+    scanning: form.scanning,
     clusterMesh: meshChosen(form),
     loadBalancer: form.loadBalancer !== "",
     certManager: form.monitoring || form.rancherInstall || form.certificates.enabled,
@@ -1028,6 +1033,7 @@ export const newForm = (): Form => ({
   cis: false,
   etcdQuotaGiB: defaultEtcdQuotaGiB,
   istio: false,
+  scanning: false,
   sharedServices: true,
   clusterMesh: false,
   meshPeers: [],
@@ -1064,6 +1070,7 @@ export const newForm = (): Form => ({
   servicesMetrics: false,
   servicesLogs: false,
   servicesArgocd: false,
+  servicesScanning: false,
 });
 
 export const servicesKeys: ReadonlySet<keyof Form> = new Set<keyof Form>([
@@ -1078,6 +1085,7 @@ export const ticksOf = (f: Form): Ticks => ({
   metrics: f.servicesMetrics && f.monitoring,
   logs: f.servicesLogs && f.monitoring && f.logs.enabled,
   argocd: f.servicesArgocd && f.gitops.engine === "argocd",
+  scanning: f.servicesScanning,
 });
 
 const fullSize = { cores: 4, memoryMiB: 12_288 };
@@ -1106,6 +1114,7 @@ export function withTicks(f: Form, t: Ticks): Form {
     servicesMetrics: t.metrics,
     servicesLogs: t.logs,
     servicesArgocd: t.argocd,
+    servicesScanning: t.scanning,
     monitoring: t.metrics || t.logs || own.monitoring,
     logs: t.logs ? claimedLogs : own.logs,
     gitops: { ...f.gitops, engine: t.argocd ? "argocd" : own.engine },
@@ -1136,6 +1145,7 @@ const sharedHosted = (t: Ticks): Record<string, unknown> => ({
   ...(t.metrics ? { metrics: true } : {}),
   ...(t.logs ? { logs: true } : {}),
   ...(t.argocd ? { gitops: true } : {}),
+  ...(t.scanning ? { scanning: true } : {}),
 });
 
 function servicesVariable(form: Form): Record<string, unknown> {
@@ -1334,8 +1344,10 @@ function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Reco
     variables["logs"] = logsVariable(form.logs);
   }
   Object.assign(variables, hardeningVariables(form, c, defined));
-  if (form.istio && defined.has("istio")) {
-    variables["istio"] = { enabled: true };
+  for (const addon of ["istio", "scanning"] as const) {
+    if (form[addon] && defined.has(addon)) {
+      variables[addon] = { enabled: true };
+    }
   }
   // Left out, the webhook connects the cluster to what the services cluster takes.
   if (!form.sharedServices && defined.has("sharedServices")) {
@@ -1773,7 +1785,10 @@ const stepOfLabel = new Map<string, Step>(
       ["Machines", ["Storage", "Placement", "Wait for node", "Proxmox VE HA", "Volume snapshots"]],
       ["Machines", ["HA rule labels", "VM ID range", "Control-plane machines", "Worker machines", "etcd"]],
       ["Machines", ["Worker labels and taints", "Node customisation"]],
-      ["Add-ons", ["Headlamp", "Monitoring", "Logs", "Istio", "Cluster Mesh", "Rancher", "Backups", "etcd snapshots"]],
+      [
+        "Add-ons",
+        ["Headlamp", "Monitoring", "Logs", "Scanning", "Istio", "Cluster Mesh", "Rancher", "Backups", "etcd snapshots"],
+      ],
       ["Add-ons", ["Certificates", "GitOps"]],
       ["Policies", ["CIS hardening", "Pod security", "Egress proxy", "Namespace labels", "Automatic upgrades"]],
       ["Policies", ["Identity providers"]],
@@ -1946,6 +1961,9 @@ function addOnRows(form: Form, c: ClusterClass, defined: Set<string>): [string, 
   if (defined.has("logs")) {
     rows.push(["Logs", logsText({ ...form.logs, enabled: logsChosen(form) })]);
   }
+  if (defined.has("scanning")) {
+    rows.push(["Scanning", scanningText(form.scanning)]);
+  }
   rows.push(...hardeningRows(form, defined));
   if (defined.has("istio")) {
     rows.push(["Istio", istioText(form.istio)]);
@@ -2005,6 +2023,7 @@ export type FieldKey =
   | "servicesMetrics"
   | "servicesLogs"
   | "servicesArgocd"
+  | "servicesScanning"
   | "namespace"
   | "class"
   | "nodeOS"

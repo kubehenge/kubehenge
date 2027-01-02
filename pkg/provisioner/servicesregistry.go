@@ -123,6 +123,10 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 		r.Remotes.forget(cluster)
 		err = cerr
 	}
+	if cerr := r.offerScanner(ctx, cluster, &record, &host, ca, secret, addons); cerr != nil && err == nil {
+		r.Remotes.forget(cluster)
+		err = cerr
+	}
 	if werr := r.WriteServicesRecord(ctx, &record); werr != nil {
 		return false, werr
 	}
@@ -132,7 +136,7 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	if merr := r.markServicesState(ctx, cluster, &record); merr != nil {
 		return false, merr
 	}
-	return slices.Contains([]string{record.State, record.Metrics, record.Logs}, ServicesSettingUp), err
+	return slices.Contains([]string{record.State, record.Metrics, record.Logs, record.Scanning}, ServicesSettingUp), err
 }
 
 func (r *Reconciler) settleRegistry(ctx context.Context, cluster *clusterv1.Cluster, workload remote, record *ServicesRecord,
@@ -154,7 +158,7 @@ func (r *Reconciler) settleRegistry(ctx context.Context, cluster *clusterv1.Clus
 
 func (s *ServicesRecord) keepOffered(before *ServicesRecord) {
 	if before.Cluster == s.Cluster {
-		s.Metrics, s.Logs = before.Metrics, before.Logs
+		s.Metrics, s.Logs, s.Scanning = before.Metrics, before.Logs, before.Scanning
 	}
 }
 
@@ -240,7 +244,7 @@ func (r *Reconciler) serveStore(ctx context.Context, workload remote, record *Se
 }
 
 func (r *Reconciler) markServicesState(ctx context.Context, cluster *clusterv1.Cluster, record *ServicesRecord) error {
-	if record.State == ServicesOff && (record.Metrics == ServicesReady || record.Logs == ServicesReady) {
+	if record.State == ServicesOff && slices.Contains([]string{record.Metrics, record.Logs, record.Scanning}, ServicesReady) {
 		return r.markServices(ctx, cluster, metav1.ConditionTrue, "Ready", "the shared services answer")
 	}
 	switch record.State {

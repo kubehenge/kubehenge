@@ -40,7 +40,7 @@ const (
 var addonNames = map[string]string{
 	headlampAddon: "Headlamp", monitoringAddon: "monitoring", logsAddon: "logs", backupsVariable: "backups", kyvernoAddon: "Kyverno", istioAddon: "Istio",
 	clusterMeshVariable: "Cluster Mesh", loadBalancerVariable: "the load balancer", bgpFigure: "frr-k8s for BGP", certManagerFigure: "cert-manager", rancherAddon: "Rancher", rancherAgentFigure: "Rancher's agent",
-	argoCD: "Argo CD", flux: "Flux",
+	argoCD: "Argo CD", flux: "Flux", scanningAddon: "scanning",
 }
 
 var cniNames = map[string]string{cniCilium: "Cilium", cniCalico: "Calico"}
@@ -61,6 +61,7 @@ func addonsOn(cluster *clusterv1.Cluster) ([]string, error) {
 		{backupsVariable, a.Backups.Enabled},
 		{kyvernoAddon, a.PodSecurity.kyvernoOn()},
 		{istioAddon, a.Istio.Enabled},
+		{scanningAddon, a.Scanning.Enabled},
 		{clusterMeshVariable, a.ClusterMesh.Enabled},
 		{loadBalancerVariable, a.LoadBalancer.Enabled},
 		{bgpFigure, a.LoadBalancer.Enabled && a.LoadBalancer.bgp()},

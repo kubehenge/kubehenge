@@ -1361,6 +1361,8 @@ describe("create", () => {
     servicesMetrics: false,
     servicesLogs: false,
     servicesArgocd: false,
+    servicesScanning: false,
+    scanning: false,
     newNamespace: false,
     typedNamespace: "",
     namespaceRefusal: "",

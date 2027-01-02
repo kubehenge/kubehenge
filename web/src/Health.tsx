@@ -1229,6 +1229,11 @@ function PodLog({ cluster, pod, container }: { cluster: ClusterRef; pod: UnwellP
   );
 }
 
+function Vulnerabilities({ conditions }: { conditions: Condition[] }): JSX.Element | null {
+  const found = conditions.find((x) => x.type === "Vulnerabilities");
+  return found === undefined ? null : <p>Vulnerabilities: {found.message}</p>;
+}
+
 export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlamp?: string | undefined }): JSX.Element {
   const ref = { namespace: c.namespace, name: c.name };
   const read = useClusterHealth(ref);
@@ -1261,6 +1266,7 @@ export function HealthView({ cluster: c, headlamp }: { cluster: Cluster; headlam
         <ReadError read={read} />
         <HealthFaults health={h} actions={actions} cluster={ref} told={told} />
         <Tiles health={h} stale={stale} />
+        <Vulnerabilities conditions={h.clusterConditions} />
         <ReadNote section={h.pods} what="pods" />
         <ReadNote section={h.volumes} what="volume claims" />
         {h.alerts !== undefined && <ReadNote section={h.alerts} what="alerts" />}

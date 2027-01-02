@@ -24,6 +24,7 @@ type servicesAnswer struct {
 	Logs     *servicesShared     `json:"logs"`
 	ArgoCD   *servicesArgoCD     `json:"argocd"`
 	Backups  *servicesStore      `json:"backups"`
+	Scanning string              `json:"scanning"`
 }
 
 type servicesArgoCD struct {
@@ -139,6 +140,9 @@ func printServices(out io.Writer, answer *servicesAnswer) error {
 	}
 	if err == nil && answer.Backups != nil && answer.Backups.Enabled {
 		_, err = fmt.Fprintf(out, "backups   %s\n", answer.Backups.Address)
+	}
+	if err == nil && answer.Scanning != "" {
+		_, err = fmt.Fprintf(out, "scanning  %s\n", answer.Scanning)
 	}
 	if err == nil && answer.Message != "" {
 		_, err = fmt.Fprintf(out, "message   %s\n", answer.Message)

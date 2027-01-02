@@ -116,7 +116,7 @@ const failing = (clients: (ServiceUser & { connected?: boolean })[]): ServiceUse
   clients.map(({ connected, message, ...c }) => (connected === true || message === undefined ? c : { ...c, message }));
 
 export function Others({ services: s }: { services: SharedServices }): JSX.Element {
-  const { backups, metrics, logs, argocd } = s;
+  const { backups, metrics, logs, argocd, scanning } = s;
   return (
     <>
       {backups?.enabled === true && (
@@ -147,6 +147,7 @@ export function Others({ services: s }: { services: SharedServices }): JSX.Eleme
           clients={failing(logs.clients)}
         />
       )}
+      {scanning !== undefined && <Service title="Scanning" state={states[scanning]} clients={undefined} />}
       {argocd !== undefined && (
         <Service title="Argo CD" state={argocd.offered ? states.ready : states.off} clients={argocd.clients} />
       )}

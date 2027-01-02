@@ -114,6 +114,7 @@ podSecurityExempt:
   metallb: [metallb-system]
   rancher: [cattle-system, cattle-fleet-system, cattle-fleet-local-system, cattle-turtles-system]
   rancherAgent: [cattle-system, cattle-fleet-system]
+  scanning: [trivy-system]
 
 # Kubehenge's controller image by digest, repository@sha256:<digest>: a release's chart names the
 # one it was released with, and a checkout's needs one given.
@@ -849,3 +850,13 @@ addons:
     # every Flux image by digest. It moves with the operator: each operator release carries the
     # newest Flux.
     flux: 2.9.6
+  # The Trivy operator, for clusters that switch scanning on, and Trivy itself, which also serves as
+  # a services cluster's shared scanner.
+  trivyOperator:
+    repository: https://aquasecurity.github.io/helm-charts
+    chart: trivy-operator
+    version: 0.39.0@sha256:4a0ba2c97dd546fad3d4cd13ebe8139b007876a30904ad50e92b779017bd8aca
+    # renovate: datasource=docker depName=mirror.gcr.io/aquasec/trivy-operator
+    image: mirror.gcr.io/aquasec/trivy-operator:0.37.0@sha256:4dfe61ed257069e865b695f4bf9b7a03c858507aa14a281358902c7716048a46
+    # renovate: datasource=docker depName=ghcr.io/aquasecurity/trivy
+    scanner: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36

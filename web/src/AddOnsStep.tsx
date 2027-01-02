@@ -74,6 +74,7 @@ import {
   headlampViewHint,
   headlampViewLabel,
   istioHint,
+  scanningHint,
   registerHint,
   useOnce,
 } from "./ui";
@@ -736,6 +737,15 @@ function AddonCards({
       {variable(cls, "logs") && (
         <AddonCard mib={cost("logs")} on={logsChosen(form)}>
           <LogsAddOn form={form} set={set} showAll={showAll} />
+        </AddonCard>
+      )}
+      {variable(cls, "scanning") && (
+        <AddonCard mib={cost("scanning")} on={form.scanning}>
+          <label className="check">
+            <input type="checkbox" checked={form.scanning} onChange={(e) => set("scanning", e.target.checked)} /> Scan
+            images
+          </label>
+          <Info about="scanning">{scanningHint}</Info>
         </AddonCard>
       )}
       <AddonCard

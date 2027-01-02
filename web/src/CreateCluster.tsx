@@ -201,6 +201,7 @@ const raising = new Set<keyof Form>([
   "monitoring",
   "podSecurity",
   "istio",
+  "scanning",
   "cni",
   "clusterMesh",
   "loadBalancer",

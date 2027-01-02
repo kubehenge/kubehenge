@@ -114,6 +114,7 @@ const (
 	monitoringVariable = "monitoring"
 	logsVariable       = "logs"
 	backupsVariable    = "backups"
+	scanningVariable   = "scanning"
 	enabledKey         = "enabled"
 
 	whySetElsewhere = "Set in cluster settings"
@@ -124,7 +125,7 @@ func planServices(offers *planOffers, c *clusterv1.Cluster, class *clusterv1.Clu
 	row := servicesPlanRow{servicesClient: servicesClientOf(c), Generation: c.Generation, Live: provisioner.IsTalosCluster(c), Variables: map[string]json.RawMessage{}}
 	for _, v := range c.Spec.Topology.Variables {
 		switch v.Name {
-		case provisioner.SharedServicesVariable, monitoringVariable, logsVariable, backupsVariable, gitopsVariable:
+		case provisioner.SharedServicesVariable, monitoringVariable, logsVariable, backupsVariable, gitopsVariable, scanningVariable:
 			row.Variables[v.Name] = v.Value.Raw
 		}
 	}
@@ -144,6 +145,9 @@ func planServices(offers *planOffers, c *clusterv1.Cluster, class *clusterv1.Clu
 	}
 	if offers.store || provisioner.UsesStore(c) {
 		row.Ticks = append(row.Ticks, backupsTick(c))
+	}
+	if offers.record.Scanning != "" || scans(c) {
+		row.Ticks = append(row.Ticks, scanningTick(c))
 	}
 	fitTicks(row.Ticks, c, class)
 	return row
@@ -225,6 +229,24 @@ func backupsTick(c *clusterv1.Cluster) servicesTick {
 		tick.Why = "Backs up elsewhere"
 	default:
 		tick.Start = true
+	}
+	return tick
+}
+
+func scans(c *clusterv1.Cluster) bool {
+	var scanning provisioner.Scanning
+	for _, v := range c.Spec.Topology.Variables {
+		if v.Name == scanningVariable && json.Unmarshal(v.Value.Raw, &scanning) != nil {
+			return false
+		}
+	}
+	return scanning.Enabled
+}
+
+func scanningTick(c *clusterv1.Cluster) servicesTick {
+	tick := servicesTick{Service: scanningVariable, Start: true, Set: variableFields{scanningVariable: {enabledKey: true}}}
+	if scans(c) {
+		tick.On, tick.Why = true, whySetElsewhere
 	}
 	return tick
 }

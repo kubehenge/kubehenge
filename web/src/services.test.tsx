@@ -60,7 +60,7 @@ describe("the Services page", () => {
     await user.click(screen.getByRole("checkbox", { name: "Argo CD" }));
     await user.click(setUp);
     expect(window.location.pathname + window.location.search).toBe(
-      "/clusters/new?services=new&with=registry,backups,metrics,logs",
+      "/clusters/new?services=new&with=registry,backups,metrics,logs,scanning",
     );
   });
 
@@ -187,6 +187,7 @@ describe("the create form of a services cluster", () => {
       metrics: true,
       logs: true,
       gitops: true,
+      scanning: true,
     });
     const small = withTicks(form, ticksFrom("registry,backups"));
     expect(small.controlPlaneMachine).toMatchObject({ cores: 3, memoryMiB: 5120 });

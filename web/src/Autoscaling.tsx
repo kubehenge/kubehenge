@@ -126,6 +126,7 @@ function runsAddons(c: Cluster): boolean {
     on("headlamp") ||
     on("monitoring") ||
     on("istio") ||
+    on("scanning") ||
     on("clusterMesh") ||
     on("backups") ||
     on("certificates") ||

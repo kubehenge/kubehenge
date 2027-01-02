@@ -134,6 +134,9 @@ type Charts struct {
 	ArgoCD               Chart
 	FluxOperator         Chart
 	FluxVersion          string
+	TrivyOperator        Chart
+	TrivyOperatorImage   Image
+	TrivyImage           Image
 	PodSecurityExempt    PodSecurityExempt
 	Mirrors              ChartMirrors
 }
@@ -151,7 +154,9 @@ type Addons struct {
 	LoadBalancer    LoadBalancer
 	Certificates    Certificates
 	GitOps          GitOps
+	Scanning        Scanning
 	Egress          EgressProxy
+	scanner         scanSettings
 	viaProxy        egressEnv
 	CIS             bool
 	NamespaceLabels map[string]string
@@ -221,6 +226,9 @@ func addonsOf(cluster *clusterv1.Cluster) (Addons, error) {
 	}
 	if a.GitOps.engine() == sharedEngine {
 		a.GitOps.Hostname, a.GitOps.TLSSecret, a.GitOps.Admins, a.GitOps.UI = "", "", nil, false
+	}
+	if a.Scanning, _, err = optionalVariable[Scanning](cluster, scanningAddon); err != nil {
+		return a, err
 	}
 	if a.Egress, _, err = optionalVariable[EgressProxy](cluster, egressVariable); err != nil {
 		return a, err
@@ -988,6 +996,9 @@ func helmChartProxies(cluster *clusterv1.Cluster, charts *Charts, distribution t
 			chartProxy{kyvernoAddon, kyvernoAddon, kyvernoAddon, charts.Kyverno, kyvernoValues()},
 			chartProxy{kyvernoPolicies, kyvernoPolicies, kyvernoAddon, charts.KyvernoPolicies, kyvernoPolicyValues(addons.PodSecurity.Kyverno, charts.PodSecurityExempt.For(runs, addons))},
 		)
+	}
+	if addons.Scanning.Enabled {
+		wanted = append(wanted, scanningChart(charts, addons))
 	}
 	if addons.Istio.Enabled {
 		wanted = append(wanted, istioCharts(charts, distribution, cni)...)

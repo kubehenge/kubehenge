@@ -285,6 +285,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	cisErr := r.removeCISLeftovers(ctx, cluster, addons)
 	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
 	servicesWaiting, servicesErr := r.reconcileServices(ctx, cluster, addons)
+	scanningErr := r.reconcileScanning(ctx, cluster, addons)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
 		return false, err
@@ -304,7 +305,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
 	mirrorWaiting, mirrorErr := r.reconcileServiceMirrors(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting || mirrorWaiting, errors.Join(cisErr, meshErr, servicesErr, mirrorErr, err)
+		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting || mirrorWaiting, errors.Join(cisErr, meshErr, servicesErr, scanningErr, mirrorErr, err)
 }
 
 func (r *Reconciler) removeRancherWhenFree(ctx context.Context, cluster *clusterv1.Cluster, with ...string) (bool, error) {
@@ -517,6 +518,9 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 	if err = r.connectServices(ctx, cluster, &addons); err != nil {
 		return addons, "", err
 	}
+	if err = r.connectScanning(ctx, cluster, &addons); err != nil {
+		return addons, "", err
+	}
 	return addons, refused, nil
 }
 
@@ -557,6 +561,13 @@ func (r *Reconciler) removeSwitchedOff(ctx context.Context, cluster *clusterv1.C
 			return false, err
 		}
 		waiting = waiting || backupsWaiting
+	}
+	if !addons.Scanning.Enabled {
+		scanningWaiting, err := r.removeScanning(ctx, cluster)
+		if err != nil {
+			return false, err
+		}
+		waiting = waiting || scanningWaiting
 	}
 	if !addons.PodSecurity.kyvernoOn() {
 		kyvernoWaiting, err := r.removeKyverno(ctx, cluster)

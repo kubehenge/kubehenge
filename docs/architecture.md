@@ -488,6 +488,7 @@ Add-ons are Helm charts installed per cluster by the Cluster API Add-on Provider
 | Pod security | a Pod Security Standard level enforced by Pod Security Admission, by Kyverno's policies, or both |
 | CIS hardening | the rest of the CIS Kubernetes Benchmark, beyond the baseline every cluster gets, with RKE2's own CIS profile |
 | Istio | Istio in ambient mode per cluster: mutual TLS between the pods of the namespaces enrolled, without sidecars |
+| Scanning | trivy-operator per cluster, which lists the critical and high vulnerabilities of its images that have a fix |
 | Cilium Cluster Mesh | connects the pod networks of clusters that run Cilium |
 | Load balancer | addresses for Services of type `LoadBalancer`, with MetalLB or kube-vip ([Networking](#networking)) |
 | Certificates | cert-manager with an ACME issuer (DNS-01 or HTTP-01) or a CA of the cluster's own. It adds a default certificate for Traefik and its Gateway |
@@ -500,6 +501,8 @@ Kubehenge's controller turns a cluster's add-on variables into HelmChartProxies 
 Every chart is pinned by its digest, which a proxy's version carries as `<version>@sha256:<digest>`. Kubehenge's build of the Add-on Provider for Helm pulls an OCI chart by its manifest digest alone. It checks that the chart is the pinned version. A publisher that moves the version's tag to a new build changes nothing for a cluster. It checks a chart from an HTTP repository against the SHA-256 of its archive that the repository's index lists.
 
 The images are pinned the same way. Each chart's entry in the controller chart's values names every image it runs by tag and digest. The controller merges those values under the ones it sets itself. An ImageSet named for its release, applied with Calico's Installation, pins the images the Tigera operator deploys Calico from.
+
+One thing is not pinned, by choice: the vulnerability lists the [scanner](#scanning-add-on) reads, `ghcr.io/aquasecurity/trivy-db` and `trivy-java-db`. They are new every day, and an old list misses what was found since. They are data and run nothing. The scanner's own images are pinned like any other.
 
 ### Headlamp add-on
 
@@ -716,6 +719,16 @@ ztunnel and istio-cni need Pod Security's privileged level, so `istio-node` is e
 
 Waypoints, Istio's layer 7 proxies, are Gateways of the class `istio-waypoint` ([Networking](#networking)). Switching Istio off first removes the `istio.io/dataplane-mode` label everywhere. Once istio-cni has removed every pod's redirection, it uninstalls the charts. Istio's CRDs stay, with any resources of them.
 
+### Scanning add-on
+
+Scanning (`scanning: {enabled: true}`) installs trivy-operator into `trivy-system`, which pod security exempts. It scans the images the cluster runs for critical and high vulnerabilities that have a fix. The other scanners and the compliance reports are off. The controller reads the reports and says on the Cluster, in the condition `Vulnerabilities`, how many there are and in which namespaces. The cluster's page shows that line, and with monitoring on, Grafana has a dashboard of them.
+
+The operator, its scan jobs and its server run at a priority below everything else, which preempts nothing. One scan job runs at a time. On a node without room it waits.
+
+A cluster runs a Trivy server of its own unless the services cluster offers one. With `servicesHost.scanning`, the services cluster runs one server and list for all, on port 32384, over TLS from the services CA and with a token. Clusters still scan their own images. While it does not answer, the condition says that the cluster waits, and once the services cluster is deleted each cluster runs its own again.
+
+The list comes through the cluster's registry mirror for `ghcr.io` and through its proxy, where set. A list older than three days, as in an isolated cluster, is named as old in the condition and nothing fails. A proxy or mirror that asks for a password is not handed to the scan jobs' image pulls.
+
 ### Cilium Cluster Mesh add-on
 
 Cilium Cluster Mesh (`clusterMesh: {enabled: true, peers: [...]}`) links clusters of one namespace that run Cilium: Kubehenge's own on kubeadm, k3s and Talos, or RKE2's bundled one, configured through a `HelmChartConfig`.
@@ -847,6 +860,7 @@ Both leave alone the namespaces of the components that need the host's network, 
 - Calico's, node-exporter's and MetalLB's
 - Velero's (`velero`, whose node agents read every pod's volumes)
 - Istio's node agents' (`istio-node`) and Alloy's node collectors' (`logging-node`)
+- trivy-operator's (`trivy-system`)
 - those of Rancher's agents and controllers
 
 The chart's `podSecurityExempt` lists them.

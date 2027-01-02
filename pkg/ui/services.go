@@ -33,6 +33,7 @@ type servicesView struct {
 	Logs     *sharedView      `json:"logs,omitempty"`
 	ArgoCD   *sharedArgoCD    `json:"argocd,omitempty"`
 	Backups  *storeView       `json:"backups,omitempty"`
+	Scanning string           `json:"scanning,omitempty"`
 	Defaults servicesDefaults `json:"defaults"`
 }
 
@@ -144,6 +145,7 @@ func (s *Server) showServices(w http.ResponseWriter, r *http.Request, u user) {
 	if kept != nil {
 		view.Metrics = sharedOf(kept.Metrics, kept.MetricsURL(), seen, func(s provisioner.SharedServices) bool { return s.Metrics })
 		view.Logs = sharedOf(kept.Logs, kept.LogsURL(), seen, func(s provisioner.SharedServices) bool { return s.Logs })
+		view.Scanning = kept.Scanning
 	}
 	if holder != nil {
 		metrics, logs := provisioner.SharedDisks(holder)

@@ -282,7 +282,7 @@ func TestTalosControlPlaneConfiguration(t *testing.T) {
 	class := renderTalosClass(t)
 	exempt := []any{
 		"kube-system", "velero", "tigera-operator", "calico-system", "istio-node", "logging-node", "metallb-system", "node-exporter",
-		"cattle-system", "cattle-fleet-system", "cattle-fleet-local-system", "cattle-turtles-system",
+		"cattle-system", "cattle-fleet-system", "cattle-fleet-local-system", "cattle-turtles-system", "trivy-system",
 	}
 	for _, c := range []struct {
 		name      string

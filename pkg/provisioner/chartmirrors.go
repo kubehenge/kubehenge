@@ -81,7 +81,7 @@ func (c *Charts) Pinned() []Chart {
 		c.CCM, c.CSI, c.SnapshotController, c.Cilium, c.Calico, c.Headlamp, c.CertManager,
 		c.Rancher, c.Monitoring, c.Loki, c.Alloy, c.Velero, c.Kyverno, c.KyvernoPolicies,
 		c.Istio, c.IstioBase, c.IstioCNI, c.IstioZtunnel, c.Traefik, c.MetalLB, c.KubeVip,
-		c.KubeVipCloudProvider, c.ArgoCD, c.FluxOperator,
+		c.KubeVipCloudProvider, c.ArgoCD, c.FluxOperator, c.TrivyOperator,
 	}
 }
 

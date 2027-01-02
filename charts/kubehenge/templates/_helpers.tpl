@@ -417,10 +417,11 @@ requests of its controller, frr and exporters, and of the status cleaner (176 Mi
 256 MiB, the Alloy that reads the events and a node's Alloy. Backups are Velero's server and a
 node's agent, which grow while a backup reads a volume. Argo CD is its application, ApplicationSet
 and repository controllers, its server and Redis; Flux is the operator and Flux's four controllers.
-Kyverno's four controllers, the admission controller twice, hold about 520 MiB.
+Kyverno's four controllers, the admission controller twice, hold about 520 MiB. Scanning is the
+operator, its Trivy server and one scan job.
 */}}
 {{- define "kubehenge.addonMemory" -}}
-kubehenge.dev/addon-memory: '{"headlamp":64,"monitoring":1536,"logs":512,"backups":384,"kyverno":640,"istio":488,"clusterMesh":128,"loadBalancer":128,"loadBalancerBGP":176,"certManager":192,"rancher":2048,"rancherAgent":512,"argocd":512,"flux":384}'
+kubehenge.dev/addon-memory: '{"headlamp":64,"monitoring":1536,"logs":512,"backups":384,"kyverno":640,"istio":488,"clusterMesh":128,"loadBalancer":128,"loadBalancerBGP":176,"certManager":192,"rancher":2048,"rancherAgent":512,"argocd":512,"flux":384,"scanning":1024}'
 {{- end -}}
 
 {{/*
@@ -443,10 +444,11 @@ the chart's 128 MiB and Fleet's five containers at 64 MiB each. Rancher's agent 
 agent, Fleet's agent and the webhook at 64 MiB each. Argo CD is its application controller's
 128 MiB, its server, repository server and ApplicationSet controller at 64 MiB each and Redis at
 32 MiB. Flux is its operator and its four controllers at 64 MiB each. In BGP mode frr-k8s adds its
-controller, frr and exporters, and the status cleaner, 176 MiB together.
+controller, frr and exporters, and the status cleaner, 176 MiB together. Scanning is its
+operator's 128 MiB, Trivy's server at 256 MiB and one scan job at 256 MiB.
 */}}
 {{- define "kubehenge.addonMemoryRequests" -}}
-kubehenge.dev/addon-memory-requests: '{"headlamp":64,"monitoring":752,"logs":464,"backups":192,"kyverno":448,"istio":484,"clusterMesh":128,"loadBalancer":128,"loadBalancerBGP":176,"certManager":160,"rancher":640,"rancherAgent":192,"argocd":352,"flux":320}'
+kubehenge.dev/addon-memory-requests: '{"headlamp":64,"monitoring":752,"logs":464,"backups":192,"kyverno":448,"istio":484,"clusterMesh":128,"loadBalancer":128,"loadBalancerBGP":176,"certManager":160,"rancher":640,"rancherAgent":192,"argocd":352,"flux":320,"scanning":640}'
 {{- end -}}
 
 {{/*
@@ -497,10 +499,11 @@ at 10m each; Argo CD its application controller's 50m and its server, repository
 ApplicationSet controller and Redis at 10m each; the clustermesh-apiserver its three containers at
 10m each. Rancher is a node's Rancher at 50m, its webhook, Turtles' controller and Fleet's five
 containers at 10m each; Rancher's agent a node's cluster agent, Fleet's agent and the webhook at
-10m each. The Cluster API controller Turtles runs and the system upgrade controller ask for none.
+10m each. Scanning is its operator's 10m, Trivy's server's 100m and one scan job's 100m. The
+Cluster API controller Turtles runs and the system upgrade controller ask for none.
 */}}
 {{- define "kubehenge.addonCPU" -}}
-kubehenge.dev/addon-cpu: '{"headlamp":10,"monitoring":300,"logs":75,"backups":70,"kyverno":500,"istio":400,"clusterMesh":30,"loadBalancer":60,"loadBalancerBGP":45,"certManager":30,"rancher":120,"rancherAgent":30,"argocd":90,"flux":50}'
+kubehenge.dev/addon-cpu: '{"headlamp":10,"monitoring":300,"logs":75,"backups":70,"kyverno":500,"istio":400,"clusterMesh":30,"loadBalancer":60,"loadBalancerBGP":45,"certManager":30,"rancher":120,"rancherAgent":30,"argocd":90,"flux":50,"scanning":210}'
 {{- end -}}
 
 {{/*
@@ -730,6 +733,19 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
               message: Basic authentication needs a username.
             - rule: "self.auth == 'basic' || !has(self.username)"
               message: Only basic authentication takes a username.
+- name: scanning
+  required: false
+  schema:
+    openAPIV3Schema:
+      type: object
+      description: >-
+        The Trivy operator, which scans the cluster's images for known vulnerabilities, one at a
+        time and at a priority below every other pod. It reports the critical and high ones that
+        have a fix. Where a services cluster shares its scanner, the cluster uses that one.
+      properties:
+        enabled:
+          type: boolean
+          default: false
 - name: logs
   required: false
   schema:
@@ -1036,6 +1052,11 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
         logs:
           type: boolean
           description: Its Loki takes the other clusters' logs. Needs the logs add-on.
+        scanning:
+          type: boolean
+          description: >-
+            Runs one Trivy server and vulnerability database that the other clusters scanning their
+            images share. Their own scanning goes on without it.
         registry:
           type: object
           required: [enabled]

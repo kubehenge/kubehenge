@@ -1,8 +1,8 @@
 import { request, requestAgainst } from "./api";
 
-export type ServiceName = "registry" | "backups" | "metrics" | "logs" | "argocd";
+export type ServiceName = "registry" | "backups" | "metrics" | "logs" | "argocd" | "scanning";
 
-export const serviceOrder: ServiceName[] = ["registry", "backups", "metrics", "logs", "argocd"];
+export const serviceOrder: ServiceName[] = ["registry", "backups", "metrics", "logs", "argocd", "scanning"];
 
 export const serviceNames: Record<ServiceName, string> = {
   registry: "Registry",
@@ -10,6 +10,7 @@ export const serviceNames: Record<ServiceName, string> = {
   metrics: "Metrics",
   logs: "Logs",
   argocd: "Argo CD",
+  scanning: "Scanning",
 };
 
 type VariableFields = Record<string, Record<string, unknown>>;

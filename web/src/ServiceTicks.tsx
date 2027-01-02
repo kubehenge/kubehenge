@@ -4,7 +4,14 @@ import { serviceNames, serviceOrder, type ServiceName } from "./services-plan-ap
 
 export type Ticks = Record<ServiceName, boolean>;
 
-export const everyService: Ticks = { registry: true, backups: true, metrics: true, logs: true, argocd: true };
+export const everyService: Ticks = {
+  registry: true,
+  backups: true,
+  metrics: true,
+  logs: true,
+  argocd: true,
+  scanning: true,
+};
 
 export const tickQuery = (ticks: Ticks): string => serviceOrder.filter((s) => ticks[s]).join(",");
 
@@ -16,6 +23,7 @@ export const ticksFrom = (query: string): Ticks => {
     metrics: asked.has("metrics"),
     logs: asked.has("logs"),
     argocd: asked.has("argocd"),
+    scanning: asked.has("scanning"),
   };
 };
 
