@@ -94,6 +94,26 @@ func (p *Plugins) Pins(ctx context.Context, cluster *clusterv1.Cluster, addon st
 	return pins, err
 }
 
+// Running are the pins the cluster's releases run, else those it is to get.
+func (p *Plugins) Running(ctx context.Context, cluster *clusterv1.Cluster, addon string) (PluginPins, error) {
+	proxies, err := p.releases(ctx, cluster, addon)
+	if err != nil {
+		return PluginPins{}, err
+	}
+	k, err := p.known(ctx, plugin.ReservedPrefix+addon)
+	if err != nil {
+		return PluginPins{}, err
+	}
+	runs := (&pluginUser{proxies: proxies}).runs()
+	v, stored := k.versions[runs]
+	if !stored {
+		return p.Pins(ctx, cluster, addon)
+	}
+	pins, err := PinnedPlugin(v.raw, addon)
+	pins.Version = runs
+	return pins, err
+}
+
 // Pass moves every official plugin on by one step, from what is stored alone.
 func (p *Plugins) Pass(ctx context.Context) error {
 	objects, err := p.objects(ctx)
@@ -589,6 +609,11 @@ func (p *Plugins) settle(ctx context.Context, t *pluginTrial, try string) error 
 		return nil
 	}
 	wanted := []string{s.Version, s.Previous, s.Candidate, s.Available, t.obj.Spec.Version}
+	for _, u := range t.users {
+		for _, proxy := range u.proxies {
+			wanted = append(wanted, proxy.GetAnnotations()[pluginVersionAnnotation])
+		}
+	}
 	for _, h := range s.Held {
 		wanted = append(wanted, h.Version)
 	}

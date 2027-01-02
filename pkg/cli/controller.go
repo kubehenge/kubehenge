@@ -101,6 +101,7 @@ type controllerOptions struct {
 	ciliumChart       string
 	calicoChart       string
 	pluginDir         string
+	runningPins       func(context.Context, *clusterv1.Cluster, string) (provisioner.PluginPins, error)
 	pluginIndex       provisioner.PluginIndexSource
 	traefikChart      string
 	kubeVipChart      string
@@ -504,6 +505,7 @@ func (o *controllerOptions) parseCharts() error {
 	o.r.PluginPins = func(_ context.Context, _ *clusterv1.Cluster, name string) (provisioner.PluginPins, error) {
 		return o.bundledPlugin(name)
 	}
+	o.runningPins = o.r.PluginPins
 	if err := o.parseMirrors(); err != nil {
 		return err
 	}
@@ -594,7 +596,7 @@ func (o *controllerOptions) bundledPlugin(name string) (provisioner.PluginPins, 
 
 // rancherKubernetes is the range of the Rancher plugin a cluster runs, else of the bundled one.
 func (o *controllerOptions) rancherKubernetes(ctx context.Context, cluster *clusterv1.Cluster) provisioner.KubernetesMinors {
-	pins, err := o.r.PluginPins(ctx, cluster, "rancher")
+	pins, err := o.runningPins(ctx, cluster, "rancher")
 	if err != nil {
 		pins, err = o.bundledPlugin("rancher")
 	}
@@ -805,7 +807,7 @@ func (o *controllerOptions) addPlugins(mgr manager.Manager) error {
 		R: &o.r, Dir: o.pluginDir, Source: o.pluginIndex,
 		HTTP: httpClient, Mirror: o.releaseMirror.URL, Kubehenge: release.Version,
 	}
-	o.r.PluginPins = plugins.Pins
+	o.r.PluginPins, o.runningPins = plugins.Pins, plugins.Running
 	if err = mgr.Add(plugins); err != nil {
 		return fmt.Errorf("the plugins: %w", err)
 	}
