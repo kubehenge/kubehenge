@@ -5,6 +5,7 @@ import {
   applyServices,
   connectServices,
   serviceNames,
+  serviceOrder,
   servicesPlan,
   type PlanRow,
   type PlanTick,
@@ -25,8 +26,6 @@ const stateNames: Record<string, string> = {
 const waiting = new Set(["WaitingForNodes", "SwitchedOff"]);
 
 const idOf = (r: PlanRow): string => `${r.namespace}/${r.name}`;
-
-const order = Object.keys(serviceNames) as ServiceName[];
 
 const tickOf = (r: PlanRow, service: ServiceName): PlanTick | undefined => r.ticks?.find((t) => t.service === service);
 
@@ -66,31 +65,45 @@ export function ServicesPlan(): JSX.Element {
   const plan = usePoll(servicesPlan, pollIdle);
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const [results, setResults] = useState<Record<string, string>>({});
   const rows = plan.data ?? [];
   const ticked = (r: PlanRow, t: PlanTick): boolean => ticks[`${idOf(r)} ${t.service}`] ?? t.start;
   const changesOf = (r: PlanRow): { tick: PlanTick; on: boolean }[] =>
     (r.ticks ?? []).map((tick) => ({ tick, on: ticked(r, tick) })).filter((c) => c.on !== c.tick.on);
   const changed = rows.filter((r) => changesOf(r).length > 0);
-  const columns = order.filter((service) => rows.some((r) => tickOf(r, service) !== undefined));
+  const columns = serviceOrder.filter((service) => rows.some((r) => tickOf(r, service) !== undefined));
 
   const run = async (work: PlanRow[], one: (r: PlanRow) => Promise<unknown>): Promise<void> => {
     setBusy(true);
-    setError(undefined);
-    const results = await Promise.allSettled(work.map((r) => one(r)));
-    const failed = results.flatMap((result, i) => {
-      const row = work[i];
-      return result.status === "rejected" && row !== undefined ? [`${row.name}: ${errorMessage(result.reason)}`] : [];
-    });
-    setError(failed.length > 0 ? failed.join(". ") : undefined);
+    const answers = await Promise.all(
+      work.map(async (r) => {
+        try {
+          await one(r);
+          return { id: idOf(r), said: "Applied", applied: true };
+        } catch (err) {
+          return { id: idOf(r), said: errorMessage(err), applied: false };
+        }
+      }),
+    );
+    setResults(Object.fromEntries(answers.map((a) => [a.id, a.said])));
     await plan.reload();
+    const applied = new Set(answers.filter((a) => a.applied).map((a) => a.id));
+    setTicks((kept) =>
+      Object.fromEntries(Object.entries(kept).filter(([key]) => !applied.has(key.split(" ")[0] ?? ""))),
+    );
     setBusy(false);
+  };
+
+  const statusOf = (r: PlanRow): string => {
+    const now = [stateNames[r.state ?? ""], r.message, r.own].filter(Boolean).join(". ");
+    const idle = r.ticks?.some((t) => t.on) === true ? "Services on" : "Not connected";
+    return [results[idOf(r)], now || idle].filter(Boolean).join(". ");
   };
 
   return (
     <section className="box" aria-label="Connect clusters">
       <h3>Connect clusters</h3>
-      <ErrorBox message={error ?? plan.error} />
+      <ErrorBox message={plan.error} />
       {plan.data !== undefined && rows.length === 0 && <p className="muted">No other clusters</p>}
       {rows.length > 0 && (
         <div className="scroll">
@@ -112,7 +125,7 @@ export function ServicesPlan(): JSX.Element {
                   {columns.map((service) => {
                     const tick = tickOf(r, service);
                     return (
-                      <td key={service}>
+                      <td key={service} className="tick">
                         {tick !== undefined && (
                           <TickCell
                             row={r}
@@ -125,9 +138,9 @@ export function ServicesPlan(): JSX.Element {
                       </td>
                     );
                   })}
-                  <td>{r.live ? "Kept running" : "Replaced later"}</td>
+                  <td className="nowrap">{r.live ? "Kept running" : "Replaced later"}</td>
                   <td>
-                    {[stateNames[r.state ?? ""], r.message, r.own].filter(Boolean).join(". ")}
+                    <output>{statusOf(r)}</output>
                     {waiting.has(r.state ?? "") && (
                       <button
                         type="button"

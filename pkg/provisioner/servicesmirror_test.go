@@ -193,3 +193,59 @@ func TestTalosMirrorsSkipANodeThatIsNotReady(t *testing.T) {
 		t.Errorf("dialled %v, %v", dialled, err)
 	}
 }
+
+func TestARegistrySwitchedOffBesideTheStoreIsNotUsed(t *testing.T) {
+	t.Parallel()
+	written := mirrorRecord()
+	written.Cluster = client.ObjectKey{Namespace: "team", Name: "services"}
+	written.combine(serviceState{state: ServicesOff}, serviceState{state: ServicesReady})
+	host := sharing(t, "services", nil)
+	cm := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ServicesName, Data: written.data()}
+	api := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(host, cm).Build()
+	record, _, err := ReadServices(t.Context(), api, "kubehenge-system")
+	if err != nil || record.State != ServicesReady || record.RegistryUsable() {
+		t.Fatalf("record %+v, %v", record, err)
+	}
+	c := sharing(t, "new", nil)
+	d := &ClusterDefaulter{Hooks: &Hooks{Reader: api, ClassNamespace: "kubehenge-system"}}
+	if err = d.connectNewCluster(t.Context(), c); err != nil {
+		t.Fatal(err)
+	}
+	if shared, _, err := SharedServicesOf(c); err != nil || shared.Registry || len(appliedServiceMirrors(c)) != 0 {
+		t.Errorf("asked %+v, %v, %d mirrors", shared, err, len(appliedServiceMirrors(c)))
+	}
+	delete(cm.Data, servicesRegistryKey)
+	older := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(cm).Build()
+	if record, _, err = ReadServices(t.Context(), older, "kubehenge-system"); err != nil || !record.RegistryUsable() {
+		t.Errorf("a record without the registry's state: %+v, %v", record, err)
+	}
+}
+
+func TestNoClusterIsConnectedToADeletedServicesCluster(t *testing.T) {
+	t.Parallel()
+	written := mirrorRecord()
+	written.Cluster = client.ObjectKey{Namespace: "team", Name: "services"}
+	cm := &corev1.ConfigMap{Namespace: "kubehenge-system", Name: ServicesName, Data: written.data()}
+	c := sharing(t, "connected", map[string]any{
+		SharedServicesVariable: SharedServices{Registry: true},
+		ServiceMirrorsVariable: []RegistryMirror{{Registry: "quay.io"}},
+	})
+	api := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(c, cm).WithStatusSubresource(c).Build()
+	r := &Reconciler{Client: api, Reader: api, ClassNamespace: "kubehenge-system"}
+	if _, err := r.reconcileServiceMirrors(t.Context(), c.DeepCopy()); err != nil {
+		t.Fatal(err)
+	}
+	var after clusterv1.Cluster
+	if err := api.Get(t.Context(), client.ObjectKeyFromObject(c), &after); err != nil {
+		t.Fatal(err)
+	}
+	cond := meta.FindStatusCondition(after.Status.Conditions, ServicesConnectedCondition)
+	if len(appliedServiceMirrors(&after)) != 1 || cond == nil || cond.Reason != ServicesNoRegistryReason {
+		t.Errorf("%d mirrors, %+v", len(appliedServiceMirrors(&after)), cond)
+	}
+	made := sharing(t, "new", nil)
+	d := &ClusterDefaulter{Hooks: &Hooks{Reader: api, ClassNamespace: "kubehenge-system"}}
+	if err := d.connectNewCluster(t.Context(), made); err != nil || len(appliedServiceMirrors(made)) != 0 {
+		t.Errorf("%d mirrors, %v", len(appliedServiceMirrors(made)), err)
+	}
+}

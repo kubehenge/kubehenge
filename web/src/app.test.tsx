@@ -1355,6 +1355,7 @@ describe("create", () => {
     servicesHost: false,
     registry: true,
     registryGiB: 50,
+    backupsGiB: 100,
     servicesHostname: "",
     servicesBackups: false,
     servicesMetrics: false,

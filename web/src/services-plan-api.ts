@@ -1,6 +1,8 @@
-import { request } from "./api";
+import { request, requestAgainst } from "./api";
 
 export type ServiceName = "registry" | "backups" | "metrics" | "logs" | "argocd";
+
+export const serviceOrder: ServiceName[] = ["registry", "backups", "metrics", "logs", "argocd"];
 
 export const serviceNames: Record<ServiceName, string> = {
   registry: "Registry",
@@ -28,6 +30,7 @@ export interface PlanRow {
   state?: string;
   message?: string;
   variables?: VariableFields;
+  generation: number;
   live: boolean;
   own?: string;
   ticks?: PlanTick[];
@@ -45,7 +48,7 @@ export const connectServices = (r: PlanRow, changes: { tick: PlanTick; on: boole
       variables[name] = { ...r.variables?.[name], ...variables[name], ...fields };
     }
   }
-  return request("PATCH", clusterPath(r), { variables });
+  return requestAgainst("PATCH", clusterPath(r), { body: { variables }, generation: r.generation });
 };
 
 export const applyServices = (r: PlanRow): Promise<unknown> => request("POST", `${clusterPath(r)}/services-apply`);

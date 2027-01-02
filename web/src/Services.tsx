@@ -141,7 +141,7 @@ function Resize({
     <>
       <GateButton className={full ? "primary" : ""} reason={why} onClick={() => setAsking(true)}>
         Change
-      </GateButton>
+      </GateButton>{" "}
       {why !== undefined && <span className="action-reason">{why}</span>}
       {asking && cluster !== undefined && (
         <ResizeDialog

@@ -572,7 +572,7 @@ export interface SharedServices {
     address?: string;
     clients?: ServiceUser[];
   };
-  defaults: { name: string; nodes: number; memoryMiB: number; cores: number; registryGiB: number };
+  defaults: { name: string; nodes: number; memoryMiB: number; cores: number; registryGiB: number; backupsGiB: number };
 }
 
 export interface RegistryPush {

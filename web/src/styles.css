@@ -2460,8 +2460,16 @@ fieldset.group {
   min-inline-size: 0;
 }
 
+.grid.connect :is(th, td) {
+  padding-inline: 6px;
+}
+
+.grid.connect td.tick {
+  inline-size: 1%;
+}
+
 .grid.connect td .muted {
-  min-inline-size: 12ch;
+  min-inline-size: 9ch;
 }
 
 .beside {

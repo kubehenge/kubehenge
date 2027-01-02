@@ -556,6 +556,7 @@ const tickedKeys = [
   "servicesMetrics",
   "servicesLogs",
   "servicesArgocd",
+  "beforeTicks",
   "monitoring",
   "logs",
   "gitops",
@@ -572,13 +573,10 @@ function ServicesFields({ form, set, shown }: StepProps): JSX.Element {
         ticks={ticksOf(form)}
         onChange={(t) => {
           const next = withTicks(form, t);
-          const take = <K extends keyof Form>(key: K): void => {
+          for (const key of tickedKeys) {
             if (next[key] !== form[key]) {
               set(key, next[key]);
             }
-          };
-          for (const key of tickedKeys) {
-            take(key);
           }
         }}
       />
@@ -594,6 +592,19 @@ function ServicesFields({ form, set, shown }: StepProps): JSX.Element {
               min={5}
               value={shownNumber(form.registryGiB)}
               onChange={(e) => set("registryGiB", typedNumber(e.target.value))}
+            />
+          )}
+        </Field>
+      )}
+      {form.servicesBackups && (
+        <Field label="Backup store size, GiB" error={shown("backupsGiB")}>
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              min={5}
+              value={shownNumber(form.backupsGiB)}
+              onChange={(e) => set("backupsGiB", typedNumber(e.target.value))}
             />
           )}
         </Field>

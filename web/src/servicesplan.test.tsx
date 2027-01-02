@@ -22,7 +22,7 @@ const metrics = {
 };
 
 const rows = [
-  { namespace: "default", name: "web", live: true, ticks: [registry(false), metrics] },
+  { namespace: "default", name: "web", generation: 7, live: true, ticks: [registry(false), metrics] },
   { namespace: "default", name: "far", live: false, ticks: [registry(false, "no route")] },
   {
     namespace: "default",
@@ -38,7 +38,7 @@ describe("services plan", () => {
   it("connects the ticked clusters and applies to a waiting one", async () => {
     const calls = fakeServer({
       "GET /api/services/plan": { body: rows },
-      "PATCH /api/clusters/default/web": { body: {} },
+      "PATCH /api/clusters/default/web": { status: 422, body: { error: "no room" } },
       "POST /api/clusters/default/old/services-apply": { status: 202 },
     });
     const user = userEvent.setup({ delay: null });
@@ -56,5 +56,26 @@ describe("services plan", () => {
       variables: { sharedServices: { registry: true, metrics: true }, monitoring: { enabled: true } },
     });
     expect(calls.map((c) => c.key)).not.toContain("PATCH /api/clusters/default/far");
+    await expect(screen.findByText(/no room/u)).resolves.toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Metrics for web" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
+  });
+
+  it("says on its row that someone else changed the cluster, and reads the plan again", async () => {
+    const calls = fakeServer({
+      "GET /api/services/plan": { body: rows },
+      "PATCH /api/clusters/default/web": { status: 409, body: { error: "changed meanwhile" } },
+    });
+    const user = userEvent.setup({ delay: null });
+    render(<ServicesPlan />);
+
+    await screen.findByRole("checkbox", { name: "Registry for web" });
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    await expect(screen.findByText(/changed meanwhile/u)).resolves.toBeVisible();
+    const sent = calls.find((c) => c.key === "PATCH /api/clusters/default/web");
+    expect(sent?.headers.get("X-Kubehenge-Generation")).toBe("7");
+    expect(calls.filter((c) => c.key === "GET /api/services/plan")).toHaveLength(2);
+    expect(screen.getByRole("checkbox", { name: "Metrics for web" })).toBeChecked();
   });
 });

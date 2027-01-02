@@ -323,7 +323,7 @@ async function read<T>(path: string, cancel?: AbortSignal): Promise<T> {
   }
 }
 
-async function requestAgainst<T>(
+export async function requestAgainst<T>(
   method: string,
   path: string,
   change: { body: ChangeRequest; generation: number },

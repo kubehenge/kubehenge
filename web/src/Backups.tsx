@@ -1167,10 +1167,15 @@ function ownTables(v: ClusterBackups, own: BackupRun[]): { title: string; backup
   if (!filled(v.secondTarget)) {
     return [{ title: "Backups", backups: own }];
   }
-  return [v.target, v.secondTarget].map((target) => ({
-    title: `Backups in ${target ?? ""}`,
-    backups: own.filter((b) => b.target === target),
-  }));
+  const current = [v.target, v.secondTarget];
+  const earlier = own.filter((b) => !current.includes(b.target));
+  return [
+    ...current.map((target) => ({
+      title: `Backups in ${target ?? ""}`,
+      backups: own.filter((b) => b.target === target),
+    })),
+    ...(earlier.length > 0 ? [{ title: "Earlier backups", backups: earlier }] : []),
+  ];
 }
 
 function refusals(

@@ -22,7 +22,7 @@ export function SetUp({ noCreate }: { noCreate: string | undefined }): JSX.Eleme
   return (
     <div className="box">
       <p>A services cluster runs shared services for your other clusters.</p>
-      <ServiceTicks ticks={ticks} onChange={setTicks} />
+      <ServiceTicks ticks={ticks} onChange={setTicks} headed />
       <div className="actions">
         <GateButton
           className="primary"

@@ -91,6 +91,9 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 		Cluster: client.ObjectKeyFromObject(cluster), Address: address, Hostname: host.Hostname, Segment: own.segment,
 		CA: string(ca.certPEM), State: ServicesSettingUp, StoreState: ServicesSettingUp,
 	}
+	if !host.Registry.Enabled {
+		record.RegistryState = ServicesOff
+	}
 	workload, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil {
 		return false, err
@@ -111,6 +114,7 @@ func (r *Reconciler) reconcileServices(ctx context.Context, cluster *clusterv1.C
 	case held:
 		record.State, record.Message = before.State, before.Message
 		record.StoreState, record.StoreMessage = before.StoreState, before.StoreMessage
+		record.RegistryState = before.RegistryState
 	case err != nil:
 		record.State, record.Message, record.StoreState = ServicesSettingUp, err.Error(), ServicesSettingUp
 	}
@@ -176,7 +180,7 @@ func (r *Reconciler) offerCentral(ctx context.Context, cluster *clusterv1.Cluste
 			*s.state = ""
 		case found:
 			state, err := s.store.offer(ctx, workload, ca, record)
-			if state != "" {
+			if state != "" && (err == nil || *s.state == "") {
 				*s.state = state
 			}
 			errs = append(errs, err)
@@ -196,7 +200,7 @@ type serviceState struct {
 
 func (s *ServicesRecord) combine(registry, store serviceState) {
 	s.StoreState, s.StoreMessage = store.state, store.message
-	s.RegistryOn = registry.state != ServicesOff
+	s.RegistryState = registry.state
 	switch {
 	case registry.state == ServicesFull:
 		s.State, s.Message = ServicesFull, registry.message
@@ -213,7 +217,7 @@ func (s *ServicesRecord) combine(registry, store serviceState) {
 
 func (s *ServicesRecord) answers() string {
 	var parts []string
-	if s.RegistryOn {
+	if s.RegistryState != ServicesOff {
 		parts = append(parts, "the registry answers at "+s.Registry())
 	}
 	if s.StoreState != ServicesOff {

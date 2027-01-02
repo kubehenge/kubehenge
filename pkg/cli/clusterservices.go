@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 
 	"github.com/spf13/cobra"
@@ -50,7 +51,38 @@ window is waited for.`,
 		},
 	}
 	o.namespaceFlag(apply.Flags())
-	return []*cobra.Command{registry, o.sendingCommand("metrics", "monitoring"), o.sendingCommand("logs", "logs"), apply}
+	backups := o.connectCommand("backups", "Back a cluster up to the services cluster's backup store", "backups",
+		map[string]any{enabledField: true, "target": provisioner.ServicesTargetName})
+	argocd := o.connectCommand("argocd", "Let the services cluster's Argo CD deploy a cluster", "gitops",
+		map[string]any{enabledField: true, "engine": "shared"})
+	return []*cobra.Command{registry, o.sendingCommand("metrics", "monitoring"), o.sendingCommand("logs", "logs"), backups, argocd, apply}
+}
+
+const enabledField = "enabled"
+
+func (o *clusterOptions) connectCommand(service, short, variable string, fields map[string]any) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "shared-" + service + " NAME",
+		Short:   short,
+		Long:    short + ".",
+		Example: "  kubehenge cluster shared-" + service + " web",
+		Args:    argsSay(cobra.ExactArgs(1), clusterNameArg),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path, err := o.clusterPath(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			value, generation, err := o.variableOf(cmd.Context(), path, variable)
+			if err != nil {
+				return err
+			}
+			maps.Copy(value, fields)
+			return o.change(withGeneration(cmd.Context(), generation), cmd.OutOrStdout(), args[0], map[string]any{variablesKey: map[string]any{variable: value}})
+		},
+	}
+	o.namespaceFlag(cmd.Flags())
+	o.changeFlags(cmd.Flags())
+	return cmd
 }
 
 func (o *clusterOptions) sendingCommand(service, addon string) *cobra.Command {

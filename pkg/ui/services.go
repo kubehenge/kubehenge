@@ -97,8 +97,8 @@ type registryPushView struct {
 
 const (
 	noServices        = "there are no shared services"
-	servicesMemoryMiB = 4096
-	servicesCores     = 2
+	servicesMemoryMiB = 5120
+	servicesCores     = 3
 )
 
 var defaultServices = servicesDefaults{
@@ -244,7 +244,7 @@ func servicesOf(holder *clusterv1.Cluster, record *provisioner.ServicesRecord) s
 		view.Cluster = &servicesCluster{Namespace: record.Cluster.Namespace, Name: record.Cluster.Name}
 		view.State, view.Message = record.State, record.Message
 		view.Address, view.Hostname, view.CA = record.Address, record.Hostname, record.CA
-		view.Registry = &registryView{Enabled: record.State != provisioner.ServicesOff, Address: record.Registry()}
+		view.Registry = &registryView{Enabled: !record.RegistryOff(), Address: record.Registry()}
 		view.Backups = storeOf(record)
 	}
 	if holder == nil {

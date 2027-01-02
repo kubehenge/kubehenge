@@ -5,12 +5,21 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { expectNoViolations } from "./axe";
 import { createNeeds } from "./blocked";
-import { newForm, request, servicesKeys, summary, withClass, withServices, withTicks } from "./create-form";
+import {
+  fieldProblems,
+  newForm,
+  request,
+  servicesKeys,
+  summary,
+  withClass,
+  withServices,
+  withTicks,
+} from "./create-form";
 import { fakeServer, type Route } from "./fake-server";
-import { ticksFrom } from "./ServiceTicks";
+import { everyService, ticksFrom } from "./ServiceTicks";
 import type { ClusterClass, SharedServices } from "./types";
 
-const defaults = { name: "services", nodes: 1, memoryMiB: 4096, cores: 2, registryGiB: 50 };
+const defaults = { name: "services", nodes: 1, memoryMiB: 5120, cores: 3, registryGiB: 50, backupsGiB: 100 };
 
 const none: SharedServices = { exists: false, defaults };
 
@@ -150,6 +159,11 @@ describe("the Services page", () => {
 
 const kept = (k: Parameters<typeof servicesKeys.has>[0]): boolean => servicesKeys.has(k);
 
+const sized = (cores: number, memoryMiB: number): object => ({
+  type: "object",
+  properties: { cores: { minimum: cores }, memoryMiB: { minimum: memoryMiB }, diskGiB: { minimum: 20 } },
+});
+
 describe("the create form of a services cluster", () => {
   const talos: ClusterClass = {
     name: "kubehenge-talos",
@@ -169,19 +183,53 @@ describe("the create form of a services cluster", () => {
     expect(form.controlPlaneMachine).toMatchObject({ cores: 4, memoryMiB: 12_288 });
     expect(request(form, talos).variables["servicesHost"]).toStrictEqual({
       registry: { enabled: true, sizeGiB: 50 },
-      backups: { enabled: true },
+      backups: { enabled: true, sizeGiB: 100 },
       metrics: true,
       logs: true,
       gitops: true,
     });
     const small = withTicks(form, ticksFrom("registry,backups"));
-    expect(small.controlPlaneMachine).toMatchObject({ cores: 2, memoryMiB: 4096 });
+    expect(small.controlPlaneMachine).toMatchObject({ cores: 3, memoryMiB: 5120 });
     expect(request(small, talos).variables["servicesHost"]).toStrictEqual({
       registry: { enabled: true, sizeGiB: 50 },
-      backups: { enabled: true },
+      backups: { enabled: true, sizeGiB: 100 },
     });
     expect(small).toMatchObject({ monitoring: false, logs: { enabled: false }, gitops: { engine: "" } });
     expect(Object.fromEntries(summary(form, talos))["Registry"]).toBe("50 GiB");
+  });
+
+  it("gives back what the person had when a tick goes", () => {
+    const own = {
+      ...withServices(newForm(), none, false),
+      servicesMetrics: false,
+      servicesLogs: false,
+      servicesArgocd: false,
+      monitoring: true,
+      logs: { ...newForm().logs, enabled: true, sizeGiB: 7 },
+      gitops: { ...newForm().gitops, engine: "flux" as const },
+    };
+    const ticked = withTicks(own, everyService);
+    expect(ticked).toMatchObject({ logs: { sizeGiB: 20 }, gitops: { engine: "argocd" } });
+    const again = withTicks({ ...ticked, logs: { ...ticked.logs, sizeGiB: 30 } }, { ...everyService, backups: false });
+    expect(again.logs.sizeGiB).toBe(30);
+    const back = withTicks(again, ticksFrom("registry"));
+    expect(back).toMatchObject({ monitoring: true, logs: own.logs, gitops: { engine: "flux" } });
+    const off = withTicks(withTicks({ ...own, monitoring: false }, everyService), ticksFrom(""));
+    expect(off).toMatchObject({ monitoring: false });
+  });
+
+  it("starts the small services cluster at a size the class takes without workers", () => {
+    const cls: ClusterClass = {
+      ...talos,
+      variables: [
+        { name: "controlPlaneMachine", required: false, schema: sized(2, 4096) },
+        { name: "workerMachine", required: false, schema: sized(1, 1024) },
+      ],
+    };
+    const small = withTicks(withServices(newForm(), none, false), ticksFrom("registry,backups"));
+    expect(fieldProblems("Machines", small, cls).controlPlaneMachine).toBeUndefined();
+    const less = { ...small, controlPlaneMachine: { ...small.controlPlaneMachine, cores: 2, memoryMiB: 4096 } };
+    expect(fieldProblems("Machines", less, cls).controlPlaneMachine).toBeDefined();
   });
 
   it("takes the stored name and address when made again", () => {

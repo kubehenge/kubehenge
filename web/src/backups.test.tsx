@@ -296,6 +296,29 @@ describe("a cluster's backups", () => {
     expect(within(dialog).getByText("Store the access key first")).toBeVisible();
   });
 
+  it("keep a backup in neither of the two targets on the page, as an earlier one", async () => {
+    window.history.replaceState(null, "", "/clusters/clusters/web/backups");
+    const [, done] = view.backups;
+    fakeServer({
+      ...signedIn,
+      "GET /api/clusters/clusters/web": { body: backingUp },
+      "GET /api/clusters/clusters/web/backups": {
+        body: {
+          ...view,
+          secondTarget: "aws",
+          backups: [
+            { ...done, target: "store" },
+            { ...done, name: "kubehenge-before", target: "nas" },
+          ],
+        },
+      },
+    });
+    render(<App />);
+
+    const heading = await screen.findByRole("heading", { name: "Earlier backups" });
+    expect(heading.nextElementSibling?.nextElementSibling?.querySelectorAll("tbody tr")).toHaveLength(1);
+  });
+
   it("are listed, made at once and restored", async () => {
     window.history.replaceState(null, "", "/clusters/clusters/web/backups");
     const calls = fakeServer({

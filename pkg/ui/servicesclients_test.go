@@ -22,8 +22,15 @@ func TestTheServicesPlanListsOtherClustersAndApplyAsksTheController(t *testing.T
 			ClassRef: clusterv1.ClusterClassRef{Name: "kubehenge-talos", Namespace: "kubehenge-system"},
 		}},
 	}
+	holder := &clusterv1.Cluster{
+		Name: "services", Namespace: "default",
+		Spec: clusterv1.ClusterSpec{Topology: clusterv1.Topology{
+			ClassRef:  clusterv1.ClusterClassRef{Name: "kubehenge-talos", Namespace: "kubehenge-system"},
+			Variables: []clusterv1.ClusterVariable{{Name: provisioner.ServicesHostVariable, Value: apiextensionsv1.JSON{Raw: []byte(`{}`)}}},
+		}},
+	}
 	record, secret := servicesObjects()
-	h := newHarness(t, record, secret, c)
+	h := newHarness(t, record, secret, holder, c)
 	a := h.browser()
 	a.signIn("admin@pve")
 
@@ -55,7 +62,7 @@ func TestAPlanTickSaysWhyItIsOff(t *testing.T) {
 	for _, tick := range planServices(offers, own, nil).Ticks {
 		why[tick.Service] = tick.Why
 	}
-	want := map[string]string{"registry": "no registry is running", "metrics": "", "argocd": provisioner.OwnApplications, "backups": "backs up elsewhere"}
+	want := map[string]string{"registry": "No registry is running", "metrics": "", "argocd": "Has its own Argo CD Applications", "backups": "Backs up elsewhere"}
 	if !maps.Equal(why, want) {
 		t.Errorf("why: %v", why)
 	}

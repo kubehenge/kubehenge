@@ -13,6 +13,7 @@ import (
 	admissionv1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
@@ -60,8 +61,20 @@ func SharedServicesOf(c *clusterv1.Cluster) (SharedServices, bool, error) {
 	return shared, set, err
 }
 
-func registryUsable(record *ServicesRecord) bool {
-	return record.Address != "" && record.State != ServicesOff
+// readMirrorServices is ReadServices with a record whose services cluster is gone read as lost.
+func readMirrorServices(ctx context.Context, reader client.Reader, namespace string) (ServicesRecord, bool, error) {
+	record, found, err := ReadServices(ctx, reader, namespace)
+	if err != nil || !found {
+		return record, found, err
+	}
+	err = reader.Get(ctx, record.Cluster, &clusterv1.Cluster{})
+	switch {
+	case apierrors.IsNotFound(err):
+		record.State = ServicesLost
+	case err != nil:
+		return record, found, fmt.Errorf("reading the services cluster: %w", err)
+	}
+	return record, found, nil
 }
 
 // AskForRegistry sets the cluster to use the shared registry.
@@ -83,7 +96,7 @@ func HasOwnMirrors(c *clusterv1.Cluster) bool {
 // ServiceMirrorsFor is what the cluster's nodes are to mirror, given the services as recorded.
 func ServiceMirrorsFor(c *clusterv1.Cluster, record *ServicesRecord) ([]RegistryMirror, error) {
 	shared, _, err := SharedServicesOf(c)
-	if err != nil || !shared.Registry || !registryUsable(record) || HostsServices(c) || record.Cluster == client.ObjectKeyFromObject(c) {
+	if err != nil || !shared.Registry || !record.RegistryUsable() || HostsServices(c) || record.Cluster == client.ObjectKeyFromObject(c) {
 		return nil, err
 	}
 	own, _, err := optionalVariable[[]RegistryMirror](c, registryMirrorsVariable)
@@ -152,11 +165,11 @@ func setServiceMirrors(ctx context.Context, reader client.Reader, classNamespace
 	if err != nil {
 		return err
 	}
-	record, _, err := ReadServices(ctx, reader, classNamespace)
+	record, _, err := readMirrorServices(ctx, reader, classNamespace)
 	if err != nil {
 		return err
 	}
-	if shared.Registry && !registryUsable(&record) {
+	if shared.Registry && !record.RegistryServes() {
 		return nil
 	}
 	want, err := ServiceMirrorsFor(c, &record)
@@ -204,9 +217,9 @@ func (d *ClusterDefaulter) connectNewCluster(ctx context.Context, c *clusterv1.C
 	if d.Hooks.Reader == nil {
 		return nil
 	}
-	record, found, err := ReadServices(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace)
+	record, found, err := readMirrorServices(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace)
 	if !HostsServices(c) && !slices.ContainsFunc(c.Spec.Topology.Variables, isVariable(SharedServicesVariable)) {
-		shared := SharedServices{Registry: err != nil || found || d.servicesOnTheWay(ctx)}
+		shared := SharedServices{Registry: err != nil || (found && !record.RegistryOff()) || d.servicesOnTheWay(ctx)}
 		if addons, addonsErr := addonsOf(c); addonsErr == nil && err == nil && found {
 			shared.Metrics = record.Metrics != "" && addons.Monitoring.Enabled
 			shared.Logs = record.Logs != "" && addons.logsOn()
@@ -221,7 +234,7 @@ func (d *ClusterDefaulter) connectNewCluster(ctx context.Context, c *clusterv1.C
 		ctrl.LoggerFrom(ctx).Error(err, "the shared registry's mirror waits for the controller")
 		return nil
 	}
-	if !registryUsable(&record) || record.State == ServicesLost {
+	if !record.RegistryServes() {
 		return nil
 	}
 	return setServiceMirrors(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace, c)
@@ -253,7 +266,7 @@ func (l *serviceLink) settledCondition() *metav1.Condition {
 	switch {
 	case len(l.want) > 0:
 		return &metav1.Condition{Status: metav1.ConditionTrue, Reason: ServicesConnectedReason, Message: "images come through the registry at " + l.record.Registry()}
-	case l.asked && !registryUsable(&l.record):
+	case l.asked && !l.record.RegistryServes():
 		return notConnected(ServicesNoRegistryReason, "no services cluster runs a registry")
 	}
 	return nil
@@ -268,7 +281,7 @@ func (r *Reconciler) reconcileServiceMirrors(ctx context.Context, cluster *clust
 	if err != nil || !set {
 		return false, err
 	}
-	record, _, err := ReadServices(ctx, r.Reader, r.ClassNamespace)
+	record, _, err := readMirrorServices(ctx, r.Reader, r.ClassNamespace)
 	if err != nil {
 		return false, err
 	}
@@ -279,7 +292,8 @@ func (r *Reconciler) reconcileServiceMirrors(ctx context.Context, cluster *clust
 	link := &serviceLink{cluster: cluster, want: want, record: record, asked: shared.Registry && !HostsServices(cluster)}
 	if !link.asked {
 		r.reached.Delete(client.ObjectKeyFromObject(cluster))
-	} else if !registryUsable(&record) {
+	} else if !record.RegistryServes() {
+		link.want = nil
 		return false, r.keepServiceMirrors(ctx, link)
 	}
 	if isTalos(cluster) {

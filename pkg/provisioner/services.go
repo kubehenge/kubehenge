@@ -37,6 +37,7 @@ const (
 	servicesStoreKey     = "storeState"
 	servicesStoreSaidKey = "storeMessage"
 	servicesStateKey     = "state"
+	servicesRegistryKey  = "registryState"
 	servicesMessageKey   = "message"
 
 	servicesMetricsKey     = "metricsState"
@@ -116,10 +117,24 @@ type ServicesRecord struct {
 	Message      string
 	StoreState   string
 	StoreMessage string
-	RegistryOn   bool
+	// RegistryState is empty in a record written before it was kept.
+	RegistryState string
 	// Metrics and Logs hold the state of a service the cluster offers, and are empty for one it does not.
 	Metrics string
 	Logs    string
+}
+
+func (s *ServicesRecord) RegistryOff() bool {
+	return s.State == ServicesOff || s.RegistryState == ServicesOff
+}
+
+func (s *ServicesRecord) RegistryUsable() bool {
+	return s.Address != "" && !s.RegistryOff()
+}
+
+// RegistryServes is RegistryUsable with a services cluster that is still there.
+func (s *ServicesRecord) RegistryServes() bool {
+	return s.RegistryUsable() && s.State != ServicesLost
 }
 
 func (s *ServicesRecord) Registry() string {
@@ -150,7 +165,7 @@ func (s *ServicesRecord) data() map[string]string {
 	data := map[string]string{
 		servicesClusterKey: s.Cluster.Namespace + "/" + s.Cluster.Name, servicesAddressesKey: addresses,
 		servicesSegmentKey: s.Segment, servicesPortKey: strconv.Itoa(RegistryPort), meshCAKey: s.CA,
-		servicesStateKey: s.State, servicesMessageKey: s.Message,
+		servicesStateKey: s.State, servicesMessageKey: s.Message, servicesRegistryKey: s.RegistryState,
 		servicesStorePortKey: strconv.Itoa(StorePort), servicesStoreKey: s.StoreState, servicesStoreSaidKey: s.StoreMessage,
 	}
 	if s.Metrics != "" {
@@ -176,6 +191,7 @@ func ReadServices(ctx context.Context, reader client.Reader, namespace string) (
 	record.Address, record.Hostname, _ = strings.Cut(cm.Data[servicesAddressesKey], ",")
 	record.Segment, record.CA = cm.Data[servicesSegmentKey], cm.Data[meshCAKey]
 	record.State, record.Message = cm.Data[servicesStateKey], cm.Data[servicesMessageKey]
+	record.RegistryState = cm.Data[servicesRegistryKey]
 	record.Metrics, record.Logs = cm.Data[servicesMetricsKey], cm.Data[servicesLogsKey]
 	record.StoreState, record.StoreMessage = cm.Data[servicesStoreKey], cm.Data[servicesStoreSaidKey]
 	return record, true, nil

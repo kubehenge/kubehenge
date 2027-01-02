@@ -27,6 +27,8 @@ type servicesPlanRow struct {
 
 	// Variables are the cluster's variables a tick changes, as stored: a change replaces each as a whole.
 	Variables map[string]json.RawMessage `json:"variables,omitempty"`
+	// Generation is the cluster's when the variables were read, for the change made on them.
+	Generation int64 `json:"generation"`
 	// Live says the nodes take the change while they run.
 	Live  bool           `json:"live"`
 	Own   string         `json:"own,omitempty"`
@@ -85,6 +87,9 @@ func (s *Server) showServicesPlan(w http.ResponseWriter, r *http.Request, u user
 			provisioner.HostsServices(&c) || record.Cluster == client.ObjectKeyFromObject(&c)
 	}
 	holder := provisioner.ServicesHolder(clusters.Items, s.ClassNamespace)
+	if holder == nil && record.Address != "" {
+		record.State = provisioner.ServicesLost
+	}
 	offers := planOffers{record: &record, argoCD: provisioner.OffersSharedArgoCD(holder), store: provisioner.StoreHolder(clusters.Items, s.ClassNamespace) != nil}
 	classes, err := s.classesByName(r.Context(), u.kube)
 	if err != nil {
@@ -111,12 +116,12 @@ const (
 	backupsVariable    = "backups"
 	enabledKey         = "enabled"
 
-	whySetElsewhere = "set in cluster settings"
-	whyNoMemory     = "not enough memory"
+	whySetElsewhere = "Set in cluster settings"
+	whyNoMemory     = "Not enough memory"
 )
 
 func planServices(offers *planOffers, c *clusterv1.Cluster, class *clusterv1.ClusterClass) servicesPlanRow {
-	row := servicesPlanRow{servicesClient: servicesClientOf(c), Live: provisioner.IsTalosCluster(c), Variables: map[string]json.RawMessage{}}
+	row := servicesPlanRow{servicesClient: servicesClientOf(c), Generation: c.Generation, Live: provisioner.IsTalosCluster(c), Variables: map[string]json.RawMessage{}}
 	for _, v := range c.Spec.Topology.Variables {
 		switch v.Name {
 		case provisioner.SharedServicesVariable, monitoringVariable, logsVariable, backupsVariable, gitopsVariable:
@@ -150,20 +155,20 @@ func registryTick(record *provisioner.ServicesRecord, c *clusterv1.Cluster, row 
 	explicitly := json.Unmarshal(row.Variables[provisioner.SharedServicesVariable], &shared) == nil && shared["registry"] == false
 	asked := c.DeepCopy()
 	if err := provisioner.AskForRegistry(asked); err != nil {
-		tick.Why = err.Error()
+		tick.Why = capitalised(err.Error())
 		return tick
 	}
 	mirrors, err := provisioner.ServiceMirrorsFor(asked, record)
 	switch {
 	case err != nil:
-		tick.Why = err.Error()
-	case record.Address == "" || record.State == provisioner.ServicesOff:
-		tick.Why = "no registry is running"
+		tick.Why = capitalised(err.Error())
+	case !record.RegistryServes():
+		tick.Why = "No registry is running"
 	case len(mirrors) == 0:
-		tick.Why = "the cluster's own mirror covers every registry"
+		tick.Why = "Own mirrors cover every registry"
 	default:
 		if provisioner.HasOwnMirrors(c) {
-			row.Own = "its own mirrors stay"
+			row.Own = "Own mirrors stay"
 		}
 	}
 	tick.Start = tick.On || (tick.Why == "" && !explicitly)
@@ -198,9 +203,9 @@ func argoCDTick(c *clusterv1.Cluster) servicesTick {
 	case provisioner.ChoosesShared(c):
 		tick.On, tick.Start, tick.Why = true, true, whySetElsewhere
 	case meta.IsStatusConditionTrue(c.Status.Conditions, provisioner.OwnApplicationsCondition):
-		tick.Why = provisioner.OwnApplications
+		tick.Why = "Has its own Argo CD Applications"
 	case gitops.Repository.URL == "":
-		tick.Why = "needs a Git repository"
+		tick.Why = "Needs a Git repository"
 	}
 	return tick
 }
@@ -217,7 +222,7 @@ func backupsTick(c *clusterv1.Cluster) servicesTick {
 	case provisioner.UsesStore(c):
 		tick.On, tick.Start, tick.Why = true, true, whySetElsewhere
 	case backups.Enabled:
-		tick.Why = "backs up elsewhere"
+		tick.Why = "Backs up elsewhere"
 	default:
 		tick.Start = true
 	}

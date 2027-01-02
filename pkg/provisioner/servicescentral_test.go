@@ -28,6 +28,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/rest"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -384,4 +385,28 @@ loki.write "loki" {
 			t.Log(said.String()[:min(said.Len(), 4000)])
 		}
 	})
+}
+
+func TestAFullReceiverStaysFullWhileItsDiskCannotBeRead(t *testing.T) {
+	t.Parallel()
+	c := offeringCluster()
+	rig := newServicesRig(t, c)
+	receiver := &corev1.Pod{
+		Namespace: MonitoringNamespace, Name: "prometheus-0", Labels: map[string]string{appName: prometheus},
+		Spec:   corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Name: sendersProxy}}},
+		Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+	}
+	workload := fake.NewClientBuilder().WithScheme(remoteScheme).WithObjects(receiver).Build()
+	rig.r.Remotes.byCluster[remoteKey(c)] = remote{client: workload, config: &rest.Config{Host: "http://127.0.0.1:1"}, until: time.Now().Add(time.Hour)}
+	ca, _, err := rig.r.servicesSecret(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &ServicesRecord{Address: "10.0.0.5", Metrics: ServicesFull}
+	addons := &Addons{}
+	addons.Monitoring.Enabled = true
+	err = rig.r.offerCentral(t.Context(), c, record, &ServicesHost{Metrics: true}, ca, addons)
+	if err == nil || record.Metrics != ServicesFull {
+		t.Errorf("state %q, %v", record.Metrics, err)
+	}
 }

@@ -338,11 +338,13 @@ export interface Form {
   servicesHost: boolean;
   registry: boolean;
   registryGiB: number;
+  backupsGiB: number;
   servicesHostname: string;
   servicesBackups: boolean;
   servicesMetrics: boolean;
   servicesLogs: boolean;
   servicesArgocd: boolean;
+  beforeTicks?: { monitoring: boolean; logs: Form["logs"]; engine: Form["gitops"]["engine"] };
 }
 
 export const newUpgrades = ({
@@ -501,6 +503,9 @@ export function volumeWorkersWarning(form: Form, nodes: PveNode[], storages: Sto
     : "Volumes on node-local storage stay on one node.";
 }
 
+const serviceVolumesGiB = (form: Form): number =>
+  form.servicesHost ? (form.registry ? form.registryGiB : 0) + (form.servicesBackups ? form.backupsGiB : 0) : 0;
+
 export function createRoom(form: Form, nodes: PveNode[], storages: Storage[]): Room {
   const workers = mostWorkers(form);
   const cp = form.controlPlaneReplicas;
@@ -511,9 +516,10 @@ export function createRoom(form: Form, nodes: PveNode[], storages: Storage[]): R
   const disks = chosen.some((s) => s.shared)
     ? chosen.slice(0, 1)
     : chosen.filter((s) => usable.some((n) => n.node === s.node));
-  const disk = (cp * form.controlPlaneMachine.diskGiB + workers * form.workerMachine.diskGiB) * bytesPerGiB;
+  const volumes = serviceVolumesGiB(form);
+  const disk = (cp * form.controlPlaneMachine.diskGiB + workers * form.workerMachine.diskGiB + volumes) * bytesPerGiB;
   const startDisk =
-    (cp * form.controlPlaneMachine.diskGiB + form.workerReplicas * form.workerMachine.diskGiB) * bytesPerGiB;
+    (cp * form.controlPlaneMachine.diskGiB + form.workerReplicas * form.workerMachine.diskGiB + volumes) * bytesPerGiB;
   const freeDisk = disks.length > 0 ? disks.reduce((sum, s) => sum + s.avail, 0) : undefined;
   return {
     growthWarning:
@@ -1052,6 +1058,7 @@ export const newForm = (): Form => ({
   servicesHost: false,
   registry: true,
   registryGiB: 50,
+  backupsGiB: 100,
   servicesHostname: "",
   servicesBackups: false,
   servicesMetrics: false,
@@ -1074,28 +1081,34 @@ export const ticksOf = (f: Form): Ticks => ({
 });
 
 const fullSize = { cores: 4, memoryMiB: 12_288 };
-const smallSize = { cores: 2, memoryMiB: 4096 };
+const smallSize = { cores: 3, memoryMiB: 5120 };
 const sharedLogsGiB = 20;
 
 const presetSize = (m: Form["controlPlaneMachine"]): boolean =>
   [fullSize, smallSize].some((s) => s.cores === m.cores && s.memoryMiB === m.memoryMiB);
 
 export function withTicks(f: Form, t: Ticks): Form {
+  const was = ticksOf(f);
+  const had = f.beforeTicks ?? { monitoring: f.monitoring, logs: f.logs, engine: f.gitops.engine };
+  const own = {
+    monitoring: was.metrics || was.logs ? had.monitoring : f.monitoring,
+    logs: was.logs ? had.logs : f.logs,
+    engine: was.argocd ? had.engine : f.gitops.engine,
+  };
   const size = t.metrics || t.logs || t.argocd ? fullSize : smallSize;
   const machine = f.controlPlaneMachine;
-  const engine = f.servicesArgocd || t.argocd ? "" : f.gitops.engine;
+  const claimedLogs = was.logs ? f.logs : { ...f.logs, enabled: true, sizeGiB: sharedLogsGiB };
   return {
     ...f,
+    beforeTicks: own,
     registry: t.registry,
     servicesBackups: t.backups,
     servicesMetrics: t.metrics,
     servicesLogs: t.logs,
     servicesArgocd: t.argocd,
-    monitoring: t.metrics || t.logs || (!f.servicesMetrics && !f.servicesLogs && f.monitoring),
-    logs: t.logs
-      ? { ...f.logs, enabled: true, sizeGiB: sharedLogsGiB }
-      : { ...f.logs, enabled: !f.servicesLogs && f.logs.enabled },
-    gitops: { ...f.gitops, engine: t.argocd ? "argocd" : engine },
+    monitoring: t.metrics || t.logs || own.monitoring,
+    logs: t.logs ? claimedLogs : own.logs,
+    gitops: { ...f.gitops, engine: t.argocd ? "argocd" : own.engine },
     controlPlaneMachine: presetSize(machine) ? { ...machine, ...size } : machine,
   };
 }
@@ -1109,6 +1122,7 @@ export function withServices(f: Form, s: SharedServices, again: boolean): Form {
     name: stored?.name ?? d.name,
     namespace: stored?.namespace ?? f.namespace,
     registryGiB: d.registryGiB,
+    backupsGiB: d.backupsGiB,
     servicesHostname: again ? (s.hostname ?? "") : "",
     endpoint: again ? (s.address ?? "") : f.endpoint,
     controlPlaneReplicas: d.nodes,
@@ -1119,7 +1133,6 @@ export function withServices(f: Form, s: SharedServices, again: boolean): Form {
 }
 
 const sharedHosted = (t: Ticks): Record<string, unknown> => ({
-  ...(t.backups ? { backups: { enabled: true } } : {}),
   ...(t.metrics ? { metrics: true } : {}),
   ...(t.logs ? { logs: true } : {}),
   ...(t.argocd ? { gitops: true } : {}),
@@ -1133,6 +1146,7 @@ function servicesVariable(form: Form): Record<string, unknown> {
     servicesHost: {
       registry: form.registry ? { enabled: true, sizeGiB: form.registryGiB } : { enabled: false },
       ...sharedHosted(ticksOf(form)),
+      ...(form.servicesBackups ? { backups: { enabled: true, sizeGiB: form.backupsGiB } } : {}),
       ...(form.servicesHostname === "" ? {} : { hostname: form.servicesHostname }),
     },
   };
@@ -1147,9 +1161,14 @@ function servicesProblems(form: Form): Problems {
   if (!form.servicesHost) {
     return p;
   }
-  // oxlint-disable-next-line eslint/no-magic-numbers -- the limits of the registry's volume, from the chart
-  if (form.registry && !whole(form.registryGiB, 5, 16_384)) {
-    p.registryGiB = "A whole number from 5 to 16384";
+  for (const [used, key] of [
+    [form.registry, "registryGiB"],
+    [form.servicesBackups, "backupsGiB"],
+  ] as const) {
+    // oxlint-disable-next-line eslint/no-magic-numbers -- the limits of the volumes, from the chart
+    if (used && !whole(form[key], 5, 16_384)) {
+      p[key] = "A whole number from 5 to 16384";
+    }
   }
   if (
     form.servicesHostname !== "" &&
@@ -1784,6 +1803,7 @@ function servicesRows(form: Form): [string, string][] {
   }
   return [
     ["Registry", form.registry ? `${form.registryGiB} GiB` : "Off"],
+    ...(form.servicesBackups ? [["Backup store", `${form.backupsGiB} GiB`] as [string, string]] : []),
     ["Services", tickedNames(ticksOf(form)).join(", ") || "None"],
     ["DNS name", form.servicesHostname || "None"],
   ];
@@ -1979,6 +1999,7 @@ export const rancherMinimumCores = 4;
 export type FieldKey =
   | "name"
   | "registryGiB"
+  | "backupsGiB"
   | "servicesHostname"
   | "servicesBackups"
   | "servicesMetrics"
