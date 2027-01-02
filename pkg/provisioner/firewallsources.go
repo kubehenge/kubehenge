@@ -189,6 +189,20 @@ func meshSources(c *clusterv1.Cluster, clusters []clusterv1.Cluster, byCluster m
 	return slices.Compact(sources)
 }
 
+func servicesSources(c *clusterv1.Cluster, byCluster map[types.NamespacedName]*unstructured.Unstructured) []string {
+	if !HostsServices(c) || servesPorts(c) {
+		return nil
+	}
+	var sources []string
+	for key, pc := range byCluster {
+		if key != client.ObjectKeyFromObject(c) {
+			sources = append(sources, proxmoxClusterAddresses(pc)...)
+		}
+	}
+	slices.Sort(sources)
+	return slices.Compact(sources)
+}
+
 func proxmoxClusterAddresses(pc *unstructured.Unstructured) []string {
 	var addrs []string
 	if host, _, _ := unstructured.NestedString(pc.Object, "spec", "controlPlaneEndpoint", "host"); host != "" {

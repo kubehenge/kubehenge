@@ -390,6 +390,7 @@ func (s *Server) templateRoutes(mux router) {
 	mux.HandleFunc("POST /api/release-pins/check", s.signedIn(s.checkPin))
 	mux.HandleFunc("POST /api/release-pins", s.signedIn(s.addPin))
 	mux.HandleFunc("DELETE /api/release-pins/{version}", s.signedIn(s.removePin))
+	s.serviceRoutes(mux)
 	mux.HandleFunc("GET /api/template-builds", s.managed(s.templateBuilds))
 	mux.HandleFunc("POST /api/template-builds", s.managed(s.whileAnswering(s.requestTemplateBuild)))
 }

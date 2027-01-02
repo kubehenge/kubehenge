@@ -120,8 +120,8 @@ var Actions = []Action{
 	{
 		Name: "get_appliance", Category: Read, Switch: true, Effect: Reads,
 		Title:       "Read the appliance",
-		Description: "Gives the appliance's state, version, upgrades and notification targets.",
-		Routes:      []string{"GET /api/setup", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications", "GET /api/appliance/certificate", "GET /api/appliance/certificate/acme/providers", "GET /api/tokens"},
+		Description: "Gives the appliance's state, version, upgrades and notification targets, and the shared services.",
+		Routes:      []string{"GET /api/setup", "GET /api/services", "GET /api/setup/health", "GET /api/appliance/upgrades", "GET /api/appliance/reboot-ready", "GET /api/appliance/etcd-backups", "GET /api/notifications", "GET /api/appliance/certificate", "GET /api/appliance/certificate/acme/providers", "GET /api/tokens"},
 	},
 	{
 		Name: "get_capacity", Category: Read, Switch: true, Effect: Reads,

@@ -77,7 +77,8 @@ func TestServiceCommandsKeepTheirLogger(t *testing.T) {
 		"controller", "--proxmox-ca="+ca, "--class-namespace=kubehenge-system", "--rancher-kubernetes=34-37", "--flux-version=2.0.0",
 		"--kube-rbac-proxy-image=ghcr.io/example/proxy:v1"+chartDigest, "--kube-vip-image=ghcr.io/example/vip:v1"+chartDigest,
 		"--rancher-turtles-image=docker.io/example/turtles:v1"+chartDigest, "--rancher-cluster-api-image=registry.example.test/example/capi:v1"+chartDigest,
-		"--alloy-image=docker.io/example/alloy:v1"+chartDigest, "--velero-image=docker.io/example/velero:v1"+chartDigest,
+		"--alloy-image=docker.io/example/alloy:v1"+chartDigest, "--services-registry-image=ghcr.io/example/zot:v1"+chartDigest,
+		"--velero-image=docker.io/example/velero:v1"+chartDigest,
 		"--velero-plugin-image=docker.io/example/plugin:v1"+chartDigest, "--calico-images=quay.io/calico/node:v3.33.0"+chartDigest,
 		"--autoscaler-images=registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.1"+chartDigest,
 	)

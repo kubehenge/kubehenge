@@ -290,7 +290,7 @@ func writtenMesh(t *testing.T) *meshWritten {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca, err := parseMeshCA(certPEM, keyPEM)
+	ca, err := parseNamedCA("Cluster Mesh CA", certPEM, keyPEM)
 	if err != nil {
 		t.Fatal(err)
 	}

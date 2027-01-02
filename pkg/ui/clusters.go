@@ -293,6 +293,7 @@ type clusterView struct {
 	AddonChanges         *provisioner.AddonChangesStatus `json:"addonChanges,omitempty"`
 	Etcd                 *etcdView                       `json:"etcd,omitempty"`
 	Generation           int64                           `json:"generation"`
+	DeletionLoss         string                          `json:"deletionLoss,omitempty"`
 	Recovery             *provisioner.EtcdRestoreStatus  `json:"recovery,omitempty"`
 	Deletion             *provisioner.DeletionStatus     `json:"deletion,omitempty"`
 	DeletedAt            *metav1.Time                    `json:"deletedAt,omitempty"`
@@ -417,6 +418,7 @@ func (s *Server) view(c *clusterv1.Cluster, pool string, privs pve.Privileges, m
 		Distribution:       dist,
 		Version:            c.Spec.Topology.Version,
 		Generation:         c.Generation,
+		DeletionLoss:       provisioner.ServicesDeletionLoss(c),
 		Paused:             ptr.Deref(c.Spec.Paused, false),
 		Created:            c.CreationTimestamp.Time,
 		CreatedBy:          c.Annotations[createdBy],

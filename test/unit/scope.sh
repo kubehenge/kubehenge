@@ -98,6 +98,8 @@ expect test/e2e/cluster-mesh.sh k3s-machines no
 expect test/e2e/autoscaler.sh autoscaler yes
 expect test/e2e/autoscaler.sh k3s-addons-b yes
 expect test/e2e/autoscaler.sh k3s-addons-a no
+expect test/e2e/services.sh services yes
+expect charts/kubehenge/templates/talos.yaml services yes
 expect test/e2e/appliance.sh appliance yes
 expect test/e2e/appliance.sh management-cluster yes
 expect test/e2e/management-cluster.sh appliance yes
@@ -298,7 +300,7 @@ checks=$(
       (if index("rancher") == null then "" else "rancher " end),
       (if index("appliance-upgrade") == null then "" else "appliance-upgrade " end),
       (if length <= 23 then "" else "over-23 " end),
-      (["appliance,management-cluster", "k3s-etcd,cluster-mesh", "k3s-addons-b,autoscaler"][] as $p
+      (["appliance,management-cluster", "k3s-etcd,cluster-mesh", "k3s-addons-b,autoscaler", "talos-addons-b,services"][] as $p
         | if index($p) == null then "no-lane:\($p) " else "" end),
       (if [.[] | split(",")[]] | length == (unique | length) then "" else "twice " end),
       "|", (.[] | split(",")[] | . + " "),
@@ -380,7 +382,7 @@ done
 # shellcheck disable=SC2016 # expanded by the inner shell
 templates_script='
 . "$1/templates.sh"
-node_os= from=v0 to=v0
+node_os= from=v0 to=v0 talos_from=v0 talos_to=v0
 file=$2
 shift 2
 # trimmed <test>: sets trimmed to the lines of the templates the test needs, with no trailing blanks.

@@ -273,6 +273,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	cisErr := r.removeCISLeftovers(ctx, cluster, addons)
 	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
+	servicesWaiting, servicesErr := r.reconcileServices(ctx, cluster, addons)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
 		return false, err
@@ -291,7 +292,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
-		classWaiting || monitoringWaiting || uploadWaiting, errors.Join(cisErr, meshErr, err)
+		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting, errors.Join(cisErr, meshErr, servicesErr, err)
 }
 
 func (r *Reconciler) removeRancherWhenFree(ctx context.Context, cluster *clusterv1.Cluster, with ...string) (bool, error) {

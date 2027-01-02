@@ -264,6 +264,10 @@ var testCharts = Charts{
 		Repository: "https://prometheus-community.github.io/helm-charts", Name: "kube-prometheus-stack", Version: "92.10.1",
 		Digest: "0d16c44e941372400ee8bcdc232ebee957eefcc910f8833767d8b94145f20094",
 	},
+	Registry: Image{
+		Registry: "ghcr.io", Repository: "project-zot/zot", Tag: "v2.1.24",
+		Digest: "d8e106547699efc16c0267d7ff29efd7b17d93ecfc8c3b4d76437c2a690d9030",
+	},
 	KubeRBACProxy: Image{
 		Registry: "ghcr.io", Repository: "kube-rbac-proxy/kube-rbac-proxy", Tag: "v0.23.0",
 		Digest: "296fd0a10fb635414b4533b983f0d5a686ce0ce73567b7079b6595ba75034f1a",

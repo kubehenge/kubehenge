@@ -576,6 +576,11 @@ e2e-rancher:
 e2e-cluster-mesh:
 	test/e2e/cluster-mesh.sh
 
+# Against the management cluster in KUBECONFIG; settings in test/e2e/services.sh.
+.PHONY: e2e-services
+e2e-services:
+	test/e2e/services.sh
+
 # Against the management cluster in KUBECONFIG, its template refresh on with no soak; settings in
 # test/e2e/node-image-refresh.sh.
 .PHONY: e2e-node-image-refresh

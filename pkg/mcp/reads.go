@@ -53,7 +53,7 @@ const (
 		"backups* etcdSnapshots* podSecurity* namespaceLabels* istio* clusterMesh* loadBalancer* rancher* certificates* " +
 		"gitops{enabled engine repository* auth existingSecret knownHosts hostname tlsSecret admins signIn* ui*} " +
 		"securityGroups* firewall* egressProxy* registryMirrors* trustedCAs* siteCAs* releaseMirror* oidc* cis* etcd* workerNodes* " +
-		"nodeCustomisation* nodeCustomisationRevision* nodeOS upgrades* autoscaler* cni talosVersion}"
+		"nodeCustomisation* nodeCustomisationRevision* nodeOS upgrades* autoscaler* cni talosVersion servicesHost*}"
 
 	clusterSpec = summarySpec + " created autoUpgraded conditions[type status reason ~message since expected] endpoint pods services " +
 		"workerPools[name label class replicas autoscaling{min max} machine* timeouts* nodes*] " + variablesSpec + " pool allowed! blocked! " +
@@ -188,6 +188,10 @@ var reads = map[string][]view{
 				"notServed changeable acme{directory email proof profile dnsProvider dnsCredentialsSet state ~error}",
 		},
 		{name: "acme_providers", path: "/api/appliance/certificate/acme/providers", spec: "providers variablesListed"},
+		{
+			name: "shared_services", path: "/api/services",
+			spec: "exists cluster{namespace name} state ~message address hostname registry{enabled sizeGiB address}",
+		},
 		{name: "api_tokens", path: "/api/tokens", spec: "user readOnly tokens[name ~comment expires privsep]"},
 	},
 	"get_capacity": {

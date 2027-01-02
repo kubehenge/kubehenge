@@ -51,7 +51,7 @@ Start here: run "kubehenge install" as root on a Proxmox VE node to install the 
 	root.AddGroup(&cobra.Group{ID: startGroup, Title: "Start here:"}, &cobra.Group{ID: manageGroup, Title: "Look after Kubehenge:"})
 	root.AddCommand(newTemplateCommand(&conn), newControllerCommand(&conn), newServeCommand(&conn),
 		newUpdateCommand(), newReleaseCommand(), newWaitCommand(), newManifestsCommand(), newEtcdSnapshotCommand(),
-		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newPVEProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newSilenceCommand(), newUnsilenceCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand(), newMCPCommand(), newApproveCommand())
+		newApplianceCommand(), newTokenCommand(), newDiagnoseCommand(), newTokenJobCommand(&conn), newCSIProxyCommand(&conn), newPVEProxyCommand(&conn), newBackupStoreCommand(), newClusterCommand(), newServicesCommand(), newSilenceCommand(), newUnsilenceCommand(), newLoginCommand(), newLogoutCommand(), newChartsCommand(), newInstallCommand(), newMCPCommand(), newApproveCommand())
 	hideInternalCommands(root)
 	groupCommands(root)
 	root.AddCommand(newVersionCommand())
@@ -139,7 +139,7 @@ const (
 func groupCommands(root *cobra.Command) {
 	for _, sub := range root.Commands() {
 		switch sub.Name() {
-		case "install", "login", "cluster", "silence", "unsilence":
+		case "install", "login", "cluster", "silence", "unsilence", "services":
 			sub.GroupID = startGroup
 		case "appliance", tokenCommandName, "approve", "mcp", "template", "serve", "diagnose", "logout", "etcd-snapshot", "release", "charts":
 			sub.GroupID = manageGroup

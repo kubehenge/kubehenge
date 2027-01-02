@@ -347,6 +347,34 @@
                   "op": "add",
                   "path": "/spec",
                   "valueFrom": {
+                    "template": "{{ .servicesHost }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true,
+                  "machineDeploymentClass": {
+                    "names": [
+                      "worker"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "name": "reach-servicesHost"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
                     "template": "{{ .storage }}"
                   }
                 }
@@ -1422,6 +1450,44 @@
                   "type": "boolean"
                 }
               },
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "servicesHost",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "properties": {
+                "hostname": {
+                  "description": "A DNS name for the services cluster's API address. It is hard to change later.",
+                  "maxLength": 253,
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                },
+                "registry": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The registry's volume, 50 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "registry"
+              ],
               "type": "object"
             }
           }
@@ -4465,6 +4531,44 @@
                   "type": "boolean"
                 }
               },
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "servicesHost",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "properties": {
+                "hostname": {
+                  "description": "A DNS name for the services cluster's API address. It is hard to change later.",
+                  "maxLength": 253,
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                },
+                "registry": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The registry's volume, 50 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "registry"
+              ],
               "type": "object"
             }
           }
@@ -7522,6 +7626,44 @@
           }
         },
         {
+          "name": "servicesHost",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "properties": {
+                "hostname": {
+                  "description": "A DNS name for the services cluster's API address. It is hard to change later.",
+                  "maxLength": 253,
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                },
+                "registry": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The registry's volume, 50 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "registry"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
           "name": "clusterMesh",
           "required": false,
           "schema": {
@@ -9449,6 +9591,29 @@
                   "op": "add",
                   "path": "/spec",
                   "valueFrom": {
+                    "template": "{{ .servicesHost }}"
+                  }
+                }
+              ],
+              "selector": {
+                "apiVersion": "v1",
+                "kind": "Reach",
+                "matchResources": {
+                  "controlPlane": true
+                }
+              }
+            }
+          ],
+          "name": "reach-servicesHost"
+        },
+        {
+          "definitions": [
+            {
+              "jsonPatches": [
+                {
+                  "op": "add",
+                  "path": "/spec",
+                  "valueFrom": {
                     "template": "{{ .storage }}"
                   }
                 }
@@ -10524,6 +10689,44 @@
                   "type": "boolean"
                 }
               },
+              "type": "object"
+            }
+          }
+        },
+        {
+          "name": "servicesHost",
+          "required": false,
+          "schema": {
+            "openAPIV3Schema": {
+              "description": "Makes this the services cluster, which other clusters can share. There is at most one, and it is chosen when the cluster is created. Its registry keeps own images under local/ and caches public ones. Anyone on the network can pull from it, and pushing needs its password.",
+              "properties": {
+                "hostname": {
+                  "description": "A DNS name for the services cluster's API address. It is hard to change later.",
+                  "maxLength": 253,
+                  "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                  "type": "string"
+                },
+                "registry": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "sizeGiB": {
+                      "description": "The registry's volume, 50 GiB unless set. It can grow, not shrink.",
+                      "maximum": 16384,
+                      "minimum": 5,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "registry"
+              ],
               "type": "object"
             }
           }

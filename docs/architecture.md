@@ -919,6 +919,22 @@ Rancher also installs Turtles, its own Cluster API, without which it never takes
 
 Kubehenge sets the chart versions of Turtles, the webhook and Fleet in Rancher's settings, beside the images it pins for each. Rancher takes the charts from the copy of its chart repository inside its image (`useBundledSystemChart`), never from the repository's Git branch.
 
+## Shared services
+
+One cluster can carry services for the others. Its `servicesHost` variable marks it when it is created: `registry` with `enabled` and `sizeGiB` (50 by default), and an optional `hostname`. The mark cannot be added or removed later, and a second marked cluster is refused. Should two be accepted at the same moment, the older one is set up and the other's `ServicesReady` condition says why it is not.
+
+The controller runs the registry (zot, pinned by digest) in the marked cluster's `kubehenge-services` namespace. It answers on the API address, port 32380, over TLS from a CA made for these services. Anyone on the network can pull. Pushing under `local/` takes the password of the user `push`. Public images come through it as `/v2/<upstream host>/...`, from the cluster's registry mirrors first where it has one. So that the port answers on the API address, kube-proxy on k3s and Talos is told the node networks.
+
+The controller keeps the address and the CA in the ConfigMap and Secret `kubehenge-services` in `kubehenge-system`. Both outlive the cluster, so a services cluster made again is trusted as before, and the address stays reserved. Deleting the cluster deletes the images with its volume, and the delete warns. To give the address and CA up, delete the cluster, then run `kubehenge services forget` or delete the two objects. A disabled registry keeps its volume. A full volume shows as `ServicesReady` false with reason `RegistryFull`: give the registry a larger `sizeGiB`.
+
+`kubehenge services status` and `kubehenge services credentials` show what the interface's API does:
+
+| Request | Who | Answer |
+| --- | --- | --- |
+| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `registry` (`enabled`, `sizeGiB`, `address`) and the creation `defaults` |
+| `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
+| `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
+
 ## Cluster autoscaler
 
 A worker pool with Cluster API's `cluster-api-autoscaler-node-group-min-size` and `-max-size` annotations and no replicas is autoscaled. Kubehenge's controller runs one [cluster autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler) for each cluster with such a pool, and removes it once none is left.

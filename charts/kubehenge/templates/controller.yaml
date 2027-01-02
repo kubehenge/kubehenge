@@ -456,6 +456,7 @@ spec:
             - --velero-image={{ .Values.addons.velero.image }}
             - --velero-plugin-image={{ .Values.addons.velero.plugin }}
             - --kube-vip-image={{ .Values.kubeVip }}
+            - --services-registry-image={{ .Values.servicesRegistry }}
             - --flux-version={{ .Values.addons.fluxOperator.flux }}
             - --autoscaler-namespace={{ .Values.autoscaler.namespace }}
             - --autoscaler-images={{ join "," .Values.autoscaler.images }}
