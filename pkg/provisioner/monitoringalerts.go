@@ -193,6 +193,9 @@ func (s *monitoringState) prometheusData(m *Monitoring) map[string][]byte {
 	if s.externalOn(m) && m.ExternalAlertmanagers.auth() != authNone {
 		data[externalAlertKey] = s.value(purposeExternalAlertmanager, secretKey)
 	}
+	if sender := m.sender; sender != nil {
+		data[senderCAKey], data[senderCertKey], data[senderKeyKey] = sender.ca, sender.cert, sender.key
+	}
 	return data
 }
 
@@ -276,8 +279,15 @@ func prometheusSpec(m *Monitoring, state *monitoringState) map[string]any {
 		"scrapeConfigSelectorNilUsesHelmValues":   false,
 		"ruleSelectorNilUsesHelmValues":           false,
 	}
+	var writes []any
 	if state.remoteWriteOn(m) {
-		spec["remoteWrite"] = []any{remoteWriteConfig(m.RemoteWrite)}
+		writes = append(writes, remoteWriteConfig(m.RemoteWrite))
+	}
+	if m.sender != nil {
+		writes = append(writes, m.sender.remoteWrite())
+	}
+	if writes != nil {
+		spec["remoteWrite"] = writes
 	}
 	if state.externalOn(m) {
 		spec["additionalAlertManagerConfigs"] = externalConfigs(m.ExternalAlertmanagers)
@@ -290,7 +300,7 @@ func prometheusSpec(m *Monitoring, state *monitoringState) map[string]any {
 
 func remoteWriteConfig(r *RemoteWrite) map[string]any {
 	selector := func(key string) map[string]any { return map[string]any{"name": prometheusSecret, "key": key} }
-	config := map[string]any{"url": r.URL}
+	config := map[string]any{urlKey: r.URL}
 	switch r.auth() {
 	case authBasic:
 		config["basicAuth"] = map[string]any{usernameKey: selector(remoteWriteUserKey), "password": selector(remoteWriteKey)}

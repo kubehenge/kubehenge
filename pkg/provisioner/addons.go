@@ -172,6 +172,7 @@ type Addons struct {
 	certManagerUnread   bool
 	waits               []addonWait
 	talosServing        bool
+	servicesUnread      bool
 }
 
 func addonsOf(cluster *clusterv1.Cluster) (Addons, error) {

@@ -929,9 +929,17 @@ The controller keeps the address and the CA in the ConfigMap and Secret `kubehen
 
 `kubehenge services status` and `kubehenge services credentials` show what the interface's API does:
 
+### Central metrics and logs
+
+With `metrics` or `logs` in its `servicesHost`, the services cluster's Prometheus or Loki also takes what other clusters send. Each needs that add-on, on both sides. Prometheus answers on port 32382 and Loki on 32383, and both take only a certificate from the services CA. Loki's volume is 20 GiB unless the `logs` variable sets another.
+
+A cluster sends what its `sharedServices` variable names, under the label `cluster="<namespace>.<name>"`. Its metrics go through one remote write and its logs through one log output, both beside your own. A services cluster that is down, slow or full holds nothing up: local metrics, alerts and logs carry on, and log lines it could not take are dropped after one retry. The `ServicesConnected` condition says what is sent, not what arrived.
+
+Whoever administers the services cluster reads everything sent to it. A cluster's certificate proves that it may send, not under which name: an administrator of one cluster can send under another's. Switching `metrics` or `logs` off keeps the volumes and what is on them.
+
 | Request | Who | Answer |
 | --- | --- | --- |
-| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`), `message`, `address`, `hostname`, `ca`, `registry` (`enabled`, `sizeGiB`, `address`) and the creation `defaults` |
+| `GET /api/services` | signed in | `exists`, `cluster`, `state` (`settingUp`, `ready`, `full`, `off`, `lost`, `deleting`), `message`, `address`, `hostname`, `ca`, `registry` (`enabled`, `sizeGiB`, `address`), `metrics` and `logs` (`state`, `address`, `clients`) and the creation `defaults` |
 | `GET /api/services/push` | may set up | `registry`, `repository`, `username`, `password`, `ca`. Not cached, and 404 without services |
 | `DELETE /api/services` | may set up | forgets the address and CA. 409 while the cluster exists |
 

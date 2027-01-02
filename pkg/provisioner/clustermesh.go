@@ -518,6 +518,8 @@ type meshCert struct {
 	dns                []string
 	ips                []net.IP
 	usage              x509.ExtKeyUsage
+	// groups are the certificate's organisations, which Kubernetes reads as the user's groups.
+	groups []string
 }
 
 func meshCerts(name, endpoint string) []meshCert {
@@ -529,10 +531,10 @@ func meshCerts(name, endpoint string) []meshCert {
 		dns = append(dns, endpoint)
 	}
 	return []meshCert{
-		{"clustermesh-apiserver-server-cert", meshServer, dns, ips, x509.ExtKeyUsageServerAuth},
-		{"clustermesh-apiserver-admin-cert", "admin-" + name, nil, nil, x509.ExtKeyUsageClientAuth},
-		{"clustermesh-apiserver-local-cert", "local-" + name, nil, nil, x509.ExtKeyUsageClientAuth},
-		{"clustermesh-apiserver-remote-cert", "remote-" + name, nil, nil, x509.ExtKeyUsageClientAuth},
+		{"clustermesh-apiserver-server-cert", meshServer, dns, ips, x509.ExtKeyUsageServerAuth, nil},
+		{"clustermesh-apiserver-admin-cert", "admin-" + name, nil, nil, x509.ExtKeyUsageClientAuth, nil},
+		{"clustermesh-apiserver-local-cert", "local-" + name, nil, nil, x509.ExtKeyUsageClientAuth, nil},
+		{"clustermesh-apiserver-remote-cert", "remote-" + name, nil, nil, x509.ExtKeyUsageClientAuth, nil},
 	}
 }
 
@@ -551,7 +553,7 @@ func (ca *meshCA) issue(c *meshCert, now time.Time) ([]byte, []byte, error) {
 	}
 	template := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: c.commonName},
+		Subject:      pkix.Name{CommonName: c.commonName, Organization: c.groups},
 		DNSNames:     c.dns,
 		IPAddresses:  c.ips,
 		NotBefore:    now.Add(-time.Hour),
@@ -576,7 +578,7 @@ func (ca *meshCA) current(s *corev1.Secret, c *meshCert, now time.Time) bool {
 	}
 	cert := pair.Leaf
 	if cert.CheckSignatureFrom(ca.cert) != nil || cert.Subject.CommonName != c.commonName ||
-		!slices.Equal(cert.DNSNames, c.dns) || !slices.EqualFunc(cert.IPAddresses, c.ips, net.IP.Equal) ||
+		!slices.Equal(cert.Subject.Organization, c.groups) || !slices.Equal(cert.DNSNames, c.dns) || !slices.EqualFunc(cert.IPAddresses, c.ips, net.IP.Equal) ||
 		!slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{c.usage}) {
 		return false
 	}

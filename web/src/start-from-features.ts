@@ -28,6 +28,7 @@ export type Features = Pick<
   | "cis"
   | "etcdQuotaGiB"
   | "istio"
+  | "sharedServices"
   | "rancherRegister"
   | "oidc"
   | "etcdSnapshots"
@@ -49,6 +50,10 @@ export function featuresOf(v: Cluster["variables"], base: Features, inEffect: st
     cis: flag(v["cis"]) === true,
     etcdQuotaGiB: etcdQuotaOf(v["etcd"]),
     istio: flag(record(v["istio"])["enabled"]) === true,
+    sharedServices:
+      v["sharedServices"] === undefined
+        ? base.sharedServices
+        : Object.values(record(v["sharedServices"])).includes(true),
     rancherRegister: flag(record(v["rancher"])["register"]) !== false,
     oidc: oidcProviders(v["oidc"]),
     etcdSnapshots: etcd?.enabled ?? base.etcdSnapshots,

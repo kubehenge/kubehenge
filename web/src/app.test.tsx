@@ -1465,6 +1465,7 @@ describe("create", () => {
     backupKey: {},
     etcdSnapshots: true,
     etcdFields: newForm().etcdFields,
+    sharedServices: newForm().sharedServices,
   };
 
   it("keeps the VMs to the nodes of the placement chosen", () => {
@@ -2553,7 +2554,7 @@ describe("create", () => {
     await user.click(screen.getByRole("button", { name: "Create" }));
 
     await waitFor(() => expect(window.location.pathname).toBe("/clusters/default/lab"));
-    expect(calls.map((c) => c.key)).toContain("GET /api/clusters/default/lab");
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain("GET /api/clusters/default/lab"));
     const created = calls.find((c) => c.key === "POST /api/clusters");
     expect(calls.findLast((c) => c.key === "POST /api/clusters?dryRun=All")?.body).toStrictEqual(created?.body);
     expect(created?.headers.get("X-Kubehenge-CSRF")).toBe("c1");

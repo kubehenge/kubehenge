@@ -24,6 +24,8 @@ type Monitoring struct {
 	AlertReceivers        []AlertReceiver        `json:"alertReceivers,omitempty"`
 	RemoteWrite           *RemoteWrite           `json:"remoteWrite,omitempty"`
 	ExternalAlertmanagers *ExternalAlertmanagers `json:"externalAlertmanagers,omitempty"`
+	sender                *sharedSender
+	receives              bool
 }
 
 const (
@@ -89,6 +91,11 @@ func (i Image) String() string {
 
 func monitoringValues(distribution templates.Distribution, proxy Image, addons *Addons) map[string]any {
 	m := addons.Monitoring
+	spec := prometheusSpec(&addons.Monitoring, &addons.monitoringFound)
+	manifests := metricsManifests(distribution, proxy, addons)
+	if m.receives {
+		manifests = append(manifests, metricsReceiver(spec, proxy)...)
+	}
 	values := map[string]any{
 		"kubelet":               map[string]any{"serviceMonitor": map[string]any{"tlsConfig": map[string]any{"insecureSkipVerify": false}}},
 		"kubeControllerManager": proxied(controllerMetrics, controllerMetricsPort, "https", true),
@@ -118,10 +125,10 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 			"resources":                reserved("50m", memory64Mi),
 			"prometheusConfigReloader": map[string]any{"resources": reserved(cpu10m, "16Mi")},
 		},
-		prometheus:           map[string]any{"prometheusSpec": prometheusSpec(&addons.Monitoring, &addons.monitoringFound)},
+		prometheus:           map[string]any{"prometheusSpec": spec},
 		"alertmanager":       alertmanagerValues(&addons.Monitoring, &addons.monitoringFound),
 		"kube-state-metrics": map[string]any{"resources": reserved(cpu10m, memory64Mi)},
-		"extraManifests":     metricsManifests(distribution, proxy, addons),
+		"extraManifests":     manifests,
 		// Helm leaves a chart's CRDs as they were installed. The chart's own job applies the new ones.
 		"crds": map[string]any{"upgradeJob": map[string]any{"enabled": true, "resources": reserved(cpu10m, "32Mi")}},
 	}
@@ -137,9 +144,10 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 		}
 	case templates.Kubeadm, templates.RKE2:
 	}
+	sidecar := map[string]any{"resources": reserved(cpu10m, "32Mi")}
 	grafana := map[string]any{
 		"resources": reserved("50m", "128Mi"),
-		"sidecar":   map[string]any{"resources": reserved(cpu10m, "32Mi")},
+		"sidecar":   sidecar,
 	}
 	if m.Hostname != "" {
 		tls, annotations := addonIngress(&addons.Certificates, "grafana", m.Hostname, m.TLSSecret)
@@ -155,6 +163,9 @@ func monitoringValues(distribution templates.Distribution, proxy Image, addons *
 		grafana["extraSecretMounts"] = []any{grafanaLokiMount()}
 	}
 	values["grafana"] = grafana
+	if m.receives {
+		sidecar["dashboards"] = map[string]any{"multicluster": map[string]any{"global": map[string]any{"enabled": true}}}
+	}
 	return values
 }
 
@@ -185,7 +196,7 @@ func clientTLS(serverName string) map[string]any {
 		"insecureSkipVerify": false,
 		"serverName":         serverName,
 		"ca":                 map[string]any{"configMap": nil, "secret": key("ca.crt")},
-		"cert":               map[string]any{"secret": key("tls.crt")},
+		certKey:              map[string]any{"secret": key("tls.crt")},
 		"keySecret":          key("tls.key"),
 	}
 }
@@ -250,7 +261,7 @@ func metricsManifests(distribution templates.Distribution, proxy Image, addons *
 		&corev1.ServiceAccount{APIVersion: "v1", Kind: "ServiceAccount", Name: metricsProxyAccount, Namespace: metav1.NamespaceSystem},
 		&rbacv1.ClusterRoleBinding{
 			APIVersion: rbacv1.SchemeGroupVersion.String(), Kind: "ClusterRoleBinding", Name: metricsProxyAccount,
-			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "system:auth-delegator"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: authDelegator},
 			Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: metricsProxyAccount, Namespace: metav1.NamespaceSystem}},
 		},
 		metricsProxy(etcdMetrics, etcdMetricsPort, "http", &controlPlaneAffinity, proxy),
@@ -320,8 +331,8 @@ var controlPlaneAffinity = corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{
 func metricsProxy(name string, port int32, scheme string, affinity *corev1.Affinity, image Image) *appsv1.DaemonSet {
 	p := strconv.Itoa(int(port))
 	labels := map[string]string{appName: name}
-	upstream := []string{"--upstream=http://127.0.0.1:" + p + "/"}
-	mounts := []corev1.VolumeMount{{Name: "tls", MountPath: "/etc/kube-rbac-proxy", ReadOnly: true}}
+	upstream := []string{plainUpstream(p)}
+	mounts := []corev1.VolumeMount{{Name: "tls", MountPath: proxyCertDir, ReadOnly: true}}
 	volumes := []corev1.Volume{{Name: "tls", Secret: &corev1.SecretVolumeSource{SecretName: metricsProxyTLS}}}
 	if scheme == schemeHTTPS {
 		upstream = []string{"--upstream=https://localhost:" + p + "/", "--upstream-ca-file=/etc/kube-rbac-proxy-upstream/ca.crt"}
@@ -341,16 +352,9 @@ func metricsProxy(name string, port int32, scheme string, affinity *corev1.Affin
 				Tolerations:        []corev1.Toleration{{Operator: corev1.TolerationOpExists}},
 				SecurityContext:    restrictedPod(proxyUser),
 				Containers: []corev1.Container{{
-					Name:  "kube-rbac-proxy",
-					Image: image.String(),
-					Args: append([]string{
-						"--secure-listen-address=$(HOST_IP):" + p,
-						"--allow-paths=/metrics",
-						"--client-ca-file=/etc/kube-rbac-proxy/ca.crt",
-						"--tls-cert-file=/etc/kube-rbac-proxy/tls.crt",
-						"--tls-private-key-file=/etc/kube-rbac-proxy/tls.key",
-						"--tls-min-version=VersionTLS13",
-					}, upstream...),
+					Name:            "kube-rbac-proxy",
+					Image:           image.String(),
+					Args:            append(proxyArgs("--secure-listen-address=$(HOST_IP):"+p, "--allow-paths=/metrics"), upstream...),
 					Env:             []corev1.EnvVar{{Name: "HOST_IP", ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.hostIP"}}}},
 					SecurityContext: restrictedSecurity(),
 					Resources: corev1.ResourceRequirements{

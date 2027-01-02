@@ -18,6 +18,20 @@ type servicesAnswer struct {
 	Message  string            `json:"message"`
 	Address  string            `json:"address"`
 	Registry *servicesRegistry `json:"registry"`
+	Metrics  *servicesShared   `json:"metrics"`
+	Logs     *servicesShared   `json:"logs"`
+}
+
+type servicesShared struct {
+	State   string           `json:"state"`
+	Clients []servicesSender `json:"clients"`
+}
+
+type servicesSender struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Connected bool   `json:"connected"`
+	Message   string `json:"message"`
 }
 
 type servicesHolder struct {
@@ -86,8 +100,32 @@ func printServices(out io.Writer, answer *servicesAnswer) error {
 	if err == nil && answer.Registry != nil && answer.Registry.Enabled {
 		_, err = fmt.Fprintf(out, "registry  %s\n", answer.Registry.Address)
 	}
+	if err == nil {
+		err = printShared(out, "metrics", answer.Metrics)
+	}
+	if err == nil {
+		err = printShared(out, "logs", answer.Logs)
+	}
 	if err == nil && answer.Message != "" {
 		_, err = fmt.Fprintf(out, "message   %s\n", answer.Message)
+	}
+	return wrapPrint(err)
+}
+
+func printShared(out io.Writer, name string, shared *servicesShared) error {
+	if shared == nil {
+		return nil
+	}
+	_, err := fmt.Fprintf(out, "%-9s %s\n", name, shared.State)
+	for _, c := range shared.Clients {
+		if err != nil {
+			break
+		}
+		state := "connected"
+		if !c.Connected {
+			state = c.Message
+		}
+		_, err = fmt.Fprintf(out, "  %s/%s: %s\n", c.Namespace, c.Name, state)
 	}
 	return wrapPrint(err)
 }
