@@ -1104,6 +1104,7 @@ agnhost_pod e2e-policy server netexec --http-port=8080
 agnhost_pod e2e-policy client pause
 wl -n e2e-policy wait --for=condition=Ready pod/server pod/client --timeout=5m
 server_ip=$(wl -n e2e-policy get pod server -o jsonpath='{.status.podIP}')
+case ${server_ip} in *:*) server_ip="[${server_ip}]" ;; *) ;; esac
 connect() { KUBECONFIG=${work}/workload kubectl -n e2e-policy exec client -- /agnhost connect "${server_ip}:8080" --timeout=3s 2>&1; }
 reaches() { connect > /dev/null; }
 blocked() { connect | grep -qxE 'TIMEOUT|REFUSED'; }
