@@ -57,9 +57,9 @@ const (
 
 	outputQueueBytes  = 128 << 20
 	outputBatchBytes  = 1 << 20
-	lokiLogMaxAge     = "2h"
-	lokiLinesPerSec   = 100
-	lokiLinesBurst    = 10000
+	lokiLogMaxAge     = "1h"
+	lokiLinesPerSec   = 500
+	lokiLinesBurst    = 20000
 	lokiBackoffPeriod = "30s"
 
 	schemeTCP      = "tcp"
@@ -352,7 +352,6 @@ func (o *LogOutput) writeOTLP(b *strings.Builder, bundle string) {
 	}
 }
 
-// The queue is on disk in the collector's folder and retries without end, so a restart or a long outage loses nothing.
 func (o *LogOutput) writeQueue(b *strings.Builder) {
 	fmt.Fprintf(b, "  sending_queue {\n    storage    = otelcol.storage.file.%s.handler\n    sizer      = \"bytes\"\n    queue_size = %d\n", o.id(), outputQueueBytes)
 	fmt.Fprintf(b, "    batch {\n      flush_timeout = \"1s\"\n      min_size      = %[1]d\n      max_size      = %[1]d\n      sizer         = \"bytes\"\n    }\n  }\n", outputBatchBytes)

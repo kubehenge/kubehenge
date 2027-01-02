@@ -465,7 +465,7 @@ The collector is chosen with them:
 An output that is away loses nothing at first. The cluster's own Loki goes on receiving meanwhile.
 
 - **Syslog** and **OTLP** outputs queue up to 128 MiB of lines on each node's disk and send until the output answers, across restarts of Alloy. A full queue drops the newest lines. The queue's file takes more disk than the lines in it: in a test, 34,000 lines of 210 bytes, 7 MB of text, made a 64 MiB file for each output.
-- **Loki** outputs keep the last 2 hours on the node's disk. Each takes at most 100 lines a second from each collector, with bursts of 10,000, and drops the rest. If something else fills a node's disk, a collector with a Loki output may stop reading until there is room, and the cluster's own Loki gets nothing from it meanwhile.
+- **Loki** outputs keep the last hour on the node's disk. Each takes at most 500 lines a second from each collector, with bursts of 20,000, and drops the rest. The worst case on disk, an hour at that full rate with lines of 1 KB, is about 1.8 GB for each output on each node, and longer lines take more. If something else fills a node's disk, a collector with a Loki output may stop reading until there is room, and the cluster's own Loki gets nothing from it meanwhile.
 - The events collector, and the collector that reads through the Kubernetes API, keep their queues with their pod. A replaced pod starts empty.
 - A syslog receiver confirms nothing, so the last lines sent before it went away can be lost.
 - An OTLP receiver that refuses a batch, such as for wrong credentials (401) or a wrong path (404), loses it. Only 429, 502, 503, 504 and failed connections are tried again.

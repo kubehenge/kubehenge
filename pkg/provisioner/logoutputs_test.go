@@ -211,7 +211,7 @@ func TestLogOutputsQueueOnDisk(t *testing.T) {
 		t.Errorf("the Loki output's disk log grows without a limit:\n%s", node)
 	}
 	loki := blockOf(t, node, `loki.write "out_cloud"`)
-	for _, want := range []string{"max_backoff_retries = 0", `max_segment_age = "2h"`} {
+	for _, want := range []string{"max_backoff_retries = 0", `max_segment_age = "1h"`} {
 		if !strings.Contains(loki, want) {
 			t.Errorf("the Loki output lacks %s:\n%s", want, loki)
 		}
