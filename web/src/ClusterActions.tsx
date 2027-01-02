@@ -96,6 +96,7 @@ export function ClusterActions({
   why,
   cloneable,
   headlamp,
+  dashboard,
   bundling,
   resume,
   onAction,
@@ -108,6 +109,7 @@ export function ClusterActions({
   why: string | undefined;
   cloneable: boolean;
   headlamp: string | undefined;
+  dashboard: ReactNode;
   bundling: boolean;
   resume: ReactNode;
   note: ReactNode;
@@ -146,6 +148,7 @@ export function ClusterActions({
           Kubeconfig
         </button>
       )}
+      {dashboard}
       <RowMenu label="More actions" text="More">
         {can && (
           <MenuGroup heading="Change">

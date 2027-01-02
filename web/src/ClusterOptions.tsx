@@ -52,6 +52,7 @@ import {
   useHAGroupsOffered,
   useHAOffered,
 } from "./Placement";
+import { dashboardPlugins, withoutDashboards } from "./PluginSettings";
 import {
   PodSecurityFields,
   cisInfo,
@@ -93,6 +94,8 @@ import {
   useClasses,
   SwitchedTo,
   useSwitched,
+  usePoll,
+  pollIdle,
 } from "./ui";
 import { flag, record, text, texts } from "./values";
 import { VMIDRangeDialog, vmIDRangeOf, vmIDRangeText, vmIDVariable } from "./VmidRange";
@@ -1473,6 +1476,19 @@ function MonitoringExtras({
   );
 }
 
+function useOtherDashboard(
+  c: Cluster,
+  addon: HostedAddon,
+): { title: string | undefined; change: Record<string, unknown> } {
+  const dashboards = dashboardPlugins(usePoll(api.plugins, pollIdle).data);
+  const chosen = record(c.variables["plugins"]);
+  const held = addon === "headlamp" ? dashboards.find((p) => chosen[p.name] !== undefined) : undefined;
+  return {
+    title: held?.title,
+    change: held === undefined ? {} : { plugins: withoutDashboards(chosen, dashboards) },
+  };
+}
+
 function HostedAddonDialog({
   cluster: c,
   addon,
@@ -1484,6 +1500,7 @@ function HostedAddonDialog({
 }): JSX.Element {
   const words = hostedAddons[addon];
   const current = hostedValue(c.variables[addon]);
+  const other = useOtherDashboard(c, addon);
   const switched = useSwitched();
   const [enabled, setEnabled] = useState(switched?.on ?? current.enabled === true);
   const [hostname, setHostname] = useState(current.hostname ?? "");
@@ -1507,7 +1524,11 @@ function HostedAddonDialog({
       onClose={onClose}
       onSubmit={() => {
         void send({
-          variables: logsGo ? { [addon]: value, logs: { ...heldLogs, enabled: false } } : { [addon]: value },
+          variables: {
+            [addon]: value,
+            ...(logsGo ? { logs: { ...heldLogs, enabled: false } } : {}),
+            ...(enabled ? other.change : {}),
+          },
         });
       }}
       actions={
@@ -1529,6 +1550,7 @@ function HostedAddonDialog({
           <Info about={words.name}>{words.info}</Info>
         </div>
       )}
+      {enabled && other.title !== undefined && <p>Switches {other.title} off</p>}
       {enabled && (
         <Field label={`${words.hostLabel} (optional)`} error={hostProblem}>
           {(id) => (

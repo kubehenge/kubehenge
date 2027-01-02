@@ -73,8 +73,11 @@ type pluginView struct {
 	Source  string         `json:"source,omitempty"`
 	Addon   bool           `json:"addon,omitempty"`
 	Schema  map[string]any `json:"schema,omitempty"`
-	missing bool
-	broken  bool
+	// Dashboard is the command that reaches a dashboard when its port does not, empty for a plugin
+	// that is none.
+	Dashboard string `json:"dashboard,omitempty"`
+	missing   bool
+	broken    bool
 }
 
 type pluginClusterView struct {
@@ -242,6 +245,9 @@ func (s *Server) describePlugin(ctx context.Context, kube client.Client, p *prov
 	v.Title, v.Description = f.Title, f.Description
 	if f.Addon != nil {
 		v.Addon, v.Schema = true, f.Addon.Settings
+	}
+	if d := provisioner.DashboardOf(p.Metadata.Name, f); d != nil {
+		v.Dashboard = dashboardCommand(d)
 	}
 }
 

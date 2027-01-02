@@ -75,6 +75,7 @@ type serveOptions struct {
 	trustedProxies []string
 
 	headlampListen     string
+	dashboardPorts     string
 	headlampUpstream   string
 	headlampKubeconfig string
 }
@@ -134,6 +135,8 @@ and, without --tls-cert, serves plain HTTP on a loopback address only.`,
 	f.StringVar(&a.Dir, "appliance-dir", "", "run as Kubehenge's appliance, keeping its state in this directory")
 	f.StringVar(&a.KeyDir, "key-dir", "", "with --appliance-dir, a directory on a volume that backups leave out, for the keys")
 	f.StringVar(&o.headlampListen, "headlamp-listen", "", "address to serve the shared Headlamp on, behind the interface's sign-in, or empty for none")
+	f.StringVar(&o.dashboardPorts, "dashboard-ports", "8444-8463",
+		"ports for the clusters' dashboards from plugins, as FIRST-LAST, or empty for none")
 	f.StringVar(&o.headlampUpstream, "headlamp-upstream", "", "the Headlamp server, such as http://127.0.0.1:4466")
 	f.StringVar(&o.headlampKubeconfig, "headlamp-kubeconfig", "", "file the Headlamp server reads its clusters from, written by the interface")
 	f.IntVar(&s.ApplianceVMID, "appliance-vmid", applianceVMIDDefault(), "the appliance's guest ID in Proxmox VE (env KUBEHENGE_APPLIANCE_VMID)")
@@ -236,7 +239,7 @@ func (o *serveOptions) run(ctx context.Context, conn *pve.Config) error {
 	} else if err = o.setUpAppliance(conn); err != nil {
 		return err
 	}
-	if err = o.setUpHeadlamp(); err != nil {
+	if err = o.setUpGates(); err != nil {
 		return err
 	}
 	return o.serve(ctx)
@@ -532,6 +535,38 @@ func (o *serveOptions) setUpHeadlamp() error {
 	return nil
 }
 
+func (o *serveOptions) setUpGates() error {
+	if err := o.setUpDashboards(); err != nil {
+		return err
+	}
+	return o.setUpHeadlamp()
+}
+
+func (o *serveOptions) setUpDashboards() error {
+	if o.dashboardPorts == "" {
+		return nil
+	}
+	low, high, _ := strings.Cut(o.dashboardPorts, "-")
+	first, errFirst := strconv.ParseUint(low, 10, 16)
+	last, errLast := strconv.ParseUint(high, 10, 16)
+	if errFirst != nil || errLast != nil || first == 0 || last < first {
+		return errors.New("--dashboard-ports is a range of ports such as 8444-8463")
+	}
+	host, _, err := net.SplitHostPort(o.listen)
+	if err != nil {
+		return fmt.Errorf("--listen: %w", err)
+	}
+	interfacePort, err := listenPort(o.listen)
+	if err != nil {
+		return fmt.Errorf("--listen: %w", err)
+	}
+	o.s.Dashboards = &ui.Dashboards{First: int(first), Last: int(last), InterfacePort: interfacePort, Host: host}
+	if o.a.Dir != "" {
+		o.s.Dashboards.StateFile = filepath.Join(o.a.Dir, "dashboard-ports.json")
+	}
+	return nil
+}
+
 func (o *serveOptions) loadCertificate(now time.Time) error {
 	o.s.Certificate = ui.NewInterfaceCertificate(o.a.Dir, o.certFile, o.keyFile)
 	if _, port, err := net.SplitHostPort(o.headlampListen); err == nil {
@@ -664,6 +699,9 @@ func (o *serveOptions) httpsServers() []*http.Server {
 	}
 	if o.certFile == "" {
 		return servers
+	}
+	if s.Dashboards != nil {
+		s.Dashboards.TLS = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: s.Certificate.GetCertificate}
 	}
 	for _, srv := range servers {
 		srv.TLSConfig.GetCertificate = s.Certificate.GetCertificate

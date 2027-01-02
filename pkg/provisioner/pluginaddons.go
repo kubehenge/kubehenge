@@ -205,6 +205,7 @@ func (v *ClusterValidator) validatePlugins(ctx context.Context, old, c *clusterv
 		return ok && reflect.DeepEqual(was, choices[name])
 	}
 	var errs field.ErrorList
+	var dashboards, addedDashboards []string
 	releases := map[string]string{}
 	names := slices.Sorted(maps.Keys(choices))
 	slices.SortStableFunc(names, func(a, b string) int {
@@ -217,12 +218,18 @@ func (v *ClusterValidator) validatePlugins(ctx context.Context, old, c *clusterv
 		return 1
 	})
 	for _, name := range names {
-		_, faults := v.Hooks.Plugins.resolve(ctx, c, name, choices[name], releases)
+		chosen, faults := v.Hooks.Plugins.resolve(ctx, c, name, choices[name], releases)
 		if !kept(name) {
 			errs = append(errs, faults...)
 		}
+		if chosen.addon != nil && chosen.addon.Slot == dashboardSlot {
+			dashboards = append(dashboards, name)
+			if !kept(name) {
+				addedDashboards = append(addedDashboards, name)
+			}
+		}
 	}
-	return errs
+	return append(errs, oneDashboard(old, c, dashboards, addedDashboards)...)
 }
 
 func pluginProxyName(cluster, release string) string {

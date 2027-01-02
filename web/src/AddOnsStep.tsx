@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from "react";
 
 import { AlertingFields } from "./Alerting";
+import { api } from "./api";
 import {
   BackupFieldset,
   BackupSourcesField,
@@ -54,9 +55,9 @@ import { GitOpsFields, gitOpsFields, gitOpsTrustHint } from "./GitOps";
 import { LogsFields, logsHint, logsNeedMonitoring } from "./Logs";
 import { NamespaceLabelsField } from "./NamespaceLabels";
 import { maxDNSNameLength } from "./network";
-import { PluginChoices } from "./PluginSettings";
+import { PluginChoices, SettingsFields, dashboardPlugins, withoutDashboards } from "./PluginSettings";
 import { PodSecurityFields, cisInfo } from "./PodSecurity";
-import type { ClusterClass } from "./types";
+import type { ClusterClass, Plugin } from "./types";
 import {
   Field,
   Info,
@@ -66,11 +67,44 @@ import {
   headlampViewHint,
   headlampViewLabel,
   istioHint,
+  pollIdle,
   registerHint,
+  usePoll,
 } from "./ui";
 import { AdvancedGroup } from "./WizardGroup.tsx";
 
-function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "shown">): JSX.Element {
+type AddOnProps = Pick<StepProps, "form" | "set" | "shown">;
+
+function HeadlampSettings({ form, set, shown }: AddOnProps): JSX.Element {
+  return (
+    <fieldset className="group" aria-label="Headlamp settings">
+      <Field label="Host name" error={shown("headlampHostname")}>
+        {(id) => (
+          <input
+            id={id}
+            value={form.headlampHostname}
+            maxLength={maxDNSNameLength}
+            onChange={(e) => set("headlampHostname", e.target.value.trim())}
+          />
+        )}
+      </Field>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.headlampView}
+          aria-describedby="headlamp-view-hint"
+          onChange={(e) => set("headlampView", e.target.checked)}
+        />{" "}
+        {headlampViewLabel}
+      </label>
+      <p className="hint" id="headlamp-view-hint">
+        {headlampViewHint}
+      </p>
+    </fieldset>
+  );
+}
+
+function HeadlampAddOn({ form, set, shown }: AddOnProps): JSX.Element {
   return (
     <>
       <label className="check">
@@ -78,31 +112,42 @@ function HeadlampAddOn({ form, set, shown }: Pick<StepProps, "form" | "set" | "s
         Headlamp
       </label>
       <Info about="Headlamp">{headlampHint}</Info>
-      {form.headlamp && (
-        <fieldset className="group" aria-label="Headlamp settings">
-          <Field label="Host name" error={shown("headlampHostname")}>
-            {(id) => (
-              <input
-                id={id}
-                value={form.headlampHostname}
-                maxLength={maxDNSNameLength}
-                onChange={(e) => set("headlampHostname", e.target.value.trim())}
-              />
-            )}
-          </Field>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={form.headlampView}
-              aria-describedby="headlamp-view-hint"
-              onChange={(e) => set("headlampView", e.target.checked)}
-            />{" "}
-            {headlampViewLabel}
-          </label>
-          <p className="hint" id="headlamp-view-hint">
-            {headlampViewHint}
-          </p>
-        </fieldset>
+      {form.headlamp && <HeadlampSettings form={form} set={set} shown={shown} />}
+    </>
+  );
+}
+
+function DashboardAddOn({ form, set, shown, dashboards }: AddOnProps & { dashboards: Plugin[] }): JSX.Element {
+  const chosen = dashboards.find((p) => form.plugins[p.name] !== undefined);
+  const headlamp = form.headlamp ? "headlamp" : "";
+  const choose = (value: string): void => {
+    const others = withoutDashboards(form.plugins, dashboards);
+    const plugin = value !== "" && value !== "headlamp";
+    set("headlamp", value === "headlamp");
+    set("plugins", plugin ? { ...others, [value]: {} } : others);
+  };
+  return (
+    <>
+      <Field label="Dashboard" info={chosen ? chosen.description : headlampHint}>
+        {(id) => (
+          <select id={id} value={chosen?.name ?? headlamp} onChange={(e) => choose(e.target.value)}>
+            <option value="">None</option>
+            <option value="headlamp">Headlamp</option>
+            {dashboards.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {form.headlamp && <HeadlampSettings form={form} set={set} shown={shown} />}
+      {chosen !== undefined && (
+        <SettingsFields
+          schema={chosen.schema}
+          value={form.plugins[chosen.name] ?? {}}
+          onChange={(v) => set("plugins", { ...form.plugins, [chosen.name]: v })}
+        />
       )}
     </>
   );
@@ -661,10 +706,17 @@ function AddonCards({
   step: AddOnsProps;
 }): JSX.Element {
   const cost = (key: AddonKey): number => addonCostMiB(cls, [key]);
+  const listed = dashboardPlugins(usePoll(api.plugins, pollIdle).data);
+  const dashboards = variable(cls, "plugins") === undefined ? [] : listed;
+  const other = dashboards.some((p) => form.plugins[p.name] !== undefined);
   return (
     <div className="addon-cards">
-      <AddonCard mib={cost("headlamp")} on={form.headlamp}>
-        <HeadlampAddOn form={form} set={set} shown={shown} />
+      <AddonCard mib={other ? 0 : cost("headlamp")} on={form.headlamp || other}>
+        {dashboards.length === 0 ? (
+          <HeadlampAddOn form={form} set={set} shown={shown} />
+        ) : (
+          <DashboardAddOn form={form} set={set} shown={shown} dashboards={dashboards} />
+        )}
       </AddonCard>
       <AddonCard mib={cost("monitoring")} on={form.monitoring}>
         <MonitoringAddOn form={form} set={set} shown={shown} canTrust={canTrust} />

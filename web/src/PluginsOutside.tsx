@@ -100,6 +100,7 @@ function ReviewDialog({
           </div>
         ))}
       </dl>
+      {review.dashboard === true && <p>Runs in the cluster with its own sign-in, if it has one.</p>}
       <p className="muted">Settings can change what a chart asks for.</p>
       {keyChanged && (
         <>

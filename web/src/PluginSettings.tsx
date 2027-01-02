@@ -1,6 +1,7 @@
 import { useId, useState, type JSX } from "react";
 
 import { api } from "./api";
+import { clusterPath } from "./cluster-paths";
 import { CredentialField } from "./CredentialField";
 import type { ClusterRef, Cluster, Plugin, PluginList, SettingsSchema } from "./types";
 import { Dialog, ErrorBox, Field, Info, ReadError, Skeleton, filled, pollIdle, useChange, usePoll } from "./ui";
@@ -19,6 +20,12 @@ const secretKeys = [
 
 export const addonPlugins = (list: PluginList | undefined): Plugin[] =>
   list?.plugins.filter((p) => p.outside === true && p.addon === true) ?? [];
+
+export const dashboardPlugins = (list: PluginList | undefined): Plugin[] =>
+  addonPlugins(list).filter((p) => p.dashboard !== undefined);
+
+export const withoutDashboards = <T,>(chosen: Record<string, T>, dashboards: Plugin[]): Record<string, T> =>
+  Object.fromEntries(Object.entries(chosen).filter(([k]) => !dashboards.some((p) => p.name === k)));
 
 const without = (value: Settings, key: string): Settings =>
   Object.fromEntries(Object.entries(value).filter(([k]) => k !== key));
@@ -193,6 +200,21 @@ function SecretSetting({ name, schema, value, onChange, cluster }: SettingProps)
   );
 }
 
+export function DashboardLink({ cluster: c }: { cluster: Cluster }): JSX.Element | null {
+  const dashboards = dashboardPlugins(usePoll(api.plugins, pollIdle).data);
+  const chosen = record(c.variables["plugins"]);
+  return c.available && dashboards.some((p) => chosen[p.name] !== undefined) ? (
+    <a
+      className="button"
+      href={`${clusterPath(c.namespace, c.name)}/dashboard`}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Open dashboard
+    </a>
+  ) : null;
+}
+
 export function PluginDialog({
   name,
   cluster: c,
@@ -207,12 +229,20 @@ export function PluginDialog({
   const chosen = record(c.variables["plugins"]);
   const [settings, setSettings] = useState<Settings>(record(record(chosen[name])["settings"]));
   const { busy, error, send } = useChange(c, onClose);
+  const dashboard = plugin?.dashboard !== undefined;
+  const replacesHeadlamp = dashboard && record(c.variables["headlamp"])["enabled"] === true;
+  const kept = dashboard ? withoutDashboards(chosen, dashboardPlugins(read.data)) : chosen;
   return (
     <Dialog
       title={plugin?.title ?? name}
       onClose={onClose}
       onSubmit={() => {
-        void send({ variables: { plugins: { ...chosen, [name]: { settings } } } });
+        void send({
+          variables: {
+            plugins: { ...kept, [name]: { settings } },
+            ...(replacesHeadlamp ? { headlamp: { enabled: false } } : {}),
+          },
+        });
       }}
       actions={
         <>
@@ -226,6 +256,7 @@ export function PluginDialog({
       }
     >
       <ReadError read={read} />
+      {replacesHeadlamp && <p>Switches Headlamp off</p>}
       {plugin === undefined && read.data === undefined && <Skeleton rows={2} />}
       {plugin !== undefined && plugin.schema?.properties === undefined && <p>This plugin has no settings</p>}
       <SettingsFields
@@ -246,7 +277,7 @@ export function PluginChoices({
   chosen: Record<string, Settings>;
   onChange: (v: Record<string, Settings>) => void;
 }): JSX.Element {
-  const offered = addonPlugins(usePoll(api.plugins, pollIdle).data);
+  const offered = addonPlugins(usePoll(api.plugins, pollIdle).data).filter((p) => p.dashboard === undefined);
   if (offered.length === 0) {
     return <span hidden />;
   }

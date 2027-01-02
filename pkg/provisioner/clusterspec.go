@@ -317,7 +317,7 @@ func keySecretNames(c *clusterv1.Cluster) []string {
 func madeSecretNames(c *clusterv1.Cluster) []string {
 	ids := []Identity{
 		IdentityHealth, IdentityLogs, IdentityAlerts, IdentityBackups, IdentityRestores, IdentityNodes,
-		IdentityAutoscaler, IdentityHeadlampIssuer,
+		IdentityAutoscaler, IdentityHeadlampIssuer, IdentityDashboard,
 	}
 	names := slices.Grow([]string{
 		credentialsSecretName(c), KubeVipSecretName(c.Name), auditPolicySecretName(c),

@@ -72,6 +72,9 @@ func installReview(p *preview, found *provisioner.PluginReview) {
 	if found.KeyChanged {
 		p.note("plugin", "Another key signs it than the installed one.")
 	}
+	if found.Dashboard {
+		p.note("plugin", provisioner.DashboardReview)
+	}
 	for _, line := range []struct {
 		name   string
 		values []string

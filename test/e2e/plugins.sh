@@ -21,11 +21,13 @@ plugin=kubehenge.headlamp
 port=${KUBEHENGE_E2E_INDEX_PORT:-8945}
 index_url="https://${KUBEHENGE_E2E_INDEX_ADDRESS}:${port}"
 server_pid=
+interface_pid=
 revision=
 controller_logs() { [ -n "$(kubectl -n "${system}" logs deployment/kubehenge-controller --tail=1 2> /dev/null)" ]; }
 cleanup() {
     status=$?
     [ -z "${server_pid}" ] || kill "${server_pid}" 2> /dev/null || true
+    [ -z "${interface_pid}" ] || kill "${interface_pid}" 2> /dev/null || true
     if [ "${status}" -ne 0 ]; then
         printf '\nleaving the clusters in %s for inspection; delete them with: kubectl -n %s annotate clusters --all kubehenge.dev/allow-deletion=true && kubectl delete namespace %s\n' "${ns}" "${ns}" "${ns}"
         kubectl -n "${system}" get plugins.kubehenge.dev "${plugin}" -o yaml || true
@@ -286,6 +288,81 @@ step "the command and kubectl hold a version alike"
 for c in east west; do until_true 900 "${c} runs ${before}" cluster_runs "${c}" "${before}"; done
 spec '{"version":"1.0.1"}'
 for c in east west; do until_true 900 "${c} runs 1.0.1" cluster_runs "${c}" 1.0.1; done
+
+step "a dashboard from outside opens on a port of its own"
+dashboard=e2e.dash
+openssl rand -base64 -out "${work}/dash.key" 32
+cat > "${work}/dash.yaml" << EOF
+apiVersion: kubehenge.dev/v1beta1
+kind: PluginFile
+name: ${dashboard}
+version: 1.0.0
+requires: ">=0.1.0"
+title: E2E dashboard
+description: A test dashboard.
+license: Apache-2.0
+addon:
+  slot: dashboard
+  open: {service: e2e-dash, port: 80}
+  charts:
+    - release: e2e-dash
+      namespace: e2e-dash
+      repository: https://kubernetes-sigs.github.io/headlamp
+      chart: headlamp
+      version: ${chart_version}
+      values:
+        fullnameOverride: e2e-dash
+        image:
+          tag: ${image_tag}
+EOF
+dash_key=$("${kubehenge}" plugin sign "${work}/dash.yaml" --key-file "${work}/dash.key" | tail -n 1)
+"${kubehenge}" plugin install "${work}/dash.yaml" --key "${dash_key}"
+vars=$(kubectl -n "${ns}" get cluster/east -o json | jq -c --arg d "${dashboard}" '
+    [.spec.topology.variables[] | select(.name != "headlamp" and .name != "plugins")] +
+    [{name: "headlamp", value: {enabled: false}}, {name: "plugins", value: {($d): {}}}]')
+webhook_retried kubectl -n "${ns}" patch cluster/east --type=merge -p "{\"spec\":{\"topology\":{\"variables\":${vars}}}}" > /dev/null
+until_true 900 "east's ${dashboard} is Ready" release_ready east e2e-dash
+
+# The chart only installs the Service: an echo server behind it shows what reaches a dashboard.
+kubectl -n "${ns}" get secret east-kubeconfig -o jsonpath='{.data.value}' | base64 -d > "${work}/east"
+east() { kubectl --kubeconfig "${work}/east" -n e2e-dash "$@"; }
+east apply -f - << EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: echo
+  labels: {app: echo}
+spec:
+  securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: echo
+      image: ${agnhost}
+      args: [netexec, --http-port=8080]
+      ports: [{name: http, containerPort: 8080}]
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+EOF
+east wait --for=condition=Ready pod/echo --timeout=10m
+east patch service e2e-dash --type=json -p '[{"op":"replace","path":"/spec/selector","value":{"app":"echo"}}]'
+
+ca="${work}/interface.crt"
+ui=https://127.0.0.1:18443
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 -subj /CN=127.0.0.1 \
+    -addext subjectAltName=IP:127.0.0.1 -keyout "${work}/interface.key" -out "${ca}" 2> /dev/null
+"${kubehenge}" serve --listen 127.0.0.1:18443 --namespace "${ns}" \
+    --tls-cert "${ca}" --tls-key "${work}/interface.key" > "${work}/interface.log" 2>&1 &
+interface_pid=$!
+until_true 60 "the interface answers" answers
+body=$(jq -n --arg t "${KUBEHENGE_PROXMOX_TOKEN}" '($t | index("=")) as $i | {id: $t[:$i], secret: $t[$i + 1:]}')
+expect 200 "signing in" request "${work}/ui.jar" -H 'Content-Type: application/json' -d "${body}" "${ui}/api/session/token"
+csrf=$(jq -r .csrf "${work}/body")
+opens() {
+    post "${work}/ui.jar" "${csrf}" "${ui}/api/clusters/${ns}/east/dashboard" '{}' &&
+        url=$(jq -er .url "${work}/body") &&
+        request "${work}/ui.jar" "${url}header?key=Cookie" && [ "$(cat "${work}/status")" = 200 ]
+}
+until_true 600 "the dashboard opens through its port" opens
+[ -z "$(tr -d '[:space:]"' < "${work}/body")" ] || fail_with_body "the dashboard got a cookie"
+expect 401 "the dashboard without a session" request "${work}/none.jar" "${url}header?key=Cookie"
 
 step "delete the clusters"
 for c in east west; do

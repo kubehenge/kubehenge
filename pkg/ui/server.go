@@ -148,6 +148,7 @@ type Server struct {
 	Signatures         *templates.ReleaseSignatures
 	TalosClock         provisioner.TalosClockProbe
 	Headlamp           *Headlamp
+	Dashboards         *Dashboards
 	WorkloadPool       string
 	ClassNamespace     string
 	Namespace          string
@@ -234,6 +235,9 @@ func (s *Server) Run(ctx context.Context) {
 	if s.Headlamp != nil {
 		wg.Go(func() { s.syncHeadlamp(ctx, headlampSyncEvery) })
 	}
+	if s.Dashboards != nil {
+		wg.Go(func() { s.tidyDashboardsEvery(ctx, dashboardTidyEvery) })
+	}
 	wg.Go(func() { s.followAuditLog(ctx, auditFollowEvery) })
 	s.sessions.pruneEvery(ctx, time.Minute)
 	wg.Wait()
@@ -251,9 +255,9 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("/mcp", s.mcpHandler())
 	}
 	if s.demo != nil {
-		return withRequestID(s.withClientAddress(securityHeaders(s.demoGuard(mux))))
+		return withRequestID(s.withClientAddress(securityHeaders(s.ownPages(s.demoGuard(mux)))))
 	}
-	return withRequestID(s.withClientAddress(securityHeaders(mux)))
+	return withRequestID(s.withClientAddress(securityHeaders(s.ownPages(mux))))
 }
 
 func (s *Server) routes(mux router) {
@@ -445,6 +449,7 @@ func (s *Server) clusterRoutes(mux router) {
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/machines/{machine}/boot-log", s.managed(s.askBootLog))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/talos-upgrade-failure", s.managed(s.retryTalosUpgrade))
 	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/addon-changes", s.managed(s.applyAddonChanges))
+	mux.HandleFunc("POST /api/clusters/{namespace}/{name}/dashboard", s.managed(s.openDashboard))
 	mux.HandleFunc("PUT /api/clusters/{namespace}/{name}/machines/{machine}/replacement", s.managed(s.replaceMachine))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/machines/{machine}/replacement", s.managed(s.keepMachine))
 	mux.HandleFunc("DELETE /api/clusters/{namespace}/{name}/machines/{machine}", s.managed(s.deleteMachine))

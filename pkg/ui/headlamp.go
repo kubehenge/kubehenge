@@ -170,7 +170,7 @@ func (h *Headlamp) rewrite(pr *httputil.ProxyRequest) {
 	pr.Out.Header.Del("X-Headlamp-User-Id")
 	pr.Out.Header.Del("Cookie")
 	for _, c := range pr.In.Cookies() {
-		if !strings.HasPrefix(c.Name, "__Host-kubehenge-") {
+		if !strings.HasPrefix(c.Name, "__Host-kubehenge-") && !strings.HasPrefix(c.Name, dashboardCookiePrefix) {
 			pr.Out.AddCookie(c)
 		}
 	}
@@ -312,6 +312,15 @@ func (s *Server) interfaceURL(r *http.Request) string {
 	if public := s.PublicAddress(); public != "" {
 		return strings.TrimSuffix(public, "/") + "/"
 	}
+	host := browserHost(r)
+	if p := s.Headlamp.InterfacePort; p != 0 && p != httpsPort {
+		host += ":" + strconv.Itoa(p)
+	}
+	return (&url.URL{Scheme: schemeHTTPS, Host: host, Path: "/"}).String()
+}
+
+// browserHost is the host name the browser asked for, without its port.
+func browserHost(r *http.Request) string {
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -324,10 +333,7 @@ func (s *Server) interfaceURL(r *http.Request) string {
 	} else if !hostName.MatchString(host) {
 		host = "localhost"
 	}
-	if p := s.Headlamp.InterfacePort; p != 0 && p != httpsPort {
-		host += ":" + strconv.Itoa(p)
-	}
-	return (&url.URL{Scheme: schemeHTTPS, Host: host, Path: "/"}).String()
+	return host
 }
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)

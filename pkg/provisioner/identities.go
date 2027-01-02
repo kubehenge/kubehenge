@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
@@ -71,6 +72,7 @@ type workloadIdentity struct {
 	deleteInside bool
 	policy       *identityPolicy
 	mounted      bool
+	target       string
 }
 
 const verbPatch = "patch"
@@ -225,6 +227,8 @@ func (w *WorkloadIdentities) SetupWithManager(mgr ctrl.Manager) error {
 			predicate.GenerationChangedPredicate{},
 			predicate.AnnotationChangedPredicate{},
 		))).
+		// A plugin's file says which Service its dashboard's identity reaches.
+		Watches(PluginObject(), handler.EnqueueRequestsFromMapFunc((&Reconciler{Client: w.Client, ClassNamespace: w.ClassNamespace}).allClusters)).
 		Named("workload-identities").
 		Complete(w)
 	if err != nil {
@@ -293,6 +297,10 @@ func (w *WorkloadIdentities) renewDue(ctx context.Context, cluster *clusterv1.Cl
 }
 
 func (w *WorkloadIdentities) renew(ctx context.Context, cluster *clusterv1.Cluster, workload remote, id *workloadIdentity) (bool, error) {
+	if err := w.retargeted(ctx, cluster, workload, id); err != nil {
+		w.Remotes.forget(cluster)
+		return false, err
+	}
 	ready, err := id.ensure(ctx, workload.client)
 	if err != nil {
 		w.Remotes.forget(cluster)
@@ -317,8 +325,10 @@ func (w *WorkloadIdentities) secretKey(cluster client.ObjectKey, id *workloadIde
 }
 
 func (w *WorkloadIdentities) removeUnwanted(ctx context.Context, cluster *clusterv1.Cluster) ([]*workloadIdentity, bool, error) {
-	var wanted []*workloadIdentity
-	removed := true
+	wanted, removed, err := w.dashboardWanted(ctx, cluster)
+	if err != nil {
+		return nil, false, err
+	}
 	for i := range workloadIdentities {
 		id := &workloadIdentities[i]
 		on, err := id.wanted(w, cluster)
@@ -347,6 +357,9 @@ func (w *WorkloadIdentities) removeIdentity(ctx context.Context, cluster *cluste
 	}
 	if err != nil {
 		return false, fmt.Errorf("reading Secret %s: %w", key, err)
+	}
+	if target := s.Annotations[DashboardTargetAnnotation]; target != "" {
+		id = dashboardIdentity(target)
 	}
 	if id.deleteInside {
 		workload, found, err := w.Remotes.get(ctx, cluster)
@@ -408,7 +421,7 @@ func (w *WorkloadIdentities) renewalDue(ctx context.Context, cluster *clusterv1.
 			return nil, 0, fmt.Errorf("reading Secret %s: %w", key, err)
 		}
 		left := tokenLeft(s, now)
-		if left == 0 {
+		if left == 0 || s.Annotations[DashboardTargetAnnotation] != id.target {
 			due = append(due, id)
 			continue
 		}
@@ -431,7 +444,12 @@ func (w *WorkloadIdentities) writeToken(ctx context.Context, cluster *clusterv1.
 	data := tokenData(workload.config.Host, workload.config.CAData, token)
 	s := &corev1.Secret{Namespace: at.Namespace, Name: at.Name}
 	if !id.mounted {
-		return applyOwned(ctx, w.Client, cluster, s, func(got *corev1.Secret) { setToken(got, data, expires) })
+		return applyOwned(ctx, w.Client, cluster, s, func(got *corev1.Secret) {
+			setToken(got, data, expires)
+			if id.target != "" {
+				metav1.SetMetaDataAnnotation(&got.ObjectMeta, DashboardTargetAnnotation, id.target)
+			}
+		})
 	}
 	if err := withKubeconfig(data); err != nil {
 		return err

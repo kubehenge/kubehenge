@@ -40,6 +40,7 @@ Take every static address and virtual IP from outside your DHCP server's pool. Y
 - **The appliance** takes an IPv4 address, an IPv6 address or both on a bridge, each by DHCP or static (`--ip`, `--ip6`). IPv6 also takes one from the router's advertisements (`--ip6 auto`).
   - Its certificate and the redirect URLs registered with identity providers contain it. Give it a static `--ip`, a DHCP reservation or a `--name`.
   - After a change, [renew the certificate](upgrading.md#the-interfaces-certificate).
+- **The interface** is reached on port 8443. [Dashboards from plugins](plugins.md#dashboards) open on ports 8444 to 8463, so let your firewall pass those too.
 - **The Proxmox VE API** is reached on port 8006, at a name or address its certificate is valid for ([below](#the-proxmox-ve-api)). The appliance, the management cluster's nodes and every cluster's nodes must reach it.
 
 #### Addresses for the management cluster

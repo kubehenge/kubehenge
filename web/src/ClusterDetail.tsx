@@ -40,7 +40,7 @@ import {
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
-import { PluginDialog, addonPlugins } from "./PluginSettings";
+import { DashboardLink, PluginDialog, addonPlugins } from "./PluginSettings";
 import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
@@ -558,6 +558,7 @@ export function ClusterDetail({
               why={why}
               cloneable={canCreate !== false}
               headlamp={inHeadlamp}
+              dashboard={<DashboardLink cluster={c} />}
               bundling={bundling}
               resume={<ResumeButton cluster={c} can={can} why={why} onResumed={close} onFailed={setResumeError} />}
               onAction={setAction}
@@ -797,6 +798,7 @@ function pluginRows(c: Cluster, plugins: Plugin[]): OptionRow<PluginAt>[] {
       label: p.title,
       value: on ? "On" : "Off",
       group: "Add-ons",
+      ...(on && p.dashboard !== undefined ? { help: `If it does not open, run ${p.dashboard}` } : {}),
       action: `plugin:${p.name}`,
       name: p.title,
       form: { on, off: { variables: { plugins: rest } } },

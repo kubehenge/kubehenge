@@ -38,6 +38,10 @@ const Setup = lazy(async () => {
   const m = await import("./Setup");
   return { default: m.Setup };
 });
+const DashboardOpen = lazy(async () => {
+  const m = await import("./DashboardOpen");
+  return { default: m.DashboardOpen };
+});
 const loadClusterDetail = async (): Promise<unknown> => import("./ClusterDetail");
 const ClusterDetail = lazy(async () => {
   const m = await import("./ClusterDetail");
@@ -52,6 +56,7 @@ export type Route =
   | { page: "loading" | "setup" | "forbidden" | "unread" | "create" | "list" | "none" }
   | { page: "administration"; view: AdminView | "" }
   | { page: "cluster"; namespace: string; name: string; view: View }
+  | { page: "dashboard"; namespace: string; name: string }
   | { page: "run"; id: string }
   | { page: "plugins" | "tokens" | "assistants" | "consent" | "approvals" };
 
@@ -128,6 +133,15 @@ export function routeAt(path: string, needsSetup: boolean | undefined, canManage
   return { route: { page: "none" }, title: notFound, key: path };
 }
 
+function dashboardAt(path: string): At | undefined {
+  const found = match("/clusters/:namespace/:name/dashboard", path);
+  const namespace = found?.["namespace"];
+  const name = found?.["name"];
+  return namespace !== undefined && name !== undefined
+    ? { route: { page: "dashboard", namespace, name }, title: `${name}: dashboard`, key: path }
+    : undefined;
+}
+
 function guessed(path: string, canManage: boolean | undefined): At | undefined {
   if (path === "/tokens") {
     return { route: { page: "tokens" }, title: "API tokens", key: path };
@@ -142,7 +156,7 @@ function guessed(path: string, canManage: boolean | undefined): At | undefined {
       key: "/administration",
     };
   }
-  return undefined;
+  return dashboardAt(path);
 }
 
 export function RoutePage({
@@ -208,6 +222,9 @@ export function RoutePage({
           canCreate={canCreate}
         />
       );
+    }
+    case "dashboard": {
+      return <DashboardOpen namespace={route.namespace} name={route.name} />;
     }
     case "list": {
       return <ClusterList canCreate={canCreate} canManage={canManage} />;

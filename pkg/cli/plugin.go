@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/plugin"
+	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/signature"
 )
 
@@ -128,6 +129,11 @@ func sayReach(cmd *cobra.Command, f *plugin.File) error {
 		{"Downloads from", found.Hosts},
 	} {
 		if _, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", line.label, cmp.Or(strings.Join(line.names, ", "), "none")); err != nil {
+			return wrapPrint(err)
+		}
+	}
+	if provisioner.DashboardOf(f.Name, f) != nil {
+		if _, err = fmt.Fprintln(cmd.OutOrStdout(), provisioner.DashboardReview); err != nil {
 			return wrapPrint(err)
 		}
 	}

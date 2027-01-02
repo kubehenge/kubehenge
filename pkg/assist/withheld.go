@@ -37,6 +37,7 @@ var Withheld = byRoute(map[string][]string{
 		"POST /api/clusters/{namespace}/{name}/problem",
 		"POST /api/setup/problem",
 		"POST /api/plugins/{plugin}/review",
+		"POST /api/clusters/{namespace}/{name}/dashboard",
 		"POST /api/appliance/etcd-backups/warning/dismissal",
 		"/api/",
 		"/",

@@ -469,7 +469,7 @@ spec:
           || ['gitops', 'backup-keys', 'encryption', 'ca', 'cca', 'etcd', 'peer-etcd', 'proxy', 'sa', 'token', 'talos']
           .exists(s, variables.name == variables.restoredFor + '-' + s)
           || (variables.label == variables.restoredFor && variables.secret.type != 'cluster.x-k8s.io/secret'
-            && !variables.name.matches('^' + variables.label + '(-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer)|[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+))$')))
+            && !variables.name.matches('^' + variables.label + '(-(kubeconfig|talosconfig|credentials|proxmox|kube-vip|audit-policy|health|health-logs|alerts|backups|restores|nodes|autoscaler|headlamp-issuer|dashboard)|[.](proxmox-token|backup|dns01|acme-eab|bgp|gitops|oidc-client|alerts-[a-z]+|remote-write|external-alertmanager|notify-[a-z]+|log-[a-z0-9-]+))$')))
         && (!has(variables.secret.metadata.finalizers) || size(variables.secret.metadata.finalizers) == 0)
     - name: own
       expression: variables.rotation || variables.removedKeys || variables.restore

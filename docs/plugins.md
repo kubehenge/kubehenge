@@ -136,6 +136,20 @@ Its keys may be `secret`, `username`, `password` and `token`. Kubehenge copies i
 
 A newer patch version installs by itself, one cluster first and in its upgrade window, [as for official plugins](#official-plugins-and-their-versions). A minor or major version waits for you. A chart that a newer version no longer lists stays until you remove the add-on.
 
+## Dashboards
+
+A plugin with `slot: dashboard` takes Headlamp's place for the clusters that choose it. Its `open` names a Service in the first chart's namespace, which has to speak plain HTTP.
+
+Choose it in the new cluster form or on the cluster's **Options** tab, where Headlamp is switched off with it. With `kubectl`, GitOps or the CLI, name it in `plugins` and set `headlamp` to `enabled: false`. A cluster has one dashboard, so any other choice is refused.
+
+**Open dashboard** on the cluster opens it in a new tab, on a port of the interface of its own. Whoever may open Headlamp for the cluster may open it, signed in to Kubehenge. Kubehenge reaches the Service through the cluster's API server, with an identity limited to it.
+
+- The ports are `8444` to `8463`, set with `--dashboard-ports` of `kubehenge serve`.
+- When a port cannot be opened, the page shows a `kubectl port-forward` command instead.
+- A dashboard never gets the interface's session cookie, and its own cookies are kept apart per cluster. A page that reads its cookies from JavaScript does not find them.
+- Service workers do not run on a dashboard's port.
+- A dashboard's own sign-in, where it has one, stays in place.
+
 ## Official plugins and their versions
 
 The management cluster holds one `Plugin` object per official plugin in `kubehenge-system`. The controller makes it, with an empty `spec`.

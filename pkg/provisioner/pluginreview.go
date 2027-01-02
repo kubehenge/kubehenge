@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	"github.com/kubehenge/kubehenge/pkg/plugin"
 )
 
@@ -25,7 +27,11 @@ type PluginReview struct {
 	// Replaces is the installed plugin this one takes the place of, empty for a new one.
 	Replaces   string `json:"replaces"`
 	KeyChanged bool   `json:"keyChanged"`
+	Dashboard  bool   `json:"dashboard,omitempty"`
 }
+
+// DashboardReview is the line the page before an install shows for a dashboard.
+const DashboardReview = "Runs in the cluster with its own sign-in, if it has one."
 
 // ReviewPlugin reads what a plugin file would put into a cluster. source says where it came from.
 func ReviewPlugin(ctx context.Context, raw []byte, source string) (PluginReview, error) {
@@ -44,7 +50,7 @@ func ReviewPlugin(ctx context.Context, raw []byte, source string) (PluginReview,
 	}
 	return PluginReview{
 		Name: f.Name, Title: f.Title, Version: f.Version, Publisher: publisher, Source: source, Warning: warning, Reach: reach,
-		SHA256: sha256Of(raw),
+		SHA256: sha256Of(raw), Dashboard: DashboardOf(f.Name, f) != nil,
 	}, nil
 }
 
@@ -142,7 +148,11 @@ func NewestListed(e plugin.Entry) plugin.Version {
 
 // File is the file of the version an installed plugin is at, nil until one is held.
 func (s PluginStore) File(ctx context.Context, obj *Plugin) (*plugin.File, error) {
-	p := &Plugins{R: &Reconciler{Reader: s.Kube, ClassNamespace: s.Namespace}}
+	return readPluginFile(ctx, s.Kube, s.Namespace, obj)
+}
+
+func readPluginFile(ctx context.Context, reader client.Reader, namespace string, obj *Plugin) (*plugin.File, error) {
+	p := &Plugins{R: &Reconciler{Reader: reader, ClassNamespace: namespace}}
 	k, err := p.known(ctx, obj.Metadata.Name)
 	if err != nil {
 		return nil, err

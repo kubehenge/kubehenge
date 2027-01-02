@@ -1409,6 +1409,7 @@ export interface Plugin {
   name: string;
   title: string;
   description?: string;
+  dashboard?: string;
   state: string;
   tone: "ok" | "running" | "warn" | "error";
   version?: string;
@@ -1477,6 +1478,7 @@ export interface PluginReview {
   sha256: string;
   replaces?: string;
   keyChanged?: boolean;
+  dashboard?: boolean;
 }
 
 export interface PluginList {

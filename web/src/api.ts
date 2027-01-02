@@ -555,6 +555,7 @@ export interface Api {
   refreshTemplates: () => Promise<TemplateRefresh>;
   rolloutTemplate: (vmid: number) => Promise<void>;
   plugins: () => Promise<PluginList>;
+  openDashboard: (namespace: string, name: string) => Promise<{ url?: string; command?: string }>;
   changePlugin: (name: string, action: PluginAction) => Promise<{ message?: string }>;
   reviewPlugin: (name: string, from: PluginSource) => Promise<PluginReview>;
   installPlugin: (name: string, from: PluginSource) => Promise<{ message?: string }>;
@@ -815,6 +816,8 @@ export const api: Api = {
   refreshTemplates: () => request("POST", "/api/templates/refresh"),
   rolloutTemplate: (vmid) => act("POST", `/api/templates/${vmid}/rollout`),
   plugins: () => request("GET", "/api/plugins"),
+  openDashboard: (namespace, name) =>
+    request("POST", `/api/clusters/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/dashboard`),
   changePlugin: (name, action) => request("POST", `/api/plugins/${encodeURIComponent(name)}/${action}`),
   reviewPlugin: (name, from) => request("POST", `/api/plugins/${encodeURIComponent(name)}/review`, from),
   installPlugin: (name, from) => request("POST", `/api/plugins/${encodeURIComponent(name)}/install`, from),
