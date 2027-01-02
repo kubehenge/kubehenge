@@ -177,6 +177,12 @@ func (a *Appliance) Apply(settings *Settings, placed []string, passphrase string
 	return a.ApplyFrom("", settings, placed, passphrase, ticket, ready)
 }
 
+func runEnded(ctx context.Context, ended []func(ctx context.Context)) {
+	for _, f := range ended {
+		f(ctx)
+	}
+}
+
 func (a *Appliance) ApplyFrom(stamp string, settings *Settings, placed []string, passphrase string, ticket *pve.Ticket, ready func(ctx context.Context, kubeconfig []byte) error, ended ...func(ctx context.Context)) error {
 	if a.removalUnfinished() {
 		return ErrRemovalUnfinished
@@ -213,11 +219,7 @@ func (a *Appliance) ApplyFrom(stamp string, settings *Settings, placed []string,
 		return nil
 	}
 	return a.startChecked(&a.job, sessionRunner(ticket), "apply", nil, same, func(ctx context.Context, j *Job) error {
-		defer func() {
-			for _, f := range ended {
-				f(context.WithoutCancel(ctx))
-			}
-		}()
+		defer runEnded(context.WithoutCancel(ctx), ended)
 		noteSite(j, &s, unchecked, kept)
 		if len(silent) > 0 {
 			j.Add("Kept the saved public-issuer check of " + strings.Join(silent, ", ") + ". They did not answer.")
