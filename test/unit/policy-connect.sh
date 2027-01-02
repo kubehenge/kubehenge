@@ -7,7 +7,7 @@ failures=0
 for pair in '10.244.1.5 10.244.1.5:8080' 'fd5e::5 [fd5e::5]:8080'; do
     # shellcheck disable=SC2034,SC2329 # the eval'd lines of the lane use them.
     got=$(
-        kubectl() { for arg in "$@"; do case ${arg} in *:8080) printf '%s' "${arg}" ;; *) ;; esac done }
+        kubectl() { for arg in "$@"; do case ${arg} in *:8080) printf '%s' "${arg}" ;; *) ;; esac; done; }
         work=/nowhere server_ip=${pair%% *}
         eval "${connects}"
         connect
