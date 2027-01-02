@@ -1,16 +1,12 @@
 package ui
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/client-go/tools/clientcmd"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -77,16 +73,14 @@ func (s *Server) showServicesPlan(w http.ResponseWriter, r *http.Request, u user
 	}
 	others := slices.DeleteFunc(clusters.Items, hosted)
 	rows := make([]servicesPlanRow, len(others))
-	var wait sync.WaitGroup
 	for i := range others {
-		wait.Go(func() { rows[i] = s.planServices(r.Context(), u.kube, &record, &others[i]) })
+		rows[i] = planServices(&record, &others[i])
 	}
-	wait.Wait()
 	slices.SortFunc(rows, func(a, b servicesPlanRow) int { return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name) })
 	writeJSON(w, http.StatusOK, rows)
 }
 
-func (s *Server) planServices(ctx context.Context, kube client.Client, record *provisioner.ServicesRecord, c *clusterv1.Cluster) servicesPlanRow {
+func planServices(record *provisioner.ServicesRecord, c *clusterv1.Cluster) servicesPlanRow {
 	row := servicesPlanRow{servicesClient: servicesClientOf(c), Live: provisioner.IsTalosCluster(c)}
 	for _, v := range c.Spec.Topology.Variables {
 		if v.Name == provisioner.SharedServicesVariable {
@@ -110,30 +104,8 @@ func (s *Server) planServices(ctx context.Context, kube client.Client, record *p
 		if provisioner.HasOwnMirrors(c) {
 			row.Own = "its own mirrors stay"
 		}
-		// A connected cluster is not asked again: the controller asks with the same objects.
-		if !row.Registry || row.State == provisioner.ServicesUnreachableReason {
-			if err := s.reachFrom(ctx, kube, c, record.Address); err != nil {
-				row.Why = err.Error()
-			}
-		}
 	}
 	return row
-}
-
-func (s *Server) reachFrom(ctx context.Context, kube client.Client, c *clusterv1.Cluster, address string) error {
-	secret := &corev1.Secret{}
-	if err := kube.Get(ctx, client.ObjectKey{Namespace: c.Namespace, Name: c.Name + "-kubeconfig"}, secret); err != nil {
-		return client.IgnoreNotFound(err)
-	}
-	config, err := clientcmd.RESTConfigFromKubeConfig(secret.Data["value"])
-	if err != nil {
-		return err
-	}
-	reach := s.ReachRegistry
-	if reach == nil {
-		reach = provisioner.ReachRegistry
-	}
-	return reach(ctx, config, address)
 }
 
 func (s *Server) applyServices(w http.ResponseWriter, r *http.Request, u user) {

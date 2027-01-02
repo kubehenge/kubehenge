@@ -24,14 +24,14 @@ func (r *Reconciler) reach(ctx context.Context, cluster *clusterv1.Cluster, addr
 	if r.Reach != nil {
 		return r.Reach(ctx, cluster, address)
 	}
-	remote, found, err := r.Remotes.get(ctx, cluster)
+	member, found, err := r.Remotes.get(ctx, cluster)
 	if err != nil {
 		return err
 	}
 	if !found {
 		return fmt.Errorf("cluster %s/%s has no kubeconfig yet", cluster.Namespace, cluster.Name)
 	}
-	return ReachRegistry(ctx, remote.config, address)
+	return ReachRegistry(ctx, member.config, address)
 }
 
 // ReachRegistry asks the registry from the cluster's control plane, through its API server's service

@@ -10,6 +10,7 @@ const stateNames: Record<string, string> = {
   Unreachable: "Unreachable",
   NoRegistry: "No registry",
   NodesNotReached: "Nodes not reached",
+  Building: "Being built",
 };
 
 const waiting = new Set(["WaitingForNodes", "SwitchedOff"]);
@@ -72,7 +73,13 @@ export function ServicesPlan(): JSX.Element {
                 <td>
                   {[stateNames[r.state ?? ""], r.why ?? r.message, r.own].filter(Boolean).join(". ")}
                   {waiting.has(r.state ?? "") && (
-                    <button type="button" disabled={busy} onClick={() => void run([r], applyServices)}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        void run([r], applyServices);
+                      }}
+                    >
                       Apply now
                     </button>
                   )}
@@ -86,7 +93,9 @@ export function ServicesPlan(): JSX.Element {
         type="button"
         className="primary"
         disabled={busy || changed.length === 0}
-        onClick={() => void run(changed, (r) => connectRegistry(r, ticked(r)))}
+        onClick={() => {
+          void run(changed, (r) => connectRegistry(r, ticked(r)));
+        }}
       >
         Apply
       </button>

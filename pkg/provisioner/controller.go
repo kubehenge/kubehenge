@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -77,7 +78,8 @@ type Reconciler struct {
 	StallAfter           time.Duration
 	Now                  func() time.Time
 
-	ids ciliumIDs
+	ids     ciliumIDs
+	reached sync.Map
 }
 
 func distributionOf(c *clusterv1.Cluster) templates.Distribution {
@@ -276,7 +278,6 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 	cisErr := r.removeCISLeftovers(ctx, cluster, addons)
 	meshWaiting, meshErr := r.meshCluster(ctx, cluster, addons)
 	servicesWaiting, servicesErr := r.reconcileServices(ctx, cluster, addons)
-	mirrorWaiting, mirrorErr := r.reconcileServiceMirrors(ctx, cluster)
 	lbWaiting, err := r.reconcileLoadBalancer(ctx, cluster, addons.LoadBalancer)
 	if err != nil {
 		return false, err
@@ -294,6 +295,7 @@ func (r *Reconciler) afterTheRest(ctx context.Context, cluster *clusterv1.Cluste
 		return false, err
 	}
 	uploadWaiting, err := r.reconcileEtcdUpload(ctx, cluster)
+	mirrorWaiting, mirrorErr := r.reconcileServiceMirrors(ctx, cluster)
 	return certificatesWaiting || rancherWaiting || istioWaiting || snapshotsWaiting || meshWaiting || lbWaiting || gitOpsWaiting ||
 		classWaiting || monitoringWaiting || uploadWaiting || servicesWaiting || mirrorWaiting, errors.Join(cisErr, meshErr, servicesErr, mirrorErr, err)
 }

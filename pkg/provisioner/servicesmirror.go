@@ -34,9 +34,17 @@ const (
 	ServicesUnreachableReason     = "Unreachable"
 	ServicesNoRegistryReason      = "NoRegistry"
 	ServicesNodesNotReachedReason = "NodesNotReached"
+	ServicesBuildingReason        = "Building"
 
-	talosMirrorTimeout = 30 * time.Second
+	talosMirrorTimeout = 5 * time.Second
+	reachEvery         = 10 * time.Minute
 )
+
+type reachTest struct {
+	of  string
+	at  time.Time
+	err error
+}
 
 type SharedServices struct {
 	Registry bool `json:"registry"`
@@ -126,7 +134,7 @@ func putServiceMirrors(c *clusterv1.Cluster, mirrors []RegistryMirror) error {
 
 // setServiceMirrors puts the mirrors due into a write that replaces the nodes anyway.
 func setServiceMirrors(ctx context.Context, reader client.Reader, classNamespace string, c *clusterv1.Cluster) error {
-	_, asked, err := SharedServicesOf(c)
+	shared, asked, err := SharedServicesOf(c)
 	if isTalos(c) || (!asked && len(appliedServiceMirrors(c)) == 0) {
 		return nil
 	}
@@ -137,11 +145,23 @@ func setServiceMirrors(ctx context.Context, reader client.Reader, classNamespace
 	if err != nil {
 		return err
 	}
+	if shared.Registry && !registryUsable(&record) {
+		return nil
+	}
 	want, err := ServiceMirrorsFor(c, &record)
 	if err != nil {
 		return err
 	}
 	return putServiceMirrors(c, want)
+}
+
+// mirrorsWithReplacement is setServiceMirrors for a cluster that has no mirror until its registry test was good.
+func mirrorsWithReplacement(ctx context.Context, reader client.Reader, classNamespace string, stored, c *clusterv1.Cluster) error {
+	cond := meta.FindStatusCondition(stored.Status.Conditions, ServicesConnectedCondition)
+	if len(appliedServiceMirrors(stored)) == 0 && (cond == nil || cond.Reason != ServicesWaitingReason) {
+		return nil
+	}
+	return setServiceMirrors(ctx, reader, classNamespace, c)
 }
 
 func (d *ClusterDefaulter) holdServiceMirrors(ctx context.Context, c *clusterv1.Cluster) error {
@@ -159,11 +179,10 @@ func (d *ClusterDefaulter) holdServiceMirrors(ctx context.Context, c *clusterv1.
 	if req.UserInfo.Username != "system:serviceaccount:"+d.Hooks.ClassNamespace+":"+controllerAccount {
 		keepVariable(&old, c, ServiceMirrorsVariable)
 	}
-	cond := meta.FindStatusCondition(old.Status.Conditions, ServicesConnectedCondition)
-	if old.Spec.Topology.Version == c.Spec.Topology.Version || (cond != nil && cond.Reason == ServicesUnreachableReason) {
+	if old.Spec.Topology.Version == c.Spec.Topology.Version {
 		return nil
 	}
-	if err := setServiceMirrors(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace, c); err != nil {
+	if err := mirrorsWithReplacement(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace, &old, c); err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "the shared registry's mirror waits for the controller")
 	}
 	return nil
@@ -171,20 +190,36 @@ func (d *ClusterDefaulter) holdServiceMirrors(ctx context.Context, c *clusterv1.
 
 func (d *ClusterDefaulter) connectNewCluster(ctx context.Context, c *clusterv1.Cluster) error {
 	c.Spec.Topology.Variables = slices.DeleteFunc(c.Spec.Topology.Variables, isVariable(ServiceMirrorsVariable))
-	record, _, err := ReadServices(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace)
+	record, found, err := ReadServices(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace)
+	if !HostsServices(c) && !slices.ContainsFunc(c.Spec.Topology.Variables, isVariable(SharedServicesVariable)) &&
+		(err != nil || found || d.servicesOnTheWay(ctx)) {
+		if askErr := AskForRegistry(c); askErr != nil {
+			return askErr
+		}
+	}
 	if err != nil {
-		ctrl.LoggerFrom(ctx).Error(err, "the new cluster is left without the shared services")
+		ctrl.LoggerFrom(ctx).Error(err, "the shared registry's mirror waits for the controller")
 		return nil
 	}
 	if !registryUsable(&record) || record.State == ServicesLost {
 		return nil
 	}
-	if !HostsServices(c) && !slices.ContainsFunc(c.Spec.Topology.Variables, isVariable(SharedServicesVariable)) {
-		if err := AskForRegistry(c); err != nil {
-			return err
-		}
-	}
 	return setServiceMirrors(ctx, d.Hooks.Reader, d.Hooks.ClassNamespace, c)
+}
+
+// servicesOnTheWay says whether a services cluster with a registry exists that has no record yet.
+func (d *ClusterDefaulter) servicesOnTheWay(ctx context.Context) bool {
+	var all clusterv1.ClusterList
+	if err := d.Hooks.Reader.List(ctx, &all); err != nil {
+		ctrl.LoggerFrom(ctx).Error(err, "the new cluster is left without the shared services")
+		return false
+	}
+	holder := ServicesHolder(all.Items, d.Hooks.ClassNamespace)
+	if holder == nil {
+		return false
+	}
+	host, _, err := ServicesOf(holder)
+	return err == nil && host.Registry.Enabled
 }
 
 type serviceLink struct {
@@ -222,10 +257,41 @@ func (r *Reconciler) reconcileServiceMirrors(ctx context.Context, cluster *clust
 		return false, err
 	}
 	link := &serviceLink{cluster: cluster, want: want, record: record, asked: shared.Registry && !HostsServices(cluster)}
+	if !link.asked {
+		r.reached.Delete(client.ObjectKeyFromObject(cluster))
+	} else if !registryUsable(&record) {
+		return false, r.keepServiceMirrors(ctx, link)
+	}
 	if isTalos(cluster) {
 		return r.connectTalosNodes(ctx, link)
 	}
 	return r.connectBootedNodes(ctx, link)
+}
+
+// keepServiceMirrors leaves the nodes as they are while the registry asked for is away.
+func (r *Reconciler) keepServiceMirrors(ctx context.Context, link *serviceLink) error {
+	if _, applyNow := link.cluster.Annotations[ApplyServicesAnnotation]; applyNow {
+		key := client.ObjectKeyFromObject(link.cluster)
+		if err := r.writeServiceMirrors(ctx, key, appliedServiceMirrors(link.cluster), nil); err != nil {
+			return err
+		}
+	}
+	return r.markConnected(ctx, link.cluster, link.settledCondition())
+}
+
+// testReach asks the registry from the cluster when what is asked changed, and else seldom.
+func (r *Reconciler) testReach(ctx context.Context, link *serviceLink) error {
+	key := client.ObjectKeyFromObject(link.cluster)
+	_, applyNow := link.cluster.Annotations[ApplyServicesAnnotation]
+	of := fmt.Sprint(link.record.Address, link.record.CA, applyNow)
+	if stored, ok := r.reached.Load(key); ok {
+		if last, ok := stored.(reachTest); ok && last.of == of && r.now().Sub(last.at) < reachEvery {
+			return last.err
+		}
+	}
+	err := r.reach(ctx, link.cluster, link.record.Address)
+	r.reached.Store(key, reachTest{of: of, at: r.now(), err: err})
+	return err
 }
 
 func (r *Reconciler) connectBootedNodes(ctx context.Context, link *serviceLink) (bool, error) {
@@ -234,17 +300,17 @@ func (r *Reconciler) connectBootedNodes(ctx context.Context, link *serviceLink) 
 	applied := appliedServiceMirrors(cluster)
 	if sameMirrors(applied, link.want) {
 		if applyNow {
-			if err := r.writeServiceMirrors(ctx, client.ObjectKeyFromObject(cluster), link.want, false); err != nil {
+			if err := r.writeServiceMirrors(ctx, client.ObjectKeyFromObject(cluster), link.want, nil); err != nil {
 				return false, err
 			}
 		}
 		return false, r.markConnected(ctx, cluster, link.settledCondition())
 	}
 	if !clusterBuilt(cluster) {
-		return true, nil
+		return true, r.markConnected(ctx, cluster, notConnected(ServicesBuildingReason, "the cluster is being built"))
 	}
 	if len(applied) == 0 {
-		if err := r.reach(ctx, cluster, link.record.Address); err != nil {
+		if err := r.testReach(ctx, link); err != nil {
 			return false, r.markConnected(ctx, cluster, notConnected(ServicesUnreachableReason, err.Error()))
 		}
 	}
@@ -275,7 +341,7 @@ func (r *Reconciler) applyServicesNow(ctx context.Context, link *serviceLink) (b
 	}
 	plan := PlanSiteRoll("asked", clusters, SiteRollLimit, now)
 	if slices.Contains(plan.Now, key) {
-		return false, r.writeServiceMirrors(ctx, key, link.want, true)
+		return false, r.writeServiceMirrors(ctx, key, link.want, r.noteSiteRoll)
 	}
 	if why, skipped := plan.Skipped[key]; skipped {
 		return false, r.markConnected(ctx, link.cluster, notConnected(ServicesWaitingReason, why.Error()))
@@ -289,7 +355,7 @@ func (r *Reconciler) applyServicesNow(ctx context.Context, link *serviceLink) (b
 	return true, r.markConnected(ctx, link.cluster, notConnected(ServicesWaitingReason, "waiting for other clusters' node replacements"))
 }
 
-func (r *Reconciler) writeServiceMirrors(ctx context.Context, key client.ObjectKey, mirrors []RegistryMirror, rolls bool) error {
+func (r *Reconciler) writeServiceMirrors(ctx context.Context, key client.ObjectKey, mirrors []RegistryMirror, note func(context.Context, *clusterv1.Cluster) error) error {
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var live clusterv1.Cluster
 		if err := r.Reader.Get(ctx, key, &live); err != nil {
@@ -299,8 +365,8 @@ func (r *Reconciler) writeServiceMirrors(ctx context.Context, key client.ObjectK
 			return err
 		}
 		delete(live.Annotations, ApplyServicesAnnotation)
-		if rolls {
-			if err := r.noteSiteRoll(ctx, &live); err != nil {
+		if note != nil {
+			if err := note(ctx, &live); err != nil {
 				return err
 			}
 		}
@@ -317,14 +383,16 @@ func (r *Reconciler) connectTalosNodes(ctx context.Context, link *serviceLink) (
 	cluster := link.cluster
 	have := meta.FindStatusCondition(cluster.Status.Conditions, ServicesConnectedCondition)
 	onNodes := have != nil && (have.Reason == ServicesConnectedReason || have.Reason == ServicesNodesNotReachedReason)
-	if !onNodes && len(link.want) == 0 {
+	// A cluster that lost its registry may still have the mirror on its nodes.
+	kept := have != nil && have.Reason == ServicesNoRegistryReason
+	if !onNodes && !kept && len(link.want) == 0 {
 		return false, r.markConnected(ctx, cluster, link.settledCondition())
 	}
 	if !clusterBuilt(cluster) {
-		return true, nil
+		return true, r.markConnected(ctx, cluster, notConnected(ServicesBuildingReason, "the cluster is being built"))
 	}
-	if !onNodes {
-		if err := r.reach(ctx, cluster, link.record.Address); err != nil {
+	if !onNodes && len(link.want) > 0 {
+		if err := r.testReach(ctx, link); err != nil {
 			return false, r.markConnected(ctx, cluster, notConnected(ServicesUnreachableReason, err.Error()))
 		}
 	}
@@ -348,6 +416,7 @@ func (r *Reconciler) setTalosMirrors(ctx context.Context, cluster *clusterv1.Clu
 	if dial == nil {
 		dial = DialTalosMirrors
 	}
+	upgrade, _ := parseTalosProgress(cluster.Annotations[TalosUpgradingAnnotation])
 	waiting := false
 	var failed []error
 	for i := range machines.Items {
@@ -357,6 +426,10 @@ func (r *Reconciler) setTalosMirrors(ctx context.Context, cluster *clusterv1.Clu
 		case !m.DeletionTimestamp.IsZero():
 		case address == "" || !m.Status.NodeRef.IsDefined():
 			waiting = true
+		case m.Status.NodeRef.Name == upgrade.node:
+			failed = append(failed, fmt.Errorf("%s: being upgraded", m.Name))
+		case !meta.IsStatusConditionTrue(m.Status.Conditions, clusterv1.MachineNodeReadyCondition):
+			failed = append(failed, fmt.Errorf("%s: not ready", m.Name))
 		default:
 			if err := setNodeMirrors(ctx, dial, talosconfig, address, want); err != nil {
 				failed = append(failed, fmt.Errorf("%s: %w", m.Name, err))
@@ -374,7 +447,10 @@ func setNodeMirrors(ctx context.Context, dial TalosMirrorDialer, talosconfig []b
 		return err
 	}
 	defer func() { _ = node.Close() }()
-	return node.SetMirrors(ctx, want)
+	if err := node.SetMirrors(ctx, want); err != nil {
+		return fmt.Errorf("writing the mirror: %w", err)
+	}
+	return nil
 }
 
 func (r *Reconciler) markConnected(ctx context.Context, cluster *clusterv1.Cluster, cond *metav1.Condition) error {

@@ -934,7 +934,7 @@ A cluster's `sharedServices.registry` makes its nodes pull through the services 
 - **Talos** nodes take the mirror while they run, without a reboot. A new or reset node gets it at the next resync.
 - **kubeadm, RKE2 and k3s** take it when their nodes are next replaced. It arrives with a node image or Kubernetes update, so the nodes are replaced once. The annotation `kubehenge.dev/apply-services`, or `kubehenge cluster apply-services NAME`, replaces them now, a few clusters at a time. On kubeadm a node waits up to 3 seconds for a mirror that does not answer at all. k3s and RKE2 have no such setting and can wait minutes for each pull.
 
-The controller writes the mirrors into `serviceMirrors` and puts other writes to it back. Before it connects a cluster, it asks the registry from that cluster's control plane. The condition `ServicesConnected` gives the state and the reason. Switching off removes the mirror from Talos nodes at once. Other nodes keep it until they are next replaced.
+On kubeadm, RKE2 and k3s the controller writes the mirrors into `serviceMirrors` and puts other writes to it back. On Talos it applies them to the running nodes and writes no variable. Before it connects a cluster, it asks the registry from that cluster's control plane. The condition `ServicesConnected` gives the state and the reason. Switching off removes the mirror from Talos nodes at once. Other nodes keep it until they are next replaced.
 
 `kubehenge services status`, `kubehenge services plan` and `kubehenge services credentials` show what the interface's API does:
 

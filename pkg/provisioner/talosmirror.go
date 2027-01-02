@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -62,7 +63,10 @@ func (n *talosNode) SetMirrors(ctx context.Context, want []RegistryMirror) error
 type talosDoc map[string]any
 
 func (d talosDoc) text(key string) string {
-	s, _ := d[key].(string)
+	s, ok := d[key].(string)
+	if !ok {
+		return ""
+	}
 	return strings.TrimSpace(s)
 }
 
@@ -71,9 +75,7 @@ func (d talosDoc) id() string { return d.text("kind") + "/" + d.text("name") }
 func (d talosDoc) same(other talosDoc) bool {
 	canonical := func(doc talosDoc) []byte {
 		copied := talosDoc{}
-		for k, v := range doc {
-			copied[k] = v
-		}
+		maps.Copy(copied, doc)
 		if ca := doc.text("ca"); ca != "" {
 			copied["ca"] = ca
 		}
@@ -88,10 +90,16 @@ func (d talosDoc) same(other talosDoc) bool {
 
 // ourEndpoints gives the hosts a mirror document names, if all of them are the shared registry's.
 func (d talosDoc) ourEndpoints() []string {
-	list, _ := d["endpoints"].([]any)
+	list, ok := d["endpoints"].([]any)
+	if !ok {
+		return nil
+	}
 	var hosts []string
 	for _, e := range list {
-		endpoint, _ := e.(map[string]any)
+		endpoint, ok := e.(map[string]any)
+		if !ok {
+			return nil
+		}
 		u, err := url.Parse(talosDoc(endpoint).text("url"))
 		if err != nil || u.Port() != strconv.Itoa(RegistryPort) || u.Path != "/v2/"+d.text("name") {
 			return nil
@@ -125,27 +133,19 @@ func talosMirrorDocs(want []RegistryMirror) ([]talosDoc, error) {
 			if err != nil {
 				return nil, fmt.Errorf("the mirror of %s: %w", m.Registry, err)
 			}
-			endpoints = append(endpoints, map[string]any{"url": e, "overridePath": true})
+			endpoints = append(endpoints, map[string]any{urlKey: e, "overridePath": true})
 			if !slices.Contains(hosts, u.Host) {
 				hosts = append(hosts, u.Host)
-				docs = append(docs, talosDoc{"apiVersion": "v1alpha1", "kind": talosTLSKind, "name": u.Host, "ca": m.CABundle})
+				docs = append(docs, talosDoc{apiVersionKey: v1alpha1, "kind": talosTLSKind, "name": u.Host, "ca": m.CABundle})
 			}
 		}
-		docs = append(docs, talosDoc{"apiVersion": "v1alpha1", "kind": talosMirrorKind, "name": m.Registry, "endpoints": endpoints})
+		docs = append(docs, talosDoc{apiVersionKey: v1alpha1, "kind": talosMirrorKind, "name": m.Registry, "endpoints": endpoints})
 	}
 	return docs, nil
 }
 
-// talosWithMirrors adds, renews and removes the shared registry's documents, and touches no other.
-func talosWithMirrors(raw []byte, want []RegistryMirror) ([]byte, bool, error) {
-	have, err := talosDocs(raw)
-	if err != nil {
-		return nil, false, err
-	}
-	wanted, err := talosMirrorDocs(want)
-	if err != nil {
-		return nil, false, err
-	}
+// sharedMirrorDocs gives the documents that are the shared registry's, and the mirrors that are not.
+func sharedMirrorDocs(have []talosDoc) (map[string]talosDoc, map[string]bool) {
 	ours, theirs := map[string]talosDoc{}, map[string]bool{}
 	var hosts []string
 	for _, d := range have {
@@ -159,29 +159,55 @@ func talosWithMirrors(raw []byte, want []RegistryMirror) ([]byte, bool, error) {
 		}
 	}
 	for _, d := range have {
-		if d.text("kind") == talosTLSKind && slices.Contains(hosts, d.text("name")) {
+		// The cluster's own mirror on the same host needs the authority too.
+		theirOwn := func(o talosDoc) bool {
+			return o.text("kind") == talosMirrorKind && o.ourEndpoints() == nil && strings.Contains(fmt.Sprint(o["endpoints"]), "//"+d.text("name"))
+		}
+		if d.text("kind") == talosTLSKind && slices.Contains(hosts, d.text("name")) && !slices.ContainsFunc(have, theirOwn) {
 			ours[d.id()] = d
 		}
 	}
+	return ours, theirs
+}
+
+func talosPatchText(d talosDoc) (string, error) {
+	text, err := json.Marshal(d)
+	if err != nil {
+		return "", fmt.Errorf("writing the mirror: %w", err)
+	}
+	return string(text), nil
+}
+
+// talosWithMirrors adds, renews and removes the shared registry's documents, and touches no other.
+func talosWithMirrors(raw []byte, want []RegistryMirror) ([]byte, bool, error) {
+	have, err := talosDocs(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	wanted, err := talosMirrorDocs(want)
+	if err != nil {
+		return nil, false, err
+	}
+	ours, theirs := sharedMirrorDocs(have)
 	var add []string
 	for _, w := range wanted {
 		if old, ok := ours[w.id()]; (ok && old.same(w)) || theirs[w.id()] {
 			delete(ours, w.id())
 			continue
 		}
-		text, err := json.Marshal(w)
-		if err != nil {
-			return nil, false, fmt.Errorf("writing the mirror: %w", err)
+		text, textErr := talosPatchText(w)
+		if textErr != nil {
+			return nil, false, textErr
 		}
-		add = append(add, string(text))
+		add = append(add, text)
 	}
 	var changes []string
 	for _, d := range ours {
-		text, err := json.Marshal(map[string]any{"apiVersion": "v1alpha1", "kind": d.text("kind"), "name": d.text("name"), "$patch": "delete"})
-		if err != nil {
-			return nil, false, fmt.Errorf("writing the mirror: %w", err)
+		text, textErr := talosPatchText(talosDoc{apiVersionKey: v1alpha1, "kind": d.text("kind"), "name": d.text("name"), "$patch": "delete"})
+		if textErr != nil {
+			return nil, false, textErr
 		}
-		changes = append(changes, string(text))
+		changes = append(changes, text)
 	}
 	slices.Sort(changes)
 	if len(add) > 0 {

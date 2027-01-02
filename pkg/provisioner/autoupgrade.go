@@ -846,7 +846,7 @@ func (u *Upgrader) refresh(ctx context.Context, c *clusterv1.Cluster) error {
 	}
 	// One write, so that the nodes are replaced once for the image and the shared registry's mirror.
 	mirrored := c.DeepCopy()
-	if err := setServiceMirrors(ctx, u.Reader, u.ClassNamespace, mirrored); err != nil {
+	if err = mirrorsWithReplacement(ctx, u.Reader, u.ClassNamespace, c, mirrored); err != nil {
 		return err
 	}
 	started, err := u.patchUnmoved(ctx, c, func(c *clusterv1.Cluster) {

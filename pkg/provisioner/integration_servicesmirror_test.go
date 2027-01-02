@@ -42,7 +42,7 @@ func TestIntegrationConnectingReplacesNothingAndRollsOnceLater(t *testing.T) { /
 		}
 	}
 	record := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Namespace: classNamespace, Name: ServicesName},
+		Namespace: classNamespace, Name: ServicesName,
 		Data: map[string]string{
 			"cluster": "team-a/services", "addresses": "192.0.2.5", "ca.crt": integrationAuthority(t, "services"), "state": ServicesReady,
 		},
