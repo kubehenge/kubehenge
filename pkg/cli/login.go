@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	henge "github.com/kubehenge/kubehenge/pkg/client"
 	"github.com/kubehenge/kubehenge/pkg/mcpbridge"
 )
 
@@ -29,9 +30,6 @@ const (
 	replacedLoginTimeout = 10 * time.Second
 	maxInterfaceAnswer   = mcpbridge.MaxAnswer
 	loginFileEnv         = mcpbridge.LoginFileEnv
-	urlEnv               = "KUBEHENGE_URL"
-	caEnv                = "KUBEHENGE_CA"
-	tokenEnv             = "KUBEHENGE_PROXMOX_TOKEN" //nolint:gosec // the name of a variable, not a credential
 	csrfHeader           = "X-Kubehenge-Csrf"
 	clientHeader         = "X-Kubehenge-Client"
 	notLoggedIn          = "not signed in: run kubehenge login URL"
@@ -53,6 +51,8 @@ var (
 	secretFrom       = mcpbridge.SecretFrom
 	readNamedFile    = mcpbridge.ReadNamedFile
 	trimNewline      = mcpbridge.TrimNewline
+	isFile           = henge.IsFile
+	follow           = henge.Follow
 	say              = mcpbridge.Say
 	usageError       = mcpbridge.UsageError
 	argsSay          = mcpbridge.ArgsSay
@@ -95,37 +95,14 @@ func openInterface(ctx context.Context) (*interfaceClient, error) {
 }
 
 func envLogin(ctx context.Context) (*login, bool, error) {
-	addr := os.Getenv(urlEnv)
-	if addr == "" {
-		return nil, false, nil
-	}
-	if os.Getenv(tokenEnv) == "" {
-		return nil, false, fmt.Errorf("%s is set but %s is not: set both to sign in from the environment", urlEnv, tokenEnv)
-	}
-	l := &login{URL: interfaceURL(addr)}
-	caFile := os.Getenv(caEnv)
-	if installer := trustIn(ctx).InstallerCert; caFile == "" && isFile(installer) {
-		caFile = installer
-	}
-	if caFile != "" {
-		raw, err := os.ReadFile(caFile) //nolint:gosec // the file the user named
-		if err != nil {
-			return nil, false, fmt.Errorf("%s: %w", caEnv, err)
-		}
-		if l.CAFile, err = filepath.Abs(caFile); err != nil {
-			return nil, false, fmt.Errorf("%s: %w", caEnv, err)
-		}
-		l.CA = string(raw)
+	l, set, err := henge.EnvLogin(ctx)
+	if err != nil || !set {
+		return nil, false, err //nolint:wrapcheck // worded where it arose
 	}
 	if err := signInTo(ctx, l, "", "", "", ""); err != nil {
 		return nil, false, err
 	}
 	return l, true, nil
-}
-
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 func openAppliance(ctx context.Context) (*interfaceClient, error) {
@@ -164,7 +141,7 @@ func caPath(file string) string {
 	return file
 }
 
-const versionHeader = "X-Kubehenge-Version"
+const versionHeader = henge.VersionHeader
 
 var errLoginEnded = errors.New("the login has ended")
 
@@ -268,21 +245,14 @@ func refused(req *http.Request, res *http.Response, answer []byte) error {
 }
 
 func refusalOf(status string, answer []byte) error {
-	var e struct {
-		Error        string                  `json:"error"`
-		Code         string                  `json:"code"`
-		MissingRoots []appliance.MissingRoot `json:"missingRoots"`
-	}
-	if json.Unmarshal(answer, &e) != nil || e.Error == "" {
-		return fmt.Errorf("the interface answered %s", status)
-	}
+	e := henge.ParseRefusal(status, answer)
 	if len(e.MissingRoots) > 0 {
-		return &missingRootsError{message: e.Error, roots: e.MissingRoots}
+		return &missingRootsError{message: e.Message, roots: e.MissingRoots}
 	}
 	if e.Code == "earlierCluster" {
-		return errors.New(e.Error + ". Confirm with --earlier")
+		return errors.New(e.Message + ". Confirm with --earlier")
 	}
-	return errors.New(e.Error)
+	return errors.New(e.Message)
 }
 
 type notFoundError struct{ error }

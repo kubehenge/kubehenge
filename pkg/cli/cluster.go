@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/kubehenge/kubehenge/pkg/appliance"
+	henge "github.com/kubehenge/kubehenge/pkg/client"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 	"github.com/kubehenge/kubehenge/pkg/ui"
 )
@@ -470,42 +471,15 @@ func (o *clusterOptions) machineCommand() *cobra.Command {
 	return cmd
 }
 
-type listedCluster struct {
-	Namespace       string            `json:"namespace"`
-	Name            string            `json:"name"`
-	Distribution    string            `json:"distribution"`
-	Version         string            `json:"version"`
-	Running         string            `json:"running"`
-	Hosts           []string          `json:"hosts"`
-	Phase           string            `json:"phase"`
-	Available       bool              `json:"available"`
-	Deleting        bool              `json:"deleting"`
-	ControlPlane    replicas          `json:"controlPlane"`
-	Workers         replicas          `json:"workers"`
-	Conditions      []listedCondition `json:"conditions"`
-	ControllerError string            `json:"controllerError"`
-	Machines        []listedMachine   `json:"machines"`
-	Talos           *listedTalos      `json:"talos"`
-	Deletion        *listedDeletion   `json:"deletion"`
-	Verdict         string            `json:"-"`
-	Reason          string            `json:"-"`
-}
+type listedCluster henge.Cluster
 
-type listedDeletion struct {
-	Waiting []provisioner.DeletionWait `json:"waiting"`
-}
+type listedCondition = henge.Condition
 
 var verdictWords = map[string]string{"degraded": "Degraded", verdictUnreachable: "Unreachable", "changing": "Updating"}
 
 const conditionTrue = "True"
 
 var phaseWords = map[string]string{"Provisioned": "Available", "Provisioning": "Creating"}
-
-func (c *listedCluster) upgrading() bool {
-	return slices.ContainsFunc(c.Conditions, func(l listedCondition) bool {
-		return l.Type == topologyReconciled && l.Status != conditionTrue && l.Reason == "ClusterUpgrading"
-	})
-}
 
 func (c *listedCluster) versionWord() string {
 	if c.Running == "" || c.Running == c.Version {
@@ -516,7 +490,7 @@ func (c *listedCluster) versionWord() string {
 
 func (c *listedCluster) word() string {
 	if c.Phase == "Provisioned" {
-		if c.upgrading() {
+		if (*henge.Cluster)(c).Upgrading() {
 			return "Upgrading"
 		}
 		if w, ok := verdictWords[c.Verdict]; ok {
@@ -527,13 +501,6 @@ func (c *listedCluster) word() string {
 		return w
 	}
 	return c.Phase
-}
-
-type listedCondition struct {
-	Type    string `json:"type"`
-	Status  string `json:"status"`
-	Reason  string `json:"reason"`
-	Message string `json:"message"`
 }
 
 func (c *listedCluster) status() string {
@@ -552,7 +519,7 @@ func (c *listedCluster) status() string {
 		return phase.status() + said
 	}
 	switch {
-	case c.pausedDeletion() != "":
+	case (*henge.Cluster)(c).PausedDeletion() != "":
 		return c.word() + ", paused"
 	case held(provisioner.UpgradeHeldCondition) != nil:
 		return fmt.Sprintf("%s, upgrade held (%s)", c.word(), held(provisioner.UpgradeHeldCondition).Reason)
@@ -564,37 +531,6 @@ func (c *listedCluster) status() string {
 		return c.word() + ", template node down"
 	}
 	return c.word()
-}
-
-func (c *listedCluster) pausedDeletion() string {
-	if c.Deletion == nil {
-		return ""
-	}
-	for _, w := range c.Deletion.Waiting {
-		if strings.HasPrefix(w.Reason, provisioner.PausedDeletion) {
-			return w.Reason
-		}
-	}
-	return ""
-}
-
-type replicas struct {
-	Desired   int32 `json:"desired"`
-	Ready     int32 `json:"ready"`
-	Available int32 `json:"available"`
-	UpToDate  int32 `json:"upToDate"`
-}
-
-type listedTalos struct {
-	Failed string `json:"failed"`
-}
-
-type listedMachine struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	Phase   string `json:"phase"`
-	Ready   bool   `json:"ready"`
-	Waiting string `json:"waiting"`
 }
 
 const (

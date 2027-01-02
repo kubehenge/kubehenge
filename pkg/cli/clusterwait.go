@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	henge "github.com/kubehenge/kubehenge/pkg/client"
 )
 
 const (
@@ -76,10 +76,10 @@ func (o *clusterOptions) await(ctx context.Context, name, path string, goal clus
 			_, _ = fmt.Fprintf(o.errOut, "cluster %s: gone\n", name)
 			return true, nil
 		}
-		if why := c.failure(); why != "" {
+		if why := (*henge.Cluster)(c).Failure(); why != "" {
 			return true, fmt.Errorf("cluster %s: %s", name, why)
 		}
-		o.sayOnChange(&trouble, name, c.retrying())
+		o.sayOnChange(&trouble, name, (*henge.Cluster)(c).Retrying())
 		o.sayOnChange(&shown, name, c.status())
 		if goal.kind == goalDeleted {
 			return false, nil
@@ -141,61 +141,12 @@ func (o *clusterOptions) clusterNow(ctx context.Context, path string, kind goalK
 }
 
 func clusterAPIPath(namespace, name string) string {
-	return "/api/clusters/" + url.PathEscape(namespace) + "/" + url.PathEscape(name)
-}
-
-func (c *listedCluster) failure() string {
-	if c.Phase == "Failed" {
-		reason := "no reason given"
-		for _, l := range c.Conditions {
-			if l.Status == "False" && l.Message != "" {
-				reason = l.Message
-				break
-			}
-		}
-		return "failed: " + reason
-	}
-	if c.Talos != nil && c.Talos.Failed != "" {
-		return "the Talos upgrade failed on " + c.Talos.Failed
-	}
-	return ""
-}
-
-func (c *listedCluster) retrying() string {
-	if why := c.pausedDeletion(); why != "" {
-		return why
-	}
-	for _, m := range c.Machines {
-		if m.Phase == "Failed" {
-			return fmt.Sprintf("machine %s failed: %s", m.Name, cmp.Or(m.Waiting, "no reason given"))
-		}
-	}
-	if c.ControllerError != "" {
-		return "the controller reports an error: " + c.ControllerError
-	}
-	return ""
+	return henge.ClusterPath(namespace, name)
 }
 
 func (c *listedCluster) reached(kind goalKind) bool {
-	if !c.Available || c.upgrading() || (c.Running != "" && c.Running != c.Version) {
-		return false
-	}
-	if slices.ContainsFunc(c.Conditions, func(l listedCondition) bool { return l.Type == "TopologyReconciled" && l.Status != conditionTrue }) {
-		return false
-	}
-	if !c.ControlPlane.steady() || !c.Workers.steady() {
-		return false
-	}
-	for _, m := range c.Machines {
-		if !m.Ready || (kind == goalUpgraded && m.Version != c.Version) {
-			return false
-		}
-	}
-	return true
-}
-
-func (r replicas) steady() bool {
-	return r.Ready == r.Desired && r.Available == r.Desired && r.UpToDate == r.Desired
+	shared := (*henge.Cluster)(c)
+	return shared.Reached() && (kind != goalUpgraded || shared.MachinesOn(c.Version))
 }
 
 func (o *clusterOptions) waitCommand() *cobra.Command {

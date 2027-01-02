@@ -29,7 +29,6 @@ const (
 	appliancePoll        = 2 * time.Second
 	pollTries            = 3
 	pollRetryPause       = 500 * time.Millisecond
-	pollOutage           = 5 * time.Minute
 	snapshotWait         = 15 * time.Minute
 	restoreWait          = time.Hour
 	applianceUpgradeWait = 24 * time.Hour
