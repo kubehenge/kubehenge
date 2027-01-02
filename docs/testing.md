@@ -126,7 +126,7 @@ Cluster API's Cluster and ClusterClass webhooks and ClusterClass controller run 
 12. Have the updater read a release index signed with a key made for the run, served from the S3 store. It upgrades to a release whose interface does not start, rolls that back with the reason, then upgrades to the newer release.
 13. In the plain lane, delete one management node's VM. Upgrade the appliance with `install.sh --upgrade`, under the running management cluster, to a release whose interface does not start. It rolls that back with the reason, then upgrades to the newest release and refuses an older one.
 14. See that the management cluster runs what the first release applied, and upgrade it to what the newest one carries. That run first makes the deleted VM again. A snapshot is still taken after that.
-15. Set a webhook, ntfy and email target with listeners on the node: each takes a test message and, after five minutes, an event. Sign in with a second factor and with an API token, sign out, and compare the set-up page's pickers with Proxmox VE.
+15. Set a webhook, ntfy and email target with listeners on the node: each takes a test message and, after ten minutes, an event of a controller that never starts. Sign in with a second factor and with an API token, sign out, and compare the set-up page's pickers with Proxmox VE.
 16. In the plain lane, look after the appliance with `kubehenge`.
     - An uploaded certificate is served, one that ends within a day is refused, and the installer's comes back.
     - A VM template is listed. The recovery key is rotated, and the stored spec opens with the new one only.
