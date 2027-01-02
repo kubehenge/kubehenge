@@ -60,7 +60,7 @@ ${own_registry}
       - name: storage
         value: ${KUBEHENGE_E2E_STORAGE}
       - name: controlPlaneMachine
-        value: {cores: 2, memoryMiB: 4096}
+        value: {cores: 3, memoryMiB: 5120}
       - name: servicesHost
         value: {registry: {enabled: true, sizeGiB: 10}}
 EOF
