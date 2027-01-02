@@ -31,6 +31,7 @@ cleanup() {
         tail -n 40 "${work}/site.log" || true
     elif [ -n "${revision}" ]; then
         kubectl -n "${system}" rollout undo deployment/kubehenge-controller --to-revision="${revision}" || true
+        kubectl -n "${system}" rollout status deployment/kubehenge-controller --timeout=10m || true
     fi
     rm -rf "${work}"
 }
