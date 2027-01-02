@@ -7,7 +7,7 @@ import type { SetupDraft } from "./setup-draft";
 import type { FieldsProps } from "./setup-fields-common";
 import { nodeCounts, type SetupForm, familyFields, nodeRows } from "./setup-form";
 import type { SetupStatus } from "./types";
-import { Field, type FieldAria } from "./ui";
+import { Field, type FieldAria, Clashed } from "./ui";
 import { WizardGroup } from "./WizardGroup";
 
 export function vmSize({ cores, memoryMiB, diskGiB }: NonNullable<SetupStatus["managementVM"]>): string {
@@ -97,6 +97,7 @@ function FamilyAddressFields({
           />
         )}
       </Field>
+      <Clashed of={keys.saved} />
       <Field label={familyFieldLabel("Gateway", family, shownFamilies)} error={shown(keys.gateway)}>
         {(id) => (
           <input
@@ -107,6 +108,7 @@ function FamilyAddressFields({
           />
         )}
       </Field>
+      <Clashed of={keys.saved === "nodeAddresses" ? "gateway" : "gatewayIPv6"} />
     </>
   );
 }
@@ -132,6 +134,7 @@ export function AddressFields({ draft }: { draft: SetupDraft }): JSX.Element {
           </select>
         )}
       </Field>
+      <Clashed of="bridge" />
       <FamiliesField
         value={form.families}
         hint={undefined}
@@ -140,6 +143,7 @@ export function AddressFields({ draft }: { draft: SetupDraft }): JSX.Element {
           set("families", choice);
         }}
       />
+      <Clashed of="ipFamilies" />
       <Field label="Node count" hint={eachVM(draft.status.managementVM)}>
         {(id) => (
           <select id={id} value={draft.nodeCount} onChange={(e) => draft.setNodeCount(Number(e.target.value))}>
@@ -179,6 +183,7 @@ export function AddressFields({ draft }: { draft: SetupDraft }): JSX.Element {
           />
         )}
       </Field>
+      <Clashed of="apiAddress" />
     </WizardGroup>
   );
 }

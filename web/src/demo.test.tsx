@@ -18,6 +18,18 @@ describe("the demo", () => {
     expect(screen.getByRole("button", { name: "Add to plan" })).not.toHaveAttribute("data-demo-off");
   });
 
+  it("turns a button off again once its own reason goes", () => {
+    document.body.innerHTML = '<form><button type="submit">Delete</button></form>';
+    markDemoOff(document.body);
+    const button = screen.getByRole("button", { name: "Delete" });
+    button.removeAttribute("aria-disabled");
+    delete button.dataset["reason"];
+    markDemoOff(document.body);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAttribute("data-reason", demoReason);
+    expect(document.querySelectorAll("[data-demo-note]")).toHaveLength(1);
+  });
+
   it("leaves what assistants change on", () => {
     document.body.innerHTML = '<section data-demo-on><form><button type="submit">Approve</button></form></section>';
     markDemoOff(document.body);

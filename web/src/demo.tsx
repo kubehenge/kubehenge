@@ -10,8 +10,11 @@ const writes = 'button[type="submit"], a[download], [data-write]';
 const marker = "data-demo-off";
 
 export function markDemoOff(root: ParentNode): void {
-  const writing = [...root.querySelectorAll<HTMLElement>(`:is(${writes}):not([${marker}], [data-local])`)].filter(
-    (el) => el.textContent.trim() !== stageLabel && el.closest("[data-demo-on]") === null,
+  const writing = [...root.querySelectorAll<HTMLElement>(`:is(${writes}):not([data-local])`)].filter(
+    (el) =>
+      !el.matches(`[${marker}][data-reason][aria-disabled="true"]`) &&
+      el.textContent.trim() !== stageLabel &&
+      el.closest("[data-demo-on]") === null,
   );
   for (const el of writing) {
     el.setAttribute(marker, "");
@@ -20,7 +23,8 @@ export function markDemoOff(root: ParentNode): void {
     el.title = demoReason;
     const menu = el.closest(".row-menu, .actions");
     const submit = el instanceof HTMLButtonElement && el.type === "submit";
-    if (submit || (menu !== null && menu.querySelector("[data-demo-note]") === null)) {
+    const noted = el.nextElementSibling?.matches("[data-demo-note]") === true;
+    if (submit ? !noted : menu !== null && menu.querySelector("[data-demo-note]") === null) {
       const note = document.createElement("span");
       note.className = "action-reason";
       note.dataset["demoNote"] = "";
@@ -66,7 +70,11 @@ function useDemoOff(demo: boolean): void {
     });
     if (demo) {
       markDemoOff(document.body);
-      watch.observe(document.body, { childList: true, subtree: true });
+      watch.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ["aria-disabled", "data-reason"],
+      });
       document.addEventListener("click", refuse, true);
       document.addEventListener("mouseover", place);
       document.addEventListener("focusin", place);

@@ -5,7 +5,7 @@ import { type FieldsProps, advancedProblem } from "./setup-fields-common";
 import { SysAuditChoice, BootLogsChoice, WorkloadBoxes } from "./setup-fields-proxmox";
 import { unique, refreshDefaults } from "./setup-form";
 import { SetupAdvanced } from "./SetupParts";
-import { Field, Info, timeZones, weekdayName, weekdays } from "./ui";
+import { Field, Info, timeZones, weekdayName, weekdays, Clashed } from "./ui";
 
 export function RefreshChoice({ form, set, shown, nodes }: FieldsProps & { nodes: string[] }): JSX.Element {
   const buildNodes = unique([...form.nodes, ...nodes, ...(form.refreshNode ? [form.refreshNode] : [])]);
@@ -138,6 +138,7 @@ export function AuditLogChoice({ form, set }: Omit<FieldsProps, "shown">): JSX.E
         Lists kubectl, GitOps and CLI changes on Activity with their user. Costs 1 GiB of log per API server, and needs
         pod log access.
       </Info>
+      <Clashed of="apiAuditLog" />
     </fieldset>
   );
 }

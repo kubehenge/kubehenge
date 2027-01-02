@@ -531,25 +531,32 @@ function SkipToReview({
   );
 }
 
-function ReviewRuns({ vm, count }: { vm: SetupStatus["managementVM"]; count: number }): JSX.Element {
+function ReviewRuns({ vm, count }: { vm: SetupStatus["managementVM"]; count: number }): ReactNode {
   const { data } = usePoll(api.upgrades, pollReleases);
+  const appliance = data?.appliance === true;
+  if (vm === undefined && !appliance) {
+    return null;
+  }
   return (
-    <dl className="summary">
-      {vm !== undefined && (
-        <>
-          <dt>Management VMs</dt>
-          <dd>
-            {count} × {vmSize(vm)}
-          </dd>
-        </>
-      )}
-      {data?.appliance === true && (
-        <>
-          <dt>Automatic upgrades</dt>
-          <dd>{policyLabel(data.settings.policy, data.version)}</dd>
-        </>
-      )}
-    </dl>
+    <>
+      <h4>Management cluster</h4>
+      <dl className="summary">
+        {vm !== undefined && (
+          <>
+            <dt>Management VMs</dt>
+            <dd>
+              {count} × {vmSize(vm)}
+            </dd>
+          </>
+        )}
+        {appliance && (
+          <>
+            <dt>Automatic upgrades</dt>
+            <dd>{policyLabel(data.settings.policy, data.version)}</dd>
+          </>
+        )}
+      </dl>
+    </>
   );
 }
 
@@ -654,24 +661,25 @@ function ManagedSummary({
   return (
     <section className="panel">
       <div className="box">
+        <h3>Saved settings</h3>
         <ManagementBehind status={status} onStarted={onStarted} />
         <LastRun status={status} manage onTakenOver={onStarted} onRetry={() => setApplying(true)} />
         <div className="summary-head">
-          <dl className="summary">
-            {status.upgrade?.applied !== undefined && (
-              <>
-                <dt>Version</dt>
-                <dd>Kubehenge {status.upgrade.applied}</dd>
-              </>
-            )}
-          </dl>
+          {status.upgrade?.applied !== undefined && (
+            <dl className="summary">
+              <dt>Version</dt>
+              <dd>Kubehenge {status.upgrade.applied}</dd>
+            </dl>
+          )}
           <div className="actions">
             <GateButton type="button" reason={againWhy} onClick={() => setApplying(true)}>
               Apply again…
             </GateButton>
-            <Info about="Apply again">
-              Runs the saved settings again and brings the management cluster to this release.
-            </Info>
+            <span>
+              <Info about="Apply again">
+                Runs the saved settings again and brings the management cluster to this release.
+              </Info>
+            </span>
             <Reason block={applyBlock ?? (nodeWhy === undefined ? undefined : { why: nodeWhy })} />
           </div>
         </div>

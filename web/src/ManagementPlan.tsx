@@ -47,6 +47,8 @@ import {
   settingsWrites,
   Theirs,
   useStatePassphrase,
+  Clashed,
+  Clashing,
 } from "./ui";
 
 interface Planning {
@@ -115,8 +117,10 @@ function Scope({
   const planning = usePlanning(status);
   return (
     <Context value={planning}>
-      {children}
-      <PlanBar planning={planning} reload={reload} />
+      <Clashing value={clashesOf(planning)}>
+        {children}
+        <PlanBar planning={planning} reload={reload} />
+      </Clashing>
     </Context>
   );
 }
@@ -289,24 +293,22 @@ async function applyPlan(planning: Planning, passphrase: string): Promise<boolea
   });
 }
 
-export function Clashes({ planning, keys }: { planning: Planning; keys: SettingKey[] }): JSX.Element[] {
-  const { status, plan } = planning;
+function clashesOf({ status, plan }: Planning): ReadonlyMap<SettingKey, JSX.Element> {
   const saved = plan.opened ?? status.settings;
   if (saved === undefined) {
-    return [];
+    return new Map();
   }
-  return keys
-    .filter((key) => plan.theirs.includes(key))
-    .map((key) => (
-      <div key={key}>
-        <strong>{settingFacts[key].name}</strong>
-        <Theirs
-          value={nowText(key, saved)}
-          what={settingsWrites.apply}
-          onUse={() => writePlan((p) => without(p, key))}
-        />
-      </div>
-    ));
+  return new Map(
+    plan.theirs.map((key) => [
+      key,
+      <Theirs
+        key={key}
+        value={nowText(key, saved)}
+        what={settingsWrites.apply}
+        onUse={() => writePlan((p) => without(p, key))}
+      />,
+    ]),
+  );
 }
 
 function Review({
@@ -379,7 +381,10 @@ function Review({
               <tr key={key}>
                 <th scope="row">{name}</th>
                 <td data-label="Now">{now}</td>
-                <td data-label="After">{after}</td>
+                <td data-label="After">
+                  {after}
+                  <Clashed of={key} />
+                </td>
                 <td data-label="Page">
                   <Link to={boxPath(key)} onClick={onClose}>
                     {pageName(settingHome[key])}
@@ -395,7 +400,6 @@ function Review({
           </tbody>
         </table>
       </div>
-      <Clashes planning={planning} keys={changes.map((c) => c.key)} />
       <BusyClusters names={status.busyClusters} />
       <p>{settingsApplied}</p>
       {status.settingsUnapplied === true && <p>Also applies the settings saved earlier.</p>}
