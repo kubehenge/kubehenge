@@ -2103,6 +2103,10 @@ h4.subsection {
   margin-block-start: 6px;
 }
 
+.summary + .summary.backup-target {
+  margin-block-start: 14px;
+}
+
 .summary.acme-state {
   margin-block-end: 16px;
 }

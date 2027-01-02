@@ -108,8 +108,15 @@ func given(v clusterv1.ClusterVariable, class *clusterv1.ClusterClass, mirrors [
 	case "backups", "etcdSnapshots":
 		m, ok := value.(map[string]any)
 		targets, err := provisioner.BackupTargets(class)
-		if ok && err == nil && slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && m["target"] == t.Name }) {
-			return map[string]any{"target": m["target"]}, true
+		offered := func(key string) bool {
+			return slices.ContainsFunc(targets, func(t provisioner.BackupTarget) bool { return t.Name != "" && m[key] == t.Name })
+		}
+		if ok && err == nil && offered("target") {
+			out := map[string]any{"target": m["target"]}
+			if offered("secondTarget") {
+				out["secondTarget"] = m["secondTarget"]
+			}
+			return out, true
 		}
 	case registryMirrorsVariable:
 		return value, len(mirrors) > 0 && reflect.DeepEqual(value, decode([]byte(jsonOf(mirrors))))

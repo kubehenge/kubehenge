@@ -12,6 +12,7 @@ import {
   addonMemoryRequests,
   addonNeedMiB,
   addonRaise,
+  cniMemoryWarning,
   fieldProblems,
   machineLeast,
   newForm,
@@ -1456,6 +1457,7 @@ describe("create", () => {
       retention: "7",
       volumes: "all",
       readFrom: [],
+      secondTarget: "",
     },
     storeBackupKey: true,
     backupKey: {},
@@ -2150,6 +2152,25 @@ describe("create", () => {
       "At least 5 GiB of memory for the add-ons chosen",
     );
     expect(addonMemory({ ...calico, cni: "" }, grown).controlPlaneMiB).toBe(904);
+  });
+
+  it("warns, without raising the minimum, when Calico leaves the add-ons short of memory", () => {
+    const talos: ClusterClass = {
+      ...rke2,
+      annotations: {
+        "kubehenge.dev/addon-memory": '{"monitoring":3000,"certManager":100}',
+        "kubehenge.dev/node-memory": '{"worker":640}',
+        "kubehenge.dev/cni-memory": '{"calico":520}',
+      },
+    };
+    const workerMachine = { cores: 2, memoryMiB: 4096, diskGiB: 30 };
+    const calico = { ...form, workerReplicas: 1, monitoring: true, cni: "calico", workerMachine };
+    expect(cniMemoryWarning(calico, talos)).toBe("Calico's pods leave the add-ons 164 MiB short on the workers");
+    expect(machineLeast(calico, talos, "workerMachine")).toStrictEqual(
+      machineLeast({ ...calico, cni: "cilium" }, talos, "workerMachine"),
+    );
+    expect(cniMemoryWarning({ ...calico, cni: "cilium" }, talos)).toBeUndefined();
+    expect(cniMemoryWarning({ ...calico, workerReplicas: 2 }, talos)).toBeUndefined();
   });
 
   it("gives the nodes that carry the add-ons the CPU their pods ask for", () => {

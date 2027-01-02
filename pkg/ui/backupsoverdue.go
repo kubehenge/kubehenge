@@ -28,7 +28,7 @@ func lastOwnBackups(backups []backupView) (*backupView, *backupView) {
 	var finished, completed *backupView
 	for i := range backups {
 		b := &backups[i]
-		if b.From != "" || !provisioner.OwnBackupLocation(b.location) || b.Started == nil {
+		if b.From != "" || !provisioner.OwnBackupLocation(b.location) || provisioner.SecondBackupLocation(b.location) || b.Started == nil {
 			continue
 		}
 		if veleroFinished(b.Phase) && (finished == nil || b.Started.After(*finished.Started)) {

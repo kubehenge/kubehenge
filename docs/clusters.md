@@ -340,6 +340,8 @@ A pod is scheduled only onto a node with its requested CPU and memory not yet re
 
 Kubehenge refuses a cluster short of that room on creation and when an add-on or the nodes change. The interface raises the machines as add-ons are chosen. Its Add-ons step shows the totals.
 
+On Talos, Calico's own pods use about 520 MiB of the workers' memory. Where the workers leave less than that beside the add-ons, the Add-ons step and `kubectl` warn. Nothing is refused.
+
 | Add-on | Pods' memory | Pods' requested memory | Each control plane, kubeadm, RKE2 and Talos | Each control plane, k3s | Pods' CPU |
 | --- | --- | --- | --- | --- | --- |
 | Headlamp | 64 MiB | 64 MiB | 24 MiB | 24 MiB | 10 millicores |
@@ -477,6 +479,8 @@ Kubehenge copies the credential into the Secret `kubehenge-log-outputs` in the n
 Velero backs up every namespace but Kubernetes' own and the add-ons', with the data in its pods' volumes. It writes to one of the S3 stores an administrator set ([what a store must support](install-settings.md#backup-targets)). The cluster writes under a folder of its own, encrypted with keys of its own, the resources only while SSE-C is on ([Back up and restore](#back-up-and-restore)). Backups run daily at 02:00 by default, each kept for 7 days.
 
 The **Backup volume** takes only etcd snapshots, which hold no volume data. With no S3 store yet, run one on another machine, such as a NAS, or rent a bucket. A store on the same Proxmox VE host is lost with that host.
+
+A [second target](#a-second-target), off until you choose it, gets backups of its own, so that losing one place loses none.
 
 Choose the target, the schedule, its time zone, how long each backup is kept and the access key Velero signs in with. With the setup privileges, **Target's key** is ticked: the cluster takes the [target's key](install-settings.md#keys), and you type nothing. **Own key** stores one for this cluster, which needs `Sys.Modify` on the workload pool. Without it, backups wait until someone holding that stores one. Without any target, the choice is off and says so.
 
@@ -1221,6 +1225,7 @@ The sections below cover the add-ons and sign-in.
   - You can store, replace or remove the cluster's own access key, which needs `Sys.Modify` on the cluster's pool.
   - A new target or schedule applies from the next backup. Backups made already stay where they are and keep the time they were given.
   - Switching backups off uninstalls Velero. The backups stay in the store, and the cluster's keys beside it.
+  - **Second target** adds or removes a [second target](#a-second-target) in the same dialog.
 
 ### Certificate settings
 
@@ -1649,6 +1654,17 @@ The **Backups** view says whether Velero reaches the target and when it last bac
 
 Each cluster writes under its own prefix, but an access key that several clusters share may delete any of their backups. Give each cluster its own key, limited to its prefix, where the store allows it.
 
+### A second target
+
+`secondTarget` in the `backups` variable names another of the administrator's targets. In the interface it is **Second target** in the backup settings, once the cluster exists. From the command line: `kubehenge cluster backup-schedule NAME --second-target TARGET`.
+
+- The second target gets backups of its own, from the schedule `velero-scheduled-second`, on the same times and kept as long. They are copies taken separately, so one that fails says why while the other goes on.
+- It has its own access key, the cluster's credential `backup-second`. With `sharedCredential` the target's key is used. Until there is a key, the first target's backups go on and the second is shown as unavailable. `existingSecret` is the first target's only.
+- **Back up now** backs up to both. The Backups view lists each target's backups in a table of its own, to restore from either, also while the other cannot be reached.
+- A second target in the same bucket as the first is refused, unless it writes under another prefix.
+- An empty `secondTarget` removes it. Its schedule stops, and the backups stored in the target stay there. They no longer expire, also after changing to another second target, so delete them there once they are not needed.
+- etcd snapshots and the [stored spec](#the-clusters-spec) do not go to the second target.
+
 ### Restoring a backup
 
 **Restore…**, beside a finished backup, brings back the whole backup or part of it. The restores show what each brings back and how far it has come.
@@ -1728,7 +1744,7 @@ The spec collects these by name, whatever labels they carry:
 
 | Secret | Why it is kept |
 | --- | --- |
-| `<name>.backup`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, `.log-<output>`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
+| `<name>.backup`, `.backup-second`, `.dns01`, `.acme-eab`, `.bgp`, `.gitops`, `.oidc-client`, `.log-<output>`, and the alert, remote write and external Alertmanager credentials | The credentials typed into the interface exist nowhere else. |
 | `<name>-gitops` | It holds the deploy key registered at the repository host. |
 | `<name>-backup-keys` | It decrypts the cluster's backups in the target. |
 | `<name>-encryption` | It decrypts the Secrets in a restored etcd (kubeadm). |
@@ -2414,7 +2430,7 @@ kubectl -n clusters get secret prod-kubeconfig -o jsonpath='{.data.value}' | bas
 | `headlamp` | no | `enabled` (default false). `hostname`, to serve it through the cluster's ingress controller. `tlsSecret`, a Secret in the `headlamp` namespace with the certificate for `hostname`. When unset, one from the certificates add-on while it is on, else the ingress controller's default certificate. `access`, `token` (default) or `view`, read-only without sign-in ([above](#add-ons)). The cluster's page links to the web interface of each add-on with a `hostname`, as do `kubehenge cluster get` and the interface's API. |
 | `monitoring` | no | `enabled` (default false), which installs cert-manager too ([above](#add-ons)). `hostname`, to serve Grafana through the cluster's ingress controller. `tlsSecret`, a Secret in the `monitoring` namespace with the certificate for `hostname`. When unset, as for `headlamp`. `alertReceivers`, `remoteWrite` and `externalAlertmanagers`, with their secrets as stored credentials ([above](#monitoring-alerts-and-remote-write)). |
 | `logs` | no | Loki and Grafana Alloy, which need `monitoring` ([above](#add-ons)). `enabled` (default false). `collector`, `node` (default) or `api`. `retentionDays` (1 to 366, default 7). `sizeGiB`, Loki's volume (1 to 1024, default 10), which only grows. `outputs`, up to 4 more destinations ([above](#add-ons)). Each has `name`, `kind` (`syslog`, `otlp` or `loki`), `endpoint`, optional `caBundle` (PEM), `streams` (a list of `containers`, `events`, `nodes` and `audit`, default all) and `auth` (`none`, `basic` or `bearer`, default `none`). |
-| `backups` | no | Velero ([above](#back-up-and-restore)). `enabled` (default false). `target`, the name of one of the administrator's targets, needed while `enabled`. `schedule`, a cron expression of five fields or a descriptor such as `@weekly` (default `0 2 * * *`). `timeZone` (default the site time zone, else `UTC`). `retentionDays` (1 to 3650, default 7). `volumes`, `all` (default) or `annotated`, only the volumes a pod names in its `backup.velero.io/backup-volumes` annotation. `existingSecret`, a Secret of your own in the cluster's `velero` namespace. It holds the store's keys as Velero's credentials file under the key `cloud`. It replaces the credential stored through the interface for the cluster, or else the target's. `sharedCredential` (default false), the target's key goes into the cluster. It needs the right to get that key's Secret, and is refused beside `existingSecret`. Kubehenge creates the namespace, and switching backups off deletes it with the Secret. `readFrom`, up to 10 clusters of the same namespace backing up to the same target whose backups this one lists to restore ([Restore into another cluster](#restore-into-another-cluster)). |
+| `backups` | no | Velero ([above](#back-up-and-restore)). `enabled` (default false). `target`, the name of one of the administrator's targets, needed while `enabled`. `schedule`, a cron expression of five fields or a descriptor such as `@weekly` (default `0 2 * * *`). `timeZone` (default the site time zone, else `UTC`). `retentionDays` (1 to 3650, default 7). `volumes`, `all` (default) or `annotated`, only the volumes a pod names in its `backup.velero.io/backup-volumes` annotation. `existingSecret`, a Secret of your own in the cluster's `velero` namespace. It holds the store's keys as Velero's credentials file under the key `cloud`. It replaces the credential stored through the interface for the cluster, or else the target's. `sharedCredential` (default false), the target's key goes into the cluster. It needs the right to get that key's Secret, and is refused beside `existingSecret`. Kubehenge creates the namespace, and switching backups off deletes it with the Secret. `readFrom`, up to 10 clusters of the same namespace backing up to the same target whose backups this one lists to restore ([Restore into another cluster](#restore-into-another-cluster)). `secondTarget` (default none), another of the targets, which gets backups of its own ([A second target](#a-second-target)). |
 | `etcdSnapshots` | no | etcd snapshots ([above](#etcd-snapshots)). `enabled` (default true). `target`, the name of one of the administrator's targets. Without one the snapshots go to the management cluster's backup volume. `schedule`, as for `backups` (default `0 */12 * * *`). `timeZone` (default the site time zone, else `UTC`). `keep`, the number of snapshots kept (1 to 1000, default 14). `distributionUpload` (default false), on RKE2 and k3s only and while `enabled`, with a `target`, the distribution's own upload ([above](#the-distributions-own-upload)). They are written with the credential stored through the interface for the cluster, or else the target's. While `backups` is enabled too, `target` must be the backups' target. |
 | `podSecurity` | no | `admission`, the level Pod Security Admission enforces in every namespace that labels none of its own: `privileged` (default), `baseline` or `restricted`. Changing it replaces the control-plane machines. `kyverno`, the level Kyverno enforces in every namespace: `off` (default), `baseline` or `restricted` ([above](#add-ons)). |
 | `istio` | no | `enabled` (default false): Istio in ambient mode ([above](#add-ons)). |

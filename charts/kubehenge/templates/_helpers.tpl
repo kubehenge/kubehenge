@@ -840,6 +840,14 @@ Add-ons Kubehenge's controller installs into a cluster, the same for every distr
           minLength: 1
           maxLength: 63
           description: The administrator's target to back up to, by name.
+        secondTarget:
+          type: string
+          minLength: 1
+          maxLength: 63
+          description: >-
+            Another of the administrator's targets, by name, which gets a schedule and a copy of
+            its own. Its access key is the cluster's backup-second credential, or with
+            sharedCredential the target's.
         schedule:
           type: string
           minLength: 1

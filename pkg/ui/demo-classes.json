@@ -1295,6 +1295,12 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sharedCredential": {
                   "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
                   "type": "boolean"
@@ -4373,6 +4379,12 @@
                   "default": "0 2 * * *",
                   "description": "When to back up, as a cron expression of five fields or a descriptor such as @weekly.",
                   "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -7466,6 +7478,12 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "sharedCredential": {
                   "description": "Put the target's key into the cluster, for Velero and the snapshots the distribution uploads itself. Setting it needs the right to get the target's Secret.",
                   "type": "boolean"
@@ -10531,6 +10549,12 @@
                   "default": "0 2 * * *",
                   "description": "When to back up, as a cron expression of five fields or a descriptor such as @weekly.",
                   "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "secondTarget": {
+                  "description": "Another of the administrator's targets, by name, which gets a schedule and a copy of its own. Its access key is the cluster's backup-second credential, or with sharedCredential the target's.",
+                  "maxLength": 63,
                   "minLength": 1,
                   "type": "string"
                 },

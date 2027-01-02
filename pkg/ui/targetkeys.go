@@ -81,7 +81,7 @@ func (s *Server) targetKeyStates(ctx context.Context) map[string]targetKeyState 
 		state := targetKeyState{Set: true}
 		for _, c := range clusters {
 			name := c.Namespace + "/" + c.Name
-			if provisioner.HandedTargetKey(c, t.Name) && c.Annotations[provisioner.TargetKeyHandedAnnotation] != secret.ResourceVersion {
+			if provisioner.HandedTargetKey(c, t.Name) && provisioner.HandedKeyVersion(c, t.Name) != secret.ResourceVersion {
 				state.Old = append(state.Old, name)
 			}
 			if have := meta.FindStatusCondition(c.Status.Conditions, provisioner.EtcdSnapshotCondition); have != nil &&

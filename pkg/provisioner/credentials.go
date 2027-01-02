@@ -26,7 +26,8 @@ type CredentialPurpose struct {
 }
 
 var credentialPurposes = []CredentialPurpose{
-	{Name: "backup", Keys: []string{"accessKeyID", "secretAccessKey"}},
+	{Name: "backup", Keys: []string{backupAccessKeyID, backupSecretAccessKey}},
+	{Name: secondCredentialPurpose, Keys: []string{backupAccessKeyID, backupSecretAccessKey}},
 	{Name: "dns01", Keys: []string{"token"}, Appliance: true},
 	{Name: eabPurpose, Keys: []string{eabKey}},
 	{Name: bgpPurpose, Keys: []string{passwordKey}},

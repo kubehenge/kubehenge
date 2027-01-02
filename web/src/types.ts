@@ -839,6 +839,7 @@ export interface BackupRun {
   failure?: string;
   refused?: string[];
   from?: string;
+  target?: string;
   deleting?: boolean;
   deleteErrors?: string[];
 }
@@ -884,6 +885,10 @@ export interface ClusterBackups {
   location?: string;
   locationMessage?: string;
   lastBackup?: string;
+  secondTarget?: string;
+  secondLocation?: string;
+  secondLocationMessage?: string;
+  secondLastBackup?: string;
   backups: BackupRun[];
   restores: RestoreRun[];
   sources: BackupSource[];

@@ -492,7 +492,10 @@ func (r *Reconciler) addons(ctx context.Context, cluster *clusterv1.Cluster) (Ad
 			if kerr != nil {
 				return addons, "", kerr
 			}
-			addons.backupModes = usedModes(keys)
+			addons.backupModes, addons.backupSecondModes = usedModes(keys), secondModes(keys)
+			if addons.backupSecond, err = r.secondTarget(ctx, cluster, addons.Backups.SecondTarget); err != nil {
+				return addons, "", err
+			}
 		}
 	}
 	refused, err := r.refuseRancher(ctx, cluster, addons.Rancher)

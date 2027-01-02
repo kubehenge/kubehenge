@@ -58,6 +58,7 @@ type workloadRead struct {
 	readyz         string
 	velero         bool
 	veleroSchedule *unstructured.Unstructured
+	veleroSecond   *unstructured.Unstructured
 	veleroBackups  []backupView
 	monitored      bool
 	alerts         []alertmanagerAlert
@@ -201,6 +202,9 @@ func (s *Server) readExtras(read func(*error, func(context.Context) error), kube
 				return err
 			}
 			wl.veleroSchedule, wl.veleroBackups, err = readBackupRuns(ctx, bw.Dynamic)
+			if err == nil && backupsOf(c).SecondTarget != "" {
+				wl.veleroSecond, err = readSchedule(ctx, bw.Dynamic, provisioner.VeleroSecondSchedule)
+			}
 			wl.velero = err == nil
 			return err
 		})
