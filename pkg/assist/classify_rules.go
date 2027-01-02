@@ -178,6 +178,7 @@ func fieldRules() map[string]rule {
 		vmIDRange.start workerMachine.cores workerMachine.diskGiB workerMachine.memoryMiB workerNodes.labels.key
 		workerNodes.labels.value workerNodes.taints.effect workerNodes.taints.key workerNodes.taints.value`)
 	class(upgrade, "nodeOS.family nodeOS.release talosVersion")
+	class(setting, "plugins.*.settings")
 	class(trusted, `
 		backups.existingSecret backups.readFrom backups.sharedCredential certificates.acme.email
 		certificates.acme.staging certificates.dns01.akamai.serviceConsumerDomain certificates.dns01.azureDNS.clientID

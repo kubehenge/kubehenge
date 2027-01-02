@@ -137,6 +137,9 @@ function machineOf(v: unknown, fallback: Machine): Machine {
   };
 }
 
+const pluginsOf = (v: unknown): Form["plugins"] =>
+  Object.fromEntries(Object.entries(record(v)).map(([k, x]) => [k, record(record(x)["settings"])]));
+
 export function fromCluster(
   c: Cluster,
   given: Pick<Form, "name" | "namespace" | "className" | "version"> &
@@ -189,6 +192,7 @@ export function fromCluster(
     workerMachine: machineOf(v["workerMachine"], base.workerMachine),
     workerNodes: nodesOf(v["workerNodes"]),
     nodeCustomisation: nodeCustomisationOf(v["nodeCustomisation"]),
+    plugins: pluginsOf(v["plugins"]),
     ...featuresOf(v, base, inEffect),
     ...settingsOf(v, base, inEffect),
   };

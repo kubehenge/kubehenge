@@ -59,6 +59,8 @@ import type {
   DeployKeyState,
   PluginAction,
   PluginList,
+  PluginReview,
+  PluginSource,
   ReleasePin,
   ReleasePins,
   TalosReleases,
@@ -554,6 +556,11 @@ export interface Api {
   rolloutTemplate: (vmid: number) => Promise<void>;
   plugins: () => Promise<PluginList>;
   changePlugin: (name: string, action: PluginAction) => Promise<{ message?: string }>;
+  reviewPlugin: (name: string, from: PluginSource) => Promise<PluginReview>;
+  installPlugin: (name: string, from: PluginSource) => Promise<{ message?: string }>;
+  removePlugin: (name: string) => Promise<{ message?: string }>;
+  addPluginIndex: (name: string, index: { url: string; publicKey: string }) => Promise<{ message?: string }>;
+  removePluginIndex: (name: string) => Promise<{ message?: string }>;
   releasePins: () => Promise<ReleasePins>;
   checkReleasePin: (version: string) => Promise<ReleasePin>;
   addReleasePin: (pin: ReleasePin) => Promise<ReleasePin>;
@@ -809,6 +816,11 @@ export const api: Api = {
   rolloutTemplate: (vmid) => act("POST", `/api/templates/${vmid}/rollout`),
   plugins: () => request("GET", "/api/plugins"),
   changePlugin: (name, action) => request("POST", `/api/plugins/${encodeURIComponent(name)}/${action}`),
+  reviewPlugin: (name, from) => request("POST", `/api/plugins/${encodeURIComponent(name)}/review`, from),
+  installPlugin: (name, from) => request("POST", `/api/plugins/${encodeURIComponent(name)}/install`, from),
+  removePlugin: (name) => request("POST", `/api/plugins/${encodeURIComponent(name)}/remove`),
+  addPluginIndex: (name, index) => request("POST", `/api/plugin-indexes/${encodeURIComponent(name)}/add`, index),
+  removePluginIndex: (name) => request("POST", `/api/plugin-indexes/${encodeURIComponent(name)}/remove`),
   releasePins: () => request("GET", "/api/release-pins"),
   checkReleasePin: (version) => request("POST", "/api/release-pins/check", { version }),
   addReleasePin: (pin) =>

@@ -8,7 +8,7 @@ change_certificate changes answers certificate directory directoryCA dnsCredenti
 change_credential changes answers cluster keys namespace purpose reason target undo
 change_lossy_settings loses answers autoscaling cluster controlPlaneTimeouts namespace pools reason undo variables
 change_management_cluster changes answers bundle reason required settings settingsStamp step
-change_plugin changes answers plugin reason step version
+change_plugin changes answers file index plugin publicKey reason signature step url version
 change_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
 change_trusted_settings changes answers autoscaling cluster controlPlaneTimeouts namespace pools reason variables
 check_cluster_health reads cluster namespace view

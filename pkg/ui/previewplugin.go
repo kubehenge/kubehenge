@@ -11,6 +11,9 @@ import (
 )
 
 func (s *Server) previewPlugin(ctx context.Context, u user, rep *assist.Replay) (*preview, *previewRefusal) {
+	if step := path.Base(rep.Route); step == "install" || step == "remove" || step == "add" {
+		return s.previewOutsidePlugin(ctx, u, rep)
+	}
 	var req struct {
 		Version string `json:"version"`
 	}

@@ -301,6 +301,7 @@ export interface Form {
   podSecurity: PodSecurity;
   cis: boolean;
   etcdQuotaGiB: number;
+  plugins: Record<string, Record<string, unknown>>;
   istio: boolean;
   clusterMesh: boolean;
   meshPeers: string[];
@@ -1002,6 +1003,7 @@ export const newForm = (): Form => ({
   podSecurity: podSecurityOf(undefined),
   cis: false,
   etcdQuotaGiB: defaultEtcdQuotaGiB,
+  plugins: {},
   istio: false,
   clusterMesh: false,
   meshPeers: [],
@@ -1206,7 +1208,15 @@ function addOnVariables(form: Form, c: ClusterClass, defined: Set<string>): Reco
   if (certificates) {
     variables["certificates"] = certificates;
   }
-  return { ...variables, ...reachVariables(form, defined) };
+  return { ...variables, ...pluginVariables(form, defined), ...reachVariables(form, defined) };
+}
+
+function pluginVariables(form: Form, defined: Set<string>): Record<string, unknown> {
+  const chosen = Object.entries(form.plugins);
+  if (chosen.length === 0 || !defined.has("plugins")) {
+    return {};
+  }
+  return { plugins: Object.fromEntries(chosen.map(([k, settings]) => [k, { settings }])) };
 }
 
 function reachVariables(form: Form, defined: Set<string>): Record<string, unknown> {
@@ -1775,6 +1785,9 @@ function addOnRows(form: Form, c: ClusterClass, defined: Set<string>): [string, 
     rows.push(["Logs", logsText({ ...form.logs, enabled: logsChosen(form) })]);
   }
   rows.push(...hardeningRows(form, defined));
+  if (Object.keys(form.plugins).length > 0) {
+    rows.push(["Plugins", Object.keys(form.plugins).toSorted().join(", ")]);
+  }
   if (defined.has("istio")) {
     rows.push(["Istio", istioText(form.istio)]);
   }

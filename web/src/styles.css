@@ -6551,7 +6551,7 @@ fieldset.plain {
   overflow-wrap: anywhere;
 }
 
-.box h3.plugin-name {
+.box .plugin-name {
   margin: 0;
 }
 
@@ -6561,6 +6561,10 @@ fieldset.plain {
 
 .plugin-version {
   font-variant-numeric: tabular-nums;
+}
+
+.plugin-source {
+  display: block;
 }
 
 .plugin-more {
@@ -6591,6 +6595,7 @@ dl.plugin-summary {
 }
 
 .plugin-actions {
+  grid-column: -2 / -1;
   justify-content: flex-end;
   margin: 0;
 }

@@ -37,6 +37,9 @@ type pluginsView struct {
 	Plugins []pluginView     `json:"plugins"`
 	Index   *pluginIndexView `json:"index,omitempty"`
 	Blocked string           `json:"blocked,omitempty"`
+	// Indexes are those added, and Offers what they list that is not installed.
+	Indexes []pluginIndexListed `json:"indexes"`
+	Offers  []pluginOfferView   `json:"offers"`
 }
 
 // pluginIndexView is nil until the index was looked for.
@@ -64,7 +67,13 @@ type pluginView struct {
 	On          string                   `json:"on,omitempty"`
 	Look        string                   `json:"look,omitempty"`
 	Actions     []string                 `json:"actions"`
-	missing     bool
+	// Outside plugins are the ones people add and remove. Schema is what their settings form is
+	// drawn from.
+	Outside bool           `json:"outside,omitempty"`
+	Source  string         `json:"source,omitempty"`
+	Addon   bool           `json:"addon,omitempty"`
+	Schema  map[string]any `json:"schema,omitempty"`
+	missing bool
 }
 
 type pluginClusterView struct {
@@ -91,7 +100,7 @@ func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request, u user) {
 		s.proxmoxError(w, r, err)
 		return
 	}
-	v := pluginsView{Plugins: []pluginView{}}
+	v := pluginsView{Plugins: []pluginView{}, Indexes: []pluginIndexListed{}, Offers: []pluginOfferView{}}
 	if i := slices.IndexFunc(setupPrivileges, func(p string) bool { return !held[p] }); i >= 0 {
 		v.Blocked = missingPrivilege(u, setupPrivileges[i], "/")
 	}
@@ -101,9 +110,9 @@ func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request, u user) {
 		return
 	}
 	for _, p := range stored {
-		one, err := s.pluginView(r.Context(), u.kube, p, shown)
-		if err != nil {
-			s.kubeError(w, r, err)
+		one, unread := s.pluginView(r.Context(), u.kube, p, shown)
+		if unread != nil {
+			s.kubeError(w, r, unread)
 			return
 		}
 		v.Plugins = append(v.Plugins, one)
@@ -112,6 +121,10 @@ func (s *Server) listPlugins(w http.ResponseWriter, r *http.Request, u user) {
 		return cmp.Or(cmp.Compare(toneRank(a.Tone), toneRank(b.Tone)), cmp.Compare(a.Title, b.Title))
 	})
 	v.Index = pluginIndex(stored)
+	if err = s.outsidePlugins(r.Context(), u.kube, &v, stored); err != nil {
+		s.kubeError(w, r, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -164,6 +177,9 @@ func (s *Server) pluginView(ctx context.Context, kube client.Client, p *provisio
 		HeldAt: p.Spec.Version, Available: st.Available, Message: st.Message, Look: st.Look,
 		Clusters: []pluginClusterView{}, Actions: pluginActions(p),
 	}
+	if err := s.describePlugin(ctx, kube, p, &v); err != nil {
+		return v, err
+	}
 	if !st.Checked.Equal(st.Read) {
 		v.Look = ""
 	}
@@ -204,6 +220,27 @@ func (s *Server) pluginView(ctx context.Context, kube client.Client, p *provisio
 	}
 	v.State, v.Tone = pluginState(p, &v, first)
 	return v, nil
+}
+
+// describePlugin adds what the plugin's file says: its settings, and for one from outside its name.
+func (s *Server) describePlugin(ctx context.Context, kube client.Client, p *provisioner.Plugin, v *pluginView) error {
+	v.Outside = !strings.HasPrefix(p.Metadata.Name, plugin.ReservedPrefix)
+	if !v.Outside {
+		return nil
+	}
+	v.Source = "Signed file"
+	if p.Spec.Index != "" {
+		v.Source = "Index " + p.Spec.Index
+	}
+	f, err := s.pluginStore(kube).File(ctx, p)
+	if err != nil || f == nil {
+		return err //nolint:wrapcheck // says what failed
+	}
+	v.Title, v.Description = f.Title, f.Description
+	if f.Addon != nil {
+		v.Addon, v.Schema = true, f.Addon.Settings
+	}
+	return nil
 }
 
 // pluginState is the one thing to say about a plugin, the most pressing first.

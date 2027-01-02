@@ -4,6 +4,7 @@ import { api } from "./api";
 import { GateButton } from "./blocked";
 import { clusterPath } from "./cluster-paths";
 import { useClusterLabel } from "./fleet";
+import { OutsidePlugins } from "./PluginsOutside";
 import { Link } from "./router";
 import type { Plugin, PluginAction, PluginList } from "./types";
 import {
@@ -77,6 +78,7 @@ export function Plugins(): JSX.Element {
       {data === undefined && read.error === undefined && <Skeleton />}
       {data?.plugins.length === 0 && <p>No plugins yet</p>}
       {data !== undefined && data.plugins.length > 0 && <PluginRows list={data} reload={reload} />}
+      {data !== undefined && <OutsidePlugins list={data} reload={reload} />}
     </>
   );
 }
@@ -122,12 +124,12 @@ function PluginRow({
   const [namespace = "", name] = p.on?.split("/") ?? [];
   const state = filled(p.on) && name !== undefined ? p.state.replace(p.on, label({ namespace, name })) : p.state;
 
-  async function change(action: PluginAction): Promise<void> {
+  async function run(step: () => Promise<{ message?: string }>): Promise<void> {
     setBusy(true);
     setProblem("");
     setSaid("");
     try {
-      const { message = "" } = await api.changePlugin(p.name, action);
+      const { message = "" } = await step();
       setSaid(sentence(message));
       await reload();
     } catch (err) {
@@ -136,11 +138,16 @@ function PluginRow({
       setBusy(false);
     }
   }
+  const change = async (action: PluginAction): Promise<void> => run(async () => api.changePlugin(p.name, action));
+  const remove = async (): Promise<void> => run(async () => api.removePlugin(p.name));
 
   return (
     <li className="plugin-row">
       <h3 className="plugin-name">{p.title}</h3>
-      <span className="plugin-version">{versionsOf(p)}</span>
+      <span className="plugin-version">
+        {versionsOf(p)}
+        {filled(p.source) && <span className="muted plugin-source">{p.source}</span>}
+      </span>
       <Status state={states[p.tone]} text={state} />
       <div className="actions plugin-actions">
         {p.actions.map((action) => (
@@ -168,6 +175,18 @@ function PluginRow({
         >
           Details
         </button>
+        {p.outside === true && (
+          <GateButton
+            disabled={busy}
+            reason={blocked}
+            ariaLabel={`Remove: ${p.title}`}
+            onClick={() => {
+              void remove();
+            }}
+          >
+            Remove
+          </GateButton>
+        )}
       </div>
       <div className="plugin-more">
         {p.tone === "error" &&

@@ -40,6 +40,7 @@ import {
 import { useClusterChanges } from "./live";
 import { Machines, Placement } from "./Machines";
 import { nodeOSKey } from "./node-os";
+import { PluginDialog, addonPlugins } from "./PluginSettings";
 import { poolLabel } from "./pool-machine";
 import { Pools } from "./Pools";
 import { QuorumLost, RecoveryState, RollStalled } from "./Recovery";
@@ -50,7 +51,7 @@ import { SilenceLine, SilenceMenu } from "./silence";
 import { StagedBar, StagingProvider } from "./Staging";
 import { useStaging } from "./staging-context";
 import { TalosFailure, TalosRows, runsKubernetes, useTalosReleases } from "./Talos";
-import type { Block, Cluster, ClusterBackups, FleetHealth, Machine, Severity, Versions } from "./types";
+import type { Block, Cluster, ClusterBackups, FleetHealth, Machine, Plugin, Severity, Versions } from "./types";
 import {
   dateTime,
   Detail,
@@ -85,6 +86,7 @@ import {
 } from "./ui";
 import { ChecksList, ScaleChecks, useChecks, usePlan } from "./Upgrade";
 import { noUpgrade, templatesPath, upgradeTargets, versionKey, versionsAsked } from "./upgrade-offer";
+import { record } from "./values";
 
 type Action =
   | "scale"
@@ -782,15 +784,38 @@ function ActionDialog({
   return <OptionDialog action={action} cluster={c} onClose={onClose} />;
 }
 
+const pluginAt = "plugin:";
+type PluginAt = `plugin:${string}`;
+const isPlugin = (a: string): a is PluginAt => a.startsWith(pluginAt);
+
+function pluginRows(c: Cluster, plugins: Plugin[]): OptionRow<PluginAt>[] {
+  const chosen = record(c.variables["plugins"]);
+  return plugins.map((p) => {
+    const on = chosen[p.name] !== undefined;
+    const rest = Object.fromEntries(Object.entries(chosen).filter(([k]) => k !== p.name));
+    return {
+      label: p.title,
+      value: on ? "On" : "Off",
+      group: "Add-ons",
+      action: `plugin:${p.name}`,
+      name: p.title,
+      form: { on, off: { variables: { plugins: rest } } },
+    };
+  });
+}
+
 function ExtraForm({
   cluster: c,
   action,
   onClose,
 }: {
   cluster: Cluster;
-  action: OptionAction | "backups" | "etcdSnapshots" | "autoscaler";
+  action: OptionAction | "backups" | "etcdSnapshots" | "autoscaler" | PluginAt;
   onClose: () => void;
 }): JSX.Element {
+  if (isPlugin(action)) {
+    return <PluginDialog name={action.slice(pluginAt.length)} cluster={c} onClose={onClose} />;
+  }
   if (action === "backups") {
     return <BackupsDialog cluster={c} onClose={onClose} />;
   }
@@ -816,7 +841,9 @@ function OptionsView({
   const offered = targets === undefined || targets.length > 0;
   const staged = useStaging()?.staged?.plan.cluster;
   const { inEffect } = siteZone(classesRead.data ?? []);
-  const more = (shown: Cluster): OptionRow<"backups" | "etcdSnapshots" | "autoscaler">[] => [
+  const plugins = addonPlugins(usePoll(api.plugins, pollIdle).data);
+  const more = (shown: Cluster): OptionRow<"backups" | "etcdSnapshots" | "autoscaler" | PluginAt>[] => [
+    ...pluginRows(shown, plugins),
     ...backupsRows(shown, offered, inEffect),
     ...etcdSnapshotsRows(shown, offered, inEffect),
     {
@@ -829,7 +856,20 @@ function OptionsView({
   ];
   return (
     <ReadSection read={classesRead}>
-      {() => <Options cluster={c} staged={staged} can={can} onEdit={onEdit} more={more} Form={ExtraForm} />}
+      {() => (
+        <Options
+          cluster={c}
+          staged={staged}
+          can={can}
+          onEdit={(a) => {
+            if (!isPlugin(a)) {
+              onEdit(a);
+            }
+          }}
+          more={more}
+          Form={ExtraForm}
+        />
+      )}
     </ReadSection>
   );
 }

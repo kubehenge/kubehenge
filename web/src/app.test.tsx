@@ -1426,6 +1426,7 @@ describe("create", () => {
     podSecurity: { admission: "restricted", kyverno: "off" },
     cis: false,
     etcdQuotaGiB: 8,
+    plugins: {},
     istio: false,
     clusterMesh: false,
     meshPeers: [],

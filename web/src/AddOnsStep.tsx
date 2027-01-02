@@ -54,6 +54,7 @@ import { GitOpsFields, gitOpsFields, gitOpsTrustHint } from "./GitOps";
 import { LogsFields, logsHint, logsNeedMonitoring } from "./Logs";
 import { NamespaceLabelsField } from "./NamespaceLabels";
 import { maxDNSNameLength } from "./network";
+import { PluginChoices } from "./PluginSettings";
 import { PodSecurityFields, cisInfo } from "./PodSecurity";
 import type { ClusterClass } from "./types";
 import {
@@ -749,6 +750,9 @@ export function AddOnsStep(step: AddOnsProps): JSX.Element {
   return (
     <>
       <AddonCards step={step} />
+      {variable(step.cls, "plugins") !== undefined && (
+        <PluginChoices chosen={step.form.plugins} onChange={(v) => step.set("plugins", v)} />
+      )}
       <AdvancedAddons step={step} />
       <AddonRoom form={step.form} cls={step.cls} />
     </>

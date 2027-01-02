@@ -236,9 +236,16 @@ func applianceChanges() map[string]change {
 			body: schema{argFile: described(text(), "Digest, read from the release when left out"), argScript: text()},
 		},
 		"change_plugin": {
-			path: []string{argPlugin}, optional: []string{argPlugin}, steps: []string{"hold", "unhold", "update", "retry", "rollback"}, need: []string{argStep},
+			path: []string{argPlugin}, optional: []string{argPlugin}, steps: []string{"hold", "unhold", "update", "retry", "rollback", "install", "remove", "add_index", "remove_index"}, need: []string{argStep},
 			inBody: []string{argVersion},
-			body:   schema{argVersion: described(text(), "With hold: the version to keep, the one it runs when left out")},
+			body: schema{
+				argVersion:  described(text(), "With hold: the version to keep, the one it runs when left out"),
+				"index":     described(text(), "With install: the added index that lists the plugin"),
+				"file":      described(text(), "With install instead of index: the signed plugin file's text"),
+				"signature": described(text(), "With file: the text of its .sig file"),
+				"publicKey": described(text(), "With file or add_index: the Ed25519 public key in base64"),
+				"url":       described(text(), "With add_index: the index's https address. plugin is then the index's name"),
+			},
 		},
 		"upgrade_appliance": {path: []string{argVersion}, optional: []string{argVersion}},
 		toolManagement: {

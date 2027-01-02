@@ -1423,10 +1423,61 @@ export interface Plugin {
   on?: string;
   look?: string;
   actions: PluginAction[];
+  outside?: boolean;
+  source?: string;
+  addon?: boolean;
+  schema?: SettingsSchema;
+}
+
+export interface SettingsSchema {
+  type?: string;
+  title?: string;
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  items?: SettingsSchema;
+  properties?: Record<string, SettingsSchema>;
+  "x-kubehenge-secret"?: boolean;
+}
+
+export interface PluginIndexListed {
+  name: string;
+  url: string;
+  read?: string;
+  message?: string;
+}
+
+export interface PluginOffer {
+  name: string;
+  publisher: string;
+  version: string;
+  index: string;
+}
+
+export interface PluginSource {
+  index?: string;
+  file?: string;
+  signature?: string;
+  publicKey?: string;
+}
+
+export interface PluginReview {
+  name: string;
+  title: string;
+  version: string;
+  publisher: string;
+  source: string;
+  warning: string;
+  namespaces: string[];
+  roles: string[];
+  privileged: string[];
+  hosts: string[];
 }
 
 export interface PluginList {
   plugins: Plugin[];
+  indexes?: PluginIndexListed[];
+  offers?: PluginOffer[];
   index?: { read?: string; failed: boolean; error?: string };
   blocked?: string;
 }

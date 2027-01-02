@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -110,6 +112,28 @@ func sayFaults(cmd *cobra.Command, name string, faults []plugin.Fault) error {
 	return fmt.Errorf("%s does not pass the check", name)
 }
 
+// sayReach prints what the page shown before an install says.
+func sayReach(cmd *cobra.Command, f *plugin.File) error {
+	found, err := plugin.ReachOf(cmd.Context(), f)
+	if err != nil {
+		return err //nolint:wrapcheck // says what failed
+	}
+	for _, line := range []struct {
+		label string
+		names []string
+	}{
+		{"Namespaces", found.Namespaces},
+		{"Cluster-wide roles", found.Roles},
+		{"Privileged or host access", found.Privileged},
+		{"Downloads from", found.Hosts},
+	} {
+		if _, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", line.label, cmp.Or(strings.Join(line.names, ", "), "none")); err != nil {
+			return wrapPrint(err)
+		}
+	}
+	return nil
+}
+
 func newPluginCheckCommand() *cobra.Command {
 	var offline bool
 	cmd := &cobra.Command{
@@ -128,6 +152,9 @@ schema is checked and every image an add-on runs must carry a digest. --offline 
 			verdict := " passes the check of the file alone; its charts were not rendered"
 			if !offline {
 				if err = sayFaults(cmd, c.name, plugin.Render(cmd.Context(), c.file)); err != nil {
+					return err
+				}
+				if err = sayReach(cmd, c.file); err != nil {
 					return err
 				}
 				verdict = " passes the check"

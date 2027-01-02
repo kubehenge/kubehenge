@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	"github.com/kubehenge/kubehenge/pkg/plugin"
 	"github.com/kubehenge/kubehenge/pkg/provisioner"
 )
 
@@ -53,18 +53,38 @@ func (o *pluginInstall) run(cmd *cobra.Command, args []string) error {
 	}
 	name := args[0]
 	if o.index == "" {
-		name, err = o.installFile(cmd.Context(), s, args[0])
+		name, err = o.installFile(cmd, s, args[0])
 	} else {
-		err = s.InstallListed(cmd.Context(), o.index, name)
+		err = o.installListed(cmd, s, name)
 	}
 	if err != nil {
-		return err //nolint:wrapcheck // says what failed
+		return err
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "installed %s; \"kubehenge cluster plugin add\" switches it on for a cluster\n", name)
 	return wrapPrint(err)
 }
 
-func (o *pluginInstall) installFile(ctx context.Context, s provisioner.PluginStore, file string) (string, error) {
+func (o *pluginInstall) installListed(cmd *cobra.Command, s provisioner.PluginStore, name string) error {
+	raw, err := s.Listed(cmd.Context(), o.index, name)
+	if err != nil {
+		return err //nolint:wrapcheck // says what failed
+	}
+	if err = sayInstalled(cmd, raw); err != nil {
+		return err
+	}
+	return s.InstallListed(cmd.Context(), o.index, name) //nolint:wrapcheck // says what failed
+}
+
+// sayInstalled prints what the page before an install shows.
+func sayInstalled(cmd *cobra.Command, raw []byte) error {
+	f, faults := plugin.Check(raw, plugin.Outside)
+	if len(faults) > 0 {
+		return fmt.Errorf("the plugin file: %s", faults[0].String())
+	}
+	return sayReach(cmd, f)
+}
+
+func (o *pluginInstall) installFile(cmd *cobra.Command, s provisioner.PluginStore, file string) (string, error) {
 	raw, err := os.ReadFile(file) //nolint:gosec // the file the user names
 	if err != nil {
 		return "", fmt.Errorf("the plugin file: %w", err)
@@ -73,7 +93,10 @@ func (o *pluginInstall) installFile(ctx context.Context, s provisioner.PluginSto
 	if err != nil {
 		return "", fmt.Errorf("the plugin file's signature: %w", err)
 	}
-	return s.InstallFile(ctx, raw, strings.TrimSpace(string(signature)), o.key) //nolint:wrapcheck // says what failed
+	if err = sayInstalled(cmd, raw); err != nil {
+		return "", err
+	}
+	return s.InstallFile(cmd.Context(), raw, strings.TrimSpace(string(signature)), o.key) //nolint:wrapcheck // says what failed
 }
 
 func newPluginInstallCommand() *cobra.Command {

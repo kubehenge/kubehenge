@@ -357,8 +357,8 @@ var Actions = []Action{
 	{
 		Name: "change_plugin", Category: Platform, Switch: true, Effect: Changes,
 		Title:       "Change a plugin",
-		Description: "Updates, holds, retries or rolls back a plugin's version.",
-		Routes:      []string{"POST /api/plugins/{plugin}/hold", "POST /api/plugins/{plugin}/unhold", "POST /api/plugins/{plugin}/update", "POST /api/plugins/{plugin}/retry", "POST /api/plugins/{plugin}/rollback"},
+		Description: "Installs, removes, updates, holds, retries or rolls back a plugin, and adds or removes an index.",
+		Routes:      []string{"POST /api/plugins/{plugin}/hold", "POST /api/plugins/{plugin}/unhold", "POST /api/plugins/{plugin}/update", "POST /api/plugins/{plugin}/retry", "POST /api/plugins/{plugin}/rollback", "POST /api/plugins/{plugin}/install", "POST /api/plugins/{plugin}/remove", "POST /api/plugin-indexes/{plugin}/add", "POST /api/plugin-indexes/{plugin}/remove"},
 	},
 	{
 		Name: "upgrade_appliance", Category: Platform, Switch: true, Effect: Changes,

@@ -412,6 +412,7 @@ func routeCases() []routeCase {
 				call("change_plugin", plugin(pluginRollBack, "")),
 			}
 		}},
+		{name: "outside plugins", setup: outsidePluginCase},
 		{name: "update a plugin", setup: func(t *testing.T) (*harness, []routeCall) {
 			t.Helper()
 			h := newHarness(t, storedPlugin(t, "headlamp", &provisioner.PluginSpec{}, &provisioner.PluginStatus{Version: "1.0.0", Available: "2.0.0"}))

@@ -191,10 +191,17 @@ rules:
     resources: [configmaps]
     resourceNames: [kubehenge-release-pins]
     verbs: [get, update]
-  # The official plugins, which administrators update, hold and roll back.
+  # The plugins, which administrators update, hold and roll back, and those from outside, which
+  # they install and remove with the indexes that list them and the signed files kept for them.
   - apiGroups: [kubehenge.dev]
     resources: [plugins]
-    verbs: [get, list, update]
+    verbs: [get, list, create, update, delete]
+  - apiGroups: [kubehenge.dev]
+    resources: [pluginindexes]
+    verbs: [get, list, create, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create]
   # The assistants' grant counter and ban on "allowed".
   - apiGroups: [""]
     resources: [configmaps]
