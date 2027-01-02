@@ -205,7 +205,7 @@ func (l *faults) addf(field, format string, args ...any) {
 func Check(raw []byte, from Publisher) (*File, []Fault) {
 	var f File
 	if found := decode(raw, fileKind, &f); len(found) > 0 {
-		return nil, found
+		return &f, found
 	}
 	var l faults
 	l.header(&f, from)

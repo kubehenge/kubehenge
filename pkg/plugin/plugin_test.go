@@ -201,6 +201,15 @@ func TestReadTakesOnlyThePublishersSignature(t *testing.T) {
 	}
 }
 
+func TestANewerFormatStillSaysWhatItRequires(t *testing.T) {
+	t.Parallel()
+	newer := strings.Replace(filled(t), "title:", "summary: x\ntitle:", 1)
+	f, faults := Check([]byte(newer), Outside)
+	if len(faults) == 0 || f.Requires == "" || !f.Fits("99.0.0") || f.Fits("0.0.1") {
+		t.Errorf("%+v %v", f, faults)
+	}
+}
+
 func second[T any](_ T, err error) error { return err }
 
 func index(serial, digest string) string {

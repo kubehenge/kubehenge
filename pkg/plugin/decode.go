@@ -23,7 +23,9 @@ const (
 
 type header struct {
 	APIVersion string `yaml:"apiVersion"`
-	Kind       string `yaml:"kind"`}
+	Kind       string `yaml:"kind"`
+	Requires   any    `yaml:"requires"`
+}
 
 func decode(raw []byte, kind string, out any) []Fault {
 	limit := maxFile
@@ -61,6 +63,12 @@ func decode(raw []byte, kind string, out any) []Fault {
 	// An index may carry fields of a newer Kubehenge, which must not stop every plugin.
 	if kind != indexKind {
 		if faults := shape(doc.Content[0], reflect.TypeOf(out), ""); len(faults) > 0 {
+			// A file of a newer format still says which Kubehenge it is for.
+			if f, file := out.(*File); file {
+				if r, _ := h.Requires.(string); isRange(r) {
+					f.Requires = r
+				}
+			}
 			return faults
 		}
 	}

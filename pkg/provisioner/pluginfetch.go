@@ -192,6 +192,9 @@ func (p *Plugins) fetchVersion(ctx context.Context, name, version string, got *f
 	}
 	v, err := checkedVersion(name, raw, got.from)
 	if err != nil {
+		if f := v.file; f != nil && f.Requires != "" && !f.Fits(p.Kubehenge) {
+			return false, fmt.Errorf("it needs Kubehenge %s", f.Requires)
+		}
 		return false, err
 	}
 	if v.file.Version != version {

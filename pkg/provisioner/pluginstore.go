@@ -87,7 +87,7 @@ func (p *Plugins) officialNames() ([]string, error) {
 func checkedVersion(name string, raw []byte, from plugin.Publisher) (pluginVersion, error) {
 	file, faults := plugin.Check(raw, from)
 	if len(faults) > 0 {
-		return pluginVersion{}, errors.New(faults[0].String())
+		return pluginVersion{file: file}, errors.New(faults[0].String())
 	}
 	if file.Name != name {
 		return pluginVersion{}, fmt.Errorf("it names %s", file.Name)
