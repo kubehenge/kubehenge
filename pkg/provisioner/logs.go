@@ -284,7 +284,7 @@ func lokiClient(namespace, user string) map[string]any {
 func lokiDataSource() map[string]any {
 	file := func(name string) string { return "$__file{" + lokiClientPath + "/" + name + "}" }
 	return map[string]any{
-		"name": "Loki", "type": "loki", "uid": lokiRelease, "access": "proxy", "url": lokiURL,
+		"name": "Loki", "type": "loki", "uid": lokiRelease, "access": "proxy", urlKey: lokiURL,
 		"jsonData":       map[string]any{"tlsAuth": true, "tlsAuthWithCACert": true, "serverName": lokiHost},
 		"secureJsonData": map[string]any{"tlsCACert": file("ca.crt"), "tlsClientCert": file("tls.crt"), "tlsClientKey": file("tls.key")},
 	}

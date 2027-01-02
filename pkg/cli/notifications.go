@@ -110,7 +110,7 @@ optionally --token-file. Email takes --server, --from and --to, and optionally -
 			if err != nil {
 				return err
 			}
-			values := map[string]string{"url": url, "server": server, "from": from, "to": to, "username": username}
+			values := map[string]string{urlKey: url, "server": server, "from": from, "to": to, "username": username}
 			for key, file := range map[string]string{"token": tokenFile, "password": passwordFile} {
 				if file == "" {
 					continue
