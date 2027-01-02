@@ -224,7 +224,7 @@ func (r *Reconciler) WriteServicesRecord(ctx context.Context, record *ServicesRe
 	err := liveOr(r.Reader, r.Client).Get(ctx, key, cm)
 	switch {
 	case apierrors.IsNotFound(err):
-		err = r.Client.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Data: data})
+		err = r.Client.Create(ctx, &corev1.ConfigMap{Namespace: key.Namespace, Name: key.Name, Data: data})
 	case err == nil && !maps.Equal(cm.Data, data):
 		cm.Data = data
 		err = r.Client.Update(ctx, cm)
