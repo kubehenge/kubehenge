@@ -35,7 +35,6 @@ var locationSecretUses = []string{"", "ha", "restore", "builder"}
 type LocationStore struct {
 	Client                    client.Client
 	Namespace, ClassNamespace string
-	// Poll and Wait bound a check from the management cluster; zero takes the usual.
 	Poll, Wait time.Duration
 }
 
